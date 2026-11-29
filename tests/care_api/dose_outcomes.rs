@@ -221,6 +221,83 @@ async fn dose_occurrence_api_preserves_browser_interval_keys_and_expected_state(
 }
 
 #[tokio::test]
+async fn dose_outcome_keeps_its_position_after_an_earlier_slot_is_paused() {
+    let app = Application::new().await;
+    let mut source = outcome_sources(&app).await.into_active_model();
+    source.schedule_config = Set(json!({"times":["08:00","12:00"]}));
+    source.origin_time_zone = Set(Some("UTC".into()));
+    let source = source.update(&app.fixture.admin).await.unwrap();
+    let day = chrono::Utc::now().date_naive().pred_opt().unwrap();
+    let token = app.token().await;
+    let endpoint = format!(
+        "{}/api/v1/households/{}/schedules/{}/dose_occurrences",
+        app.origin, app.fixture.household.id, source.id
+    );
+    let timeline = format!("{endpoint}?start_date={day}&end_date={day}");
+    let response = app
+        .client
+        .get(&timeline)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    let before = Application::assert_status(response, 200).await;
+    let rows = before["data"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["position"], 1);
+    assert_eq!(rows[1]["position"], 2);
+    let key = rows[1]["key"].as_str().unwrap();
+
+    let response = app
+        .client
+        .post(format!("{endpoint}/not_taken"))
+        .bearer_auth(&token)
+        .header("idempotency-key", uuid::Uuid::new_v4().to_string())
+        .json(&json!({"dose_occurrence":{"key":key,"reason":"refused"}}))
+        .send()
+        .await
+        .unwrap();
+    Application::assert_status(response, 200).await;
+
+    let start = day.and_hms_opt(7, 0, 0).unwrap();
+    let end = day.and_hms_opt(9, 0, 0).unwrap();
+    med_tracker::models::_entities::medication_pause_periods::ActiveModel {
+        household_id: Set(app.fixture.household.id),
+        schedule_id: Set(Some(source.id)),
+        portable_id: Set(uuid::Uuid::new_v4().to_string()),
+        reason: Set("clinician_advice".into()),
+        recorded_by_membership_id: Set(Some(app.fixture.membership.id)),
+        resumed_by_membership_id: Set(Some(app.fixture.membership.id)),
+        started_at: Set(Some(start)),
+        ended_at: Set(Some(end)),
+        created_at: Set(start),
+        updated_at: Set(end),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    let response = app
+        .client
+        .get(&timeline)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    let after = Application::assert_status(response, 200).await;
+    let rows = after["data"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["position"], 2);
+    assert_eq!(rows[0]["key"], key);
+    assert_eq!(rows[0]["scheduled_at"], before["data"][1]["scheduled_at"]);
+    assert_eq!(rows[0]["expected"], true);
+    assert_eq!(rows[0]["outcome"], "not_taken");
+    assert_eq!(rows[0]["reason"], "refused");
+    app.close().await;
+}
+
+#[tokio::test]
 async fn dose_outcomes_not_taken_replay_reopen_and_take_preserve_stock_and_history() {
     let app = Application::new().await;
     let unique_identifier_0 = uuid::Uuid::new_v4().to_string();
