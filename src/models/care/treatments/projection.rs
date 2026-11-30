@@ -399,7 +399,37 @@ fn assignment_row(record: person_medication::Model, associations: &SourceContext
     }
 }
 
-pub(crate) async fn dashboard_stock<'a>(
+pub struct DashboardStock {
+    pub schedules: HashMap<i64, bool>,
+    pub assignments: HashMap<i64, bool>,
+}
+
+pub async fn dashboard_stock(
+    context: &TenantTransaction,
+    schedules: &[Schedule],
+    assignments: &[Assignment],
+    medications: &HashMap<i64, &medication::Model>,
+) -> Result<DashboardStock, OperationError> {
+    access::recheck(context).await?;
+    Ok(DashboardStock {
+        schedules: stock_for_sources(
+            context,
+            schedules
+                .iter()
+                .map(|card| (&card.source, card.person_schedule_id.as_deref())),
+            medications,
+        )
+        .await?,
+        assignments: stock_for_sources(
+            context,
+            assignments.iter().map(|card| (&card.source, None)),
+            medications,
+        )
+        .await?,
+    })
+}
+
+async fn stock_for_sources<'a>(
     context: &AuthContext,
     sources: impl IntoIterator<Item = (&'a TreatmentSource, Option<&'a str>)>,
     medications: &HashMap<i64, &medication::Model>,
@@ -453,46 +483,6 @@ fn visible_dashboard_source(source: &TreatmentSource, plan: Option<&str>) -> Sou
 #[cfg(test)]
 mod projection_tests {
     use super::*;
-
-    #[test]
-    fn visible_dashboard_stock_uses_the_legacy_projection_without_a_dosage_option()
-    -> Result<(), serde_json::Error> {
-        let source = TreatmentSource {
-            id: 10,
-            portable_id: String::new(),
-            person_id: 20,
-            person_portable_id: None,
-            medication_id: 30,
-            medication_portable_id: None,
-            dose_amount: Some("1.5".into()),
-            dose_unit: Some("tablet".into()),
-            dose_cycle: None,
-            active: true,
-            paused: false,
-            can_manage: false,
-            can_record: false,
-            eligible_stock_medication_ids: Vec::new(),
-            notes: None,
-            updated_at: String::new(),
-            max_daily_doses: None,
-            min_hours_between_doses: None,
-            current_pause_period: None,
-        };
-
-        let legacy_card = serde_json::to_value(&source)?;
-        assert!(legacy_card.get("source_dosage_option_id").is_none());
-        let fallback = visible_dashboard_source(&source, Some("shared-plan"));
-        assert_eq!(
-            fallback.dosage_id,
-            legacy_card["source_dosage_option_id"].as_i64()
-        );
-        assert_eq!(fallback.dosage_id, None);
-        assert_eq!(fallback.person_schedule_id.as_deref(), Some("shared-plan"));
-        assert_eq!(fallback.dose_amount, Some(Decimal::new(15, 1)));
-        assert_eq!(fallback.dose_unit.as_deref(), Some("tablet"));
-        assert!(source.eligible_stock_medication_ids.is_empty());
-        Ok(())
-    }
 
     #[test]
     fn treatment_projection_keeps_the_documented_type_and_cycle_values()

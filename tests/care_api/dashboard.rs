@@ -1024,6 +1024,85 @@ async fn dashboard_preserves_legacy_as_needed_sources_and_excludes_them_from_met
 }
 
 #[tokio::test]
+async fn dashboard_visible_stock_fallback_tracks_availability_without_recording_options() {
+    use med_tracker::models::{
+        care::treatments,
+        entities::{dosage, medication},
+    };
+
+    let app = Application::new().await;
+    let now = chrono::Utc::now().naive_utc();
+    let option = dosage::ActiveModel {
+        household_id: Set(app.fixture.household.id),
+        medication_id: Set(app.fixture.medication.id),
+        amount: Set(Decimal::new(2, 0)),
+        unit: Set("tablet".into()),
+        frequency: Set("daily".into()),
+        default_dose_cycle: Set(0),
+        default_max_daily_doses: Set(4),
+        default_min_hours_between_doses: Set(Decimal::ZERO),
+        portable_id: Set(uuid::Uuid::new_v4().to_string()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let mut source = schedule(&app, 0, json!({"times":["00:00"]}));
+    source.source_dosage_option_id = Set(Some(option.id));
+    let source = source.insert(&app.fixture.admin).await.unwrap();
+    let tenant = access::begin(
+        &app.context.db,
+        &HouseholdScope {
+            actor: Actor {
+                account_id: app.fixture.account.id,
+            },
+            household_id: app.fixture.household.id,
+            request_id: "dashboard-visible-stock".into(),
+        },
+        app.context.config.settings.as_ref(),
+    )
+    .await
+    .unwrap();
+    let (projected, _) = treatments::lifecycle::read(&tenant, &source.id.to_string())
+        .await
+        .unwrap();
+    assert!(
+        serde_json::to_value(&projected.data)
+            .unwrap()
+            .get("source_dosage_option_id")
+            .is_none()
+    );
+    let mut visible = projected.data;
+    assert!(visible.source.can_record);
+    visible.source.can_record = false;
+    visible.source.eligible_stock_medication_ids.clear();
+    let schedules = [visible];
+
+    for (supply, expected) in [(Decimal::TEN, true), (Decimal::ZERO, false)] {
+        let mut medicine = app.fixture.medication.clone().into_active_model();
+        medicine.current_supply = Set(Some(supply));
+        medicine.update(&app.fixture.admin).await.unwrap();
+        let medication = access::medication_scope(&tenant)
+            .filter(medication::Column::Id.eq(app.fixture.medication.id))
+            .one(tenant.transaction())
+            .await
+            .unwrap()
+            .unwrap();
+        let medicines = std::collections::HashMap::from([(medication.id, &medication)]);
+        let stock = treatments::dashboard_stock(&tenant, &schedules, &[], &medicines)
+            .await
+            .unwrap();
+        assert_eq!(stock.schedules.get(&source.id), Some(&expected));
+        assert!(!schedules[0].source.can_record);
+        assert!(schedules[0].source.eligible_stock_medication_ids.is_empty());
+    }
+    tenant.commit().await.unwrap();
+    app.close().await;
+}
+
+#[tokio::test]
 async fn dashboard_participant_recordability_does_not_mean_stock_availability() {
     let app = Application::new().await;
     let mut membership = app.fixture.membership.clone().into_active_model();

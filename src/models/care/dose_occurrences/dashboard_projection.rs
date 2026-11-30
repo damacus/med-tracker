@@ -1,4 +1,5 @@
 use super::*;
+use crate::models::ids::{MedicationId, PersonId};
 
 #[derive(Default)]
 pub(super) struct DosePreviews {
@@ -83,8 +84,8 @@ impl Outcome {
 }
 
 pub(crate) struct DashboardOccurrence {
-    pub person_id: i64,
-    pub medication_id: i64,
+    pub person_id: PersonId,
+    pub medication_id: MedicationId,
     pub source: SourceKey,
     pub window_start: NaiveDate,
     pub window_end: NaiveDate,
@@ -163,8 +164,8 @@ pub(super) fn project(
         .and_then(|record| record.medication_take_id)
         .or(occurrence.legacy_take_id);
     DashboardOccurrence {
-        person_id: report.person_id,
-        medication_id: report.medication_id,
+        person_id: PersonId::from_database(report.person_id),
+        medication_id: MedicationId::from_database(report.medication_id),
         source: match source.kind() {
             Kind::Schedule => SourceKey::Schedule(report.source_id),
             Kind::Assignment => SourceKey::Assignment(report.source_id),

@@ -7,6 +7,7 @@ use crate::models::{
     },
     entities::{account, location, medication, person},
     errors::OperationError,
+    ids::{MedicationId, PersonId},
 };
 use axum::{
     Extension,
@@ -143,9 +144,12 @@ async fn show(
             .flat_map(char::to_uppercase)
             .collect::<String>()
     );
-    let own_avatar = own_person
-        .as_ref()
-        .and_then(|person| snapshot.people.iter().find(|option| option.id == person.id));
+    let own_avatar = own_person.as_ref().and_then(|person| {
+        snapshot
+            .people
+            .iter()
+            .find(|option| option.id == PersonId::from_database(person.id))
+    });
     data["avatar_attached"] = json!(own_avatar.is_some_and(|option| option.avatar));
     data["gravatar_url"] = json!(own_avatar.and_then(|option| option.gravatar_url.as_deref()));
     data["authenticity_token"] = json!(authenticity_token);
@@ -159,6 +163,7 @@ async fn show(
         StatusCode::OK
     };
     if let Some(medication_id) = query.record_medication_id {
+        let selected_medication = MedicationId::from_database(medication_id);
         let mut detail =
             match browser_query::detail(&tenant, &medication_id.to_string(), principal.time_zone())
                 .await
@@ -193,6 +198,7 @@ async fn show(
             }) else {
                 return operation_error(OperationError::NotFound);
             };
+            let selected_person = PersonId::from_database(source.person_id);
             let mut draft =
                 super::medications::forms::dose_for(source, medication_id, principal.time_zone());
             if let Some(key) = query
@@ -215,8 +221,8 @@ async fn show(
                 let Some(occurrence) = occurrences.iter().find(|row| {
                     row.occurrence_key == key
                         && Some(row.source) == selected_source
-                        && row.person_id == source.person_id
-                        && row.medication_id == medication_id
+                        && row.person_id == selected_person
+                        && row.medication_id == selected_medication
                 }) else {
                     return operation_error(OperationError::NotFound);
                 };
@@ -238,8 +244,8 @@ async fn show(
                 }
             } else if !snapshot.rows.iter().any(|row| {
                 Some(row.source) == selected_source
-                    && row.person_id == source.person_id
-                    && row.medication_id == medication_id
+                    && row.person_id == selected_person
+                    && row.medication_id == selected_medication
                     && row.as_needed
             }) {
                 return operation_error(OperationError::NotFound);
@@ -281,11 +287,12 @@ async fn show(
         };
         let selected_stock = super::medications::forms::field(&draft, "taken_from_medication_id")
             .parse::<i64>()
-            .ok();
+            .ok()
+            .map(MedicationId::from_database);
         if !selected_stock.is_some_and(|id| stock_ids.contains(&id))
             && let Some(id) = stock_ids.first()
         {
-            draft.insert("taken_from_medication_id".into(), id.to_string());
+            draft.insert("taken_from_medication_id".into(), id.get().to_string());
         }
         let mut dose = match super::medications::rendering::dose_context(
             &slug,
@@ -402,10 +409,10 @@ struct StockOption {
 
 async fn stock_options(
     tenant: &access::TenantTransaction,
-    ids: &[i64],
+    ids: &[MedicationId],
 ) -> Result<Vec<StockOption>, OperationError> {
     let medicines = access::medication_scope(tenant)
-        .filter(medication::Column::Id.is_in(ids.iter().copied()))
+        .filter(medication::Column::Id.is_in(ids.iter().map(|id| id.get())))
         .all(tenant.transaction())
         .await?;
     let locations: HashMap<_, _> = location::Entity::find()
@@ -419,7 +426,7 @@ async fn stock_options(
     Ok(ids
         .iter()
         .filter_map(|id| {
-            let medicine = medicines.iter().find(|medicine| medicine.id == *id)?;
+            let medicine = medicines.iter().find(|medicine| medicine.id == id.get())?;
             let location = locations.get(&medicine.location_id)?;
             let supply = medicine
                 .current_supply
@@ -433,7 +440,7 @@ async fn stock_options(
                 "units"
             };
             Some(StockOption {
-                id: id.to_string(),
+                id: id.get().to_string(),
                 label: format!("{location} · {supply} {unit}"),
             })
         })

@@ -1,5 +1,8 @@
 use super::{Outcome, SourceKey};
-use crate::models::entities::medication;
+use crate::models::{
+    entities::medication,
+    ids::{MedicationId, PersonId},
+};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use sea_orm::prelude::Decimal;
 use serde::Serialize;
@@ -10,17 +13,17 @@ pub struct Snapshot {
     pub(crate) people: Vec<PersonOption>,
     pub(crate) rows: Vec<TimelineRow>,
     pub(super) medicines: Vec<medication::Model>,
-    pub(super) selected: Option<i64>,
+    pub(super) selected: Option<PersonId>,
     pub(super) zone: chrono_tz::Tz,
     pub(super) now: DateTime<Utc>,
     pub(super) recent_take_ids: HashSet<i64>,
-    pub(super) self_id: i64,
+    pub(super) self_id: PersonId,
     pub(super) slug: String,
 }
 
 #[derive(Serialize)]
 pub(crate) struct PersonOption {
-    pub id: i64,
+    pub id: PersonId,
     pub name: String,
     pub initials: String,
     pub avatar: bool,
@@ -93,13 +96,13 @@ pub(crate) struct TimelineRow {
     pub(super) scheduled_at: Option<NaiveDateTime>,
     pub(super) actual_taken_at: Option<NaiveDateTime>,
     pub(super) display_time: Option<DateTime<chrono_tz::Tz>>,
-    pub(crate) person_id: i64,
+    pub(crate) person_id: PersonId,
     pub(super) medication: String,
     pub(super) icon: &'static str,
     pub(super) dose: String,
     pub(crate) source: SourceKey,
-    pub(crate) medication_id: i64,
-    pub(crate) stock_ids: Vec<i64>,
+    pub(crate) medication_id: MedicationId,
+    pub(crate) stock_ids: Vec<MedicationId>,
     pub(crate) as_needed: bool,
     pub(super) can_record_outcome: bool,
     pub(super) outcome: Outcome,
@@ -111,7 +114,7 @@ pub(crate) struct TimelineRow {
 }
 
 impl TimelineRow {
-    pub(super) fn order(&self) -> (i64, i64, SourceKey, Option<i32>, &str) {
+    pub(super) fn order(&self) -> (i64, PersonId, SourceKey, Option<i32>, &str) {
         (
             self.timestamp(),
             self.person_id,
@@ -190,7 +193,7 @@ impl TimelineRow {
             "action_label": labels["person_medications"]["card"][action],
             "can_record": self.can_record,
             "record_url": self.record_url,
-            "person_url": format!("/households/{}/people/{}", snapshot.slug, self.person_id),
+            "person_url": format!("/households/{}/people/{}", snapshot.slug, self.person_id.get()),
             "history_url": self.history_url,
         })
     }

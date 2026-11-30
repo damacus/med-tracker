@@ -6,6 +6,7 @@ use crate::models::{
         schedule,
     },
     errors::OperationError,
+    ids::{MedicationId, PersonId},
     profile,
 };
 use chrono::{Timelike, Utc};
@@ -153,21 +154,8 @@ pub async fn read(
         .iter()
         .map(|medicine| (medicine.id, medicine))
         .collect();
-    access::recheck(tenant).await?;
-    let schedule_stock = treatments::projection::dashboard_stock(
-        tenant,
-        schedules
-            .iter()
-            .map(|card| (&card.source, card.person_schedule_id.as_deref())),
-        &medicine_by_id,
-    )
-    .await?;
-    let assignment_stock = treatments::projection::dashboard_stock(
-        tenant,
-        assignments.iter().map(|card| (&card.source, None)),
-        &medicine_by_id,
-    )
-    .await?;
+    let stock =
+        treatments::dashboard_stock(tenant, &schedules, &assignments, &medicine_by_id).await?;
     let cards = schedules
         .into_iter()
         .map(|card| {
@@ -176,7 +164,7 @@ pub async fn read(
                 SourceKey::Schedule(id),
                 card.source,
                 as_needed_schedules.contains(&id),
-                &schedule_stock,
+                &stock.schedules,
             )
         })
         .chain(assignments.into_iter().map(|card| {
@@ -184,7 +172,7 @@ pub async fn read(
                 SourceKey::Assignment(card.source.id),
                 card.source,
                 card.administration_kind == AdministrationKind::AsNeeded,
-                &assignment_stock,
+                &stock.assignments,
             )
         }));
     let person_by_id: HashMap<_, _> = people.iter().map(|person| (person.id, person)).collect();
@@ -329,7 +317,7 @@ pub async fn read(
                 scheduled_at,
                 actual_taken_at,
                 display_time,
-                person_id,
+                person_id: PersonId::from_database(person_id),
                 medication: name.to_owned(),
                 icon: match medicine
                     .dose_unit
@@ -345,8 +333,13 @@ pub async fn read(
                 },
                 dose: format!("{} {}", amount, dose_unit(unit, &amount)),
                 source,
-                medication_id: medicine.id,
-                stock_ids: card.eligible_stock_medication_ids.clone(),
+                medication_id: MedicationId::from_database(medicine.id),
+                stock_ids: card
+                    .eligible_stock_medication_ids
+                    .iter()
+                    .copied()
+                    .map(MedicationId::from_database)
+                    .collect(),
                 as_needed,
                 can_record_outcome: occurrence_actionable
                     && !as_needed
@@ -366,7 +359,7 @@ pub async fn read(
     let people = people
         .into_iter()
         .map(|person| PersonOption {
-            id: person.id,
+            id: PersonId::from_database(person.id),
             initials: initials(&person.name),
             name: person.name,
             avatar: attachments.contains(&person.id),
@@ -377,11 +370,11 @@ pub async fn read(
         people,
         rows,
         medicines,
-        selected,
+        selected: selected.map(PersonId::from_database),
         zone,
         now,
         recent_take_ids,
-        self_id: tenant.membership().person_id,
+        self_id: PersonId::from_database(tenant.membership().person_id),
         slug: slug.to_owned(),
     })
 }
