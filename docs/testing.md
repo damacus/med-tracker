@@ -89,6 +89,17 @@ Each journey supplies an explicit `Viewport` to `harness::journey(...)`, which c
 
 ## Loco database setup
 
+Care-history acceptance uses disposable PostgreSQL fixtures. The Rust
+application currently exposes no whole-household permanent deletion command.
+The tests exercise removal of source records at the PostgreSQL boundary and
+then use the authenticated history readers. When the lifecycle command is
+available, run it against a closed synthetic former household. Verify that
+the person's own read and the current guardian's read still show the original
+administrations, outcomes, dates, notes and attribution after permanent
+deletion. Verify that the former guardian and ordinary household members
+remain unable to open full history and that the receiving household gains no
+stock from the deletion.
+
 Start with an empty PostgreSQL 18 database. The setup connection must be able
 to create the required non-login roles and standard `citext`, `pg_trgm` and
 `pgcrypto` extensions, assign ownership and assume `med_tracker_owner`.

@@ -2007,6 +2007,14 @@ ga:
       history_description: "An méid a ghlac tú, lena n-áirítear taifid ó theaghlaigh a d'fhág tú."
       history_empty: "Níor taifeadadh aon dáileoga a ghlac tú."
       history_next: "Taifid níos sine"
+      care_history:
+        title: "Stair chúraim"
+        empty: "Níl aon taifid chúraim ann."
+        administration: "Tabhairt cógais"
+        dose_outcome: "Toradh na dáileoige"
+        health_event: "Teagmhas sláinte"
+        recorded_by: "Taifeadta ag"
+        recorded_by_membership: "Taifeadta ag ballraíocht"
     security_flow:
       operation_uncertain: "Seans go bhfuil an t-iarratas críochnaithe. Athbhreithnigh na socruithe slándála reatha sula dtosaíonn tú athrú eile. Ní féidir eochair aonuaire caillte a thaispeáint arís."
       review_security: "Athbhreithnigh na socruithe slándála reatha"

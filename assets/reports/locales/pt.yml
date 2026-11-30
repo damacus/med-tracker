@@ -2345,6 +2345,14 @@ pt:
       history_description: "O que tomou, incluindo registos de agregados familiares dos quais saiu."
       history_empty: "Não foram registadas doses tomadas por si."
       history_next: "Registos anteriores"
+      care_history:
+        title: "Histórico de cuidados"
+        empty: "Sem registos de cuidados."
+        administration: "Administração"
+        dose_outcome: "Resultado da dose"
+        health_event: "Evento de saúde"
+        recorded_by: "Registado por"
+        recorded_by_membership: "Registado pelo membro"
     security_flow:
       operation_uncertain: "O pedido pode ter sido concluído. Reveja as definições de segurança atuais antes de iniciar outra alteração. Uma chave de utilização única perdida não pode ser apresentada novamente."
       review_security: "Rever as definições de segurança atuais"

@@ -3,7 +3,9 @@
 
 use super::{Application, require, storage_boundary::foreign_token, withdrawal::declaration};
 use med_tracker::models::_entities::{
-    account_lockouts, accounts, carer_relationships, household_memberships, households, people,
+    account_lockouts, accounts, carer_relationships, health_events, household_memberships,
+    households, medication_dose_occurrences, medication_takes, medications, people,
+    platform_admins, schedules, versions,
 };
 use med_tracker::models::{
     access::{self, Actor, HouseholdScope, PersonAccess},
@@ -13,8 +15,8 @@ use med_tracker::models::{
     },
 };
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, QueryFilter, Set,
-    TransactionTrait,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbErr, EntityTrait, IntoActiveModel,
+    QueryFilter, Set, TransactionTrait,
     sea_query::{Alias, Asterisk, Expr, ExprTrait, Func, Query},
 };
 use serde_json::{Value, json};
@@ -1689,6 +1691,98 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         let token = app.token().await;
         let (subject, old_declaration) = declaration(&app, &token).await?;
         let candidate = actor(&app, "Synthetic new guardian", "member").await?;
+        let previous = app.fixture.foreign_household().await;
+        let previous_home = previous.household.id;
+        let now = chrono::Utc::now().naive_utc();
+        let historical_date = now.date() - chrono::Duration::days(14);
+        household_memberships::ActiveModel {
+            household_id: Set(previous_home),
+            person_id: Set(subject),
+            role: Set("member".into()),
+            status: Set("revoked".into()),
+            joined_at: Set(now - chrono::Duration::days(15)),
+            revoked_at: Set(Some(now)),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&app.fixture.admin)
+        .await?;
+        let note = "Narrative care note from before the move.";
+        let previous_note = health_events::ActiveModel {
+            household_id: Set(previous_home),
+            person_id: Set(subject),
+            started_on: Set(historical_date),
+            ended_on: Set(Some(historical_date + chrono::Duration::days(2))),
+            event_kind: Set(0),
+            title: Set("Historical care observation".into()),
+            notes: Set(Some(note.into())),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&app.fixture.admin)
+        .await?;
+        let stock_quantity = sea_orm::prelude::Decimal::new(20, 0);
+        let supply = previous
+            .medication("Former household tablets", stock_quantity)
+            .await;
+        let schedule = schedules::ActiveModel {
+            household_id: Set(previous_home),
+            person_id: Set(subject),
+            medication_id: Set(supply.id),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&app.fixture.admin)
+        .await?;
+        let taken_at = historical_date
+            .and_hms_opt(9, 15, 0)
+            .ok_or_else(|| DbErr::Custom("Invalid historical test time".into()))?;
+        let administration = medication_takes::ActiveModel {
+            household_id: Set(previous_home),
+            schedule_id: Set(Some(schedule.id)),
+            taken_from_medication_id: Set(Some(supply.id)),
+            taken_at: Set(Some(taken_at)),
+            dose_amount: Set(Some(sea_orm::prelude::Decimal::new(125, 2))),
+            dose_unit: Set(Some("tablet".into())),
+            created_at: Set(taken_at),
+            updated_at: Set(taken_at),
+            ..Default::default()
+        }
+        .insert(&app.fixture.admin)
+        .await?;
+        let original_actor = previous.account.id.to_string();
+        versions::ActiveModel {
+            item_type: Set("MedicationTake".into()),
+            item_id: Set(administration.id),
+            event: Set("create".into()),
+            whodunnit: Set(Some(original_actor.clone())),
+            household_id: Set(Some(previous_home)),
+            created_at: Set(Some(taken_at)),
+            ..Default::default()
+        }
+        .insert(&app.fixture.admin)
+        .await?;
+        let refused_at = taken_at + chrono::Duration::days(13);
+        let refusal = medication_dose_occurrences::ActiveModel {
+            household_id: Set(previous_home),
+            schedule_id: Set(Some(schedule.id)),
+            window_starts_on: Set(refused_at.date()),
+            window_ends_on: Set(Some(refused_at.date())),
+            position: Set(1),
+            outcome: Set("not_taken".into()),
+            reason: Set(Some("refused".into())),
+            note: Set(Some("Refusal recorded by the previous carer.".into())),
+            resolved_at: Set(Some(refused_at)),
+            resolved_by_membership_id: Set(Some(previous.membership.id)),
+            created_at: Set(refused_at),
+            updated_at: Set(refused_at),
+            ..Default::default()
+        }
+        .insert(&app.fixture.admin)
+        .await?;
 
         app.fixture
             .admin
@@ -1829,6 +1923,214 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             "New authority must credit manager, supersede old source and audit actual appointee",
         )?;
         crate::fixtures::seed_native_password(&app.fixture.admin, candidate.account.id).await;
+        let history = format!("{}/profile/care-history/{subject}", app.origin);
+        let new_guardian_cookie =
+            super::super::platform::fixture_session(&app, candidate.account.id).await;
+        let former_guardian_cookie = super::super::platform::fixture_session(&app, account).await;
+        let person_url = format!(
+            "{}/households/{}/people/{subject}",
+            app.origin, app.fixture.household.slug
+        );
+        let person_response = app
+            .client
+            .get(person_url)
+            .header(reqwest::header::COOKIE, &new_guardian_cookie)
+            .send()
+            .await
+            .map_err(db_error)?;
+        let person_page = Application::assert_status(person_response, 200).await;
+        require(
+            person_page
+                .as_str()
+                .is_some_and(|html| html.contains(&format!("/profile/care-history/{subject}"))),
+            "The minor's person page links the current guardian to full care history",
+        )?;
+        let current_history = app
+            .client
+            .get(&history)
+            .header(reqwest::header::COOKIE, &new_guardian_cookie)
+            .send()
+            .await
+            .map_err(db_error)?;
+        require(
+            current_history.status().as_u16() == 200,
+            "Current guardian can open the minor's care history",
+        )?;
+        assert_care_history_audit(
+            &app,
+            &current_history,
+            candidate.account.id,
+            subject,
+            "personal_history_read",
+        )
+        .await?;
+        let history_body = current_history.text().await.map_err(db_error)?;
+        require(
+            history_body.contains(note) && history_body.contains(&historical_date.to_string()),
+            "Current guardian can read the former household's original narrative and date",
+        )?;
+        require(
+            history_body.contains("Former household tablets")
+                && history_body.contains("1.25")
+                && history_body.contains("09:15")
+                && history_body.contains(&format!("Recorded by {original_actor}")),
+            "Current guardian can read the historical medicine, amount and time",
+        )?;
+        require(
+            history_body.contains("Refusal recorded by the previous carer."),
+            "Current guardian can distinguish a refusal and read the accompanying note",
+        )?;
+        let remaining = medications::Entity::find_by_id(supply.id)
+            .one(&app.fixture.admin)
+            .await?
+            .ok_or_else(|| DbErr::Custom("Missing origin stock".into()))?;
+        require(
+            remaining.household_id == previous_home
+                && remaining.current_supply == Some(stock_quantity),
+            "The former household retains its stock and quantity",
+        )?;
+        let former_history = app
+            .client
+            .get(&history)
+            .header(reqwest::header::COOKIE, &former_guardian_cookie)
+            .send()
+            .await
+            .map_err(db_error)?;
+        require(
+            former_history.status().as_u16() == 403,
+            "Former guardian with a household management role cannot read full care history",
+        )?;
+        assert_care_history_audit(
+            &app,
+            &former_history,
+            account,
+            subject,
+            "personal_history_denied",
+        )
+        .await?;
+        let ordinary = actor(&app, "Synthetic ordinary member", "member").await?;
+        let ordinary_cookie =
+            super::super::platform::fixture_session(&app, ordinary.account.id).await;
+        let ordinary_history = app
+            .client
+            .get(&history)
+            .header(reqwest::header::COOKIE, &ordinary_cookie)
+            .send()
+            .await
+            .map_err(db_error)?;
+        require(
+            ordinary_history.status().as_u16() == 403,
+            "Ordinary membership cannot open the minor's full care history",
+        )?;
+        let shared = format!(
+            "{}/households/{}/people/{subject}/health_events",
+            app.origin, app.fixture.household.slug
+        );
+        for cookie in [&ordinary_cookie, &former_guardian_cookie] {
+            let response = app
+                .client
+                .get(&shared)
+                .header(reqwest::header::COOKIE, cookie)
+                .send()
+                .await
+                .map_err(db_error)?;
+            let response = Application::assert_status(response, 200).await;
+            require(
+                response.as_str().is_some_and(|html| !html.contains(note)),
+                "The ordinary household view does not disclose the former household's note",
+            )?;
+        }
+
+        platform_admins::ActiveModel {
+            account_id: Set(previous.account.id),
+            status: Set("active".into()),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&app.fixture.admin)
+        .await?;
+        let mut closing = previous.household.into_active_model();
+        closing.status = Set("archived".into());
+        closing.lifecycle_state = Set("purging".into());
+        closing.offboarded_at = Set(Some(now));
+        let purge = app.fixture.admin.begin().await?;
+        closing.update(&purge).await?;
+        set_history_context(&purge, "med_tracker.current_household_id", previous_home).await?;
+        health_events::Entity::delete_by_id(previous_note.id)
+            .exec(&purge)
+            .await?;
+        medication_dose_occurrences::Entity::delete_by_id(refusal.id)
+            .exec(&purge)
+            .await?;
+        purge.commit().await?;
+        let purge = app.fixture.runtime.begin().await?;
+        set_history_context(
+            &purge,
+            "med_tracker.current_account_id",
+            previous.account.id,
+        )
+        .await?;
+        set_history_context(&purge, "med_tracker.current_household_id", previous_home).await?;
+        let removal = Query::select()
+            .expr_as(
+                Func::cust("med_tracker.purge_medication_takes").arg(Expr::val(previous_home)),
+                "removed",
+            )
+            .to_owned();
+        let removed = purge
+            .query_one_raw(backend.build(&removal))
+            .await?
+            .ok_or_else(|| DbErr::Custom("Missing administration purge count".into()))?;
+        require(
+            removed.try_get::<i64>("", "removed")? == 1,
+            "The origin administration was removed at the purge boundary",
+        )?;
+        purge.commit().await?;
+        let retained_history = app
+            .client
+            .get(&history)
+            .header(reqwest::header::COOKIE, &new_guardian_cookie)
+            .send()
+            .await
+            .map_err(db_error)?;
+        let retained_history = Application::assert_status(retained_history, 200).await;
+        require(
+            retained_history.as_str().is_some_and(|html| {
+                html.contains(note)
+                    && html.contains("Refusal recorded by the previous carer.")
+                    && html.contains(&format!(
+                        "Recorded by membership {}",
+                        previous.membership.id
+                    ))
+                    && html.contains(&(historical_date + chrono::Duration::days(2)).to_string())
+                    && html.contains("Former household tablets")
+                    && html.contains("1.25")
+                    && html.contains(&format!("Recorded by {original_actor}"))
+            }),
+            "Clinical history retains notes and refusal outcomes after the origin rows are purged",
+        )?;
+        let reader = app.fixture.runtime.begin().await?;
+        set_history_context(
+            &reader,
+            "med_tracker.current_account_id",
+            candidate.account.id,
+        )
+        .await?;
+        set_history_context(&reader, "med_tracker.care_history_subject_id", subject).await?;
+        let old_history = Query::select()
+            .column("id")
+            .from("personal_taken_doses")
+            .and_where(Expr::col("id").eq(administration.id))
+            .to_owned();
+        require(
+            reader
+                .query_one_raw(backend.build(&old_history))
+                .await?
+                .is_none(),
+            "The self-only taken-dose view excludes the minor under guardian context",
+        )?;
+        reader.rollback().await?;
         let guardian_token = foreign_token(&app, candidate.account.id).await?;
         let own = app
             .client
@@ -1865,11 +2167,66 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             withdraw.status().as_u16() == 200,
             "New guardian must retain personal withdrawal",
         )?;
+        let withdrawn_history = app
+            .client
+            .get(&history)
+            .header(reqwest::header::COOKIE, &new_guardian_cookie)
+            .send()
+            .await
+            .map_err(db_error)?;
+        require(
+            withdrawn_history.status().as_u16() == 403,
+            "Withdrawing authority also ends access through an existing session",
+        )?;
         Ok(())
     }
     .await;
     app.close().await;
     result
+}
+
+async fn set_history_context(
+    transaction: &sea_orm::DatabaseTransaction,
+    setting: &str,
+    id: i64,
+) -> Result<(), DbErr> {
+    let query = Query::select()
+        .expr(Func::cust("pg_catalog.set_config").args([
+            Expr::val(setting),
+            Expr::val(id.to_string()),
+            Expr::val(true),
+        ]))
+        .to_owned();
+    transaction
+        .execute_raw(transaction.get_database_backend().build(&query))
+        .await?;
+    Ok(())
+}
+
+async fn assert_care_history_audit(
+    app: &Application,
+    response: &reqwest::Response,
+    actor: i64,
+    subject: i64,
+    event: &str,
+) -> Result<(), DbErr> {
+    let request = response
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| DbErr::Custom("Missing history request ID".into()))?;
+    let record = versions::Entity::find()
+        .filter(versions::Column::RequestId.eq(request))
+        .filter(versions::Column::Event.eq(event))
+        .one(&app.fixture.admin)
+        .await?
+        .ok_or_else(|| DbErr::Custom("Missing clinical access audit".into()))?;
+    require(
+        record.item_id == actor
+            && record.audit_context["subject_person_id"] == subject
+            && record.audit_context["policy_query"] == "read_care_history",
+        "Clinical access audit credits the authenticated actor and attempted subject",
+    )
 }
 
 #[tokio::test]

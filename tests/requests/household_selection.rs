@@ -1074,31 +1074,34 @@ async fn household_free_history_contains_only_the_subjects_taken_doses() -> Test
         .count(&fixture.admin)
         .await?;
     assert!(audits >= 1);
-    for (privilege, expected) in [
-        ("SELECT", true),
-        ("INSERT", false),
-        ("UPDATE", false),
-        ("DELETE", false),
+    for view in [
+        "public.personal_taken_doses",
+        "public.personal_care_records",
     ] {
-        let permissions = sea_orm::sea_query::Query::select()
-            .expr_as(
-                sea_orm::sea_query::Func::cust("pg_catalog.has_table_privilege").args([
-                    Expr::val("public.personal_taken_doses"),
-                    Expr::val(privilege),
-                ]),
-                "allowed",
-            )
-            .to_owned();
-        let row = fixture
-            .runtime
-            .query_one_raw(fixture.runtime.get_database_backend().build(&permissions))
-            .await?
-            .ok_or("view privileges missing")?;
-        assert_eq!(
-            row.try_get::<bool>("", "allowed")?,
-            expected,
-            "runtime {privilege} privilege"
-        );
+        for (privilege, expected) in [
+            ("SELECT", true),
+            ("INSERT", false),
+            ("UPDATE", false),
+            ("DELETE", false),
+        ] {
+            let permissions = sea_orm::sea_query::Query::select()
+                .expr_as(
+                    sea_orm::sea_query::Func::cust("pg_catalog.has_table_privilege")
+                        .args([Expr::val(view), Expr::val(privilege)]),
+                    "allowed",
+                )
+                .to_owned();
+            let row = fixture
+                .runtime
+                .query_one_raw(fixture.runtime.get_database_backend().build(&permissions))
+                .await?
+                .ok_or("view privileges missing")?;
+            assert_eq!(
+                row.try_get::<bool>("", "allowed")?,
+                expected,
+                "runtime {privilege} privilege on {view}"
+            );
+        }
     }
     let transaction = fixture.runtime.begin().await?;
     let context = sea_orm::sea_query::Query::select()

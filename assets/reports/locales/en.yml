@@ -2353,6 +2353,14 @@ en:
       history_description: "What you have taken, including records from households you have left."
       history_empty: "No taken doses have been recorded for you."
       history_next: "Older records"
+      care_history:
+        title: "Care history"
+        empty: "No care records."
+        administration: "Administration"
+        dose_outcome: "Dose outcome"
+        health_event: "Health event"
+        recorded_by: "Recorded by"
+        recorded_by_membership: "Recorded by membership"
     security_flow:
       operation_uncertain: "The request may have completed. Review current security settings before starting another change. A lost one-time key cannot be displayed again."
       review_security: "Review current security settings"

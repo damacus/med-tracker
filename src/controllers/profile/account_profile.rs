@@ -24,6 +24,7 @@ pub fn routes() -> Routes {
         .prefix("/profile")
         .add("/", get(show).post(save))
         .add("/history", get(history::index))
+        .add("/care-history/{person_id}", get(history::care_history))
         .add("/schedules", get(person_schedules::index))
         .add("/schedules/{id}", post(person_schedules::save))
         .add(

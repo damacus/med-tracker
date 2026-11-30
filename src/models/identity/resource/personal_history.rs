@@ -3,7 +3,7 @@ use crate::models::{
     errors::OperationError,
     identity::credentials::{CredentialMethod, CredentialProvenance},
     ids::AccountId,
-    profile::personal_history::{self, AccessOutcome},
+    profile::personal_history::{self, AccessOutcome, ReadScope},
 };
 use sea_orm::DatabaseConnection;
 
@@ -48,6 +48,15 @@ pub(crate) async fn deny_personal_history(
     actor: Option<&HistoryActor>,
     request_id: &str,
 ) -> Result<(), OperationError> {
+    deny_history(db, actor, request_id, ReadScope::SelfTakenDoses).await
+}
+
+pub(crate) async fn deny_history(
+    db: &DatabaseConnection,
+    actor: Option<&HistoryActor>,
+    request_id: &str,
+    scope: ReadScope,
+) -> Result<(), OperationError> {
     let Some(actor) = actor else {
         tracing::info!(
             event.name = "medtracker.personal_history.denied",
@@ -60,7 +69,14 @@ pub(crate) async fn deny_personal_history(
     let transaction = browser::transaction(db)
         .await
         .map_err(|_| OperationError::Unavailable)?;
-    personal_history::record_access(&transaction, actor, request_id, AccessOutcome::Denied).await?;
+    personal_history::record_scoped_access(
+        &transaction,
+        actor,
+        request_id,
+        AccessOutcome::Denied,
+        scope,
+    )
+    .await?;
     transaction.commit().await?;
     Ok(())
 }

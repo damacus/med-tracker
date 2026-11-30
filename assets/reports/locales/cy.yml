@@ -2034,6 +2034,14 @@ cy:
       history_description: "Yr hyn rydych wedi'i gymryd, gan gynnwys cofnodion o aelwydydd rydych wedi'u gadael."
       history_empty: "Nid oes unrhyw ddosau a gymerwyd wedi'u cofnodi ar eich cyfer."
       history_next: "Cofnodion hŷn"
+      care_history:
+        title: "Hanes gofal"
+        empty: "Dim cofnodion gofal."
+        administration: "Rhoi meddyginiaeth"
+        dose_outcome: "Canlyniad dos"
+        health_event: "Digwyddiad iechyd"
+        recorded_by: "Cofnodwyd gan"
+        recorded_by_membership: "Cofnodwyd gan aelodaeth"
     security_flow:
       operation_uncertain: "Efallai bod y cais wedi ei gwblhau. Gwiriwch y gosodiadau diogelwch presennol cyn dechrau newid arall. Ni ellir dangos allwedd untro a gollwyd eto."
       review_security: "Gweld y gosodiadau diogelwch presennol"

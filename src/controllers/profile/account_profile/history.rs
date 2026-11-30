@@ -1,7 +1,12 @@
 use super::*;
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
-use crate::models::identity::resource::{HistoryActor, deny_personal_history};
+use crate::models::identity::resource::{HistoryActor, deny_history, deny_personal_history};
+use crate::models::{
+    ids::PersonId,
+    profile::{care_history as history, personal_history::ReadScope},
+};
 use axum::extract::{Query, rejection::QueryRejection};
+use sea_orm::ActiveEnum;
 use serde::Deserialize;
 
 #[derive(Default, Deserialize)]
@@ -13,6 +18,179 @@ pub(crate) struct Pagination {
     _profile_flow: Option<String>,
     #[serde(rename = "profile_household")]
     _profile_household: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CarePagination {
+    before_id: Option<i64>,
+    before_time: Option<chrono::NaiveDateTime>,
+    before_kind: Option<i32>,
+}
+
+pub(crate) async fn care_history(
+    State(ctx): State<AppContext>,
+    Path(person_id): Path<i64>,
+    session: Session<SessionPgPool>,
+    token: CsrfToken,
+    ViewEngine(view): ViewEngine<TeraView>,
+    (headers, request): (HeaderMap, Option<Extension<LocoRequestId>>),
+    pagination: Result<Query<CarePagination>, QueryRejection>,
+) -> Response {
+    let request_id = request_id(request);
+    let locale = report_pdf::locale(
+        headers
+            .get(header::ACCEPT_LANGUAGE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("en"),
+    );
+    let response = read_care_history(
+        &ctx,
+        &session,
+        &view,
+        person_id,
+        &request_id,
+        pagination,
+        locale,
+    )
+    .await;
+    let mut response = (token, response).into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    if let Ok(value) = axum::http::HeaderValue::from_str(&request_id) {
+        response.headers_mut().insert("x-request-id", value);
+    }
+    response
+}
+
+async fn read_care_history(
+    ctx: &AppContext,
+    session: &Session<SessionPgPool>,
+    view: &TeraView,
+    person_id: i64,
+    request_id: &str,
+    pagination: Result<Query<CarePagination>, QueryRejection>,
+    locale: &str,
+) -> Response {
+    let subject = (person_id > 0).then(|| PersonId::from_database(person_id));
+    let principal =
+        match browser::authenticate(&ctx.db, session, ctx.config.settings.as_ref()).await {
+            Ok(principal) => principal,
+            Err(error) => {
+                return refused_care_history(
+                    ctx,
+                    None,
+                    request_id,
+                    subject,
+                    authentication_error(error),
+                )
+                .await;
+            }
+        };
+    let actor = HistoryActor::browser(&principal);
+    let parsed_cursor = pagination.ok().and_then(|Query(page)| {
+        match (page.before_id, page.before_time, page.before_kind) {
+            (None, None, None) => Some(None),
+            (Some(id), Some(occurred_at), Some(kind)) if id > 0 => {
+                let kind = history::record::Kind::try_from_value(&kind).ok()?;
+                Some(Some(history::Cursor {
+                    occurred_at,
+                    id,
+                    kind,
+                }))
+            }
+            _ => None,
+        }
+    });
+    let (Some(subject), Some(before)) = (subject, parsed_cursor) else {
+        return refused_care_history(
+            ctx,
+            Some(&actor),
+            request_id,
+            subject,
+            StatusCode::BAD_REQUEST.into_response(),
+        )
+        .await;
+    };
+    let transaction = match principal.account_transaction(&ctx.db, false).await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            return refused_care_history(
+                ctx,
+                Some(&actor),
+                request_id,
+                Some(subject),
+                authentication_error(error),
+            )
+            .await;
+        }
+    };
+    let page = match history::page(&transaction, &actor, subject, before, request_id).await {
+        Ok(page) => page,
+        Err(error) => {
+            if let Err(rollback) = transaction.rollback().await {
+                return operation_error(rollback.into());
+            }
+            return refused_care_history(
+                ctx,
+                Some(&actor),
+                request_id,
+                Some(subject),
+                operation_error(error),
+            )
+            .await;
+        }
+    };
+    if let Err(error) = transaction.commit().await {
+        return refused_care_history(
+            ctx,
+            Some(&actor),
+            request_id,
+            Some(subject),
+            operation_error(error.into()),
+        )
+        .await;
+    }
+    let next = page.next.map(|cursor| {
+        format!(
+            "/profile/care-history/{person_id}?before_id={}&before_time={}&before_kind={}",
+            cursor.id,
+            cursor.occurred_at.format("%Y-%m-%dT%H:%M:%S%.f"),
+            cursor.kind.to_value(),
+        )
+    });
+    let labels = match report_pdf::translations(locale) {
+        Ok(labels) => labels,
+        Err(_) => return unavailable(),
+    };
+    let mut data = crate::controllers::medications::rendering::appearance_context();
+    data["title"] = labels["profiles"]["personal"]["care_history"]["title"].clone();
+    data["labels"] = labels;
+    data["lang"] = json!(locale);
+    data["records"] = json!(page.records);
+    data["next_page"] = json!(next);
+    match format::render().view(view, "profile/care-history.html", data) {
+        Ok(response) => response.into_response(),
+        Err(_error) => {
+            tracing::warn!(error.type = "render", "Care history rendering failed");
+            unavailable()
+        }
+    }
+}
+
+async fn refused_care_history(
+    ctx: &AppContext,
+    actor: Option<&HistoryActor>,
+    request_id: &str,
+    subject: Option<PersonId>,
+    response: Response,
+) -> Response {
+    match deny_history(&ctx.db, actor, request_id, ReadScope::CareHistory(subject)).await {
+        Ok(()) => response,
+        Err(error) => operation_error(error),
+    }
 }
 
 pub(crate) async fn index(
@@ -108,6 +286,7 @@ async fn read(
     };
     let mut data = crate::controllers::medications::rendering::appearance_context();
     data["title"] = labels["profiles"]["personal"]["history"].clone();
+    data["care_history_url"] = json!(format!("/profile/care-history/{}", page.subject.get()));
     data["labels"] = labels;
     data["lang"] = json!(locale);
     data["records"] = json!(page.records.into_iter().map(|record|json!({"medicine":record.medicine,"amount":record.dose_amount.map(|amount|amount.to_string()),"unit":record.dose_unit,"taken_at":record.taken_at.and_utc().with_timezone(&principal.time_zone()).format("%Y-%m-%d %H:%M %Z").to_string()})).collect::<Vec<_>>());

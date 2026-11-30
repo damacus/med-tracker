@@ -180,6 +180,19 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                         ScreenshotOptions::builder().full_page(true).build(),
                     ).await.unwrap();
                 }
+                page.get_by_role(AriaRole::Link, named("Care history")).click(None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Care history"))).to_be_visible().await.unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Synthetic tablets"))).to_be_visible().await.unwrap();
+                let directory = std::path::Path::new("docs/screenshots/care-history");
+                std::fs::create_dir_all(directory).unwrap();
+                for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+                    page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                    assert!(!page.evaluate::<(), bool>("() => document.documentElement.scrollWidth > innerWidth", None).await.unwrap());
+                    page.screenshot_to_file(
+                        &directory.join(format!("{size}.png")),
+                        ScreenshotOptions::builder().full_page(true).build(),
+                    ).await.unwrap();
+                }
             })
         },
     )
