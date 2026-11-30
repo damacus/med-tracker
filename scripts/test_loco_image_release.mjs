@@ -296,9 +296,9 @@ test("the workflow builds both PR architectures and only explicitly requested ma
 
 test("the scheduler can start once AMD64 passes, while publication waits for all image checks", () => {
   const image = workflow("loco-images");
-  for (const [arch, runner] of [["amd64", "ubuntu-24.04"], ["arm64", "ubuntu-24.04-arm"]]) {
+  for (const [arch, runner] of [["amd64", /^ubuntu-\d+\.\d+$/], ["arm64", /^ubuntu-\d+\.\d+-arm$/]]) {
     const job = image.jobs[`image_${arch}`];
-    assert.equal(job["runs-on"], runner);
+    assert.match(job["runs-on"], runner);
     assert.equal(job.env.ARCH, arch);
     assert.equal(job.needs, "tooling");
     assert.equal(job.steps.filter((step) => step.uses?.startsWith("docker/build-push-action@")).length, 1);
@@ -310,6 +310,20 @@ test("the scheduler can start once AMD64 passes, while publication waits for all
   assert.deepEqual(image.jobs.checked_images.needs, ["image_amd64", "image_arm64", "scheduler_acceptance"]);
   assert.ok(image.jobs.publish.needs.includes("checked_images"));
   assert.ok(image.jobs.publish.needs.includes("tooling"));
+});
+
+test("image builders and consumers use the same classic Docker image store", () => {
+  const { jobs } = workflow("loco-images");
+  const storeStep = (steps) => steps.find((step) => step.name === "Use the release builder's Docker image store");
+  const store = storeStep(jobs.scheduler_acceptance.steps);
+  assert.match(store.run, /containerd-snapshotter.* = false/);
+  for (const job of ["image_amd64", "image_arm64", "checked_images", "publish"]) {
+    assert.deepEqual(storeStep(jobs[job].steps), store, job);
+  }
+  for (const job of ["image_amd64", "image_arm64"]) {
+    const { steps } = jobs[job];
+    assert.ok(steps.indexOf(storeStep(steps)) < steps.findIndex((step) => step.uses?.startsWith("docker/setup-buildx-action@")));
+  }
 });
 
 test("beta promotes only an opted-in dispatch's published digest", () => {
