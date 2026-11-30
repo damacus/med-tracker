@@ -90,9 +90,16 @@ test("current image matches stable CI and application tools", (t) => {
   assert.match(check(root, rust), /Image tools match app CI/);
 });
 
-test("new stable Rust requires an image update", (t) => {
-  const { root } = fixture(t);
-  assert.throws(() => check(root, "999.0.0"), /Rust/);
+test("Rust patch drift does not require an image update", (t) => {
+  const { root, rust } = fixture(t);
+  const [major, minor, patch] = rust.split(".").map(Number);
+  assert.match(check(root, `${major}.${minor}.${patch + 1}`), /Image tools match app CI/);
+});
+
+test("a new stable Rust minor release requires an image update", (t) => {
+  const { root, rust } = fixture(t);
+  const [major, minor] = rust.split(".").map(Number);
+  assert.throws(() => check(root, `${major}.${minor + 1}.0`), /Rust/);
 });
 
 test("Node patch drift does not require an image update", (t) => {
