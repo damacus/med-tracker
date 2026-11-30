@@ -844,9 +844,9 @@ async fn member_dashboard_offers_record_but_not_manage_for_another_participant()
             chrono_tz::UTC,
             Some(app.fixture.dependent.id),
             app.fixture.household.slug.as_str(),
-            &json!({}),
         )
-        .await;
+        .await
+        .map(|snapshot| snapshot.render(&json!({})));
         tenant
             .rollback()
             .await

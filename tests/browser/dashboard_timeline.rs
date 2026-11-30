@@ -430,6 +430,9 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 let dialog = page.locator("#record-dose-dialog");
                 let form = dialog.locator("form[data-dose-form]");
                 expect(form.clone()).to_be_visible().await.unwrap();
+                let stock = form.locator("select[name=taken_from_medication_id]");
+                expect(stock.clone()).to_have_value("80004").await.unwrap();
+                assert_eq!(stock.locator("option").count().await.unwrap(), 1);
                 let (path, options) = screenshot("record-dialog.png");
                 page.screenshot_to_file(&path, options).await.unwrap();
                 form.locator("[name=actual_dose_amount]")
@@ -635,6 +638,94 @@ async fn dashboard_timeline_not_taken_targets_its_exact_occurrence() {
                         .len(),
                     0
                 );
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_timeline_as_needed_dialog_selects_source_and_stock_without_an_occurrence() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                seed_medication(journey, 80004, "Synthetic as-needed medicine").await;
+                seed_medication(journey, 80005, "Synthetic replacement stock").await;
+                for id in [80004, 80005] {
+                    let mut medicine = medications::Entity::find_by_id(id)
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .into_active_model();
+                    medicine.dmd_system = Set(Some("https://dmd.nhs.uk".into()));
+                    medicine.dmd_concept_class = Set(Some("AMP".into()));
+                    medicine.dmd_code = Set(Some("123456789".into()));
+                    if id == 80004 {
+                        medicine.current_supply = Set(Some(Decimal::ZERO));
+                    }
+                    medicine.update(&journey.admin).await.unwrap();
+                }
+                let mut source = seed_schedule(journey, 80004, 73001, &[])
+                    .await
+                    .into_active_model();
+                source.schedule_type = Set(4);
+                let source = source.update(&journey.admin).await.unwrap();
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/dashboard",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                expect(page.locator("body[data-navigation-ready]"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                let section = page.locator("details:has(.dashboard-as-needed-choices)");
+                section
+                    .locator(format!("a[href*='record_source_id={}']", source.id))
+                    .click(None)
+                    .await
+                    .unwrap();
+                let form = page.locator("#record-dose-dialog form[data-dose-form]");
+                expect(form.clone()).to_be_visible().await.unwrap();
+                expect(form.locator("[name=source_id]"))
+                    .to_have_value(&source.id.to_string())
+                    .await
+                    .unwrap();
+                expect(form.locator("[name=source_type]"))
+                    .to_have_value("schedule")
+                    .await
+                    .unwrap();
+                let stock = form.locator("select[name=taken_from_medication_id]");
+                expect(stock.clone()).to_have_value("80005").await.unwrap();
+                assert_eq!(stock.locator("option").count().await.unwrap(), 1);
+                assert_eq!(
+                    form.locator("[name=record_occurrence_key]")
+                        .count()
+                        .await
+                        .unwrap(),
+                    0
+                );
+                assert_eq!(
+                    form.locator("[name=record_occurrence_etag]")
+                        .count()
+                        .await
+                        .unwrap(),
+                    0
+                );
+                let (path, options) = screenshot("as-needed-dialog-mobile.png");
+                page.screenshot_to_file(&path, options).await.unwrap();
             })
         },
     )

@@ -12,7 +12,7 @@ pub(super) async fn source_stock(
     db: &DatabaseTransaction,
     context: &AuthContext,
     sources: &[SourceRef],
-    medications: &HashMap<i64, medication::Model>,
+    medications: &HashMap<i64, &medication::Model>,
     recordable_people: &HashSet<i64>,
 ) -> Result<HashMap<i64, Vec<i64>>, ApiError> {
     let recordable_sources: Vec<&SourceRef> = sources

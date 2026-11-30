@@ -17,6 +17,7 @@ use crate::models::{
     identity::credentials::CredentialProvenance,
 };
 use chrono::{NaiveDate, Utc};
+pub use projection::{DashboardStock, dashboard_stock};
 pub use retirement::retire;
 use sea_orm::prelude::Decimal;
 use sea_orm::{

@@ -7,6 +7,7 @@ use crate::models::{
     },
     entities::{account, location, medication, person},
     errors::OperationError,
+    ids::{MedicationId, PersonId},
 };
 use axum::{
     Extension,
@@ -20,7 +21,7 @@ use axum_session_sqlx::SessionPgPool;
 use chrono::Timelike;
 use loco_rs::{controller::middleware::request_id::LocoRequestId, prelude::*};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -104,11 +105,10 @@ async fn show(
         Ok(value) => value,
         Err(_) => return unavailable(),
     };
-    let snapshot =
-        match dashboard::read(&tenant, principal.time_zone(), selected, &slug, &labels).await {
-            Ok(value) => value,
-            Err(error) => return operation_error(error),
-        };
+    let snapshot = match dashboard::read(&tenant, principal.time_zone(), selected, &slug).await {
+        Ok(value) => value,
+        Err(error) => return operation_error(error),
+    };
     let own_person = match person::Entity::find_by_id(tenant.membership().person_id)
         .one(tenant.transaction())
         .await
@@ -145,13 +145,13 @@ async fn show(
             .collect::<String>()
     );
     let own_avatar = own_person.as_ref().and_then(|person| {
-        snapshot["people"]
-            .as_array()?
+        snapshot
+            .people
             .iter()
-            .find(|option| option["id"] == person.id)
+            .find(|option| option.id == PersonId::from_database(person.id))
     });
-    data["avatar_attached"] = json!(own_avatar.is_some_and(|option| option["avatar"] == true));
-    data["gravatar_url"] = json!(own_avatar.and_then(|option| option["gravatar_url"].as_str()));
+    data["avatar_attached"] = json!(own_avatar.is_some_and(|option| option.avatar));
+    data["gravatar_url"] = json!(own_avatar.and_then(|option| option.gravatar_url.as_deref()));
     data["authenticity_token"] = json!(authenticity_token);
     data["role_label"] =
         labels["admin"]["labels"]["membership_roles"][&tenant.membership().role].clone();
@@ -163,6 +163,7 @@ async fn show(
         StatusCode::OK
     };
     if let Some(medication_id) = query.record_medication_id {
+        let selected_medication = MedicationId::from_database(medication_id);
         let mut detail =
             match browser_query::detail(&tenant, &medication_id.to_string(), principal.time_zone())
                 .await
@@ -170,17 +171,34 @@ async fn show(
                 Ok(detail) => detail,
                 Err(error) => return operation_error(error),
             };
-        let mut draft = if let Some(Extension(failure)) = &failure {
-            failure.draft.clone()
+        let (mut draft, selected_source) = if let Some(Extension(failure)) = &failure {
+            let id = super::medications::forms::field(&failure.draft, "source_id");
+            let selected_source = id
+                .parse::<i64>()
+                .ok()
+                .filter(|value| value.to_string() == id)
+                .and_then(|id| {
+                    dashboard::SourceKey::parse(
+                        super::medications::forms::field(&failure.draft, "source_type"),
+                        id,
+                    )
+                });
+            (failure.draft.clone(), selected_source)
         } else {
+            let selected_source = query
+                .record_source_type
+                .as_deref()
+                .zip(query.record_source_id)
+                .and_then(|(kind, id)| dashboard::SourceKey::parse(kind, id));
             let Some(source) = detail.assignments.iter().find(|source| {
                 source.can_record
-                    && Some(source.source_type) == query.record_source_type.as_deref()
-                    && Some(source.id) == query.record_source_id
+                    && selected_source.is_some()
+                    && dashboard::SourceKey::parse(source.source_type, source.id) == selected_source
                     && Some(source.person_id) == query.record_person_id
             }) else {
                 return operation_error(OperationError::NotFound);
             };
+            let selected_person = PersonId::from_database(source.person_id);
             let mut draft =
                 super::medications::forms::dose_for(source, medication_id, principal.time_zone());
             if let Some(key) = query
@@ -202,14 +220,13 @@ async fn show(
                 };
                 let Some(occurrence) = occurrences.iter().find(|row| {
                     row.occurrence_key == key
-                        && row.source_type == source.source_type
-                        && row.source_id == source.id
-                        && row.person_id == source.person_id
-                        && row.medication_id == medication_id
+                        && Some(row.source) == selected_source
+                        && row.person_id == selected_person
+                        && row.medication_id == selected_medication
                 }) else {
                     return operation_error(OperationError::NotFound);
                 };
-                if occurrence.outcome != "open"
+                if occurrence.outcome != dashboard::Outcome::Open
                     || query
                         .record_occurrence_etag
                         .as_deref()
@@ -225,22 +242,19 @@ async fn show(
                 if let Some(etag) = query.record_occurrence_etag.as_ref() {
                     draft.insert("record_occurrence_etag".into(), etag.clone());
                 }
-            } else if !snapshot["rows"].as_array().is_some_and(|rows| {
-                rows.iter().any(|row| {
-                    row["source_type"] == source.source_type
-                        && row["source_id"] == source.id
-                        && row["person_id"] == source.person_id
-                        && row["medication_id"] == medication_id
-                        && row["as_needed"] == true
-                })
+            } else if !snapshot.rows.iter().any(|row| {
+                Some(row.source) == selected_source
+                    && row.person_id == selected_person
+                    && row.medication_id == selected_medication
+                    && row.as_needed
             }) {
                 return operation_error(OperationError::NotFound);
             }
-            draft
+            (draft, selected_source)
         };
         detail.assignments.retain(|source| {
-            source.source_type == super::medications::forms::field(&draft, "source_type")
-                && source.id.to_string() == super::medications::forms::field(&draft, "source_id")
+            selected_source.is_some()
+                && dashboard::SourceKey::parse(source.source_type, source.id) == selected_source
         });
         if failure.is_some()
             && let Ok(preview) = doses::browser_preview(
@@ -259,39 +273,26 @@ async fn show(
             source.unit = unit;
             source.available = preview.available;
         }
-        let source_row = snapshot["rows"].as_array().and_then(|rows| {
-            rows.iter().find(|row| {
-                row["source_type"].as_str()
-                    == Some(super::medications::forms::field(&draft, "source_type"))
-                    && row["source_id"]
-                        .as_i64()
-                        .map(|id| id.to_string())
-                        .as_deref()
-                        == Some(super::medications::forms::field(&draft, "source_id"))
-                    && (failure.is_some()
-                        || row["as_needed"] == true
-                        || row["occurrence_key"].as_str()
-                            == Some(super::medications::forms::field(
-                                &draft,
-                                "record_occurrence_key",
-                            )))
-            })
+        let occurrence_key = super::medications::forms::field(&draft, "record_occurrence_key");
+        let source_row = snapshot.rows.iter().find(|row| {
+            Some(row.source) == selected_source
+                && (failure.is_some()
+                    || row.as_needed
+                    || row.occurrence_key.as_deref() == Some(occurrence_key))
         });
-        let stock_ids: Vec<i64> = source_row
-            .and_then(|row| row["stock_ids"].as_array())
-            .map(|ids| ids.iter().filter_map(serde_json::Value::as_i64).collect())
-            .unwrap_or_default();
-        let stock_options = match stock_options(&tenant, &stock_ids).await {
+        let stock_ids = source_row.map_or(&[][..], |row| row.stock_ids.as_slice());
+        let stock_options = match stock_options(&tenant, stock_ids).await {
             Ok(options) => options,
             Err(error) => return operation_error(error),
         };
         let selected_stock = super::medications::forms::field(&draft, "taken_from_medication_id")
             .parse::<i64>()
-            .ok();
+            .ok()
+            .map(MedicationId::from_database);
         if !selected_stock.is_some_and(|id| stock_ids.contains(&id))
             && let Some(id) = stock_ids.first()
         {
-            draft.insert("taken_from_medication_id".into(), id.to_string());
+            draft.insert("taken_from_medication_id".into(), id.get().to_string());
         }
         let mut dose = match super::medications::rendering::dose_context(
             &slug,
@@ -331,7 +332,7 @@ async fn show(
         dose["stock_options"] = json!(stock_options);
         dose["dose_i18n"]["stock_source"] =
             labels["medications"]["take_action"]["stock_source"].clone();
-        dose["as_needed"] = source_row.map_or(json!(false), |row| row["as_needed"].clone());
+        dose["as_needed"] = json!(source_row.is_some_and(|row| row.as_needed));
         dose["dashboard_person_id"] =
             json!(selected.map_or_else(|| "all".to_owned(), |id| id.to_string()));
         dose["dashboard_grouping"] = json!(grouping);
@@ -368,7 +369,7 @@ async fn show(
             Err(error) => return operation_error(error),
         }
     }
-    data["dashboard"] = snapshot;
+    data["dashboard"] = snapshot.render(&labels);
     data["grouping"] = json!(grouping);
     data["version"] = json!(env!("CARGO_PKG_VERSION"));
     let hour = chrono::Utc::now()
@@ -400,12 +401,18 @@ async fn show(
     }
 }
 
+#[derive(Serialize)]
+struct StockOption {
+    id: String,
+    label: String,
+}
+
 async fn stock_options(
     tenant: &access::TenantTransaction,
-    ids: &[i64],
-) -> Result<Vec<serde_json::Value>, OperationError> {
+    ids: &[MedicationId],
+) -> Result<Vec<StockOption>, OperationError> {
     let medicines = access::medication_scope(tenant)
-        .filter(medication::Column::Id.is_in(ids.iter().copied()))
+        .filter(medication::Column::Id.is_in(ids.iter().map(|id| id.get())))
         .all(tenant.transaction())
         .await?;
     let locations: HashMap<_, _> = location::Entity::find()
@@ -419,7 +426,7 @@ async fn stock_options(
     Ok(ids
         .iter()
         .filter_map(|id| {
-            let medicine = medicines.iter().find(|medicine| medicine.id == *id)?;
+            let medicine = medicines.iter().find(|medicine| medicine.id == id.get())?;
             let location = locations.get(&medicine.location_id)?;
             let supply = medicine
                 .current_supply
@@ -432,7 +439,10 @@ async fn stock_options(
             } else {
                 "units"
             };
-            Some(json!({"id":id.to_string(),"label":format!("{location} · {supply} {unit}")}))
+            Some(StockOption {
+                id: id.get().to_string(),
+                label: format!("{location} · {supply} {unit}"),
+            })
         })
         .collect())
 }

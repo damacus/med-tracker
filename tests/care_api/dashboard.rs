@@ -109,7 +109,7 @@ async fn dashboard_next_action_selects_exact_due_slot_without_completed_or_prn_r
     )
     .await
     .unwrap();
-    let selected = dashboard::read(
+    let selected = read_dashboard(
         &tenant,
         chrono_tz::UTC,
         Some(app.fixture.minor.id),
@@ -207,6 +207,34 @@ async fn dashboard_complete_timeline_keeps_every_slot_and_its_actual_dose_once()
         rows.len(),
         3,
         "every scheduled slot must appear once: {rows:?}"
+    );
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["period"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["morning", "afternoon", "evening"],
+    );
+    let lane = &data["lanes"][0];
+    assert_eq!(data["lanes"].as_array().unwrap().len(), 1);
+    assert_eq!(lane["id"], app.fixture.adult.id);
+    assert_eq!(lane["rows"], data["rows"]);
+    assert_eq!(lane["has_as_needed"], true);
+    assert!(
+        data["timeline_rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| { row["as_needed"] == false || row["outcome"] != "open" })
+    );
+    assert!(
+        data["as_needed_rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| {
+                row["source_type"] == "person_medication"
+                    && row["source_id"] == app.fixture.assignment.id
+            })
     );
     let keys: std::collections::HashSet<_> = rows
         .iter()
@@ -651,7 +679,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
     .await
     .unwrap();
     let labels = json!({"dashboard":{"statuses":{"max_reached":"Daily max reached"}}});
-    let data = dashboard::read(
+    let data = read_dashboard(
         &tenant,
         chrono_tz::UTC,
         None,
@@ -672,7 +700,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
     assert_eq!(row["can_record"], false);
     assert_eq!(row["status"], "max_reached");
     assert_eq!(row["status_label"], "Daily max reached");
-    let participant = dashboard::read(
+    let participant = read_dashboard(
         &tenant,
         chrono_tz::UTC,
         Some(app.fixture.minor.id),
@@ -684,7 +712,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
     assert_eq!(participant["selected"], app.fixture.minor.id);
     assert!(participant["rows"].as_array().unwrap().is_empty());
     assert!(
-        dashboard::read(
+        read_dashboard(
             &tenant,
             chrono_tz::UTC,
             Some(i64::MAX),
@@ -695,7 +723,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
         .is_err()
     );
     assert!(
-        dashboard::read(
+        read_dashboard(
             &tenant,
             chrono_tz::UTC,
             Some(foreign.account.person_id),
@@ -719,7 +747,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
     .await
     .unwrap();
     assert!(
-        dashboard::read(
+        read_dashboard(
             &tenant,
             chrono_tz::UTC,
             Some(app.fixture.minor.id),
@@ -751,7 +779,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
     )
     .await
     .unwrap();
-    let data = dashboard::read(
+    let data = read_dashboard(
         &tenant,
         chrono_tz::UTC,
         None,
@@ -825,7 +853,7 @@ async fn snapshot_in_zone(app: &Application, zone: chrono_tz::Tz) -> serde_json:
     )
     .await
     .unwrap();
-    let data = dashboard::read(
+    let data = read_dashboard(
         &tenant,
         zone,
         Some(app.fixture.adult.id),
@@ -992,6 +1020,85 @@ async fn dashboard_preserves_legacy_as_needed_sources_and_excludes_them_from_met
             .iter()
             .any(|row| row["source_id"] == legacy.id && row["as_needed"] == true)
     );
+    app.close().await;
+}
+
+#[tokio::test]
+async fn dashboard_visible_stock_fallback_tracks_availability_without_recording_options() {
+    use med_tracker::models::{
+        care::treatments,
+        entities::{dosage, medication},
+    };
+
+    let app = Application::new().await;
+    let now = chrono::Utc::now().naive_utc();
+    let option = dosage::ActiveModel {
+        household_id: Set(app.fixture.household.id),
+        medication_id: Set(app.fixture.medication.id),
+        amount: Set(Decimal::new(2, 0)),
+        unit: Set("tablet".into()),
+        frequency: Set("daily".into()),
+        default_dose_cycle: Set(0),
+        default_max_daily_doses: Set(4),
+        default_min_hours_between_doses: Set(Decimal::ZERO),
+        portable_id: Set(uuid::Uuid::new_v4().to_string()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let mut source = schedule(&app, 0, json!({"times":["00:00"]}));
+    source.source_dosage_option_id = Set(Some(option.id));
+    let source = source.insert(&app.fixture.admin).await.unwrap();
+    let tenant = access::begin(
+        &app.context.db,
+        &HouseholdScope {
+            actor: Actor {
+                account_id: app.fixture.account.id,
+            },
+            household_id: app.fixture.household.id,
+            request_id: "dashboard-visible-stock".into(),
+        },
+        app.context.config.settings.as_ref(),
+    )
+    .await
+    .unwrap();
+    let (projected, _) = treatments::lifecycle::read(&tenant, &source.id.to_string())
+        .await
+        .unwrap();
+    assert!(
+        serde_json::to_value(&projected.data)
+            .unwrap()
+            .get("source_dosage_option_id")
+            .is_none()
+    );
+    let mut visible = projected.data;
+    assert!(visible.source.can_record);
+    visible.source.can_record = false;
+    visible.source.eligible_stock_medication_ids.clear();
+    let schedules = [visible];
+
+    for (supply, expected) in [(Decimal::TEN, true), (Decimal::ZERO, false)] {
+        let mut medicine = app.fixture.medication.clone().into_active_model();
+        medicine.current_supply = Set(Some(supply));
+        medicine.update(&app.fixture.admin).await.unwrap();
+        let medication = access::medication_scope(&tenant)
+            .filter(medication::Column::Id.eq(app.fixture.medication.id))
+            .one(tenant.transaction())
+            .await
+            .unwrap()
+            .unwrap();
+        let medicines = std::collections::HashMap::from([(medication.id, &medication)]);
+        let stock = treatments::dashboard_stock(&tenant, &schedules, &[], &medicines)
+            .await
+            .unwrap();
+        assert_eq!(stock.schedules.get(&source.id), Some(&expected));
+        assert!(!schedules[0].source.can_record);
+        assert!(schedules[0].source.eligible_stock_medication_ids.is_empty());
+    }
+    tenant.commit().await.unwrap();
     app.close().await;
 }
 
@@ -1226,4 +1333,16 @@ async fn dashboard_weekday_strings_agree_with_preview_and_recording() {
     );
     assert_eq!(app.fixture.effect().await.0, 1);
     app.close().await;
+}
+
+async fn read_dashboard(
+    tenant: &access::TenantTransaction,
+    zone: chrono_tz::Tz,
+    selected: Option<i64>,
+    slug: &str,
+    labels: &Value,
+) -> Result<Value, med_tracker::models::errors::OperationError> {
+    dashboard::read(tenant, zone, selected, slug)
+        .await
+        .map(|snapshot| snapshot.render(labels))
 }
