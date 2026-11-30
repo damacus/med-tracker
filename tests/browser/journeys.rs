@@ -1,5 +1,6 @@
 use playwright_rs::expect;
 use playwright_rs::protocol::{Animations, AriaRole, ScreenshotOptions, Viewport};
+use sea_orm::{EntityTrait, Set};
 use sha2::Digest as _;
 use std::path::Path;
 
@@ -516,6 +517,123 @@ async fn household_member_table_and_confirmation_at_desktop_and_mobile() {
         })
         .await;
     }
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser, not the shared --tests lanes"]
+async fn higher_priority_catalogue_result_prefills_main_and_extra_doses() {
+    use med_tracker::models::entities::nhs_dmd_barcode;
+
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                let now = chrono::Utc::now().naive_utc();
+                nhs_dmd_barcode::Entity::insert(nhs_dmd_barcode::ActiveModel {
+                    gtin: Set("5021265232062".into()),
+                    code: Set("35394411000001103".into()),
+                    display: Set("Synthetic NHS Supplement Pack".into()),
+                    system: Set("https://dmd.nhs.uk".into()),
+                    concept_class: Set(Some("AMPP".into())),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                })
+                .exec(&journey.admin)
+                .await
+                .unwrap();
+
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                harness::open_care_section(page, "Medication Finder").await;
+                page.get_by_label("Barcode", true)
+                    .fill("5021265232062", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Find barcode"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Synthetic NHS Supplement Pack")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Add this medication"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Add a New Medication")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Continue"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("#dose_amount"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.locator("#dose_amount"))
+                    .to_have_value("1")
+                    .await
+                    .unwrap();
+                expect(page.locator("#dose_unit"))
+                    .to_have_value("tablet")
+                    .await
+                    .unwrap();
+                page.get_by_label("Person", true)
+                    .select_option("73001", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Review medication plan"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Continue"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("#extra-option-0-amount"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.locator("#extra-option-0-amount"))
+                    .to_have_value("1")
+                    .await
+                    .unwrap();
+                expect(page.locator("#extra-option-0-unit"))
+                    .to_have_value("capsule")
+                    .await
+                    .unwrap();
+                expect(page.locator("#current_supply"))
+                    .to_have_value("56")
+                    .await
+                    .unwrap();
+                expect(page.locator("#extra-option-0-current_supply"))
+                    .to_have_value("28")
+                    .await
+                    .unwrap();
+                for (width, height, name) in [
+                    (1440, 1000, "finder-curated-doses-desktop"),
+                    (390, 844, "finder-curated-doses-mobile"),
+                ] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    page.locator("[data-extra-option]")
+                        .scroll_into_view_if_needed()
+                        .await
+                        .unwrap();
+                    harness::capture(page, name).await;
+                }
+            })
+        },
+    )
+    .await;
 }
 
 #[tokio::test]
