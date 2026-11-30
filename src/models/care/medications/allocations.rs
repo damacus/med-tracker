@@ -387,6 +387,18 @@ async fn require_physical_stock(
     Ok(())
 }
 
+pub(in crate::models::care) fn available_to_person(
+    supply: Decimal,
+    person_id: PersonId,
+    reservations: impl Iterator<Item = (PersonId, Decimal)>,
+) -> Decimal {
+    let reserved_for_others: Decimal = reservations
+        .filter(|(owner_id, _)| *owner_id != person_id)
+        .map(|(_, quantity)| quantity)
+        .sum();
+    supply - reserved_for_others
+}
+
 pub(crate) async fn use_for_dose(
     db: &DatabaseTransaction,
     source: StockSource,
@@ -399,12 +411,17 @@ pub(crate) async fn use_for_dose(
         .order_by_asc(entity::Column::Id)
         .all(db)
         .await?;
-    let reserved_for_others = allocations
-        .iter()
-        .filter(|allocation| allocation.person_id != person_id.get())
-        .map(|allocation| allocation.remaining_quantity)
-        .sum::<Decimal>();
-    if quantity > supply - reserved_for_others {
+    let available = available_to_person(
+        supply,
+        person_id,
+        allocations.iter().map(|allocation| {
+            (
+                PersonId::from_database(allocation.person_id),
+                allocation.remaining_quantity,
+            )
+        }),
+    );
+    if quantity > available {
         return Err(validation("Cannot take medication: out of stock"));
     }
     let mut unassigned_quantity = quantity;
