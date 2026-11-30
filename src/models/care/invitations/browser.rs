@@ -1,3 +1,4 @@
+pub use super::state::InvitationStatus;
 use super::*;
 use base64::Engine as _;
 use loco_rs::model::TenantQueryExt;
@@ -72,14 +73,6 @@ impl BrowseCursor {
             hex::encode(self.filters)
         ))
     }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum InvitationStatus {
-    Pending,
-    Accepted,
-    Revoked,
-    Expired,
 }
 
 impl InvitationStatus {
@@ -216,24 +209,7 @@ pub async fn browse(
     }
     let now = Utc::now().naive_utc();
     if let Some(status) = filters.status {
-        query = match status {
-            InvitationStatus::Accepted => {
-                query.filter(household_invitation::Column::AcceptedAt.is_not_null())
-            }
-            InvitationStatus::Revoked => query
-                .filter(household_invitation::Column::AcceptedAt.is_null())
-                .filter(household_invitation::Column::RevokedAt.is_not_null()),
-            InvitationStatus::Pending | InvitationStatus::Expired => {
-                let query = query
-                    .filter(household_invitation::Column::AcceptedAt.is_null())
-                    .filter(household_invitation::Column::RevokedAt.is_null());
-                if matches!(status, InvitationStatus::Pending) {
-                    query.filter(household_invitation::Column::ExpiresAt.gt(now))
-                } else {
-                    query.filter(household_invitation::Column::ExpiresAt.lte(now))
-                }
-            }
-        };
+        query = query.filter(status.condition(now));
     }
     let fingerprint = filters.fingerprint(tenant.scope().household_id);
     if let Some(before) = before {
@@ -301,6 +277,7 @@ pub async fn browse(
     let rows = rows
         .into_iter()
         .map(|row| {
+            let status = InvitationStatus::at(&row, now);
             Ok(InvitationRow {
                 id: InvitationId(row.id),
                 email: row.email,
@@ -309,15 +286,7 @@ pub async fn browse(
                     "administrator" => InvitationRole::Administrator,
                     _ => return Err(OperationError::Unavailable),
                 },
-                status: if row.accepted_at.is_some() {
-                    InvitationStatus::Accepted
-                } else if row.revoked_at.is_some() {
-                    InvitationStatus::Revoked
-                } else if row.expires_at > now {
-                    InvitationStatus::Pending
-                } else {
-                    InvitationStatus::Expired
-                },
+                status,
                 expires_at: row.expires_at.and_utc(),
                 created_at: row.created_at.and_utc(),
                 delivery: attempts.remove(&row.id).unwrap_or(DeliveryAttempt {

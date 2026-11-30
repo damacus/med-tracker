@@ -42,9 +42,7 @@ pub async fn preview(db: &DatabaseConnection, token: &str) -> Result<Value, Oper
     transaction.query_one_raw(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT set_config('med_tracker.current_account_id','',true),set_config('med_tracker.current_household_id','',true),set_config('med_tracker.current_membership_id','',true),set_config('med_tracker.current_invitation_token_digest',$1,true)",[tokens::digest(token).into()])).await?;
     let row = household_invitation::Entity::find()
         .filter(household_invitation::Column::TokenDigest.eq(tokens::digest(token)))
-        .filter(household_invitation::Column::AcceptedAt.is_null())
-        .filter(household_invitation::Column::RevokedAt.is_null())
-        .filter(household_invitation::Column::ExpiresAt.gt(Utc::now().naive_utc()))
+        .filter(InvitationStatus::Pending.condition(Utc::now().naive_utc()))
         .one(&transaction)
         .await?
         .ok_or_else(super::acceptance::unavailable)?;
