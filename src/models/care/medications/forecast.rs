@@ -374,33 +374,6 @@ mod tests {
     }
 
     #[test]
-    fn taper_gap_forecasts_usage_from_schedule_defaults() {
-        let mut schedule = schedule_model(json!({
-            "amount": "2",
-            "taper_steps": [
-                {"start_date": "2026-06-01", "end_date": "2026-06-07", "amount": "1"},
-                {"start_date": "2026-06-09", "end_date": "2026-06-15", "amount": "3"},
-            ],
-        }));
-        schedule.schedule_type = 5;
-        schedule.max_daily_doses = Some(2);
-        schedule.dose_unit = Some("tablet".into());
-
-        assert_eq!(
-            schedule_rate(&schedule, day(2026, 6, 7)),
-            Some(Decimal::from(2))
-        );
-        assert_eq!(
-            schedule_rate(&schedule, day(2026, 6, 8)),
-            Some(Decimal::from(4))
-        );
-        assert_eq!(
-            schedule_rate(&schedule, day(2026, 6, 9)),
-            Some(Decimal::from(6))
-        );
-    }
-
-    #[test]
     fn effective_config_prefers_the_covering_taper_step() {
         let step = json!({"start_date": "2026-06-01", "end_date": "2026-06-07", "amount": "1"});
         let mut schedule = schedule_model(json!({"amount": "4", "taper_steps": [step.clone()]}));

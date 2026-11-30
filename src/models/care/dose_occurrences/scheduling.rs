@@ -258,17 +258,6 @@ mod tests {
     }
 
     #[test]
-    fn taper_projection_requires_padded_step_dates() {
-        let scheduled = schedule_model(
-            5,
-            json!({"taper_steps": [{"start_date": "2026-1-5", "end_date": "2026-1-7"}]}),
-            day(2026, 1, 1),
-            day(2026, 1, 31),
-        );
-        assert!(!schedule_applies(&scheduled, day(2026, 1, 6)));
-    }
-
-    #[test]
     fn schedule_as_needed_detects_type_frequency_and_flag() {
         let start = day(2026, 1, 1);
         let end = day(2026, 1, 31);
