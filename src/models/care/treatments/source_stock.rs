@@ -3,7 +3,7 @@ use super::*;
 use crate::models::{
     care::{doses, medications::allocations},
     entities::{dosage, location, person_medication},
-    ids::HouseholdId,
+    ids::{HouseholdId, PersonId},
 };
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{Condition, JoinType, QueryOrder};
@@ -246,15 +246,19 @@ pub(super) async fn source_stock(
                     };
                     let source_option = source.dosage_id.and_then(|id| source_options.get(&id));
                     let can_use = |dosage_id, supply: Decimal, unit: &str| {
-                        let reserved: Decimal = reservations
-                            .iter()
-                            .filter(|reservation| {
-                                reservation.dosage_id == dosage_id
-                                    && reservation.person_id != source.person_id
-                            })
-                            .map(|reservation| reservation.remaining_quantity)
-                            .sum();
-                        let available = supply - reserved;
+                        let available = allocations::available_to_person(
+                            supply,
+                            PersonId::from_database(source.person_id),
+                            reservations
+                                .iter()
+                                .filter(|reservation| reservation.dosage_id == dosage_id)
+                                .map(|reservation| {
+                                    (
+                                        PersonId::from_database(reservation.person_id),
+                                        reservation.remaining_quantity,
+                                    )
+                                }),
+                        );
                         source
                             .dose_amount
                             .map_or(available > Decimal::ZERO, |amount| {

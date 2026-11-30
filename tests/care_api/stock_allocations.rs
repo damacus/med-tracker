@@ -1,6 +1,6 @@
 use super::*;
 use med_tracker::models::entities::version;
-use sea_orm::{ActiveModelTrait, PaginatorTrait, Set};
+use sea_orm::{PaginatorTrait, QueryOrder};
 
 #[tokio::test]
 async fn stock_allocation_uses_inventory_units_for_tracked_dosages() {
@@ -23,6 +23,104 @@ async fn stock_allocation_uses_inventory_units_for_tracked_dosages() {
     };
     let dosage = Application::assert_status(create_dosage("5").await.unwrap(), 201).await;
     let sibling = Application::assert_status(create_dosage("10").await.unwrap(), 201).await;
+    let assignment_endpoint = format!("{base}/person_medications/{}", app.fixture.assignment.id);
+    let updated_assignment = app
+        .client
+        .patch(&assignment_endpoint)
+        .bearer_auth(&token)
+        .json(&json!({"person_medication": {
+            "source_dosage_option_id": dosage["data"]["id"].to_string(),
+            "dose_amount": "5",
+            "dose_unit": "mg"
+        }}))
+        .send()
+        .await
+        .unwrap();
+    let assignment = Application::assert_status(updated_assignment, 200).await;
+    assert_eq!(assignment["data"]["dose_unit"], "mg");
+    let mut dose = shared_take_body(&app.fixture);
+    dose["medication_take"]["dose_amount"] = json!("5");
+    dose["medication_take"]["dose_unit"] = json!("mg");
+    let child = app
+        .client
+        .post(format!("{base}/people"))
+        .bearer_auth(&token)
+        .json(&json!({"person": {
+            "name": "Synthetic child",
+            "date_of_birth": "2020-01-01",
+            "person_type": "minor",
+            "has_capacity": false,
+            "initial_guardian_declaration": true
+        }}))
+        .send()
+        .await
+        .unwrap();
+    let child = Application::assert_status(child, 201).await;
+    let allocation_endpoint = format!("{base}/medications/{medication_id}/stock_allocations");
+    let submission_id = uuid::Uuid::new_v4();
+    let reservation = app
+        .client
+        .post(&allocation_endpoint)
+        .bearer_auth(&token)
+        .json(&json!({"stock_allocation": {
+            "submission_id": submission_id,
+            "person_id": child["data"]["id"],
+            "dosage_id": dosage["data"]["id"],
+            "quantity": "10",
+            "stock_unit": "units"
+        }}))
+        .send()
+        .await
+        .unwrap();
+    Application::assert_status(reservation, 201).await;
+
+    let choices = || {
+        app.client
+            .get(&assignment_endpoint)
+            .bearer_auth(&token)
+            .send()
+    };
+    let read_supply = |id| {
+        app.client
+            .get(format!("{base}/dosage_options/{id}"))
+            .bearer_auth(&token)
+            .send()
+    };
+    assert_eq!(
+        Application::assert_status(choices().await.unwrap(), 200).await["data"]["eligible_stock_medication_ids"],
+        json!([])
+    );
+    let before_rejected_dose = app.fixture.effect().await;
+    let denied = app
+        .client
+        .post(format!("{base}/medication_takes"))
+        .bearer_auth(&token)
+        .json(&dose)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        Application::assert_status(denied, 422)
+            .await
+            .to_string()
+            .contains("out of stock")
+    );
+    assert_eq!(app.fixture.effect().await, before_rejected_dose);
+    for id in [&dosage["data"]["id"], &sibling["data"]["id"]] {
+        assert_eq!(
+            Application::assert_status(read_supply(id).await.unwrap(), 200).await["data"]["current_supply"],
+            "10.0"
+        );
+    }
+
+    let released = app
+        .client
+        .delete(format!("{allocation_endpoint}/{submission_id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(released.status(), 204);
     let submit = |unit| {
         app.client
             .post(format!(
@@ -33,7 +131,7 @@ async fn stock_allocation_uses_inventory_units_for_tracked_dosages() {
                 "submission_id": uuid::Uuid::new_v4(),
                 "person_id": app.fixture.account.person_id,
                 "dosage_id": dosage["data"]["id"],
-                "quantity": "5",
+                "quantity": "10",
                 "stock_unit": unit
             }}))
             .send()
@@ -45,6 +143,8 @@ async fn stock_allocation_uses_inventory_units_for_tracked_dosages() {
     let audit = version::Entity::find()
         .filter(version::Column::HouseholdId.eq(household_id))
         .filter(version::Column::ItemType.eq("StockAllocation"))
+        .filter(version::Column::Event.eq("create"))
+        .order_by_desc(version::Column::Id)
         .one(&app.fixture.admin)
         .await
         .unwrap()
@@ -65,15 +165,10 @@ async fn stock_allocation_uses_inventory_units_for_tracked_dosages() {
         rejection["error"]["message"],
         "Stock remains allocated to a person"
     );
-    let mut assignment: med_tracker::models::entities::person_medication::ActiveModel =
-        app.fixture.assignment.clone().into();
-    assignment.source_dosage_option_id = Set(dosage["data"]["id"].as_i64());
-    assignment.dose_amount = Set(Some("5".parse().unwrap()));
-    assignment.dose_unit = Set(Some("mg".into()));
-    assignment.update(&app.fixture.admin).await.unwrap();
-    let mut dose = shared_take_body(&app.fixture);
-    dose["medication_take"]["dose_amount"] = json!("5");
-    dose["medication_take"]["dose_unit"] = json!("mg");
+    assert_eq!(
+        Application::assert_status(choices().await.unwrap(), 200).await["data"]["eligible_stock_medication_ids"],
+        json!([medication_id])
+    );
     let recorded = app
         .client
         .post(format!("{base}/medication_takes"))
@@ -87,15 +182,8 @@ async fn stock_allocation_uses_inventory_units_for_tracked_dosages() {
         (&dosage["data"]["id"], "9.0"),
         (&sibling["data"]["id"], "10.0"),
     ] {
-        let read = app
-            .client
-            .get(format!("{base}/dosage_options/{id}"))
-            .bearer_auth(&token)
-            .send()
-            .await
-            .unwrap();
         assert_eq!(
-            Application::assert_status(read, 200).await["data"]["current_supply"],
+            Application::assert_status(read_supply(id).await.unwrap(), 200).await["data"]["current_supply"],
             expected
         );
     }
