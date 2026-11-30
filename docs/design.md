@@ -8,8 +8,8 @@ assumptions; implementation acceptance remains pending. Historical Rails design
 sections below describe the reference, not requirements to reproduce its internals.
 
 PostgreSQL 18 is the minimum. CI runs integration and browser tests on PostgreSQL 18.
-Local Compose defaults to 18. Set `MEDTRACKER_POSTGRES_IMAGE=postgres:19-alpine`
-when starting a disposable PostgreSQL 19 environment. Existing clusters require a
+Local Compose defaults to PostgreSQL 19. To start a disposable PostgreSQL 18
+environment, set `MEDTRACKER_POSTGRES_IMAGE=postgres:18-alpine`. Existing clusters require a
 [PostgreSQL major-version upgrade](https://www.postgresql.org/docs/19/upgrading.html)
 before switching the server image.
 
