@@ -534,7 +534,7 @@ async fn higher_priority_catalogue_result_prefills_main_and_extra_doses() {
                 let now = chrono::Utc::now().naive_utc();
                 nhs_dmd_barcode::Entity::insert(nhs_dmd_barcode::ActiveModel {
                     gtin: Set("5021265232062".into()),
-                    code: Set("35394411000001103".into()),
+                    code: Set("10000000000000001".into()),
                     display: Set("Synthetic NHS Supplement Pack".into()),
                     system: Set("https://dmd.nhs.uk".into()),
                     concept_class: Set(Some("AMPP".into())),
