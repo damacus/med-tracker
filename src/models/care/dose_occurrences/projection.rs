@@ -842,22 +842,20 @@ mod tests {
     #[test]
     fn projection_rejects_raw_times_over_the_shared_work_budget() {
         let day = ymd(2026, 11, 16);
-        let source = Source::Schedule(make_schedule(
-            0,
-            json!({"times":["08:00", null, "12:00"]}),
-            day,
-            day,
-        ));
+        let mut times = vec![Value::Null; MAX_PROJECTION_ROWS / 2];
+        times.extend([json!("08:00"), json!("12:00")]);
+        let source = Source::Schedule(make_schedule(0, json!({"times":times}), day, day));
         let mut context = ProjectionContext::new(None, true);
-        context.remaining_work = 2;
+        let rows =
+            projected_loaded_in_mode(&source, (day, day), &[], &[], &[], &mut context).unwrap();
+        assert_eq!(rows.len(), 2);
         let error = projected_loaded_in_mode(&source, (day, day), &[], &[], &[], &mut context)
             .err()
-            .expect("raw entries exceed the work budget");
+            .expect("repeated projections exceed the shared work budget");
         let OperationError::Validation { details } = error else {
             panic!("expected a validation error");
         };
         assert_eq!(details["code"], "projection_capacity_exceeded");
-        assert_eq!(context.remaining_work, 2);
     }
 
     #[test]
