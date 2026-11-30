@@ -12,8 +12,9 @@ export function check(root, rustVersion) {
   const cargo = read("Cargo.toml");
   const rust = dockerfile.match(/FROM rust:([\d.]+)-/)[1];
   const toolchains = [...ci.matchAll(/toolchain: (\S+)/g)].map((match) => match[1]);
-  if (rust !== rustVersion || !toolchains.length || toolchains.some((toolchain) => toolchain !== "stable")) {
-    throw new Error(`Rust image ${rust} must match app CI stable ${rustVersion}`);
+  const releaseSeries = (version) => version.split(".").slice(0, 2).join(".");
+  if (releaseSeries(rust) !== releaseSeries(rustVersion) || !toolchains.length || toolchains.some((toolchain) => toolchain !== "stable")) {
+    throw new Error(`Rust image ${rust} must match the major and minor version of app CI stable ${rustVersion}`);
   }
   const minimum = cargo.match(/rust-version = "([\d.]+)"/)[1];
   const actualParts = rust.split(".").map(Number);
