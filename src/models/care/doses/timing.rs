@@ -1,4 +1,5 @@
 use super::*;
+use crate::models::care::taper::{covering_step, parse_date};
 use loco_rs::model::TenantQueryExt;
 use std::collections::{HashMap, HashSet};
 
@@ -30,23 +31,8 @@ pub(super) fn applies_on(source: &Source, date: NaiveDate) -> bool {
                     .any(|value| value.as_str() == Some(&date.to_string()))
             }),
         5 => config
-            .and_then(|v| v.get("taper_steps"))
-            .and_then(Value::as_array)
-            .is_some_and(|steps| {
-                steps.iter().any(|step| {
-                    let start = step
-                        .get("start_date")
-                        .and_then(Value::as_str)
-                        .and_then(|v| NaiveDate::parse_from_str(v, "%Y-%m-%d").ok());
-                    let end = step
-                        .get("end_date")
-                        .and_then(Value::as_str)
-                        .and_then(|v| NaiveDate::parse_from_str(v, "%Y-%m-%d").ok());
-                    start
-                        .zip(end)
-                        .is_some_and(|(start, end)| date >= start && date <= end)
-                })
-            }),
+            .and_then(|config| covering_step(config, date, parse_date))
+            .is_some(),
         6 => (date - start).num_days() % 2 == 0,
         _ => true,
     }

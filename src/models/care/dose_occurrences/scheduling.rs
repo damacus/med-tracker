@@ -1,27 +1,11 @@
 use super::*;
+use crate::models::care::taper::covering_step;
 
 pub(crate) fn schedule_config_on(schedule: &schedule::Model, day: NaiveDate) -> Option<&Value> {
     if schedule.schedule_type != 5 {
         return Some(&schedule.schedule_config);
     }
-    schedule
-        .schedule_config
-        .get("taper_steps")
-        .and_then(Value::as_array)?
-        .iter()
-        .find(|step| {
-            let Some(start) = step
-                .get("start_date")
-                .and_then(Value::as_str)
-                .and_then(date)
-            else {
-                return false;
-            };
-            let Some(end) = step.get("end_date").and_then(Value::as_str).and_then(date) else {
-                return false;
-            };
-            (start..=end).contains(&day)
-        })
+    covering_step(&schedule.schedule_config, day, date)
 }
 
 pub(super) fn schedule_applies(schedule: &schedule::Model, day: NaiveDate) -> bool {
@@ -271,6 +255,17 @@ mod tests {
             schedule_config_on(&daily, day(2026, 1, 6)),
             Some(&daily.schedule_config)
         );
+    }
+
+    #[test]
+    fn taper_projection_requires_padded_step_dates() {
+        let scheduled = schedule_model(
+            5,
+            json!({"taper_steps": [{"start_date": "2026-1-5", "end_date": "2026-1-7"}]}),
+            day(2026, 1, 1),
+            day(2026, 1, 31),
+        );
+        assert!(!schedule_applies(&scheduled, day(2026, 1, 6)));
     }
 
     #[test]

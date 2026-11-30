@@ -1,3 +1,4 @@
+use crate::models::care::taper::{covering_step, parse_date};
 use crate::models::care::{dose_occurrences::configured_count, treatment_command::DoseCycle};
 use crate::models::entities::{medication, person_medication, schedule};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -130,30 +131,11 @@ fn daily_rate(max: i32, quantity: Decimal, cycle: Option<i32>) -> Decimal {
 }
 
 fn effective_config(schedule: &schedule::Model, today: NaiveDate) -> &Value {
-    if schedule.schedule_type == 5
-        && let Some(steps) = schedule
-            .schedule_config
-            .get("taper_steps")
-            .and_then(Value::as_array)
-        && let Some(step) = steps.iter().find(|step| {
-            let start = step
-                .get("start_date")
-                .and_then(Value::as_str)
-                .and_then(parse_date);
-            let end = step
-                .get("end_date")
-                .and_then(Value::as_str)
-                .and_then(parse_date);
-            matches!((start, end), (Some(start), Some(end)) if start <= today && today <= end)
-        })
-    {
-        return step;
+    if schedule.schedule_type == 5 {
+        return covering_step(&schedule.schedule_config, today, parse_date)
+            .unwrap_or(&schedule.schedule_config);
     }
     &schedule.schedule_config
-}
-
-fn parse_date(value: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()
 }
 
 fn config_decimal(config: &Value, names: &[&str]) -> Option<Decimal> {
@@ -389,6 +371,33 @@ mod tests {
             Some(Decimal::from(6))
         );
         assert_eq!(schedule_rate(&schedule, day(2026, 6, 10)), None);
+    }
+
+    #[test]
+    fn taper_gap_forecasts_usage_from_schedule_defaults() {
+        let mut schedule = schedule_model(json!({
+            "amount": "2",
+            "taper_steps": [
+                {"start_date": "2026-06-01", "end_date": "2026-06-07", "amount": "1"},
+                {"start_date": "2026-06-09", "end_date": "2026-06-15", "amount": "3"},
+            ],
+        }));
+        schedule.schedule_type = 5;
+        schedule.max_daily_doses = Some(2);
+        schedule.dose_unit = Some("tablet".into());
+
+        assert_eq!(
+            schedule_rate(&schedule, day(2026, 6, 7)),
+            Some(Decimal::from(2))
+        );
+        assert_eq!(
+            schedule_rate(&schedule, day(2026, 6, 8)),
+            Some(Decimal::from(4))
+        );
+        assert_eq!(
+            schedule_rate(&schedule, day(2026, 6, 9)),
+            Some(Decimal::from(6))
+        );
     }
 
     #[test]

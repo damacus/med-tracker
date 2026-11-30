@@ -32,6 +32,7 @@ pub mod review_prompts;
 pub mod stock_check;
 pub(crate) mod stock_identity;
 pub mod sync;
+mod taper;
 pub(crate) mod treatment_command;
 pub mod treatments;
 pub mod ui_capabilities;
