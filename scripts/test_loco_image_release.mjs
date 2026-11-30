@@ -312,6 +312,20 @@ test("the scheduler can start once AMD64 passes, while publication waits for all
   assert.ok(image.jobs.publish.needs.includes("tooling"));
 });
 
+test("image builders and consumers use the same classic Docker image store", () => {
+  const { jobs } = workflow("loco-images");
+  const storeStep = (steps) => steps.find((step) => step.name === "Use the release builder's Docker image store");
+  const store = storeStep(jobs.scheduler_acceptance.steps);
+  assert.match(store.run, /containerd-snapshotter.* = false/);
+  for (const job of ["image_amd64", "image_arm64", "checked_images", "publish"]) {
+    assert.deepEqual(storeStep(jobs[job].steps), store, job);
+  }
+  for (const job of ["image_amd64", "image_arm64"]) {
+    const { steps } = jobs[job];
+    assert.ok(steps.indexOf(storeStep(steps)) < steps.findIndex((step) => step.uses?.startsWith("docker/setup-buildx-action@")));
+  }
+});
+
 test("beta promotes only an opted-in dispatch's published digest", () => {
   const image = workflow("loco-images");
   assert.equal(image.jobs.publish.outputs.digest, "${{ steps.publish.outputs.digest }}");
