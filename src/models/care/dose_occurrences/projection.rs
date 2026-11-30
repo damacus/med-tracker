@@ -40,16 +40,15 @@ impl<'a> ProjectionContext<'a> {
 
     fn prepare(
         &mut self,
-        source: &Source,
+        slots: &ExpectedSlots<'_>,
         range: (NaiveDate, NaiveDate),
+        expected: (NaiveDate, NaiveDate),
         persisted: &[dose_occurrence::Model],
-        pauses: &[pause_period::Model],
         takes: &[medication_take::Model],
-        settings: Option<&Value>,
     ) -> Result<(), OperationError> {
         check_capacity(takes.len())?;
-        check_capacity(pauses.len())?;
-        let (first, last) = expected_range(source, range);
+        check_capacity(slots.pauses.len())?;
+        let (first, last) = expected;
         let days = usize::try_from(((last - first).num_days() + 1).max(0))
             .map_err(|_| capacity_error())?;
         if days > self.remaining_days {
@@ -68,100 +67,123 @@ impl<'a> ProjectionContext<'a> {
             )?;
         }
         let mut work = self.remaining_work;
-        let mut day = first;
-        while day <= last {
-            match source {
-                Source::Schedule(schedule)
-                    if schedule_applies(schedule, day)
-                        && !schedule_as_needed(schedule)
-                        && (source.active() || !pauses.is_empty()) =>
-                {
-                    if let Some(config) = schedule_config_on(schedule, day) {
-                        let times = if config.get("times").is_none() {
-                            &schedule.schedule_config
-                        } else {
-                            config
-                        }
-                        .get("times")
-                        .and_then(Value::as_array);
-                        if let Some(times) = times {
-                            check_capacity(times.len())?;
-                            work = work.checked_sub(times.len()).ok_or_else(capacity_error)?;
-                        }
-                        let mut valid = false;
-                        for (index, time) in times
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|value| {
-                                value.as_str().and_then(|time| {
-                                    calendar::scheduled_time_in_zone(
-                                        day,
-                                        time,
-                                        calendar::current_zone(settings),
-                                    )
-                                })
-                            })
-                            .enumerate()
-                        {
-                            valid = true;
-                            if !pauses.iter().any(|period| pause_covers(period, time)) {
-                                let position =
-                                    i32::try_from(index + 1).map_err(|_| capacity_error())?;
-                                reserve_identity(
-                                    &mut identities,
-                                    (day, position),
-                                    self.remaining_rows,
-                                )?;
-                            }
-                        }
-                        if !valid {
-                            let count = schedule_count(schedule, config, self.execution)?;
-                            work = work
-                                .checked_sub(usize::try_from(count).map_err(|_| capacity_error())?)
-                                .ok_or_else(capacity_error)?;
-                            if !fully_paused(source, day, day, pauses, settings) {
-                                for position in 1..=count {
-                                    reserve_identity(
-                                        &mut identities,
-                                        (day, position),
-                                        self.remaining_rows,
-                                    )?;
-                                }
-                            }
-                        }
-                    }
-                }
-                Source::Assignment(assignment)
-                    if assignment.administration_kind == 0
-                        && (source.active() || !pauses.is_empty())
-                        && cycle_bounds(day, source.dose_cycle()).0 == day =>
-                {
-                    let (_, finish) = cycle_bounds(day, source.dose_cycle());
-                    if finish >= local_date(source.created_at(), settings) {
-                        let count = source.max_daily_doses().max(1);
-                        work = work
-                            .checked_sub(usize::try_from(count).map_err(|_| capacity_error())?)
-                            .ok_or_else(capacity_error)?;
-                        if !fully_paused(source, day, finish, pauses, settings) {
-                            for position in 1..=count {
-                                reserve_identity(
-                                    &mut identities,
-                                    (day, position),
-                                    self.remaining_rows,
-                                )?;
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-            day += Duration::days(1);
-        }
+        slots.visit(expected, &mut work, |slot| {
+            reserve_identity(
+                &mut identities,
+                (slot.window_start, slot.position),
+                self.remaining_rows,
+            )
+        })?;
         self.remaining_rows -= identities.len();
         self.remaining_days -= days;
         self.remaining_work = work;
         Ok(())
     }
+}
+
+struct ExpectedSlot {
+    window_start: NaiveDate,
+    window_end: NaiveDate,
+    position: i32,
+    scheduled_at: Option<NaiveDateTime>,
+}
+
+struct ExpectedSlots<'a> {
+    source: &'a Source,
+    pauses: &'a [pause_period::Model],
+    settings: Option<&'a Value>,
+    execution: bool,
+}
+
+impl ExpectedSlots<'_> {
+    fn visit(
+        &self,
+        (mut day, last): (NaiveDate, NaiveDate),
+        work: &mut usize,
+        mut visit_slot: impl FnMut(ExpectedSlot) -> Result<(), OperationError>,
+    ) -> Result<(), OperationError> {
+        if self.source.active() || !self.pauses.is_empty() {
+            while day <= last {
+                self.visit_day(day, work, &mut visit_slot)?;
+                day += Duration::days(1);
+            }
+        }
+        Ok(())
+    }
+
+    fn visit_day(
+        &self,
+        day: NaiveDate,
+        work: &mut usize,
+        visit_slot: &mut impl FnMut(ExpectedSlot) -> Result<(), OperationError>,
+    ) -> Result<(), OperationError> {
+        let (finish, count) = match self.source {
+            Source::Schedule(schedule)
+                if schedule_applies(schedule, day) && !schedule_as_needed(schedule) =>
+            {
+                let Some(config) = schedule_config_on(schedule, day) else {
+                    return Ok(());
+                };
+                let time_config = if config.get("times").is_some() {
+                    config
+                } else {
+                    &schedule.schedule_config
+                };
+                if let Some(times) = time_config.get("times").and_then(Value::as_array) {
+                    reserve_work(work, times.len())?;
+                    let zone = calendar::current_zone(self.settings);
+                    let mut times = times
+                        .iter()
+                        .filter_map(|value| {
+                            value
+                                .as_str()
+                                .and_then(|time| calendar::scheduled_time_in_zone(day, time, zone))
+                        })
+                        .peekable();
+                    if times.peek().is_some() {
+                        for (index, time) in times.enumerate() {
+                            if !self.pauses.iter().any(|period| pause_covers(period, time)) {
+                                visit_slot(ExpectedSlot {
+                                    window_start: day,
+                                    window_end: day,
+                                    position: i32::try_from(index + 1)
+                                        .map_err(|_| capacity_error())?,
+                                    scheduled_at: Some(time),
+                                })?;
+                            }
+                        }
+                        return Ok(());
+                    }
+                }
+                (day, schedule_count(schedule, config, self.execution)?)
+            }
+            Source::Assignment(assignment) if assignment.administration_kind == 0 => {
+                let (start, finish) = cycle_bounds(day, self.source.dose_cycle());
+                if start != day || finish < local_date(self.source.created_at(), self.settings) {
+                    return Ok(());
+                }
+                (finish, self.source.max_daily_doses().max(1))
+            }
+            _ => return Ok(()),
+        };
+        reserve_work(work, usize::try_from(count).map_err(|_| capacity_error())?)?;
+        if !fully_paused(self.source, day, finish, self.pauses, self.settings) {
+            for position in 1..=count {
+                visit_slot(ExpectedSlot {
+                    window_start: day,
+                    window_end: finish,
+                    position,
+                    scheduled_at: None,
+                })?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn reserve_work(work: &mut usize, count: usize) -> Result<(), OperationError> {
+    *work = work.checked_sub(count).ok_or_else(capacity_error)?;
+    Ok(())
 }
 
 fn expected_range(source: &Source, range: (NaiveDate, NaiveDate)) -> (NaiveDate, NaiveDate) {
@@ -393,90 +415,31 @@ pub(super) fn projected_loaded_in_mode(
     let (scan_start, scan_end) = range;
     let source_settings = source.calendar_settings(context.settings);
     let settings = source_settings.as_ref();
-    context.prepare(source, range, persisted, pauses, takes, settings)?;
+    let slots = ExpectedSlots {
+        source,
+        pauses,
+        settings,
+        execution: context.execution,
+    };
+    let expected = expected_range(source, range);
+    let mut work = context.remaining_work;
+    context.prepare(&slots, range, expected, persisted, takes)?;
     let mut rows: BTreeMap<(NaiveDate, i32), Occurrence> = BTreeMap::new();
-    let (mut day, last) = expected_range(source, range);
-    while day <= last {
-        match source {
-            Source::Schedule(schedule) => {
-                if schedule_applies(schedule, day)
-                    && !schedule_as_needed(schedule)
-                    && (source.active() || !pauses.is_empty())
-                    && let Some(config) = schedule_config_on(schedule, day)
-                {
-                    let times = if config.get("times").is_none() {
-                        config_times(&schedule.schedule_config, day, settings)
-                    } else {
-                        config_times(config, day, settings)
-                    };
-                    if times.is_empty() {
-                        if !fully_paused(source, day, day, pauses, settings) {
-                            let count = schedule_count(schedule, config, context.execution)?;
-                            for position in 1..=count {
-                                rows.insert(
-                                    (day, position),
-                                    Occurrence {
-                                        window_start: day,
-                                        window_end: day,
-                                        position,
-                                        scheduled_at: None,
-                                        expected: true,
-                                        record: None,
-                                        legacy_take_id: None,
-                                    },
-                                );
-                            }
-                        }
-                    } else {
-                        for (index, time) in times.into_iter().enumerate() {
-                            if !pauses.iter().any(|period| pause_covers(period, time)) {
-                                let position = i32::try_from(index + 1).unwrap_or(i32::MAX);
-                                rows.insert(
-                                    (day, position),
-                                    Occurrence {
-                                        window_start: day,
-                                        window_end: day,
-                                        position,
-                                        scheduled_at: Some(time),
-                                        expected: true,
-                                        record: None,
-                                        legacy_take_id: None,
-                                    },
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-            Source::Assignment(assignment) => {
-                if assignment.administration_kind == 0
-                    && (source.active() || !pauses.is_empty())
-                    && cycle_bounds(day, source.dose_cycle()).0 == day
-                {
-                    let (_, finish) = cycle_bounds(day, source.dose_cycle());
-                    if finish >= local_date(source.created_at(), settings)
-                        && !fully_paused(source, day, finish, pauses, settings)
-                    {
-                        for position in 1..=source.max_daily_doses().max(1) {
-                            rows.insert(
-                                (day, position),
-                                Occurrence {
-                                    window_start: day,
-                                    window_end: finish,
-                                    position,
-                                    scheduled_at: None,
-                                    expected: true,
-                                    record: None,
-                                    legacy_take_id: None,
-                                },
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        day += Duration::days(1);
-    }
+    slots.visit(expected, &mut work, |slot| {
+        rows.insert(
+            (slot.window_start, slot.position),
+            Occurrence {
+                window_start: slot.window_start,
+                window_end: slot.window_end,
+                position: slot.position,
+                scheduled_at: slot.scheduled_at,
+                expected: true,
+                record: None,
+                legacy_take_id: None,
+            },
+        );
+        Ok(())
+    })?;
     for record in persisted {
         let finish = record.window_ends_on.unwrap_or(record.window_starts_on);
         if finish < scan_start || record.window_starts_on > scan_end {
@@ -874,6 +837,25 @@ mod tests {
             projected_loaded_in_mode(&source, (day, day), &[record], &[], &[], &mut context)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn projection_rejects_raw_times_over_the_shared_work_budget() {
+        let day = ymd(2026, 11, 16);
+        let mut times = vec![Value::Null; MAX_PROJECTION_ROWS / 2];
+        times.extend([json!("08:00"), json!("12:00")]);
+        let source = Source::Schedule(make_schedule(0, json!({"times":times}), day, day));
+        let mut context = ProjectionContext::new(None, true);
+        let rows =
+            projected_loaded_in_mode(&source, (day, day), &[], &[], &[], &mut context).unwrap();
+        assert_eq!(rows.len(), 2);
+        let error = projected_loaded_in_mode(&source, (day, day), &[], &[], &[], &mut context)
+            .err()
+            .expect("repeated projections exceed the shared work budget");
+        let OperationError::Validation { details } = error else {
+            panic!("expected a validation error");
+        };
+        assert_eq!(details["code"], "projection_capacity_exceeded");
     }
 
     #[test]
