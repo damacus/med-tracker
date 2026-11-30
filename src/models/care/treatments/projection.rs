@@ -94,7 +94,10 @@ async fn source_context(
         db,
         context,
         sources,
-        &source_medications,
+        &source_medications
+            .iter()
+            .map(|(&id, medication)| (id, medication))
+            .collect(),
         &recordable_people,
     )
     .await?;
@@ -396,65 +399,100 @@ fn assignment_row(record: person_medication::Model, associations: &SourceContext
     }
 }
 
-pub(crate) async fn dashboard_stock(
+pub(crate) async fn dashboard_stock<'a>(
     context: &AuthContext,
-    cards: &[Value],
-    medicines: &[medication::Model],
-) -> Result<HashMap<(String, i64), bool>, ApiError> {
-    access::recheck(context).await?;
-    let medications = medicines.iter().cloned().map(|row| (row.id, row)).collect();
+    sources: impl IntoIterator<Item = (&'a TreatmentSource, Option<&'a str>)>,
+    medications: &HashMap<i64, &medication::Model>,
+) -> Result<HashMap<i64, bool>, ApiError> {
     let mut result = HashMap::new();
-    for card in cards.iter().filter(|card| card["can_record"] == true) {
-        if let (Some(kind), Some(id)) = (card["source_type"].as_str(), card["id"].as_i64()) {
-            result.insert(
-                (kind.to_owned(), id),
-                card["eligible_stock_medication_ids"]
-                    .as_array()
-                    .is_some_and(|ids| !ids.is_empty()),
-            );
+    let mut visible_sources = Vec::new();
+    for (source, plan) in sources {
+        if source.can_record {
+            result.insert(source.id, !source.eligible_stock_medication_ids.is_empty());
+        } else {
+            visible_sources.push(visible_dashboard_source(source, plan));
         }
     }
-    for kind in ["schedule", "person_medication"] {
-        let sources: Vec<_> = cards
-            .iter()
-            .filter(|card| card["source_type"] == kind && card["can_record"] != true)
-            .filter_map(|card| {
-                Some(SourceRef {
-                    id: card["id"].as_i64()?,
-                    person_schedule_id: card["person_schedule_id"].as_str().map(str::to_owned),
-                    person_id: card["person_id"].as_i64()?,
-                    medication_id: card["medication_id"].as_i64()?,
-                    dosage_id: card["source_dosage_option_id"].as_i64(),
-                    dose_amount: card["dose_amount"]
-                        .as_str()
-                        .and_then(|amount| amount.parse().ok()),
-                    dose_unit: card["dose_unit"].as_str().map(str::to_owned),
-                    portable_id: String::new(),
-                })
-            })
-            .collect();
-        let visible_people = sources.iter().map(|source| source.person_id).collect();
-        let stock = source_stock(
-            context.transaction(),
-            context,
-            &sources,
-            &medications,
-            &visible_people,
-        )
-        .await?;
-        for source in sources {
-            result.insert(
-                (kind.to_owned(), source.id),
-                stock.get(&source.id).is_some_and(|ids| !ids.is_empty()),
-            );
-        }
+    let visible_people = visible_sources
+        .iter()
+        .map(|source| source.person_id)
+        .collect();
+    let stock = source_stock(
+        context.transaction(),
+        context,
+        &visible_sources,
+        medications,
+        &visible_people,
+    )
+    .await?;
+    for source in visible_sources {
+        result.insert(
+            source.id,
+            stock.get(&source.id).is_some_and(|ids| !ids.is_empty()),
+        );
     }
     Ok(result)
+}
+
+fn visible_dashboard_source(source: &TreatmentSource, plan: Option<&str>) -> SourceRef {
+    SourceRef {
+        id: source.id,
+        person_schedule_id: plan.map(str::to_owned),
+        person_id: source.person_id,
+        medication_id: source.medication_id,
+        dosage_id: None,
+        dose_amount: source
+            .dose_amount
+            .as_deref()
+            .and_then(|amount| amount.parse().ok()),
+        dose_unit: source.dose_unit.clone(),
+        portable_id: String::new(),
+    }
 }
 
 #[cfg(test)]
 mod projection_tests {
     use super::*;
+
+    #[test]
+    fn visible_dashboard_stock_uses_the_legacy_projection_without_a_dosage_option()
+    -> Result<(), serde_json::Error> {
+        let source = TreatmentSource {
+            id: 10,
+            portable_id: String::new(),
+            person_id: 20,
+            person_portable_id: None,
+            medication_id: 30,
+            medication_portable_id: None,
+            dose_amount: Some("1.5".into()),
+            dose_unit: Some("tablet".into()),
+            dose_cycle: None,
+            active: true,
+            paused: false,
+            can_manage: false,
+            can_record: false,
+            eligible_stock_medication_ids: Vec::new(),
+            notes: None,
+            updated_at: String::new(),
+            max_daily_doses: None,
+            min_hours_between_doses: None,
+            current_pause_period: None,
+        };
+
+        let legacy_card = serde_json::to_value(&source)?;
+        assert!(legacy_card.get("source_dosage_option_id").is_none());
+        let fallback = visible_dashboard_source(&source, Some("shared-plan"));
+        assert_eq!(
+            fallback.dosage_id,
+            legacy_card["source_dosage_option_id"].as_i64()
+        );
+        assert_eq!(fallback.dosage_id, None);
+        assert_eq!(fallback.person_schedule_id.as_deref(), Some("shared-plan"));
+        assert_eq!(fallback.dose_amount, Some(Decimal::new(15, 1)));
+        assert_eq!(fallback.dose_unit.as_deref(), Some("tablet"));
+        assert!(source.eligible_stock_medication_ids.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn treatment_projection_keeps_the_documented_type_and_cycle_values()

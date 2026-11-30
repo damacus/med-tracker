@@ -109,7 +109,7 @@ async fn dashboard_next_action_selects_exact_due_slot_without_completed_or_prn_r
     )
     .await
     .unwrap();
-    let selected = dashboard::read(
+    let selected = read_dashboard(
         &tenant,
         chrono_tz::UTC,
         Some(app.fixture.minor.id),
@@ -207,6 +207,34 @@ async fn dashboard_complete_timeline_keeps_every_slot_and_its_actual_dose_once()
         rows.len(),
         3,
         "every scheduled slot must appear once: {rows:?}"
+    );
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["period"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["morning", "afternoon", "evening"],
+    );
+    let lane = &data["lanes"][0];
+    assert_eq!(data["lanes"].as_array().unwrap().len(), 1);
+    assert_eq!(lane["id"], app.fixture.adult.id);
+    assert_eq!(lane["rows"], data["rows"]);
+    assert_eq!(lane["has_as_needed"], true);
+    assert!(
+        data["timeline_rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| { row["as_needed"] == false || row["outcome"] != "open" })
+    );
+    assert!(
+        data["as_needed_rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| {
+                row["source_type"] == "person_medication"
+                    && row["source_id"] == app.fixture.assignment.id
+            })
     );
     let keys: std::collections::HashSet<_> = rows
         .iter()
@@ -651,7 +679,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
     .await
     .unwrap();
     let labels = json!({"dashboard":{"statuses":{"max_reached":"Daily max reached"}}});
-    let data = dashboard::read(
+    let data = read_dashboard(
         &tenant,
         chrono_tz::UTC,
         None,
@@ -672,7 +700,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
     assert_eq!(row["can_record"], false);
     assert_eq!(row["status"], "max_reached");
     assert_eq!(row["status_label"], "Daily max reached");
-    let participant = dashboard::read(
+    let participant = read_dashboard(
         &tenant,
         chrono_tz::UTC,
         Some(app.fixture.minor.id),
@@ -684,7 +712,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
     assert_eq!(participant["selected"], app.fixture.minor.id);
     assert!(participant["rows"].as_array().unwrap().is_empty());
     assert!(
-        dashboard::read(
+        read_dashboard(
             &tenant,
             chrono_tz::UTC,
             Some(i64::MAX),
@@ -695,7 +723,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
         .is_err()
     );
     assert!(
-        dashboard::read(
+        read_dashboard(
             &tenant,
             chrono_tz::UTC,
             Some(foreign.account.person_id),
@@ -719,7 +747,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
     .await
     .unwrap();
     assert!(
-        dashboard::read(
+        read_dashboard(
             &tenant,
             chrono_tz::UTC,
             Some(app.fixture.minor.id),
@@ -751,7 +779,7 @@ async fn dashboard_respects_shared_dose_limits_and_person_access() {
     )
     .await
     .unwrap();
-    let data = dashboard::read(
+    let data = read_dashboard(
         &tenant,
         chrono_tz::UTC,
         None,
@@ -825,7 +853,7 @@ async fn snapshot_in_zone(app: &Application, zone: chrono_tz::Tz) -> serde_json:
     )
     .await
     .unwrap();
-    let data = dashboard::read(
+    let data = read_dashboard(
         &tenant,
         zone,
         Some(app.fixture.adult.id),
@@ -1226,4 +1254,16 @@ async fn dashboard_weekday_strings_agree_with_preview_and_recording() {
     );
     assert_eq!(app.fixture.effect().await.0, 1);
     app.close().await;
+}
+
+async fn read_dashboard(
+    tenant: &access::TenantTransaction,
+    zone: chrono_tz::Tz,
+    selected: Option<i64>,
+    slug: &str,
+    labels: &Value,
+) -> Result<Value, med_tracker::models::errors::OperationError> {
+    dashboard::read(tenant, zone, selected, slug)
+        .await
+        .map(|snapshot| snapshot.render(labels))
 }

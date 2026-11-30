@@ -2,6 +2,7 @@ use loco_rs::model::TenantQueryExt;
 mod configuration;
 mod dashboard_projection;
 pub(crate) use configuration::configured_signing_key;
+pub(crate) use dashboard_projection::{DashboardOccurrence, Outcome, SourceKey};
 mod calendar;
 mod identity;
 mod input;
@@ -175,7 +176,7 @@ pub(crate) async fn projected_for_dashboard(
     tenant: &TenantTransaction,
     person_ids: &[i64],
     today: NaiveDate,
-) -> Result<Vec<dashboard_projection::DashboardOccurrence>, OperationError> {
+) -> Result<Vec<DashboardOccurrence>, OperationError> {
     projected_for_range(tenant, person_ids, today, today, true)
         .await?
         .into_iter()

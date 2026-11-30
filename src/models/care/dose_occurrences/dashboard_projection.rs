@@ -28,18 +28,71 @@ impl DosePreviews {
     }
 }
 
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum SourceKey {
+    Assignment(i64),
+    Schedule(i64),
+}
+
+impl SourceKey {
+    pub(crate) fn parse(kind: &str, id: i64) -> Option<Self> {
+        match kind {
+            "person_medication" => Some(Self::Assignment(id)),
+            "schedule" => Some(Self::Schedule(id)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Assignment(_) => "person_medication",
+            Self::Schedule(_) => "schedule",
+        }
+    }
+
+    pub(crate) fn id(self) -> i64 {
+        match self {
+            Self::Assignment(id) | Self::Schedule(id) => id,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Open,
+    Taken,
+    NotTaken,
+}
+
+impl Outcome {
+    pub(crate) fn from_name(name: &str) -> Self {
+        match name {
+            "taken" => Self::Taken,
+            "not_taken" => Self::NotTaken,
+            _ => Self::Open,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Taken => "taken",
+            Self::NotTaken => "not_taken",
+        }
+    }
+}
+
 pub(crate) struct DashboardOccurrence {
     pub person_id: i64,
     pub medication_id: i64,
-    pub source_id: i64,
-    pub source_type: &'static str,
+    pub source: SourceKey,
     pub window_start: NaiveDate,
     pub window_end: NaiveDate,
     pub scheduled_at: Option<NaiveDateTime>,
     pub position: i32,
     pub expected: bool,
     pub actionable: bool,
-    pub outcome: String,
+    pub outcome: Outcome,
     pub occurrence_key: String,
     pub occurrence_etag: Option<String>,
     pub medication_take: Option<medication_take::Model>,
@@ -112,15 +165,17 @@ pub(super) fn project(
     DashboardOccurrence {
         person_id: report.person_id,
         medication_id: report.medication_id,
-        source_id: report.source_id,
-        source_type: report.source_type,
+        source: match source.kind() {
+            Kind::Schedule => SourceKey::Schedule(report.source_id),
+            Kind::Assignment => SourceKey::Assignment(report.source_id),
+        },
         window_start: report.window_start,
         window_end: report.window_end,
         scheduled_at: report.scheduled_at,
         position: occurrence.position,
         expected: occurrence.expected,
         actionable: actionable(source, occurrence, settings),
-        outcome: report.outcome.clone(),
+        outcome: Outcome::from_name(&report.outcome),
         occurrence_key: key(secret, source, occurrence.window_start, occurrence.position),
         occurrence_etag: occurrence.record.as_ref().map(record_etag),
         medication_take: take_id.and_then(|id| takes.get(&id).copied()).cloned(),
