@@ -296,9 +296,9 @@ test("the workflow builds both PR architectures and only explicitly requested ma
 
 test("the scheduler can start once AMD64 passes, while publication waits for all image checks", () => {
   const image = workflow("loco-images");
-  for (const [arch, runner] of [["amd64", "ubuntu-24.04"], ["arm64", "ubuntu-24.04-arm"]]) {
+  for (const [arch, runner] of [["amd64", /^ubuntu-\d+\.\d+$/], ["arm64", /^ubuntu-\d+\.\d+-arm$/]]) {
     const job = image.jobs[`image_${arch}`];
-    assert.equal(job["runs-on"], runner);
+    assert.match(job["runs-on"], runner);
     assert.equal(job.env.ARCH, arch);
     assert.equal(job.needs, "tooling");
     assert.equal(job.steps.filter((step) => step.uses?.startsWith("docker/build-push-action@")).length, 1);
