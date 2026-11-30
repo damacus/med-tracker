@@ -46,9 +46,7 @@ pub(crate) async fn signup_invitation(
         .await?;
     let invitation = household_invitation::Entity::find()
         .filter(household_invitation::Column::TokenDigest.eq(&digest))
-        .filter(household_invitation::Column::AcceptedAt.is_null())
-        .filter(household_invitation::Column::RevokedAt.is_null())
-        .filter(household_invitation::Column::ExpiresAt.gt(Utc::now().naive_utc()))
+        .filter(InvitationStatus::Pending.condition(Utc::now().naive_utc()))
         .one(transaction)
         .await?
         .ok_or(SignupInvitationError::InvitationUnavailable)?;
@@ -73,9 +71,7 @@ pub(crate) async fn signup_invitation(
         .one(transaction)
         .await?
         .ok_or(SignupInvitationError::InvitationUnavailable)?;
-    if invitation.accepted_at.is_some()
-        || invitation.revoked_at.is_some()
-        || invitation.expires_at <= Utc::now().naive_utc()
+    if InvitationStatus::at(&invitation, Utc::now().naive_utc()) != InvitationStatus::Pending
         || invitation.token_digest != digest
     {
         return Err(SignupInvitationError::InvitationUnavailable);

@@ -179,9 +179,7 @@ async fn accept_validated(
     transaction.query_one_raw(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT set_config('med_tracker.current_household_id','',true),set_config('med_tracker.current_membership_id','',true),set_config('med_tracker.current_invitation_token_digest',$1,true)",[digest.clone().into()])).await?;
     let invitation = household_invitation::Entity::find()
         .filter(household_invitation::Column::TokenDigest.eq(&digest))
-        .filter(household_invitation::Column::AcceptedAt.is_null())
-        .filter(household_invitation::Column::RevokedAt.is_null())
-        .filter(household_invitation::Column::ExpiresAt.gt(Utc::now().naive_utc()))
+        .filter(InvitationStatus::Pending.condition(Utc::now().naive_utc()))
         .one(&transaction)
         .await?;
     let member = if let Some(invitation) = invitation {

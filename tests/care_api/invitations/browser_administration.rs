@@ -30,6 +30,73 @@ fn invitation_document(html: &str) -> Result<(Vec<String>, Option<String>), Box<
 }
 
 #[tokio::test]
+async fn invitation_browser_filters_and_preview_agree_after_expiry() -> Result<(), Box<dyn Error>> {
+    let app = Application::new().await;
+    let result = async {
+        let token = uuid::Uuid::new_v4().to_string();
+        let email = browser_email(&app, "expiry-boundary@example.test");
+        let invitation = super::seed_invitation(
+            &app,
+            &email,
+            hex::encode(Sha256::digest(token.as_bytes())),
+            chrono::Utc::now().naive_utc() + chrono::TimeDelta::days(1),
+        )
+        .await;
+        let cookie = super::super::platform::fixture_session(&app, app.fixture.account.id).await;
+        let browse = format!(
+            "{}/households/{}/admin/users/invitations?lang=es",
+            app.origin, app.fixture.household.slug
+        );
+        let preview = format!("{}/invitations/accept?token={token}&lang=es", app.origin);
+
+        for (expected_status, expected_label, preview_status) in [
+            ("pending", "Pendiente", reqwest::StatusCode::OK),
+            ("expired", "Caducada", reqwest::StatusCode::NOT_FOUND),
+        ] {
+            if expected_status == "expired" {
+                household_invitations::Entity::update_many()
+                    .col_expr(
+                        household_invitations::Column::ExpiresAt,
+                        Expr::val(chrono::Utc::now().naive_utc()),
+                    )
+                    .filter(household_invitations::Column::Id.eq(invitation.id))
+                    .exec(&app.fixture.admin)
+                    .await?;
+            }
+            for status in ["", "pending", "expired"] {
+                let response = app
+                    .client
+                    .get(if status.is_empty() {
+                        browse.clone()
+                    } else {
+                        format!("{browse}&status={status}")
+                    })
+                    .header("cookie", &cookie)
+                    .send()
+                    .await?;
+                assert_eq!(response.status(), reqwest::StatusCode::OK);
+                let body = response.text().await?;
+                let (emails, _) = invitation_document(&body)?;
+                assert_eq!(
+                    emails.contains(&email),
+                    status.is_empty() || status == expected_status
+                );
+                if status.is_empty() {
+                    let document = scraper::Html::parse_document(&body);
+                    assert!(invitation_row(&document, &email)?.contains(expected_label));
+                }
+            }
+            let response = app.client.get(&preview).send().await?;
+            assert_eq!(response.status(), preview_status);
+        }
+        Ok(())
+    }
+    .await;
+    app.close().await;
+    result
+}
+
+#[tokio::test]
 async fn invitation_browser_pages_fifty_stably_and_preserves_locale() -> Result<(), Box<dyn Error>>
 {
     let app = Application::new().await;

@@ -87,9 +87,7 @@ async fn allowed(locked: &LockedAttempt, mail: &InvitationMail) -> Result<bool, 
     if attempt.invitation_id != Some(invitation.id)
         || attempt.original_invitation_id != invitation.id
         || attempt.token_digest != invitation.token_digest
-        || invitation.accepted_at.is_some()
-        || invitation.revoked_at.is_some()
-        || invitation.expires_at <= Utc::now().naive_utc()
+        || InvitationStatus::at(invitation, Utc::now().naive_utc()) != InvitationStatus::Pending
     {
         return Ok(false);
     }

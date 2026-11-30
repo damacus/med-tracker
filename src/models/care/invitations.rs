@@ -11,6 +11,8 @@ mod issuing;
 mod lifecycle;
 mod reading;
 mod signup;
+mod state;
+use state::InvitationStatus;
 mod tokens;
 
 use super::administration;
@@ -69,7 +71,7 @@ fn summary(row: &household_invitation::Model, now: NaiveDateTime) -> InvitationS
         id: row.id,
         email: row.email.clone(),
         membership_role: row.membership_role.clone(),
-        pending: row.accepted_at.is_none() && row.revoked_at.is_none() && row.expires_at > now,
+        pending: InvitationStatus::at(row, now) == InvitationStatus::Pending,
         accepted_at: row.accepted_at.map(|at| at.and_utc().to_rfc3339()),
         revoked_at: row.revoked_at.map(|at| at.and_utc().to_rfc3339()),
         expires_at: row.expires_at.and_utc().to_rfc3339(),
@@ -105,6 +107,52 @@ mod response_tests {
             json!({"id":12,"email":"synthetic@example.test","membership_role":"member",
                 "pending":true,"accepted_at":null,"revoked_at":null,
                 "expires_at":"1970-01-02T00:00:00+00:00"})
+        );
+    }
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+
+    #[test]
+    fn invitation_state_at_expiry() {
+        let expiry = chrono::DateTime::UNIX_EPOCH.naive_utc();
+        let before = expiry - chrono::TimeDelta::microseconds(1);
+        let mut row = household_invitation::Model {
+            id: 12,
+            email: "synthetic@example.test".into(),
+            membership_role: "member".into(),
+            accepted_at: None,
+            revoked_at: None,
+            expires_at: expiry,
+            created_at: before,
+            updated_at: before,
+            dependent_sharing: false,
+            household_id: 23,
+            invited_by_membership_id: 34,
+            token_digest: "synthetic".into(),
+        };
+        assert_eq!(
+            InvitationStatus::at(&row, before),
+            InvitationStatus::Pending
+        );
+        assert!(summary(&row, before).pending);
+        assert_eq!(
+            InvitationStatus::at(&row, expiry),
+            InvitationStatus::Expired
+        );
+        assert!(!summary(&row, expiry).pending);
+
+        row.revoked_at = Some(before);
+        assert_eq!(
+            InvitationStatus::at(&row, expiry),
+            InvitationStatus::Revoked
+        );
+        row.accepted_at = Some(before);
+        assert_eq!(
+            InvitationStatus::at(&row, expiry),
+            InvitationStatus::Accepted
         );
     }
 }

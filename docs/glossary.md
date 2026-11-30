@@ -65,6 +65,11 @@ The transactional workflow that coordinates responsibility and authority.
 
 ## Household Access Terms
 
+### Pending invitation
+
+An unaccepted, unrevoked household invitation whose expiry time has yet to
+arrive. At its expiry time, it becomes **Expired**.
+
 ### HouseholdMembership
 
 An account's participation in one household.
