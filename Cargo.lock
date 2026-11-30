@@ -905,7 +905,7 @@ dependencies = [
  "hmac 0.12.1",
  "hyper",
  "indexmap 2.14.2",
- "josekit",
+ "josekit 0.10.4",
  "jsonwebtoken",
  "nonzero_ext",
  "openssl",
@@ -952,7 +952,7 @@ dependencies = [
  "hkdf 0.12.4",
  "hmac 0.12.1",
  "indexmap 2.14.2",
- "josekit",
+ "josekit 0.10.4",
  "jsonwebtoken",
  "libc",
  "nix 0.31.4",
@@ -3737,6 +3737,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "josekit"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "675d8aa1714e81aac482220a68d0911da78e8a1bbbaf54da2ccf67b58d4d3a7b"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "flate2",
+ "openssl",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4293,7 +4310,7 @@ dependencies = [
  "hmac 0.13.0",
  "image",
  "iri-string",
- "josekit",
+ "josekit 0.11.0",
  "loco-rs",
  "md-5",
  "migration",
