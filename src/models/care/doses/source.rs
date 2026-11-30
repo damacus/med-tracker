@@ -1,4 +1,5 @@
 use super::*;
+use crate::models::care::taper::{covering_step, parse_date};
 use loco_rs::model::TenantQueryExt;
 
 #[derive(Clone)]
@@ -104,25 +105,7 @@ pub(super) fn effective_source(source: &mut Source, date: NaiveDate) {
         return;
     };
     let effective = if source.schedule_type == Some(5) {
-        config
-            .get("taper_steps")
-            .and_then(Value::as_array)
-            .and_then(|steps| {
-                steps.iter().find(|step| {
-                    let start = step
-                        .get("start_date")
-                        .and_then(Value::as_str)
-                        .and_then(|v| NaiveDate::parse_from_str(v, "%Y-%m-%d").ok());
-                    let end = step
-                        .get("end_date")
-                        .and_then(Value::as_str)
-                        .and_then(|v| NaiveDate::parse_from_str(v, "%Y-%m-%d").ok());
-                    start
-                        .zip(end)
-                        .is_some_and(|(start, end)| date >= start && date <= end)
-                })
-            })
-            .unwrap_or(config)
+        covering_step(config, date, parse_date).unwrap_or(config)
     } else {
         config
     };

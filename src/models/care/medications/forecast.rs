@@ -1,3 +1,4 @@
+use crate::models::care::taper::{covering_step, parse_date};
 use crate::models::care::{dose_occurrences::configured_count, treatment_command::DoseCycle};
 use crate::models::entities::{medication, person_medication, schedule};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -130,30 +131,11 @@ fn daily_rate(max: i32, quantity: Decimal, cycle: Option<i32>) -> Decimal {
 }
 
 fn effective_config(schedule: &schedule::Model, today: NaiveDate) -> &Value {
-    if schedule.schedule_type == 5
-        && let Some(steps) = schedule
-            .schedule_config
-            .get("taper_steps")
-            .and_then(Value::as_array)
-        && let Some(step) = steps.iter().find(|step| {
-            let start = step
-                .get("start_date")
-                .and_then(Value::as_str)
-                .and_then(parse_date);
-            let end = step
-                .get("end_date")
-                .and_then(Value::as_str)
-                .and_then(parse_date);
-            matches!((start, end), (Some(start), Some(end)) if start <= today && today <= end)
-        })
-    {
-        return step;
+    if schedule.schedule_type == 5 {
+        return covering_step(&schedule.schedule_config, today, parse_date)
+            .unwrap_or(&schedule.schedule_config);
     }
     &schedule.schedule_config
-}
-
-fn parse_date(value: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()
 }
 
 fn config_decimal(config: &Value, names: &[&str]) -> Option<Decimal> {

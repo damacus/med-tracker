@@ -909,10 +909,49 @@ async fn dashboard_uses_local_date_for_routine_and_as_needed_schedules() {
 }
 
 #[tokio::test]
+async fn taper_gap_has_no_dashboard_dose_but_forecasts_schedule_defaults() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let today = chrono::Utc::now().date_naive();
+    let before = today - chrono::Days::new(2);
+    let after = today + chrono::Days::new(2);
+    let mut taper = schedule(
+        &app,
+        5,
+        json!({"amount": "2", "taper_steps": [
+            {"start_date": before, "end_date": before, "amount": "1"},
+            {"start_date": after, "end_date": after, "amount": "3"},
+        ]}),
+    );
+    taper.max_daily_doses = Set(Some(2));
+    let taper = taper.insert(&app.fixture.admin).await.unwrap();
+
+    let data = snapshot(&app).await;
+    assert!(
+        !data["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| { row["source_type"] == "schedule" && row["source_id"] == taper.id })
+    );
+    assert_eq!(
+        super::medication_reads::medication_forecast(&app, &token)
+            .await
+            .1,
+        json!(3)
+    );
+    app.close().await;
+}
+
+#[tokio::test]
 async fn dashboard_taper_dose_matches_preview_and_preserves_recorded_doses() {
     let app = Application::new().await;
     let today = chrono::Utc::now().date_naive();
-    let config = json!({"taper_steps":[{"start_date":today.to_string(),"end_date":today.to_string(),"amount":"1.5","unit":"ml","times":["00:00","23:59"]}]});
+    let config = json!({"taper_steps": [
+        {"start_date": "invalid", "end_date": today, "amount": "99"},
+        {"start_date": today, "end_date": today, "amount": "1.5", "unit": "ml", "times": ["00:00", "23:59"]},
+        {"start_date": today, "end_date": today, "amount": "8", "unit": "ml", "times": ["00:00", "23:59"]},
+    ]});
     let mut taper = schedule(&app, 5, config);
     taper.start_date = Set(Some(today));
     taper.end_date = Set(Some(today));

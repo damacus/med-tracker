@@ -107,7 +107,7 @@ async fn inventory_filters_preserve_visible_category_menu() {
     app.close().await;
 }
 
-async fn medication_forecast(app: &Application, token: &str) -> (Value, Value) {
+pub(super) async fn medication_forecast(app: &Application, token: &str) -> (Value, Value) {
     let response = app
         .client
         .get(format!(
