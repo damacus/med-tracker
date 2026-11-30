@@ -65,6 +65,7 @@ async fn portable_import_validates_and_restores_references_within_a_bundle() {
     let schedule = id("schedule");
     let take = id("take");
     let occurrence = id("occurrence");
+    let health_event = id("health-event");
     let person = portable_id(&app, "people", app.fixture.adult.id).await;
     let payload = json!({
         "format": "medtracker.portable.v2",
@@ -101,6 +102,11 @@ async fn portable_import_validates_and_restores_references_within_a_bundle() {
                 "window_starts_on": "2026-10-10", "window_ends_on": "2026-10-10", "position": 1,
                 "outcome": "taken", "resolved_at": "2026-10-10T08:00:00Z",
                 "medication_take_portable_id": take
+            }],
+            "health_events": [{
+                "portable_id": health_event, "person_portable_id": person,
+                "event_kind": "suspected_side_effect", "title": "Synthetic health event",
+                "started_on": "2026-10-10", "medication_portable_ids": [medication]
             }]
         }
     });
@@ -121,6 +127,34 @@ async fn portable_import_validates_and_restores_references_within_a_bundle() {
             "{rejected}"
         );
     }
+    let mut historical_location = payload.clone();
+    historical_location["records"]["medication_takes"][0]["taken_from_location_portable_id"] =
+        json!(first_location);
+    let rejected =
+        Application::assert_status(import(&app, &token, &historical_location, true).await, 200)
+            .await;
+    assert!(rejected["data"]["errors"].as_array().unwrap().iter().any(|error|
+        error == "medication_takes[0].taken_from_location_portable_id does not match medication location"));
+    historical_location["format"] = json!("medtracker.portable.v3");
+    let preview =
+        Application::assert_status(import(&app, &token, &historical_location, true).await, 200)
+            .await;
+    assert_eq!(preview["data"]["errors"], json!([]), "{preview}");
+
+    let mut unsupported = payload.clone();
+    unsupported["records"]["dose_occurrences"][0]["source_type"] = json!("unsupported");
+    let denied = import(&app, &token, &unsupported, true).await;
+    assert_eq!(denied.status().as_u16(), 403);
+
+    let mut missing_required = payload.clone();
+    missing_required["records"]["medications"][0]["location_portable_id"] = Value::Null;
+    let response = import(&app, &token, &missing_required, true).await;
+    assert_eq!(response.status().as_u16(), 422);
+    assert!(str::contains(
+        &response.text().await.unwrap(),
+        "medications[0].location_portable_id is required"
+    ));
+
     let preview = Application::assert_status(import(&app, &token, &payload, true).await, 200).await;
     assert_eq!(preview["data"]["errors"], json!([]), "{preview}");
     assert_eq!(preview["data"]["counts"]["locations"], 2);
@@ -174,6 +208,14 @@ async fn portable_import_validates_and_restores_references_within_a_bundle() {
             .unwrap_or_else(|| panic!("missing restored {kind} record"));
         assert_eq!(record[field], expected.as_str(), "{kind}.{field}");
     }
+    let events = snapshot["data"]["records"]["health_events"]
+        .as_array()
+        .unwrap();
+    let event = events
+        .iter()
+        .find(|row| row["portable_id"] == health_event.as_str())
+        .unwrap();
+    assert_eq!(event["medication_portable_ids"], json!([medication]));
     app.close().await;
 }
 

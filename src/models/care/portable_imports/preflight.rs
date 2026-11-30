@@ -1,3 +1,4 @@
+use super::links::{HEALTH_MEDICATION_TARGET, RecordLink, SourceKind, record_links, source_link};
 use super::*;
 use crate::views::portable::{ImportConflict, ImportResult};
 
@@ -94,109 +95,53 @@ pub(crate) async fn preflight(
             ));
         }
     }
-    for (kind, field, target, required) in [
-        ("medications", "location_portable_id", "locations", true),
-        (
-            "dosage_options",
-            "medication_portable_id",
-            "medications",
-            true,
-        ),
-        ("schedules", "person_portable_id", "people", true),
-        ("schedules", "medication_portable_id", "medications", true),
-        (
-            "schedules",
-            "source_dosage_option_portable_id",
-            "dosage_options",
-            false,
-        ),
-        ("person_medications", "person_portable_id", "people", true),
-        (
-            "person_medications",
-            "medication_portable_id",
-            "medications",
-            true,
-        ),
-        (
-            "person_medications",
-            "source_dosage_option_portable_id",
-            "dosage_options",
-            false,
-        ),
-        (
-            "medication_takes",
-            "taken_from_medication_portable_id",
-            "medications",
-            false,
-        ),
-        (
-            "medication_takes",
-            "taken_from_location_portable_id",
-            "locations",
-            false,
-        ),
-        (
-            "notification_preferences",
-            "person_portable_id",
-            "people",
-            true,
-        ),
-        (
-            "dose_occurrences",
-            "medication_take_portable_id",
-            "medication_takes",
-            false,
-        ),
-        ("health_events", "person_portable_id", "people", true),
-    ] {
-        for i in 0..plan.rows(kind).len() {
-            reference(plan, index, &mut errors, (kind, i, field, target, required));
-        }
-    }
-    for kind in [
-        "medication_takes",
-        "medication_pause_periods",
-        "dose_occurrences",
-    ] {
-        for (i, row) in plan.rows(kind).iter().enumerate() {
-            let target = match row["source_type"].as_str() {
-                Some("schedule") => "schedules",
-                Some("person_medication") => "person_medications",
-                _ => {
-                    errors.push(format!("{kind}[{i}].source_type is unsupported"));
-                    continue;
-                }
-            };
-            reference(
-                plan,
-                index,
-                &mut errors,
-                (kind, i, "source_portable_id", target, true),
-            );
-        }
-    }
-    for (i, row) in plan.rows("health_events").iter().enumerate() {
-        if let Some(medications) = row["medication_portable_ids"].as_array() {
-            for medication in medications {
-                if medication
-                    .as_str()
-                    .is_none_or(|id| !index.has(plan, "medications", id))
-                {
-                    errors.push(format!("health_events[{i}].medication_portable_ids references unknown medications portable ID"));
+    for &kind in BASE_TYPES.iter().chain(V2_TYPES) {
+        for &link in record_links(kind) {
+            for (i, row) in plan.rows(kind).iter().enumerate() {
+                let field = link.field();
+                if let Some((target, _)) = link.foreign_key() {
+                    reference(
+                        plan,
+                        index,
+                        &mut errors,
+                        (kind, i, field, target, link.required()),
+                    );
+                } else if matches!(link, RecordLink::Source) {
+                    if let Some(source) =
+                        row[links::SOURCE_TYPE].as_str().and_then(SourceKind::parse)
+                    {
+                        reference(
+                            plan,
+                            index,
+                            &mut errors,
+                            (kind, i, field, source.target(), link.required()),
+                        );
+                    } else {
+                        errors.push(format!("{kind}[{i}].source_type is unsupported"));
+                    }
+                } else if matches!(link, RecordLink::HealthMedications) {
+                    if let Some(medications) = row[field].as_array() {
+                        for medication in medications {
+                            if medication
+                                .as_str()
+                                .is_none_or(|id| !index.has(plan, HEALTH_MEDICATION_TARGET, id))
+                            {
+                                errors.push(format!("{kind}[{i}].{field} references unknown {HEALTH_MEDICATION_TARGET} portable ID"));
+                            }
+                        }
+                    } else if !row[field].is_null() {
+                        errors.push(format!("{kind}[{i}].{field} must be an array"));
+                    }
                 }
             }
-        } else if !row["medication_portable_ids"].is_null() {
-            errors.push(format!(
-                "health_events[{i}].medication_portable_ids must be an array"
-            ));
         }
     }
     for kind in ["schedules", "person_medications"] {
         for (i, row) in plan.rows(kind).iter().enumerate() {
-            let Some(medication_id) = row["medication_portable_id"].as_str() else {
+            let Some(medication_id) = row[RecordLink::Medication.field()].as_str() else {
                 continue;
             };
-            if let Some(dosage_id) = row["source_dosage_option_portable_id"].as_str() {
+            if let Some(dosage_id) = row[RecordLink::Dosage.field()].as_str() {
                 if index.dosage_medication(plan, dosage_id) != Some(medication_id) {
                     errors.push(format!(
                         "{kind}[{i}].source_dosage_option_portable_id must belong to medication"
@@ -212,26 +157,19 @@ pub(crate) async fn preflight(
         }
     }
     for (i, row) in plan.rows("medication_takes").iter().enumerate() {
-        let Some(source_type) = row["source_type"].as_str() else {
+        let Some((source, source_id)) = source_link(row) else {
             continue;
         };
-        let Some(source_id) = row["source_portable_id"].as_str() else {
+        let Some(source_medication) = index.source_medication(plan, source.target(), source_id)
+        else {
             continue;
         };
-        let source_kind = if source_type == "schedule" {
-            "schedules"
-        } else {
-            "person_medications"
-        };
-        let Some(source_medication) = index.source_medication(plan, source_kind, source_id) else {
-            continue;
-        };
-        if let Some(stock_medication) = row["taken_from_medication_portable_id"].as_str() {
+        if let Some(stock_medication) = row[RecordLink::StockMedication.field()].as_str() {
             if stock_medication != source_medication {
                 errors.push(format!("medication_takes[{i}].taken_from_medication_portable_id does not match source medication"));
             }
-            if plan.format != crate::models::care::sync::PortableFormat::V3
-                && let Some(stock_location) = row["taken_from_location_portable_id"].as_str()
+            if RecordLink::stock_location_must_match_medication(plan.format)
+                && let Some(stock_location) = row[RecordLink::StockLocation.field()].as_str()
                 && index.medication_location(plan, stock_medication) != Some(stock_location)
             {
                 errors.push(format!("medication_takes[{i}].taken_from_location_portable_id does not match medication location"));
@@ -239,12 +177,9 @@ pub(crate) async fn preflight(
         }
     }
     for (i, row) in plan.rows("dose_occurrences").iter().enumerate() {
-        if let Some(take_id) = row["medication_take_portable_id"].as_str()
-            && index.take_source(plan, take_id)
-                != Some((
-                    row["source_type"].as_str().unwrap_or_default(),
-                    row["source_portable_id"].as_str().unwrap_or_default(),
-                ))
+        if let Some(source) = source_link(row)
+            && let Some(take_id) = row[RecordLink::Take.field()].as_str()
+            && index.take_source(plan, take_id) != Some(source)
         {
             errors.push(format!(
                 "dose_occurrences[{i}].medication_take_portable_id does not match source"
@@ -282,9 +217,12 @@ pub(crate) async fn preflight(
     let mut open_period_sources = HashMap::new();
     for row in open_periods {
         let kind: String = row.try_get("", "source_type")?;
+        let Some(kind) = SourceKind::parse(&kind) else {
+            return Err(import_invalid("Unsupported medication source type"));
+        };
         let id: String = row.try_get("", "source_portable_id")?;
         let period_id: String = row.try_get("", "portable_id")?;
-        open_by_source.insert((kind.clone(), id.clone()), period_id.clone());
+        open_by_source.insert((kind, id.clone()), period_id.clone());
         open_period_sources.insert(period_id, (kind, id));
     }
     for (i, row) in plan.rows("medication_pause_periods").iter().enumerate() {
@@ -295,13 +233,10 @@ pub(crate) async fn preflight(
             open_by_source.remove(source);
         }
         if row["ended_at"].is_null()
-            && let (Some(kind), Some(source), Some(portable_id)) = (
-                row["source_type"].as_str(),
-                row["source_portable_id"].as_str(),
-                row["portable_id"].as_str(),
-            )
+            && let (Some((kind, source)), Some(portable_id)) =
+                (source_link(row), row["portable_id"].as_str())
             && open_by_source
-                .insert((kind.to_owned(), source.to_owned()), portable_id.to_owned())
+                .insert((kind, source.to_owned()), portable_id.to_owned())
                 .is_some_and(|existing| existing != portable_id)
         {
             errors.push(format!(
@@ -327,13 +262,11 @@ pub(crate) async fn preflight(
         }
     }
     if plan.format.includes_extended_records() {
-        for (kind, source_type) in [
-            ("schedules", "schedule"),
-            ("person_medications", "person_medication"),
-        ] {
+        for source_type in SourceKind::ALL {
+            let kind = source_type.target();
             for (i, row) in plan.rows(kind).iter().enumerate() {
                 let has_open = open_by_source.contains_key(&(
-                    source_type.to_owned(),
+                    source_type,
                     row["portable_id"].as_str().unwrap_or_default().to_owned(),
                 ));
                 if row["active"] == false && row["retired_at"].is_null() && !has_open {

@@ -1,3 +1,4 @@
+use super::links::{RecordLink, SourceKind, source_link};
 use super::*;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait, JoinType, Query};
 
@@ -230,7 +231,7 @@ impl ExistingIndex {
         portable_id: &str,
     ) -> Option<&'a str> {
         plan.row(kind, portable_id)
-            .and_then(|row| row["medication_portable_id"].as_str())
+            .and_then(|row| row[RecordLink::Medication.field()].as_str())
             .or_else(|| {
                 self.source_medications
                     .get(kind)
@@ -244,7 +245,7 @@ impl ExistingIndex {
         portable_id: &str,
     ) -> Option<&'a str> {
         plan.row("dosage_options", portable_id)
-            .and_then(|row| row["medication_portable_id"].as_str())
+            .and_then(|row| row[RecordLink::Medication.field()].as_str())
             .or_else(|| self.dosage_medications.get(portable_id).map(String::as_str))
     }
 
@@ -266,7 +267,7 @@ impl ExistingIndex {
         portable_id: &str,
     ) -> Option<&'a str> {
         plan.row("medications", portable_id)
-            .and_then(|row| row["location_portable_id"].as_str())
+            .and_then(|row| row[RecordLink::Location.field()].as_str())
             .or_else(|| {
                 self.medication_locations
                     .get(portable_id)
@@ -278,16 +279,12 @@ impl ExistingIndex {
         &'a self,
         plan: &'a ImportPlan,
         portable_id: &str,
-    ) -> Option<(&'a str, &'a str)> {
+    ) -> Option<(SourceKind, &'a str)> {
         if let Some(row) = plan.row("medication_takes", portable_id) {
-            return Some((
-                row["source_type"].as_str()?,
-                row["source_portable_id"].as_str()?,
-            ));
+            return source_link(row);
         }
-        self.take_sources
-            .get(portable_id)
-            .map(|(kind, id)| (kind.as_str(), id.as_str()))
+        let (kind, id) = self.take_sources.get(portable_id)?;
+        Some((SourceKind::parse(kind)?, id.as_str()))
     }
 }
 
@@ -305,5 +302,41 @@ pub(super) fn table(kind: &str) -> &'static str {
         "dose_occurrences" => "medication_dose_occurrences",
         "health_events" => "health_events",
         _ => unreachable!(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_audit_attribution_does_not_treat_unknown_sources_as_assignments() {
+        let plan = ImportPlan::parse(json!({
+            "format": "medtracker.portable.v1",
+            "records": {}
+        }))
+        .unwrap();
+        let index = ExistingIndex {
+            ids: HashMap::new(),
+            names: HashMap::new(),
+            owners: HashMap::from([(
+                "person_medications",
+                HashMap::from([("assignment".to_owned(), "person".to_owned())]),
+            )]),
+            source_medications: HashMap::new(),
+            dosage_medications: HashMap::new(),
+            dosage_values: HashMap::new(),
+            medication_locations: HashMap::new(),
+            take_sources: HashMap::new(),
+        };
+        for (source_type, expected) in
+            [("person_medication", Some("person")), ("unsupported", None)]
+        {
+            let take = json!({"source_type": source_type, "source_portable_id": "assignment"});
+            assert_eq!(
+                record_person("medication_takes", &take, &plan, &index),
+                expected
+            );
+        }
     }
 }

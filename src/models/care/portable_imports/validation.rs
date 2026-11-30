@@ -1,3 +1,4 @@
+use super::links::{RecordLink, SOURCE_TYPE, SourceKind};
 use super::*;
 
 pub(super) fn decimal(value: &Value) -> Option<Decimal> {
@@ -18,7 +19,7 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         "unit",
         "frequency",
         "dose_unit",
-        "source_type",
+        SOURCE_TYPE,
         "person_type",
         "administration_kind",
         "event_kind",
@@ -175,13 +176,17 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         ("administration_kind", &["routine", "as_needed"][..]),
         ("event_kind", &["illness", "suspected_side_effect"][..]),
         ("severity", &["mild", "moderate", "severe"][..]),
-        ("source_type", &["schedule", "person_medication"][..]),
     ] {
         if let Some(value) = object.get(field).filter(|value| !value.is_null())
             && value.as_str().is_none_or(|value| !choices.contains(&value))
         {
             errors.push(format!("{label}.{field} is unsupported"));
         }
+    }
+    if let Some(value) = object.get(SOURCE_TYPE).filter(|value| !value.is_null())
+        && value.as_str().and_then(SourceKind::parse).is_none()
+    {
+        errors.push(format!("{label}.{SOURCE_TYPE} is unsupported"));
     }
     if let Some(name) = row["name"].as_str()
         && name.trim().is_empty()
@@ -299,18 +304,15 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
             errors.push(format!("{label}.outcome is unsupported"));
         }
         if outcome == "open"
-            && [
-                "reason",
-                "note",
-                "resolved_at",
-                "medication_take_portable_id",
-            ]
-            .iter()
-            .any(|field| !row[*field].is_null())
+            && ["reason", "note", "resolved_at", RecordLink::Take.field()]
+                .iter()
+                .any(|field| !row[*field].is_null())
         {
             errors.push(format!("{label} has invalid open outcome fields"));
         }
-        if outcome == "taken" && row["medication_take_portable_id"].is_null() {
+        if RecordLink::Take.required_for_occurrence(outcome)
+            && row[RecordLink::Take.field()].is_null()
+        {
             errors.push(format!("{label}.medication_take_portable_id is required"));
         }
         if outcome != "open" && row["resolved_at"].is_null() {

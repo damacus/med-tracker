@@ -207,6 +207,17 @@ The persisted record of one completed administration event.
 - Avoid introducing a separate `DoseRecord` model name unless an ADR changes
   the persistence boundary.
 
+## Household Export and Restore Terms
+
+### Restore from a MedTracker export
+
+Load records from a MedTracker export file into a household, preserving links
+such as the **Schedule** or **PersonMedication** associated with a restored
+**MedicationTake**.
+
+Use **Restore from a MedTracker export** in user-facing copy in place of
+**portable import**.
+
 ## Proposed Record Lifecycle Terms
 
 The terms in this section describe an unimplemented design for Medication,
