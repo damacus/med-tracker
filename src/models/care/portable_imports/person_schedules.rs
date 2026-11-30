@@ -1,3 +1,4 @@
+use super::links::{SourceKind, source_link};
 use super::*;
 use crate::models::entities::{pause_period, schedule};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
@@ -76,8 +77,10 @@ pub(super) async fn conflicts(
     ids.extend(
         plan.rows("medication_pause_periods")
             .iter()
-            .filter(|row| row["source_type"] == "schedule")
-            .filter_map(|row| row["source_portable_id"].as_str().map(str::to_owned)),
+            .filter_map(|row| {
+                let (source, portable_id) = source_link(row)?;
+                (source == SourceKind::Schedule).then(|| portable_id.to_owned())
+            }),
     );
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -108,9 +111,7 @@ pub(super) async fn conflicts(
     }
     let mut incoming_by_source: HashMap<&str, Vec<&Value>> = HashMap::new();
     for row in plan.rows("medication_pause_periods") {
-        if row["source_type"] == "schedule"
-            && let Some(source_id) = row["source_portable_id"].as_str()
-        {
+        if let Some((SourceKind::Schedule, source_id)) = source_link(row) {
             incoming_by_source.entry(source_id).or_default().push(row);
         }
     }

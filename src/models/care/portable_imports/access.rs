@@ -1,3 +1,4 @@
+use super::links::{RecordLink, SourceKind, source_link};
 use super::*;
 use crate::models::entities::schedule;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
@@ -37,7 +38,7 @@ pub(crate) async fn authorized(
             let field = if kind == "people" {
                 "portable_id"
             } else {
-                "person_portable_id"
+                RecordLink::Person.field()
             };
             if let Some(person) = row[field].as_str() {
                 referenced_people.insert(person.to_owned());
@@ -62,20 +63,16 @@ pub(crate) async fn authorized(
             {
                 referenced_people.insert(person.to_owned());
             }
-            let source_kind = match row["source_type"].as_str() {
-                Some("schedule") => "schedules",
-                Some("person_medication") => "person_medications",
-                _ => return Ok(false),
-            };
-            let Some(source_id) = row["source_portable_id"].as_str() else {
+            let Some((source, source_id)) = source_link(row) else {
                 return Ok(false);
             };
+            let source_kind = source.target();
             if let Some(person) = index.owner(source_kind, source_id) {
                 referenced_people.insert(person.to_owned());
             }
             if let Some(person) = plan
                 .row(source_kind, source_id)
-                .and_then(|source| source["person_portable_id"].as_str())
+                .and_then(|source| source[RecordLink::Person.field()].as_str())
             {
                 referenced_people.insert(person.to_owned());
             }
@@ -96,13 +93,10 @@ pub(crate) async fn authorized(
     // current person/guardian clinical authority in addition to the household
     // import permission checked above.
     for row in plan.rows("medication_takes") {
-        if row["source_type"].as_str() != Some("schedule") {
+        let Some((SourceKind::Schedule, source_id)) = source_link(row) else {
             continue;
-        }
-        let Some(schedule_id) = row["source_portable_id"]
-            .as_str()
-            .and_then(|id| index.get("schedules", id))
-        else {
+        };
+        let Some(schedule_id) = index.get(SourceKind::Schedule.target(), source_id) else {
             continue;
         };
         if let Some(source) = schedule::Entity::find_by_id(schedule_id)
@@ -128,11 +122,13 @@ pub(crate) async fn authorized(
         .iter()
         .flat_map(|kind| {
             plan.rows(kind).iter().filter_map(|row| {
-                let person_id = row["person_portable_id"].as_str()?;
+                let person_id = row[RecordLink::Person.field()].as_str()?;
                 if !referenced_people.contains(person_id) {
                     return None;
                 }
-                row["medication_portable_id"].as_str().map(str::to_owned)
+                row[RecordLink::Medication.field()]
+                    .as_str()
+                    .map(str::to_owned)
             })
         })
         .collect();
@@ -176,7 +172,7 @@ pub(crate) async fn authorized(
     };
     let unauthorized = ["schedules", "person_medications"].iter().any(|kind| {
         plan.rows(kind).iter().any(|row| {
-            row["medication_portable_id"]
+            row[RecordLink::Medication.field()]
                 .as_str()
                 .is_none_or(|id| !target_allowed(id))
         })
@@ -185,7 +181,7 @@ pub(crate) async fn authorized(
             .as_str()
             .is_none_or(|id| !target_allowed(id))
     }) || plan.rows("dosage_options").iter().any(|row| {
-        let Some(target) = row["medication_portable_id"].as_str() else {
+        let Some(target) = row[RecordLink::Medication.field()].as_str() else {
             return true;
         };
         let existing_parent = row["portable_id"]

@@ -1,4 +1,133 @@
 use super::*;
+use crate::models::care::sync::PortableFormat;
+
+#[derive(Clone, Copy)]
+pub(super) enum RecordLink {
+    Location,
+    Medication,
+    Person,
+    Dosage,
+    StockMedication,
+    StockLocation,
+    Take,
+    Source,
+    HealthMedications,
+    LegacyLocations,
+    Preference,
+    RecordedBy,
+    ResumedBy,
+}
+
+pub(super) fn record_links(kind: &str) -> &'static [RecordLink] {
+    use RecordLink::*;
+    match kind {
+        "people" => &[LegacyLocations, Preference],
+        "medications" => &[Location],
+        "dosage_options" => &[Medication],
+        "schedules" => &[Person, Medication, Dosage],
+        "person_medications" => &[Person, Medication, Dosage],
+        "medication_takes" => &[Source, StockMedication, StockLocation],
+        "notification_preferences" => &[Person],
+        "medication_pause_periods" => &[Source, RecordedBy, ResumedBy],
+        "dose_occurrences" => &[Source, Take],
+        "health_events" => &[Person, HealthMedications],
+        _ => &[],
+    }
+}
+
+impl RecordLink {
+    pub(super) const fn field(self) -> &'static str {
+        match self {
+            Self::Location => "location_portable_id",
+            Self::Medication => "medication_portable_id",
+            Self::Person => "person_portable_id",
+            Self::Dosage => "source_dosage_option_portable_id",
+            Self::StockMedication => "taken_from_medication_portable_id",
+            Self::StockLocation => "taken_from_location_portable_id",
+            Self::Take => "medication_take_portable_id",
+            Self::Source => "source_portable_id",
+            Self::HealthMedications => "medication_portable_ids",
+            Self::LegacyLocations => "location_portable_ids",
+            Self::Preference => "notification_preference_portable_id",
+            Self::RecordedBy => "recorded_by_person_portable_id",
+            Self::ResumedBy => "resumed_by_person_portable_id",
+        }
+    }
+
+    pub(super) const fn foreign_key(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::Location => Some(("locations", "location_id")),
+            Self::Medication => Some(("medications", "medication_id")),
+            Self::Person => Some(("people", "person_id")),
+            Self::Dosage => Some(("dosage_options", "source_dosage_option_id")),
+            Self::StockMedication => Some(("medications", "taken_from_medication_id")),
+            Self::StockLocation => Some(("locations", "taken_from_location_id")),
+            Self::Take => Some(("medication_takes", "medication_take_id")),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn accepts_legacy_locations(format: PortableFormat) -> bool {
+        format.includes_person_locations()
+    }
+
+    pub(super) const fn stock_location_must_match_medication(format: PortableFormat) -> bool {
+        !matches!(format, PortableFormat::V3)
+    }
+
+    pub(super) fn required_for_occurrence(self, outcome: &str) -> bool {
+        matches!(self, Self::Take) && outcome == "taken"
+    }
+
+    pub(super) const fn required(self) -> bool {
+        matches!(
+            self,
+            Self::Location | Self::Medication | Self::Person | Self::Source
+        )
+    }
+}
+
+pub(super) const SOURCE_TYPE: &str = "source_type";
+pub(super) const HEALTH_MEDICATION_TARGET: &str = "medications";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum SourceKind {
+    Schedule,
+    PersonMedication,
+}
+
+impl SourceKind {
+    pub(super) const ALL: [Self; 2] = [Self::Schedule, Self::PersonMedication];
+
+    pub(super) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "schedule" => Some(Self::Schedule),
+            "person_medication" => Some(Self::PersonMedication),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn target(self) -> &'static str {
+        match self {
+            Self::Schedule => "schedules",
+            Self::PersonMedication => "person_medications",
+        }
+    }
+
+    pub(super) const fn column(self) -> &'static str {
+        match self {
+            Self::Schedule => "schedule_id",
+            Self::PersonMedication => "person_medication_id",
+        }
+    }
+}
+
+pub(super) fn source_link(row: &Value) -> Option<(SourceKind, &str)> {
+    Some((
+        SourceKind::parse(row[SOURCE_TYPE].as_str()?)?,
+        row[RecordLink::Source.field()].as_str()?,
+    ))
+}
 
 pub(super) async fn write_health_links(
     db: &DatabaseTransaction,
@@ -13,7 +142,7 @@ pub(super) async fn write_health_links(
         [tenant.scope().household_id.into(), event_id.into()],
     ))
     .await?;
-    let Some(medications) = row["medication_portable_ids"].as_array() else {
+    let Some(medications) = row[RecordLink::HealthMedications.field()].as_array() else {
         return Ok(());
     };
     for medication in medications {
@@ -21,7 +150,7 @@ pub(super) async fn write_health_links(
             .as_str()
             .ok_or_else(|| import_invalid("Health event medication portable ID is invalid"))?;
         let medication_id = index
-            .get("medications", portable_id)
+            .get(HEALTH_MEDICATION_TARGET, portable_id)
             .ok_or_else(|| import_invalid("Health event medication is unavailable"))?;
         db.execute_raw(Statement::from_sql_and_values(DbBackend::Postgres,
             "INSERT INTO health_event_medications (household_id, health_event_id, medication_id, medication_name, created_at, updated_at) SELECT $1, $2, id, COALESCE(name, friendly_name, 'Medication'), NOW(), NOW() FROM medications WHERE household_id = $1 AND id = $3",

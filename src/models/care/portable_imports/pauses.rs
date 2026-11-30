@@ -1,3 +1,4 @@
+use super::links::{RecordLink, SourceKind, source_link};
 use super::*;
 
 pub(super) async fn verify_pause(
@@ -53,15 +54,13 @@ pub(super) async fn reconcile_pauses(
     index: &ExistingIndex,
     request_id: &str,
 ) -> Result<(), OperationError> {
-    for (kind, source_type, foreign_key, record_type) in [
-        ("schedules", "schedule", "schedule_id", "Schedule"),
-        (
-            "person_medications",
-            "person_medication",
-            "person_medication_id",
-            "PersonMedication",
-        ),
-    ] {
+    for source in SourceKind::ALL {
+        let kind = source.target();
+        let foreign_key = source.column();
+        let record_type = match source {
+            SourceKind::Schedule => "Schedule",
+            SourceKind::PersonMedication => "PersonMedication",
+        };
         let mut portable_ids: HashSet<String> = plan
             .rows(kind)
             .iter()
@@ -71,17 +70,14 @@ pub(super) async fn reconcile_pauses(
             plan.rows("medication_pause_periods")
                 .iter()
                 .filter_map(|row| {
-                    if row["source_type"] == source_type {
-                        row["source_portable_id"].as_str().map(str::to_owned)
-                    } else {
-                        None
-                    }
+                    let (candidate, portable_id) = source_link(row)?;
+                    (candidate == source).then(|| portable_id.to_owned())
                 }),
         );
         if portable_ids.is_empty() {
             continue;
         }
-        let changed = if kind == "schedules" {
+        let changed = if source == SourceKind::Schedule {
             reconcile_local_schedules(db, tenant.scope().household_id, portable_ids).await?
         } else {
             let ids = json!(portable_ids.into_iter().collect::<Vec<_>>()).to_string();
@@ -119,7 +115,7 @@ pub(super) async fn reconcile_pauses(
             .await?;
             let person = plan
                 .row(kind, &portable_id)
-                .and_then(|source| source["person_portable_id"].as_str())
+                .and_then(|source| source[RecordLink::Person.field()].as_str())
                 .or_else(|| index.owner(kind, &portable_id));
             record_change(
                 db,

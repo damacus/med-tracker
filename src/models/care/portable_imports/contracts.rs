@@ -1,3 +1,4 @@
+use super::links::{RecordLink, SOURCE_TYPE, record_links};
 use super::*;
 use crate::models::care::sync::PortableFormat;
 
@@ -62,15 +63,16 @@ impl ImportPlan {
             let rows = rows
                 .as_array()
                 .ok_or_else(|| format!("{kind} must be an array"))?;
+            let links = record_links(kind);
             let mut type_index = HashMap::with_capacity(rows.len());
             for (index, row) in rows.iter().enumerate() {
                 let object = row
                     .as_object()
                     .ok_or_else(|| format!("{kind}[{index}] must be an object"))?;
                 if kind == "people"
-                    && let Some(locations) = object.get("location_portable_ids")
+                    && let Some(locations) = object.get(RecordLink::LegacyLocations.field())
                 {
-                    if !format.includes_person_locations() {
+                    if !RecordLink::accepts_legacy_locations(format) {
                         return Err(format!(
                             "people[{index}].location_portable_ids is not supported in medtracker.portable.v3"
                         ));
@@ -108,14 +110,23 @@ impl ImportPlan {
                     ));
                 }
                 if object.keys().any(|key| {
-                    !allowed.contains(&key.as_str()) && !forbidden.contains(&key.as_str())
+                    !allowed.contains(&key.as_str())
+                        && !forbidden.contains(&key.as_str())
+                        && !links.iter().any(|link| {
+                            key == link.field()
+                                || (matches!(link, RecordLink::Source) && key == SOURCE_TYPE)
+                        })
                 }) {
                     return Err(format!("{kind}[{index}] has unsupported fields"));
                 }
-                for field in required_fields(kind) {
-                    if row[*field].is_null() || row[*field].as_str().is_some_and(str::is_empty) {
-                        return Err(format!("{kind}[{index}].{field} is required"));
+                for link in links.iter().filter(|link| link.required()) {
+                    if matches!(link, RecordLink::Source) {
+                        require_field(row, kind, index, SOURCE_TYPE)?;
                     }
+                    require_field(row, kind, index, link.field())?;
+                }
+                for field in required_fields(kind) {
+                    require_field(row, kind, index, field)?;
                 }
             }
             record_indexes.insert(kind.clone(), type_index);
@@ -157,15 +168,12 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "date_of_birth",
             "person_type",
             "has_capacity",
-            "location_portable_ids",
-            "notification_preference_portable_id",
         ],
         "locations" => &["portable_id", "updated_at", "etag", "name", "description"],
         "medications" => &[
             "portable_id",
             "updated_at",
             "etag",
-            "location_portable_id",
             "name",
             "friendly_name",
             "category",
@@ -184,7 +192,6 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "portable_id",
             "updated_at",
             "etag",
-            "medication_portable_id",
             "amount",
             "unit",
             "frequency",
@@ -201,10 +208,7 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "portable_id",
             "updated_at",
             "etag",
-            "source_dosage_option_portable_id",
             "retired_at",
-            "person_portable_id",
-            "medication_portable_id",
             "dose_amount",
             "dose_unit",
             "frequency",
@@ -222,10 +226,7 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "portable_id",
             "updated_at",
             "etag",
-            "source_dosage_option_portable_id",
             "retired_at",
-            "person_portable_id",
-            "medication_portable_id",
             "dose_amount",
             "dose_unit",
             "dose_cycle",
@@ -241,20 +242,15 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "updated_at",
             "etag",
             "client_uuid",
-            "source_type",
-            "source_portable_id",
             "taken_at",
             "dose_amount",
             "dose_unit",
-            "taken_from_medication_portable_id",
             "historical_entry",
-            "taken_from_location_portable_id",
         ],
         "notification_preferences" => &[
             "portable_id",
             "updated_at",
             "etag",
-            "person_portable_id",
             "enabled",
             "dose_due_enabled",
             "missed_dose_enabled",
@@ -269,8 +265,6 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "portable_id",
             "updated_at",
             "etag",
-            "source_type",
-            "source_portable_id",
             "reason",
             "note",
             "started_at",
@@ -278,15 +272,11 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "created_at",
             "legacy_context",
             "imported_context",
-            "recorded_by_person_portable_id",
-            "resumed_by_person_portable_id",
         ],
         "dose_occurrences" => &[
             "portable_id",
             "updated_at",
             "etag",
-            "source_type",
-            "source_portable_id",
             "window_starts_on",
             "window_ends_on",
             "position",
@@ -295,20 +285,17 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "reason",
             "note",
             "resolved_at",
-            "medication_take_portable_id",
         ],
         "health_events" => &[
             "portable_id",
             "updated_at",
             "etag",
-            "person_portable_id",
             "event_kind",
             "severity",
             "title",
             "notes",
             "started_on",
             "ended_on",
-            "medication_portable_ids",
         ],
         _ => &[],
     }
@@ -318,9 +305,7 @@ fn required_fields(kind: &str) -> &'static [&'static str] {
     match kind {
         "people" => &["name"],
         "locations" => &["name"],
-        "medications" => &["location_portable_id"],
         "dosage_options" => &[
-            "medication_portable_id",
             "amount",
             "unit",
             "frequency",
@@ -328,19 +313,17 @@ fn required_fields(kind: &str) -> &'static [&'static str] {
             "default_min_hours_between_doses",
             "default_dose_cycle",
         ],
-        "schedules" => &["person_portable_id", "medication_portable_id"],
-        "person_medications" => &["person_portable_id", "medication_portable_id", "position"],
-        "medication_takes" => &["source_type", "source_portable_id"],
-        "notification_preferences" => &["person_portable_id"],
-        "medication_pause_periods" => &["source_type", "source_portable_id", "reason"],
-        "dose_occurrences" => &[
-            "source_type",
-            "source_portable_id",
-            "window_starts_on",
-            "position",
-            "outcome",
-        ],
-        "health_events" => &["person_portable_id", "event_kind", "title", "started_on"],
+        "person_medications" => &["position"],
+        "medication_pause_periods" => &["reason"],
+        "dose_occurrences" => &["window_starts_on", "position", "outcome"],
+        "health_events" => &["event_kind", "title", "started_on"],
         _ => &[],
     }
+}
+
+fn require_field(row: &Value, kind: &str, index: usize, field: &str) -> Result<(), String> {
+    if row[field].is_null() || row[field].as_str().is_some_and(str::is_empty) {
+        return Err(format!("{kind}[{index}].{field} is required"));
+    }
+    Ok(())
 }
