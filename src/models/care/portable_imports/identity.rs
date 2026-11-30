@@ -304,39 +304,3 @@ pub(super) fn table(kind: &str) -> &'static str {
         _ => unreachable!(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn restore_audit_attribution_does_not_treat_unknown_sources_as_assignments() {
-        let plan = ImportPlan::parse(json!({
-            "format": "medtracker.portable.v1",
-            "records": {}
-        }))
-        .unwrap();
-        let index = ExistingIndex {
-            ids: HashMap::new(),
-            names: HashMap::new(),
-            owners: HashMap::from([(
-                "person_medications",
-                HashMap::from([("assignment".to_owned(), "person".to_owned())]),
-            )]),
-            source_medications: HashMap::new(),
-            dosage_medications: HashMap::new(),
-            dosage_values: HashMap::new(),
-            medication_locations: HashMap::new(),
-            take_sources: HashMap::new(),
-        };
-        for (source_type, expected) in
-            [("person_medication", Some("person")), ("unsupported", None)]
-        {
-            let take = json!({"source_type": source_type, "source_portable_id": "assignment"});
-            assert_eq!(
-                record_person("medication_takes", &take, &plan, &index),
-                expected
-            );
-        }
-    }
-}

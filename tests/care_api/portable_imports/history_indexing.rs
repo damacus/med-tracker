@@ -141,11 +141,6 @@ async fn portable_import_validates_and_restores_references_within_a_bundle() {
             .await;
     assert_eq!(preview["data"]["errors"], json!([]), "{preview}");
 
-    let mut unsupported = payload.clone();
-    unsupported["records"]["dose_occurrences"][0]["source_type"] = json!("unsupported");
-    let denied = import(&app, &token, &unsupported, true).await;
-    assert_eq!(denied.status().as_u16(), 403);
-
     let mut missing_required = payload.clone();
     missing_required["records"]["medications"][0]["location_portable_id"] = Value::Null;
     let response = import(&app, &token, &missing_required, true).await;
@@ -216,6 +211,47 @@ async fn portable_import_validates_and_restores_references_within_a_bundle() {
         .find(|row| row["portable_id"] == health_event.as_str())
         .unwrap();
     assert_eq!(event["medication_portable_ids"], json!([medication]));
+    app.close().await;
+}
+
+#[tokio::test]
+async fn portable_import_attributes_supported_assignment_sources_and_rejects_unknown_types() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let take_id = format!("assignment-take-{}", app.fixture.client_uuid);
+    let person = portable_id(&app, "people", app.fixture.assignment.person_id).await;
+    let mut payload = json!({
+        "format": "medtracker.portable.v1",
+        "scope": "household",
+        "records": {"medication_takes": [{
+            "portable_id": take_id,
+            "source_type": "unsupported",
+            "source_portable_id": app.fixture.assignment.portable_id,
+            "taken_at": "2026-10-10T08:00:00Z",
+            "dose_amount": "1",
+            "dose_unit": "tablet"
+        }]}
+    });
+    let changes = rows::api_change_events::Entity::find()
+        .filter(rows::api_change_events::Column::HouseholdId.eq(app.fixture.household.id))
+        .filter(rows::api_change_events::Column::RecordPortableId.eq(take_id.as_str()));
+
+    for dry_run in [true, false] {
+        let denied =
+            Application::assert_status(import(&app, &token, &payload, dry_run).await, 403).await;
+        assert_eq!(denied["error"]["code"], "forbidden");
+    }
+    assert!(take_row(&app, &take_id).await.is_none());
+    assert_eq!(changes.clone().count(&app.fixture.admin).await.unwrap(), 0);
+
+    payload["records"]["medication_takes"][0]["source_type"] = json!("person_medication");
+    let restored =
+        Application::assert_status(import(&app, &token, &payload, false).await, 201).await;
+    assert_eq!(restored["data"]["applied"], true);
+    let take = take_row(&app, &take_id).await.unwrap();
+    assert_eq!(take.person_medication_id, Some(app.fixture.assignment.id));
+    let change = changes.one(&app.fixture.admin).await.unwrap().unwrap();
+    assert_eq!(change.metadata["person_portable_id"], person);
     app.close().await;
 }
 
