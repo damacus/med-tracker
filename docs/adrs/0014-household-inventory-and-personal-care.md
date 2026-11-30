@@ -46,6 +46,11 @@ the old household retains events recorded there and immutable attribution, but
 receives no future updates. Guardian authority must be explicit, not inferred
 from household management.
 
+[ADR 0023](0023-personal-care-history-and-guardian-access.md) defines personal
+history preservation through household deletion and a minor’s current
+guardian’s access to their full history. The ordinary household view described
+above still applies.
+
 For non-managers, existing household-scoped portability readers select the
 account's own participating person and dependants covered by current eligible
 guardian declarations. Legacy per-person Manage grants do not establish this
