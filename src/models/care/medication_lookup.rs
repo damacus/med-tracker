@@ -5,8 +5,8 @@ use crate::models::{
     errors::OperationError,
 };
 use crate::views::medication_lookup::{
-    BarcodeResolution, Details, ExistingMedication, Lookup, Permissions, Product, ReviewGuidance,
-    StockMatch,
+    BarcodeResolution, BrowserLookup, BrowserProduct, Details, ExistingMedication, Lookup,
+    Permissions, Product, ReviewGuidance, StockMatch,
 };
 use loco_rs::model::TenantQueryExt;
 use sea_orm::sea_query::{Expr, ExprTrait, Func};
@@ -14,8 +14,9 @@ use sea_orm::{
     ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
     Statement, TransactionTrait,
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Serialize};
+use serde_json::{Number, Value, json};
 use std::collections::{HashMap, HashSet};
 mod enrichment;
 mod matching;
@@ -42,6 +43,42 @@ pub(crate) struct Found {
     pub matches: Vec<StockMatch>,
 }
 
+impl Found {
+    pub(crate) fn into_browser(self) -> Result<BrowserLookup, OperationError> {
+        let curated = curated_products::<Vec<SuggestedDose>>()?;
+        let results = self
+            .body
+            .results
+            .into_iter()
+            .map(|product| {
+                let suggested_doses = curated
+                    .iter()
+                    .find(|entry| {
+                        entry
+                            .gtin
+                            .as_ref()
+                            .is_some_and(|gtin| product.barcode.as_ref() == Some(gtin))
+                            || entry
+                                .code
+                                .as_ref()
+                                .is_some_and(|code| product.code.as_ref() == Some(code))
+                    })
+                    .map(|entry| entry.suggested_doses.clone());
+                BrowserProduct {
+                    product,
+                    suggested_doses,
+                }
+            })
+            .collect();
+        Ok(BrowserLookup {
+            results,
+            permissions: self.body.permissions,
+            details: self.body.details,
+            matches: self.matches,
+        })
+    }
+}
+
 pub fn normalize_gtin(value: &str) -> String {
     value.chars().filter(char::is_ascii_digit).collect()
 }
@@ -65,12 +102,54 @@ pub fn barcode_candidates(value: &str) -> Vec<String> {
     candidates
 }
 
-pub fn curated_products() -> Result<Vec<Value>, OperationError> {
-    let data: Value = serde_yaml_ng::from_str(include_str!(
+#[derive(Deserialize)]
+struct CuratedCatalogue<Suggestions> {
+    products: Vec<CuratedProduct<Suggestions>>,
+}
+
+#[derive(Deserialize)]
+struct CuratedProduct<Suggestions> {
+    gtin: Option<String>,
+    code: Option<String>,
+    display: String,
+    system: Option<String>,
+    concept_class: Option<String>,
+    category: Option<String>,
+    description: Option<String>,
+    warnings: Option<String>,
+    suggested_doses: Option<Suggestions>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct SuggestedDose {
+    amount: Number,
+    unit: String,
+    frequency: String,
+    description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default_for_children: Option<bool>,
+    default_max_daily_doses: u32,
+    default_min_hours_between_doses: Number,
+    default_dose_cycle: crate::models::care::dosages::DoseCycle,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current_supply: Option<Number>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reorder_threshold: Option<Number>,
+}
+
+fn curated_products<Suggestions: DeserializeOwned>()
+-> Result<Vec<CuratedProduct<Suggestions>>, OperationError> {
+    curated_products_from_yaml(include_str!(
         "../../../assets/catalogue/curated-products.yml"
     ))
-    .map_err(|_| OperationError::Unavailable)?;
-    Ok(data["products"].as_array().cloned().unwrap_or_default())
+}
+
+fn curated_products_from_yaml<Suggestions: DeserializeOwned>(
+    yaml: &str,
+) -> Result<Vec<CuratedProduct<Suggestions>>, OperationError> {
+    let data: CuratedCatalogue<Suggestions> =
+        serde_yaml_ng::from_str(yaml).map_err(|_| OperationError::Unavailable)?;
+    Ok(data.products)
 }
 
 fn product(
@@ -236,26 +315,25 @@ async fn local_catalogue(
                     }
                 }
                 "curated_catalog" => {
-                    for entry in curated_products()? {
-                        let display = entry["display"].as_str().unwrap_or("");
+                    for entry in curated_products::<IgnoredAny>()? {
                         let hit = if numeric {
-                            entry["gtin"].as_str() == Some(&candidate)
+                            entry.gtin.as_deref() == Some(&candidate)
                         } else {
-                            display.to_lowercase().contains(&query.to_lowercase())
-                                || entry["code"].as_str() == Some(query)
+                            entry.display.to_lowercase().contains(&query.to_lowercase())
+                                || entry.code.as_deref() == Some(query)
                         };
                         if hit {
                             let mut value = product(
-                                display,
-                                entry["gtin"].as_str(),
-                                entry["code"].as_str(),
-                                entry["system"].as_str(),
-                                entry["concept_class"].as_str(),
+                                &entry.display,
+                                entry.gtin.as_deref(),
+                                entry.code.as_deref(),
+                                entry.system.as_deref(),
+                                entry.concept_class.as_deref(),
                                 "curated",
                             );
-                            value.category = entry["category"].as_str().map(str::to_owned);
-                            value.description = entry["description"].as_str().map(str::to_owned);
-                            value.warnings = entry["warnings"].as_str().map(str::to_owned);
+                            value.category = entry.category;
+                            value.description = entry.description;
+                            value.warnings = entry.warnings;
                             results.push((value, "curated".into()));
                         }
                     }
@@ -676,5 +754,54 @@ fn stock_value(
             .current_supply
             .map(|quantity| quantity.normalize().to_string())
             .unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod curated_tests {
+    use super::*;
+
+    #[test]
+    fn public_curated_catalogue_ignores_invalid_browser_suggestions() {
+        let yaml = "products:\n  - display: Synthetic pack\n    suggested_doses: [invalid]\n";
+        let entries = curated_products_from_yaml::<IgnoredAny>(yaml).unwrap();
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].display, "Synthetic pack");
+        assert!(curated_products_from_yaml::<Vec<SuggestedDose>>(yaml).is_err());
+    }
+
+    #[test]
+    fn browser_suggestions_match_barcode_or_code_independently() {
+        let found = Found {
+            body: Lookup {
+                results: vec![
+                    Product {
+                        barcode: Some("5021265232062".into()),
+                        code: Some("unmatched-code".into()),
+                        ..Product::default()
+                    },
+                    Product {
+                        barcode: Some("9999999999999".into()),
+                        code: Some("35394411000001103".into()),
+                        ..Product::default()
+                    },
+                    Product::default(),
+                ],
+                permissions: Permissions {
+                    can_create: true,
+                    can_update: false,
+                },
+                details: None,
+            },
+            matches: Vec::new(),
+        };
+        let browser = serde_json::to_value(found.into_browser().unwrap()).unwrap();
+        let suggestions = &browser["results"][0]["suggested_doses"];
+
+        assert_eq!(suggestions[0]["unit"], "tablet");
+        assert_eq!(suggestions[1]["unit"], "capsule");
+        assert_eq!(browser["results"][1]["suggested_doses"], *suggestions);
+        assert!(browser["results"][2].get("suggested_doses").is_none());
     }
 }

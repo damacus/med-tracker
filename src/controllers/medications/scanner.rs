@@ -54,25 +54,10 @@ pub(super) async fn lookup(
         Ok(value) => value,
         Err(error) => return operation_error(error),
     };
-    let curated = match medication_lookup::curated_products() {
-        Ok(products) => products,
+    let body = match found.into_browser() {
+        Ok(body) => body,
         Err(error) => return operation_error(error),
     };
-    let mut body = match serde_json::to_value(found.body) {
-        Ok(body) => body,
-        Err(_) => return unavailable(),
-    };
-    if let Some(results) = body["results"].as_array_mut() {
-        for product in results {
-            if let Some(entry) = curated.iter().find(|entry| {
-                entry["gtin"] == product["barcode"] && !entry["gtin"].is_null()
-                    || entry["code"] == product["code"] && !entry["code"].is_null()
-            }) {
-                product["suggested_doses"] = entry["suggested_doses"].clone();
-            }
-        }
-    }
-    body["matches"] = json!(found.matches);
     if tenant.commit().await.is_err() {
         return unavailable();
     }

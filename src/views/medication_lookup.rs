@@ -1,11 +1,30 @@
 use serde::Serialize;
 
+use crate::models::care::medication_lookup::SuggestedDose;
+
 #[derive(Serialize)]
 pub(crate) struct Lookup {
     pub results: Vec<Product>,
     pub permissions: Permissions,
     #[serde(flatten)]
     pub details: Option<Details>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct BrowserLookup {
+    pub results: Vec<BrowserProduct>,
+    pub permissions: Permissions,
+    #[serde(flatten)]
+    pub details: Option<Details>,
+    pub matches: Vec<StockMatch>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct BrowserProduct {
+    #[serde(flatten)]
+    pub product: Product,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggested_doses: Option<Option<Vec<SuggestedDose>>>,
 }
 
 #[derive(Serialize)]
