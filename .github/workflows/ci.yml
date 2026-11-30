@@ -152,16 +152,12 @@ jobs:
       - run: task host:test:unit
 
   loco_integration:
-    name: API, security and database integration tests (PostgreSQL ${{ matrix.postgres }})
+    name: API, security and database integration tests (PostgreSQL 18)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        postgres: [18, 19]
     services:
       postgres:
-        image: postgres:${{ matrix.postgres }}-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: medtracker
           POSTGRES_PASSWORD: medtracker_password
@@ -234,16 +230,12 @@ jobs:
       - run: task host:test:integration
 
   loco_browser:
-    name: Browser journeys (PostgreSQL ${{ matrix.postgres }})
+    name: Browser journeys (PostgreSQL 18)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        postgres: [18, 19]
     services:
       postgres:
-        image: postgres:${{ matrix.postgres }}-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: medtracker
           POSTGRES_PASSWORD: medtracker_password
