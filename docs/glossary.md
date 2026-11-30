@@ -67,8 +67,8 @@ The transactional workflow that coordinates responsibility and authority.
 
 ### Pending invitation
 
-A household invitation whose link is still valid and which has yet to be
-accepted or revoked. At its expiry time, it becomes **Expired**.
+An unaccepted, unrevoked household invitation whose expiry time has yet to
+arrive. At its expiry time, it becomes **Expired**.
 
 ### HouseholdMembership
 

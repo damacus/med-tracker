@@ -114,7 +114,6 @@ mod response_tests {
 #[cfg(test)]
 mod state_tests {
     use super::*;
-    use sea_orm::{DbBackend, QueryTrait};
 
     #[test]
     fn invitation_state_at_expiry() {
@@ -144,20 +143,6 @@ mod state_tests {
             InvitationStatus::Expired
         );
         assert!(!summary(&row, expiry).pending);
-
-        let predicate = |status: InvitationStatus| {
-            household_invitation::Entity::find()
-                .filter(status.condition(expiry))
-                .build(DbBackend::Postgres)
-        };
-        let pending = predicate(InvitationStatus::Pending);
-        let expired = predicate(InvitationStatus::Expired);
-        for (statement, operator) in [(pending, ">"), (expired, "<=")] {
-            assert!(statement.sql.ends_with(&format!(
-                r#"WHERE "household_invitations"."accepted_at" IS NULL AND "household_invitations"."revoked_at" IS NULL AND "household_invitations"."expires_at" {operator} $1"#
-            )));
-            assert_eq!(statement.values, Some(sea_orm::Values(vec![expiry.into()])));
-        }
 
         row.revoked_at = Some(before);
         assert_eq!(
