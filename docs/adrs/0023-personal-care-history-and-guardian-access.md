@@ -34,5 +34,6 @@ Verify a move where a minor has two weeks of care history and a different
 authorised guardian in the receiving household. The new guardian can read the
 earlier doses and notes, ordinary household members see only the household's
 shared view, and access through the former declaration ends when that authority
-ends. Verify that permanent deletion of the former household preserves the
-person's history and its original attribution without relying on an export.
+ends. After permanently deleting the former household, verify that the current
+authorised guardian can still read the earlier doses and notes with their
+original dates and attribution, without relying on an export.
