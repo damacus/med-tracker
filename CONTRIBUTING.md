@@ -43,8 +43,7 @@ task docs:serve                # serve docs locally
   generated scenario IDs and tenant-scoped assertions
 - Browser tests use **Playwright** via Rust test binaries; screenshot evidence
   lives under `docs/screenshots/`
-- Test through public APIs only; tests document expected business behaviour
-  rather than code details
+- Follow the [public-entry-point testing standard](TESTING.md).
 - Fixture passwords are `password`
 
 ### Code style
