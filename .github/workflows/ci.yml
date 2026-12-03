@@ -17,19 +17,23 @@ concurrency:
 
 jobs:
   changes:
-    name: Select client checks
+    name: Select CI checks
     runs-on: ubuntu-26.04
     outputs:
+      application: ${{ steps.scope.outputs.docs_only != 'true' }}
       client_tools: ${{ github.event_name != 'pull_request' || steps.filter.outputs.client_tools == 'true' }}
       android: ${{ github.event_name != 'pull_request' || steps.filter.outputs.android == 'true' }}
       api_clients: ${{ github.event_name != 'pull_request' || steps.filter.outputs.api_clients == 'true' }}
     steps:
-      - name: Detect client inputs changed by this PR
+      - name: Detect changed files
         if: github.event_name == 'pull_request'
         uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad
         id: filter
         with:
+          list-files: json
           filters: |
+            all:
+              - '**'
             client_tools:
               - 'client-tools/**'
               - 'docs/api/openapi.v1.yaml'
@@ -57,7 +61,22 @@ jobs:
               - '.github/workflows/api-clients.yml'
               - '.github/workflows/ci.yml'
 
+      - name: Classify documentation-only pull requests
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          CHANGED_FILES: ${{ steps.filter.outputs.all_files }}
+        run: |
+          docs_only=$(jq -r '
+            length > 0 and all(.[];
+              . == "TESTING.md" or . == "CONTRIBUTING.md" or
+              . == "README.md" or (startswith("docs/") and endswith(".md")))
+          ' <<< "$CHANGED_FILES")
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
   helm:
+    needs: changes
+    if: needs.changes.outputs.application == 'true'
     name: Helm install and upgrade rendering
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -82,6 +101,8 @@ jobs:
           fi
 
   loco_lint:
+    needs: changes
+    if: needs.changes.outputs.application == 'true'
     name: Rust lint and formatting
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -113,6 +134,8 @@ jobs:
       - run: task fmt lint
 
   loco_unit:
+    needs: changes
+    if: needs.changes.outputs.application == 'true'
     name: Rust and JavaScript unit tests
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -152,6 +175,8 @@ jobs:
       - run: task host:test:unit
 
   loco_integration:
+    needs: changes
+    if: needs.changes.outputs.application == 'true'
     name: API, security and database integration tests (PostgreSQL 18)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -230,6 +255,8 @@ jobs:
       - run: task host:test:integration
 
   loco_browser:
+    needs: changes
+    if: needs.changes.outputs.application == 'true'
     name: Browser journeys (PostgreSQL 18)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -434,15 +461,17 @@ jobs:
       - name: Require selected checks and every other CI job to pass
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
-          CLIENT_CHECKS: ${{ toJSON(needs.changes.outputs) }}
+          SELECTED_CHECKS: ${{ toJSON(needs.changes.outputs) }}
         run: |
-          if ! jq -e --argjson selected "$CLIENT_CHECKS" '
-            ($selected | keys | sort) == ["android", "api_clients", "client_tools"] and
+          if ! jq -e --argjson selected "$SELECTED_CHECKS" '
+            ($selected | keys | sort) == ["android", "api_clients", "application", "client_tools"] and
             all(to_entries[];
               .key as $job | .value.result as $result |
-              if $selected | has($job) then
-                if $selected[$job] == "true" then $result == "success"
-                elif $selected[$job] == "false" then $result == "skipped"
+              (if ["helm", "loco_lint", "loco_unit", "loco_integration", "loco_browser"] | index($job)
+               then $selected.application else $selected[$job] end) as $run |
+              if $run != null then
+                if $run == "true" then $result == "success"
+                elif $run == "false" then $result == "skipped"
                 else false end
               else $result == "success" end
             )
