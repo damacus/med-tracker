@@ -9,7 +9,7 @@
   "dependencies": {
     "@awesome.me/webawesome": "3.15.0",
     "esbuild": "0.28.2",
-    "mermaid": "12.4.0",
+    "mermaid": "12.4.1",
     "pagefind": "1.6.0",
     "willamette": "0.10.5"
   }
