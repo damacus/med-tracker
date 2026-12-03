@@ -25,7 +25,7 @@ use crate::models::{
 };
 
 mod personal_history;
-pub(crate) use personal_history::{HistoryActor, deny_personal_history};
+pub(crate) use personal_history::{HistoryActor, deny_history, deny_personal_history};
 
 #[derive(Debug, PartialEq)]
 pub enum AuthenticationError {

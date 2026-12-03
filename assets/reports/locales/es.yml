@@ -2006,6 +2006,14 @@ es:
       history_description: "Lo que has tomado, incluidos registros de hogares que has dejado."
       history_empty: "No se han registrado dosis tomadas para ti."
       history_next: "Registros anteriores"
+      care_history:
+        title: "Historial de cuidados"
+        empty: "No hay registros de cuidados."
+        administration: "Administración"
+        dose_outcome: "Resultado de la dosis"
+        health_event: "Evento de salud"
+        recorded_by: "Registrado por"
+        recorded_by_membership: "Registrado por la membresía"
     security_flow:
       operation_uncertain: "La solicitud puede haberse completado. Revisa los ajustes de seguridad actuales antes de iniciar otro cambio. Una clave de un solo uso perdida no puede mostrarse de nuevo."
       review_security: "Revisar los ajustes de seguridad actuales"

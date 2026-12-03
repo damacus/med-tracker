@@ -2,6 +2,7 @@
   <a class="link" href="{% if profile_flow %}{{ profile_flow.profile }}{{ profile_return_query | default(value="") }}{% else %}/profile{% endif %}" data-profile-flow-done>{{ labels.profiles.sections.profile.title }}</a>
   <h1 class="text-3xl font-semibold">{{ labels.profiles.personal.history }}</h1>
   <p>{{ labels.profiles.personal.history_description }}</p>
+  {% if care_history_url %}<a class="link justify-self-start" href="{{ care_history_url }}">{{ labels.profiles.personal.care_history.title }}</a>{% endif %}
   <ul class="grid gap-4">
   {% for record in records %}
     <li class="card card-body bg-base-100 border border-base-300 gap-2">

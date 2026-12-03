@@ -51,6 +51,14 @@ guardian. A care relationship label alone does not give that permission.
 Household owners and administrators can use the guardian recovery journey for
 an eligible minor who has no effective guardian.
 
+Open **Care history** from a minor's person page when you have current
+guardian authority. It shows recorded administrations, dose outcomes and
+clinical notes across households. Household members continue to use the care
+shared with their household.
+
+To see your own care history after leaving a household, open **My taken-dose
+history** in your profile, then choose **Care history**.
+
 ## Platform administrators
 
 Platform administrators manage the installation's users and settings, recover

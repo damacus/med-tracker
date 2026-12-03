@@ -2,6 +2,7 @@ use crate::models::{
     entities::{account, version},
     errors::OperationError,
     identity::resource::HistoryActor,
+    ids::PersonId,
 };
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, DatabaseTransaction, EntityTrait, QueryFilter,
@@ -38,6 +39,7 @@ pub(crate) struct Cursor {
 }
 
 pub(crate) struct Page {
+    pub subject: PersonId,
     pub records: Vec<taken_dose::Model>,
     pub next: Option<Cursor>,
 }
@@ -45,6 +47,11 @@ pub(crate) struct Page {
 pub(crate) enum AccessOutcome {
     Read,
     Denied,
+}
+
+pub(crate) enum ReadScope {
+    SelfTakenDoses,
+    CareHistory(Option<PersonId>),
 }
 
 pub(crate) async fn page(
@@ -99,7 +106,11 @@ pub(crate) async fn page(
         None
     };
     record_access(transaction, actor, request_id, AccessOutcome::Read).await?;
-    Ok(Page { records, next })
+    Ok(Page {
+        subject: PersonId::from_database(account.person_id),
+        records,
+        next,
+    })
 }
 
 pub(crate) async fn record_access(
@@ -107,6 +118,23 @@ pub(crate) async fn record_access(
     actor: &HistoryActor,
     request_id: &str,
     outcome: AccessOutcome,
+) -> Result<(), OperationError> {
+    record_scoped_access(
+        transaction,
+        actor,
+        request_id,
+        outcome,
+        ReadScope::SelfTakenDoses,
+    )
+    .await
+}
+
+pub(crate) async fn record_scoped_access(
+    transaction: &DatabaseTransaction,
+    actor: &HistoryActor,
+    request_id: &str,
+    outcome: AccessOutcome,
+    scope: ReadScope,
 ) -> Result<(), OperationError> {
     let account_id = actor.account_id().get();
     let person_id = account::Entity::find_by_id(account_id)
@@ -118,16 +146,26 @@ pub(crate) async fn record_access(
         AccessOutcome::Denied => ("personal_history_denied", "denied"),
     };
     let provenance = actor.provenance();
+    let mut audit_context = json!({"actor_account_id":account_id,"actor_person_id":person_id,"household_id":null,"request_id":request_id,"outcome":outcome,"authentication_method":provenance.method.label(),"session_reference":format!("{}:{}",provenance.method.reference_prefix(),provenance.reference),"policy_class":"PersonalClinicalAccess","policy_query":"read_self_taken_doses"});
+    if let ReadScope::CareHistory(subject) = scope {
+        audit_context["subject_person_id"] = json!(subject);
+        audit_context["policy_query"] = json!("read_care_history");
+    }
     // Append-only audit writes must not rely on INSERT ... RETURNING: FORCE RLS
     // on versions only makes the new row SELECT-visible to the audited account
     // context, which blank-context denial transactions do not carry.
     version::Entity::insert(version::ActiveModel {
         item_type: Set("AccountClinicalAccess".into()),
-        item_id: Set(account_id), event: Set(event.into()),
-        whodunnit: Set(Some(account_id.to_string())), request_id: Set(Some(request_id.into())),
+        item_id: Set(account_id),
+        event: Set(event.into()),
+        whodunnit: Set(Some(account_id.to_string())),
+        request_id: Set(Some(request_id.into())),
         object: Set(Some(json!({"outcome":outcome}).to_string())),
-        audit_context: Set(json!({"actor_account_id":account_id,"actor_person_id":person_id,"household_id":null,"request_id":request_id,"outcome":outcome,"authentication_method":provenance.method.label(),"session_reference":format!("{}:{}",provenance.method.reference_prefix(),provenance.reference),"policy_class":"PersonalClinicalAccess","policy_query":"read_self_taken_doses"})),
-        created_at: Set(Some(chrono::Utc::now().naive_utc())), ..Default::default()
-    }).exec_without_returning(transaction).await?;
+        audit_context: Set(audit_context),
+        created_at: Set(Some(chrono::Utc::now().naive_utc())),
+        ..Default::default()
+    })
+    .exec_without_returning(transaction)
+    .await?;
     Ok(())
 }

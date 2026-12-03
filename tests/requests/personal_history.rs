@@ -1,11 +1,13 @@
 use super::*;
 use med_tracker::models::_entities::{
-    audit_ledger_entries, household_memberships, medication_takes, oauth_grants, people,
-    person_medications, schedules, security_audit_events, versions,
+    audit_ledger_entries, health_events, household_memberships, medication_takes, medications,
+    oauth_grants, people, person_medications, platform_admins, schedules, security_audit_events,
+    versions,
 };
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder,
-    QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
+    QueryOrder, QuerySelect, Set, TransactionTrait,
+    sea_query::{Expr, Func, Query},
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -160,6 +162,20 @@ async fn personal_history_oauth_reads_all_own_taken_doses_after_departure() -> T
         audit_context: Set(json!({"actor_account_id":fixture.foreign.account.id,"actor_person_id":fixture.foreign.account.person_id,"household_id":fixture.foreign.household.id})),
         created_at: Set(Some(now)), ..Default::default()
     }.insert(&fixture.admin).await?;
+    let personal_note = "Synthetic personal note in the former household";
+    let health_event = health_events::ActiveModel {
+        household_id: Set(fixture.foreign.household.id),
+        person_id: Set(fixture.account.person_id),
+        started_on: Set(now.date()),
+        event_kind: Set(0),
+        title: Set("Synthetic past health event".into()),
+        notes: Set(Some(personal_note.into())),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
     let private = fixture
         .foreign
         .medication(
@@ -272,7 +288,137 @@ async fn personal_history_oauth_reads_all_own_taken_doses_after_departure() -> T
             .one(&fixture.admin)
             .await?
     );
+    let mut former_household = fixture.foreign.household.clone().into_active_model();
+    former_household.status = Set("archived".into());
+    former_household.lifecycle_state = Set("offboarded".into());
+    former_household.offboarded_at = Set(Some(now));
+    let closed_household = former_household.update(&fixture.admin).await?;
+    let mut browser = server(&boot);
+    browser.save_cookies();
+    install_browser_session(&mut browser, &boot, fixture.account.id).await;
+    let full_history = format!("/profile/care-history/{}", fixture.account.person_id);
+    let actor_attribution = format!("Recorded by {}", fixture.foreign.account.id);
+    let expected_date = now.date().to_string();
+    let check_full_history = |html: &str| {
+        assert!(html.contains(personal_note));
+        assert!(html.contains("Own medicine in departed home"));
+        assert!(html.contains(&actor_attribution));
+        assert!(html.contains(&expected_date));
+    };
+    let closed_history = browser.get(&full_history).await;
+    assert_eq!(
+        closed_history.status_code(),
+        200,
+        "{}",
+        closed_history.text()
+    );
+    check_full_history(&closed_history.text());
+    let mut former_household = closed_household.into_active_model();
+    former_household.lifecycle_state = Set("purging".into());
+    former_household.update(&fixture.admin).await?;
+    platform_admins::ActiveModel {
+        account_id: Set(fixture.foreign.account.id),
+        status: Set("active".into()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
+    let transaction = boot.app_context.db.begin().await?;
+    let backend = transaction.get_database_backend();
+    for (setting, id) in [
+        ("med_tracker.current_account_id", fixture.foreign.account.id),
+        (
+            "med_tracker.current_household_id",
+            fixture.foreign.household.id,
+        ),
+    ] {
+        let query = Query::select()
+            .expr(Func::cust("pg_catalog.set_config").args([
+                Expr::val(setting),
+                Expr::val(id.to_string()),
+                Expr::val(true),
+            ]))
+            .to_owned();
+        transaction.execute_raw(backend.build(&query)).await?;
+    }
+    let purge = Query::select()
+        .expr_as(
+            Func::cust("med_tracker.purge_medication_takes")
+                .arg(Expr::val(fixture.foreign.household.id)),
+            "deleted",
+        )
+        .to_owned();
+    let purged = transaction
+        .query_one_raw(backend.build(&purge))
+        .await?
+        .ok_or("missing medication purge count")?;
+    assert_eq!(purged.try_get::<i64>("", "deleted")?, 2);
+    transaction.commit().await?;
+    let deletion = fixture.admin.begin().await?;
+    let scope = Query::select()
+        .expr(Func::cust("pg_catalog.set_config").args([
+            Expr::val("med_tracker.current_household_id"),
+            Expr::val(fixture.foreign.household.id.to_string()),
+            Expr::val(true),
+        ]))
+        .to_owned();
+    deletion.execute_raw(backend.build(&scope)).await?;
+    health_events::Entity::delete_by_id(health_event.id)
+        .exec(&deletion)
+        .await?;
+    assert_eq!(
+        schedules::Entity::delete_by_id(schedule.id)
+            .exec(&deletion)
+            .await?
+            .rows_affected,
+        1
+    );
+    assert_eq!(
+        medications::Entity::delete_by_id(foreign_medicine.id)
+            .exec(&deletion)
+            .await?
+            .rows_affected,
+        1
+    );
+    deletion.commit().await?;
+    let response = request
+        .get(ENDPOINT)
+        .add_header("authorization", format!("Bearer {token}"))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+    let body: Value = response.json();
+    let retained = body["data"]
+        .as_array()
+        .and_then(|records| records.iter().find(|row| row["id"] == extra.id))
+        .ok_or("administration disappeared from personal history after purge")?;
+    assert!(!response.text().contains("PRIVATE FOREIGN"));
+    assert_eq!(retained["medicine"], "Own medicine in departed home");
+    assert_eq!(retained["dose_amount"], "1.25");
+    assert_eq!(
+        retained["taken_at"],
+        json!(extra.taken_at.map(|time| time.and_utc()))
+    );
+    let attribution = versions::Entity::find_by_id(original_attribution.id)
+        .one(&fixture.admin)
+        .await?
+        .ok_or("administration attribution disappeared")?;
+    assert_eq!(attribution.whodunnit, original_attribution.whodunnit);
+    assert_eq!(attribution.created_at, original_attribution.created_at);
+    let audit = audits(&fixture, response.header("x-request-id").to_str()?).await;
+    assert_eq!(audit.len(), 1);
+    assert_ledger_outcome(&fixture, &audit[0], "success").await?;
     drop(request);
+    let purged_history = browser.get(&full_history).await;
+    assert_eq!(
+        purged_history.status_code(),
+        200,
+        "{}",
+        purged_history.text()
+    );
+    check_full_history(&purged_history.text());
+    drop(browser);
     close_request(fixture, boot).await;
     Ok(())
 }

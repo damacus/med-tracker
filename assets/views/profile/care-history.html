@@ -1,0 +1,37 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<div class="grid max-w-4xl gap-6">
+  {% set personal = labels.profiles.personal %}
+  {% set history = personal.care_history %}
+  <h1 class="text-3xl font-semibold">{{ title }}</h1>
+  <ul class="grid gap-4">
+  {% for record in records %}
+    <li class="card card-body gap-2 border border-base-300 bg-base-100">
+      {% if record.title %}<p>{{ history[record.kind] }}</p>{% endif %}
+      <h2 class="card-title break-words">{{ record.title | default(value=history[record.kind]) }}</h2>
+      {% if record.kind == "health_event" %}
+        {% set date = record.occurred_at | split(pat="T") | first %}
+        <time datetime="{{ date }}">{{ date }}</time>
+        {% if record.ended_on %}<span> – <time datetime="{{ record.ended_on }}">{{ record.ended_on }}</time></span>{% endif %}
+      {% else %}
+        <time datetime="{{ record.occurred_at }}Z">{{ record.occurred_at | replace(from="T", to=" ") }} UTC</time>
+      {% endif %}
+      {% if record.dose_amount %}<p>{{ record.dose_amount }} {{ record.dose_unit | default(value="") }}</p>{% endif %}
+      {% if record.notes %}<p class="whitespace-pre-wrap break-words">{{ record.notes }}</p>{% endif %}
+      {% if record.kind == "dose_outcome" %}
+        <p>{{ labels.dose_records[record.detail] }}</p>
+        {% if record.reason %}<p>{{ labels.dashboard.outcomes.reasons[record.reason] }}</p>{% endif %}
+      {% elif record.detail %}
+        <p class="whitespace-pre-wrap break-words">{{ record.detail }}</p>
+      {% endif %}
+      {% if record.recorded_by %}
+        <p>{{ history.recorded_by }} {{ record.recorded_by }}</p>
+      {% elif record.recorder_membership_id %}
+        <p>{{ history.recorded_by_membership }} {{ record.recorder_membership_id }}</p>
+      {% endif %}
+    </li>
+  {% else %}<li>{{ history.empty }}</li>{% endfor %}
+  </ul>
+  {% if next_page %}<a class="btn btn-outline justify-self-start" href="{{ next_page }}">{{ personal.history_next }}</a>{% endif %}
+</div>
+{% endblock content %}
