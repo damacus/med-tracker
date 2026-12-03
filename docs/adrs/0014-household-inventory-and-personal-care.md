@@ -135,6 +135,17 @@ exact medicine, formulation, strength and stock unit. Never infer a match from
 names, dose text or descriptive similarities, and never convert between units.
 Matching stock does not authorise changing the shared treatment plan.
 
+For a linked schedule, replacement stock must match the saved prescription's
+exact product, stock unit and dose default. An inventory edit to the default
+dose does not change the prescription. The original inventory source of a
+private schedule remains eligible after a default-only edit if its product
+and stock unit still match. When exact catalogue identity is unavailable,
+only the original private source can qualify, and its recorded product and
+unit fields must still agree. If the linked source no longer matches the
+prescribed product or stock unit, recording requires an explicit correction
+of the link before any alternative can be used. Shared schedules retain their
+explicit stock matching requirements.
+
 The person or their authorised guardian may reserve an exact quantity of tracked
 communal stock for that person. Keep the reservation separate from the physical
 total. A dose from the selected stock can use the subject's own reservation.

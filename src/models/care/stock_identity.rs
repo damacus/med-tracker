@@ -1,4 +1,4 @@
-use crate::models::entities::medication;
+use crate::models::entities::{medication, person_schedule, shared_schedule};
 use sea_orm::{ColumnTrait, Condition};
 
 pub(crate) const NHS_DMD_SYSTEM: &str = "https://dmd.nhs.uk";
@@ -60,6 +60,24 @@ impl<'a> ExactProductIdentity<'a> {
             stock.dmd_concept_class.as_deref(),
             stock.dmd_code.as_deref(),
             stock.dose_unit.as_deref(),
+        )
+    }
+
+    pub(super) fn from_private_plan(plan: &'a person_schedule::Model) -> Option<Self> {
+        Self::from_parts(
+            plan.dmd_system.as_deref(),
+            plan.dmd_concept_class.as_deref(),
+            plan.dmd_code.as_deref(),
+            plan.stock_unit.as_deref(),
+        )
+    }
+
+    pub(super) fn from_shared_plan(plan: &'a shared_schedule::Model) -> Option<Self> {
+        Self::from_parts(
+            plan.dmd_system.as_deref(),
+            plan.dmd_concept_class.as_deref(),
+            plan.dmd_code.as_deref(),
+            plan.stock_unit.as_deref(),
         )
     }
     pub(crate) fn condition(self) -> Condition {

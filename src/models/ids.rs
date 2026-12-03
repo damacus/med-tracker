@@ -35,7 +35,7 @@ impl HouseholdId {
 )]
 pub(crate) struct PersonId(i64);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Deserialize, serde::Serialize)]
 pub(crate) struct MedicationId(i64);
 
 impl MedicationId {
