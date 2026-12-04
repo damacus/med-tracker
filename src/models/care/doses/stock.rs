@@ -1,49 +1,12 @@
 use super::*;
 use loco_rs::model::TenantQueryExt;
 
-use crate::models::care::stock_identity::ExactProductIdentity;
+#[cfg(test)]
+use crate::models::care::stock_eligibility::same_stock_signature;
 use crate::models::{
     care::medications::allocations::{self, StockSource},
     ids::PersonId,
 };
-
-pub(crate) fn same_stock_signature(left: &medication::Model, right: &medication::Model) -> bool {
-    if left.household_id == right.household_id
-        && left.id == right.id
-        && left.portable_id == right.portable_id
-    {
-        return true;
-    }
-    match (
-        ExactProductIdentity::from_stock(left),
-        ExactProductIdentity::from_stock(right),
-    ) {
-        (Some(left_identity), Some(right_identity)) => {
-            left_identity == right_identity
-                && left.dose_amount == right.dose_amount
-                && left.dose_amount.is_none_or(f64::is_finite)
-        }
-        _ => false,
-    }
-}
-
-pub(crate) fn stock_candidate_condition(original: &medication::Model) -> Condition {
-    let same_row = Condition::all()
-        .add(medication::Column::HouseholdId.eq(original.household_id))
-        .add(medication::Column::Id.eq(original.id))
-        .add(medication::Column::PortableId.eq(&original.portable_id));
-    let mut candidates = Condition::any().add(same_row);
-    if let Some(identity) = ExactProductIdentity::from_stock(original)
-        && original.dose_amount.is_none_or(f64::is_finite)
-    {
-        let dose_default = match original.dose_amount {
-            Some(amount) => medication::Column::DoseAmount.eq(amount),
-            None => medication::Column::DoseAmount.is_null(),
-        };
-        candidates = candidates.add(identity.condition().add(dose_default));
-    }
-    candidates
-}
 
 pub(super) async fn decrement_stock(
     db: &DatabaseTransaction,

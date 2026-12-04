@@ -108,12 +108,7 @@ pub(crate) async fn publish(
 
 pub(crate) fn stock_matches(plan: &shared_schedule::Model, stock: &medication::Model) -> bool {
     use super::super::stock_identity::ExactProductIdentity;
-    let identity = ExactProductIdentity::from_parts(
-        plan.dmd_system.as_deref(),
-        plan.dmd_concept_class.as_deref(),
-        plan.dmd_code.as_deref(),
-        plan.stock_unit.as_deref(),
-    );
+    let identity = ExactProductIdentity::from_shared_plan(plan);
     let default = stock
         .dose_amount
         .and_then(|amount| amount.to_string().parse::<sea_orm::prelude::Decimal>().ok());

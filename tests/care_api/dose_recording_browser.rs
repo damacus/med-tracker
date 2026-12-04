@@ -1,6 +1,150 @@
 use super::*;
 use med_tracker::models::_entities::{medication_takes, medications, person_medications, versions};
 
+#[tokio::test]
+async fn dashboard_and_dose_write_use_the_saved_prescription_for_replacement_stock() {
+    use sea_orm::{ActiveValue::NotSet, prelude::Decimal};
+
+    let app = Application::new().await;
+    let mut original = app.fixture.medication.clone().into_active_model();
+    original.dmd_system = Set(Some("https://dmd.nhs.uk".into()));
+    original.dmd_concept_class = Set(Some("VMP".into()));
+    original.dmd_code = Set(Some("123456".into()));
+    original.dose_unit = Set(Some("tablet".into()));
+    original.dose_amount = Set(Some(2.0));
+    original.current_supply = Set(Some(Decimal::from(12)));
+    let original = original.update(&app.fixture.admin).await.unwrap();
+    let mut alternatives = Vec::new();
+    for (name, default) in [("Replacement supply", 2.0), ("Different default", 3.0)] {
+        let mut alternative = original.clone().into_active_model();
+        alternative.id = NotSet;
+        alternative.portable_id = Set(uuid::Uuid::new_v4().to_string());
+        alternative.name = Set(Some(name.into()));
+        alternative.dose_amount = Set(Some(default));
+        alternatives.push(alternative.insert(&app.fixture.admin).await.unwrap());
+    }
+    let [replacement, wrong_default] = alternatives.as_slice() else {
+        panic!("Expected two alternative inventory sources");
+    };
+    let other = scenario::Scenario::new().await;
+    let mut foreign = other
+        .medication("Another household's supply", Decimal::from(12))
+        .await
+        .into_active_model();
+    foreign.dmd_system = Set(original.dmd_system.clone());
+    foreign.dmd_concept_class = Set(original.dmd_concept_class.clone());
+    foreign.dmd_code = Set(original.dmd_code.clone());
+    foreign.dose_unit = Set(original.dose_unit.clone());
+    foreign.dose_amount = Set(original.dose_amount);
+    let foreign = foreign.update(&other.admin).await.unwrap();
+    let token = app.token().await;
+    let base = format!(
+        "{}/api/v1/households/{}",
+        app.origin, app.fixture.household.id
+    );
+    let now = chrono::Utc::now();
+    let schedule = app
+        .client
+        .post(format!("{base}/schedules"))
+        .bearer_auth(&token)
+        .json(&json!({"schedule": {
+            "person_id": app.fixture.account.person_id.to_string(),
+            "medication_id": original.id.to_string(),
+            "dose_amount": "2",
+            "dose_unit": "tablet",
+            "start_date": (now - chrono::Duration::days(2)).date_naive(),
+            "end_date": (now + chrono::Duration::days(2)).date_naive(),
+            "schedule_type": "prn",
+            "schedule_config": {},
+            "dose_cycle": "daily",
+        }}))
+        .send()
+        .await
+        .unwrap();
+    let schedule = Application::assert_status(schedule, 201).await;
+    let source_id = schedule["data"]["id"].as_i64().unwrap();
+    let mut changed = original.clone().into_active_model();
+    changed.dose_amount = Set(Some(3.0));
+    changed.update(&app.fixture.admin).await.unwrap();
+
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let opener = format!(
+        "/households/{}/dashboard?record_medication_id={}&record_source_type=schedule&record_source_id={source_id}&record_person_id={}",
+        app.fixture.household.slug, original.id, app.fixture.account.person_id,
+    );
+    let (_, html) = platform::form_page(&app, &cookie, &opener).await;
+    let (_, picker) = html
+        .split_once("name=\"taken_from_medication_id\"")
+        .unwrap();
+    let (options, _) = picker.split_once("</select>").unwrap();
+    for inventory in [&original, replacement] {
+        assert!(options.contains(&format!("option value=\"{}\"", inventory.id)));
+    }
+    for inventory in [wrong_default, &foreign] {
+        assert!(!options.contains(&format!("option value=\"{}\"", inventory.id)));
+    }
+
+    let submit = |inventory_id| {
+        app.client
+            .post(format!("{base}/medication_takes"))
+            .bearer_auth(&token)
+            .json(&json!({"medication_take": {
+                "source_type": "schedule",
+                "source_id": source_id.to_string(),
+                "taken_at": chrono::Utc::now().to_rfc3339(),
+                "client_uuid": uuid::Uuid::new_v4(),
+                "taken_from_medication_id": inventory_id,
+            }}))
+            .send()
+    };
+    Application::assert_status(submit(wrong_default.id).await.unwrap(), 422).await;
+    Application::assert_status(submit(foreign.id).await.unwrap(), 422).await;
+    Application::assert_status(submit(replacement.id).await.unwrap(), 201).await;
+    let take = medication_takes::Entity::find()
+        .filter(medication_takes::Column::HouseholdId.eq(app.fixture.household.id))
+        .filter(medication_takes::Column::ScheduleId.eq(source_id))
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(take.dose_amount, Some(Decimal::from(2)));
+    assert_eq!(take.taken_from_medication_id, Some(replacement.id));
+    for (id, supply) in [
+        (original.id, 12),
+        (replacement.id, 10),
+        (wrong_default.id, 12),
+    ] {
+        let inventory = medications::Entity::find_by_id(id)
+            .filter(medications::Column::HouseholdId.eq(app.fixture.household.id))
+            .one(&app.fixture.admin)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(inventory.current_supply, Some(Decimal::from(supply)));
+    }
+
+    let mut changed = original.into_active_model();
+    changed.dmd_code = Set(Some("654321".into()));
+    changed.update(&app.fixture.admin).await.unwrap();
+    let schedule = app
+        .client
+        .get(format!("{base}/schedules/{source_id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    let schedule = Application::assert_status(schedule, 200).await;
+    assert_eq!(schedule["data"]["eligible_stock_medication_ids"], json!([]));
+    let denied = Application::assert_status(submit(replacement.id).await.unwrap(), 422).await;
+    assert!(
+        denied
+            .to_string()
+            .contains("Stock no longer matches the prescribed medicine")
+    );
+    other.close().await;
+    app.close().await;
+}
+
 async fn dashboard_security_schedule(app: &Application) -> i64 {
     med_tracker::models::_entities::schedules::ActiveModel {
         household_id: Set(app.fixture.household.id),

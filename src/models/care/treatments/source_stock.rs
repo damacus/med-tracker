@@ -1,9 +1,9 @@
 use super::projection::SourceRef;
 use super::*;
 use crate::models::{
-    care::{doses, medications::allocations},
+    care::{doses, medications::allocations, stock_eligibility::StockMatch},
     entities::{dosage, location, person_medication},
-    ids::{HouseholdId, PersonId},
+    ids::{HouseholdId, MedicationId, PersonId},
 };
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{Condition, JoinType, QueryOrder};
@@ -50,7 +50,7 @@ pub(super) async fn source_stock(
         .map(|plan| (plan.id.clone(), plan))
         .collect();
     let all_stock = access::can_manage_household(context);
-    let mut linked_stock: HashMap<i64, HashSet<i64>> = HashMap::new();
+    let mut linked_stock: HashMap<i64, HashSet<MedicationId>> = HashMap::new();
     if !all_stock {
         let person_ids: Vec<i64> = recordable_sources
             .iter()
@@ -81,45 +81,37 @@ pub(super) async fn source_stock(
             linked_stock
                 .entry(person_id)
                 .or_default()
-                .insert(medication_id);
+                .insert(MedicationId::from_database(medication_id));
         }
     }
-    let mut identities = Condition::any();
-    for source in &recordable_sources {
-        let prescribed = source.person_schedule_id.as_ref().and_then(|id| {
-            use crate::models::care::stock_identity::ExactProductIdentity;
-            if let Some(plan) = plans.get(id) {
-                ExactProductIdentity::from_parts(
-                    plan.dmd_system.as_deref(),
-                    plan.dmd_concept_class.as_deref(),
-                    plan.dmd_code.as_deref(),
-                    plan.stock_unit.as_deref(),
-                )
-            } else {
-                shared_plans.get(id).and_then(|plan| {
-                    ExactProductIdentity::from_parts(
-                        plan.dmd_system.as_deref(),
-                        plan.dmd_concept_class.as_deref(),
-                        plan.dmd_code.as_deref(),
-                        plan.stock_unit.as_deref(),
-                    )
-                })
-            }
-        });
-        if let Some(identity) = prescribed {
-            identities = identities.add(identity.condition());
-        }
-        if let Some(original) = medications.get(&source.medication_id) {
-            identities = identities.add(crate::models::care::doses::stock_candidate_condition(
-                original,
-            ));
-        }
+    let eligible_sources: Vec<_> = recordable_sources
+        .iter()
+        .filter_map(|&source| {
+            let original = *medications.get(&source.medication_id)?;
+            let stock_match = match &source.person_schedule_id {
+                None => StockMatch::InventoryDefault,
+                Some(id) => plans
+                    .get(id)
+                    .map(StockMatch::PrivatePrescription)
+                    .or_else(|| shared_plans.get(id).map(StockMatch::SharedPrescription))?,
+            };
+            stock_match
+                .matches(original, original)
+                .then_some((source, original, stock_match))
+        })
+        .collect();
+    if eligible_sources.is_empty() {
+        return Ok(HashMap::new());
     }
+    let identities = eligible_sources.iter().fold(
+        Condition::any(),
+        |conditions, (_, original, stock_match)| conditions.add(stock_match.condition(original)),
+    );
     let mut query = access::medication_scope(context).filter(identities);
     if !all_stock {
         let candidate_ids: HashSet<i64> = linked_stock
             .values()
-            .flat_map(|ids| ids.iter().copied())
+            .flat_map(|ids| ids.iter().copied().map(MedicationId::get))
             .chain(recordable_sources.iter().map(|source| source.medication_id))
             .collect();
         query = query.filter(medication::Column::Id.is_in(candidate_ids));
@@ -190,53 +182,16 @@ pub(super) async fn source_stock(
             }
         }
     }
-    Ok(recordable_sources
+    Ok(eligible_sources
         .into_iter()
-        .filter_map(|source| {
-            let original = medications.get(&source.medication_id)?;
-            let ids = eligible_stock_ids(
-                household_id,
-                all_stock,
-                original,
-                &candidates,
-                linked_stock.get(&source.person_id),
-            );
-            let ids = if let Some(id) = source.person_schedule_id.as_ref() {
-                let matches = |candidate: &medication::Model| {
-                    if let Some(plan) = plans.get(id) {
-                        crate::models::care::person_schedules::stock_matches(plan, candidate)
-                    } else {
-                        shared_plans.get(id).is_some_and(|plan| {
-                            crate::models::care::person_schedules::projection::stock_matches(
-                                plan, candidate,
-                            )
-                        })
-                    }
-                };
-                if !matches(original) {
-                    return Some((source.id, Vec::new()));
-                }
-                candidates
-                    .iter()
-                    .filter(|candidate| {
-                        candidate.household_id == household_id
-                            && (all_stock
-                                || candidate.id == original.id
-                                || linked_stock
-                                    .get(&source.person_id)
-                                    .is_some_and(|ids| ids.contains(&candidate.id)))
-                            && candidate
-                                .current_supply
-                                .is_none_or(|supply| supply > sea_orm::prelude::Decimal::ZERO)
-                            && matches(candidate)
-                    })
-                    .map(|candidate| candidate.id)
-                    .collect()
-            } else {
-                ids
-            };
-            let ids = ids
-                .into_iter()
+        .map(|(source, original, stock_match)| {
+            let linked_ids = linked_stock.get(&source.person_id);
+            let ids = candidates
+                .iter()
+                .filter(|candidate| {
+                    stock_match.selectable(original, candidate, all_stock, linked_ids, false)
+                })
+                .map(|candidate| candidate.id)
                 .filter(|id| {
                     let Some(reservations) = by_medication.get(id) else {
                         return true;
@@ -295,30 +250,7 @@ pub(super) async fn source_stock(
                     })
                 })
                 .collect();
-            Some((source.id, ids))
+            (source.id, ids)
         })
         .collect())
-}
-
-fn eligible_stock_ids(
-    household_id: i64,
-    all_stock: bool,
-    original: &medication::Model,
-    candidates: &[medication::Model],
-    linked_stock: Option<&HashSet<i64>>,
-) -> Vec<i64> {
-    candidates
-        .iter()
-        .filter(|candidate| {
-            candidate.household_id == household_id
-                && (all_stock
-                    || candidate.id == original.id
-                    || linked_stock.is_some_and(|ids| ids.contains(&candidate.id)))
-                && crate::models::care::doses::same_stock_signature(candidate, original)
-                && candidate
-                    .current_supply
-                    .is_none_or(|supply| supply > sea_orm::prelude::Decimal::ZERO)
-        })
-        .map(|candidate| candidate.id)
-        .collect()
 }

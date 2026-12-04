@@ -30,6 +30,7 @@ pub mod report_pdf;
 pub mod reports;
 pub mod review_prompts;
 pub mod stock_check;
+mod stock_eligibility;
 pub(crate) mod stock_identity;
 pub mod sync;
 mod taper;

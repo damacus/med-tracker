@@ -458,12 +458,7 @@ pub(crate) async fn restore_participation(
 
 pub(crate) fn stock_matches(plan: &person_schedule::Model, stock: &medication::Model) -> bool {
     use super::stock_identity::ExactProductIdentity;
-    let prescribed = ExactProductIdentity::from_parts(
-        plan.dmd_system.as_deref(),
-        plan.dmd_concept_class.as_deref(),
-        plan.dmd_code.as_deref(),
-        plan.stock_unit.as_deref(),
-    );
+    let prescribed = ExactProductIdentity::from_private_plan(plan);
     if let (Some(prescribed), Some(candidate)) =
         (prescribed, ExactProductIdentity::from_stock(stock))
     {

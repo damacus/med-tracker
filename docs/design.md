@@ -106,10 +106,14 @@ inventory tracking is enabled and retains the selected source on the historical
 record. A valid take may use untracked inventory without changing a quantity.
 It is the sole normal creator of dose history.
 
-Stock choices and dose submission use the same exact identity rule. The concrete
-inventory row remains usable without catalogue metadata. A different row requires
-equal, complete NHS dm+d system, product class (`VMP`, `AMP`, `VMPP` or `AMPP`)
-and code, plus equal default dose amounts and an explicit, equal stock unit.
+Stock choices and dose submission use the same exact identity rule. An
+alternative row requires a complete NHS dm+d system, product class (`VMP`,
+`AMP`, `VMPP` or `AMPP`), code and stock unit that match the applicable source.
+For a linked schedule, use the product, stock unit and dose default saved in
+the prescription. For an unlinked schedule or direct assignment, use the
+original inventory row's values. The original row remains available without
+catalogue metadata for unlinked sources and under the private-schedule fallback
+in [ADR 0014](adrs/0014-household-inventory-and-personal-care.md).
 Those product concepts identify medicine, formulation and strength; broader
 `VTM`, trade-family and unknown catalogue concepts cannot establish a match.
 The inventory `portable_id` identifies a stock row, not a medicinal product.
