@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.14](https://github.com/damacus/med-tracker/compare/v0.6.13...v0.6.14) (2026-12-04)
+
+
+### Features
+
+* preserve personal care history ([#3247](https://github.com/damacus/med-tracker/issues/3247)) ([ec80722](https://github.com/damacus/med-tracker/commit/ec80722ae60adf6ca5f090e9441f264d483838a4)), closes [#3236](https://github.com/damacus/med-tracker/issues/3236)
+
+
+### Bug Fixes
+
+* **ci:** allow Rust image patch drift ([cbd882c](https://github.com/damacus/med-tracker/commit/cbd882c0bcfd979f61dc26676d60ea980e8dd9bf))
+* **deps:** update daisyui to v5.8.3 ([2d8f156](https://github.com/damacus/med-tracker/commit/2d8f156f7be0708282e16e020df68e42bea2ed76))
+* **deps:** update dependency mermaid to v12.4.1 ([#3268](https://github.com/damacus/med-tracker/issues/3268)) ([8f169e3](https://github.com/damacus/med-tracker/commit/8f169e3bbda0ac8d54a10c799e861dfb1cdf07bd))
+* **deps:** update mermaid to v12.4.0 ([ebddb69](https://github.com/damacus/med-tracker/commit/ebddb69ba67b5ebec2ebeb8cbfa662cb2d0460cb))
+* **deps:** update rust crate clap to v4.6.10 ([#3221](https://github.com/damacus/med-tracker/issues/3221)) ([c3e36d0](https://github.com/damacus/med-tracker/commit/c3e36d0f7075448211e85da1b2690fdcf4180c82))
+* **deps:** update rust crate loco-rs to v1.4.0 ([#3259](https://github.com/damacus/med-tracker/issues/3259)) ([2b8c1d4](https://github.com/damacus/med-tracker/commit/2b8c1d42b2af065e49bb368b4e5137116ad682d4))
+* **deps:** update rust crate zip to v9.9.0 ([2037e02](https://github.com/damacus/med-tracker/commit/2037e02780ed07fa348ca5b1dc8487079d5b79c7))
+* match stock to saved prescriptions ([#3269](https://github.com/damacus/med-tracker/issues/3269)) ([dd42a12](https://github.com/damacus/med-tracker/commit/dd42a123734e3047a527da6033186bb1f88961ba))
+* restrict app token issuance ([7f7d11f](https://github.com/damacus/med-tracker/commit/7f7d11f065816bc2ee1e8c938cd6cd89117fae70))
+
 ## [0.6.13](https://github.com/damacus/med-tracker/compare/v0.6.12...v0.6.13) (2026-11-26)
 
 
