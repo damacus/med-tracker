@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.15](https://github.com/damacus/med-tracker/compare/v0.6.14...v0.6.15) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update dependency androidx.compose:compose-bom to v2026.12.00 ([#3272](https://github.com/damacus/med-tracker/issues/3272)) ([78e7456](https://github.com/damacus/med-tracker/commit/78e7456d168e8b7356c778889d2a68c97a6c14b3))
+
 ## [0.6.14](https://github.com/damacus/med-tracker/compare/v0.6.13...v0.6.14) (2026-12-04)
 
 
