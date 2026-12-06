@@ -43,6 +43,8 @@ pub mod m20261115_000038_historical_dose_entry;
 mod m20261123_000039_stock_allocations;
 mod m20261130_000040_retained_administrations;
 mod m20261130_000041_care_history;
+mod m20261206_000042_dose_slots;
+mod m20261206_000043_schedule_reminder_overrides;
 mod native_authentication;
 pub mod provision;
 pub use m20261006_000003_canonical_take_identity::CANONICAL_CLIENT_UUID_SQL;
@@ -95,6 +97,8 @@ impl MigratorTrait for StandardMigrator {
             Box::new(m20261123_000039_stock_allocations::Migration),
             Box::new(m20261130_000040_retained_administrations::Migration),
             Box::new(m20261130_000041_care_history::Migration),
+            Box::new(m20261206_000042_dose_slots::Migration),
+            Box::new(m20261206_000043_schedule_reminder_overrides::Migration),
         ]
     }
 }

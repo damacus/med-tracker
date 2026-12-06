@@ -36,6 +36,7 @@ import com.squareup.moshi.JsonClass
  * @param eveningTime 
  * @param nightTime 
  * @param updatedAt 
+ * @param scheduleReminderOverrides Personal due and missed reminder choices keyed by schedule portable ID. An absent entry uses the schedule setting.
  */
 
 
@@ -81,7 +82,11 @@ data class NotificationPreference (
     val nightTime: kotlin.String?,
 
     @Json(name = "updated_at")
-    val updatedAt: java.time.OffsetDateTime
+    val updatedAt: java.time.OffsetDateTime,
+
+    /* Personal due and missed reminder choices keyed by schedule portable ID. An absent entry uses the schedule setting. */
+    @Json(name = "schedule_reminder_overrides")
+    val scheduleReminderOverrides: kotlin.collections.Map<kotlin.String, kotlin.Boolean>? = null
 
 ) {
 

@@ -116,6 +116,8 @@ pub async fn authorize_update(tenant: &TenantTransaction, id: &str) -> Result<()
         .await?
         .ok_or(OperationError::NotFound)?;
     let initial = find(tenant, id, false).await?;
+    access::require_person_access(tenant, initial.person_id, PersonAccess::Manage).await?;
+    super::super::dose_slots::locked(tenant.transaction(), initial.person_id).await?;
     let row = super::super::person_schedules::projection::refresh_one(tenant, initial.id).await?;
     access::require_person_access(tenant, row.person_id, PersonAccess::Manage).await
 }
@@ -194,16 +196,21 @@ async fn update_fields(
     if fields == fields_from_record(&row) {
         return Ok(before);
     }
+    let original = row
+        .person_schedule_id
+        .is_none()
+        .then(|| row.schedule_config.clone());
     let mut active = row.into_active_model();
     fields.assign(&mut active);
     active.updated_at = Set(Utc::now().naive_utc());
     let row = active.update(tenant.transaction()).await?;
-    let row = super::super::person_schedules::save_execution(
+    let row = super::super::person_schedules::save_with_previous_config(
         tenant,
         row,
         None,
         super::super::doses::app_zone(tenant.settings()),
         provenance,
+        original.as_ref(),
     )
     .await?;
     persist(tenant, &row, Some(snapshot), "update", provenance).await?;

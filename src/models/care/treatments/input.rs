@@ -123,6 +123,7 @@ pub(super) fn valid_config(config: &Value) -> bool {
     };
     for (key, value) in map {
         let valid = match key.as_str() {
+            "dose_slots" => crate::models::care::dose_slots::selected(value).is_some(),
             "times" => valid_times(value),
             "weekdays" => value.as_array().is_some_and(|days| {
                 days.iter().all(|day| {
@@ -161,6 +162,7 @@ pub(super) fn valid_config(config: &Value) -> bool {
                     .all(|date| parse_date(date, "schedule_config").is_ok())
             }),
             "as_needed" => value.is_boolean(),
+            "reminders_enabled" => value.is_boolean(),
             "tapering_plan" => value
                 .as_str()
                 .is_some_and(|instruction| !instruction.trim().is_empty()),
@@ -275,7 +277,13 @@ pub(super) fn parse_input(attributes: &Map<String, Value>) -> Result<ScheduleInp
         .transpose()?;
     let end_date = attributes
         .get("end_date")
-        .map(|value| parse_date(value, "end_date"))
+        .map(|value| {
+            if value.is_null() {
+                Ok(None)
+            } else {
+                parse_date(value, "end_date").map(Some)
+            }
+        })
         .transpose()?;
     let max_daily_doses = attributes
         .get("max_daily_doses")
@@ -345,4 +353,20 @@ pub(super) fn parse_input(attributes: &Map<String, Value>) -> Result<ScheduleInp
         schedule_type,
         schedule_config,
     })
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    #[test]
+    fn named_dose_slots_accept_distinct_known_names_only() {
+        assert!(valid_config(
+            &serde_json::json!({"dose_slots":["tea_time","breakfast"]})
+        ));
+        assert!(!valid_config(
+            &serde_json::json!({"dose_slots":["breakfast","breakfast"]})
+        ));
+        assert!(!valid_config(&serde_json::json!({"dose_slots":["coffee"]})));
+    }
 }

@@ -13,6 +13,40 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
     let mut errors = Vec::new();
     let object = row.as_object().expect("validated object");
     let label = format!("{kind}[{index}]");
+    if let Some(slots) = object.get("dose_slot_times")
+        && crate::models::care::dose_slots::portable::profile_times(slots).is_err()
+    {
+        errors.push(format!(
+            "{label}.dose_slot_times must contain the four named slots as HH:MM or null"
+        ));
+    }
+    if let Some(zone) = object.get("origin_time_zone")
+        && zone
+            .as_str()
+            .and_then(|s| s.parse::<chrono_tz::Tz>().ok())
+            .is_none()
+    {
+        errors.push(format!("{label}.origin_time_zone must be a named timezone"));
+    }
+    if let Some(timing) = object.get("slot_timing_history")
+        && (object.get("origin_time_zone").is_none()
+            || crate::models::care::dose_slots::portable::check_snapshots(
+                timing,
+                &row["schedule_config"],
+            )
+            .is_err())
+    {
+        errors.push(format!("{label}.slot_timing_history must be a chronological history ending at the current times with an origin time zone"));
+    }
+    if let Some(value) = object.get("schedule_reminder_overrides")
+        && !value.as_object().is_some_and(|overrides| {
+            overrides.iter().all(|(id, enabled)| {
+                crate::models::care::valid_identifier(id) && enabled.is_boolean()
+            })
+        })
+    {
+        errors.push(format!("{label}.schedule_reminder_overrides is invalid"));
+    }
     for field in [
         "name",
         "title",

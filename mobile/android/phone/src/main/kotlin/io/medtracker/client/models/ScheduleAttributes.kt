@@ -21,7 +21,7 @@ import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
 /**
- * Updates merge supplied fields. A supplied person_id must identify the current person; a different visible person is rejected. Dose amounts must fit two decimal places. Minimum hours are decimal strings representing a positive whole number because storage uses integer hours.
+ * Updates merge supplied fields. Omit end_date to keep it or use null to clear it on a daily or multiple_daily schedule. A supplied person_id must identify the current person; a different visible person is rejected. Dose amounts must fit two decimal places. Minimum hours are decimal strings representing a positive whole number because storage uses integer hours.
  *
  * @param originTimeZone Explicit authorised correction to the stored named calendar and safety zone.
  * @param personId 
@@ -31,7 +31,7 @@ import com.squareup.moshi.JsonClass
  * @param doseUnit 
  * @param frequency 
  * @param startDate 
- * @param endDate 
+ * @param endDate Inclusive final date. Daily and multiple_daily schedules may use null to continue indefinitely.
  * @param notes 
  * @param maxDailyDoses 
  * @param minHoursBetweenDoses 
@@ -68,6 +68,7 @@ data class ScheduleAttributes (
     @Json(name = "start_date")
     val startDate: java.time.LocalDate? = null,
 
+    /* Inclusive final date. Daily and multiple_daily schedules may use null to continue indefinitely. */
     @Json(name = "end_date")
     val endDate: java.time.LocalDate? = null,
 

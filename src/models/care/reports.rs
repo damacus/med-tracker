@@ -101,7 +101,7 @@ pub async fn gp_history(
         .filter(schedule::Column::Active.eq(true))
         .filter(schedule::Column::RetiredAt.is_null())
         .filter(schedule::Column::StartDate.lte(today))
-        .filter(schedule::Column::EndDate.gte(today))
+        .filter(super::treatments::end_on_or_after(today))
         .into_query();
     let assigned_medicines = person_medication::Entity::find()
         .in_tenant(household_id)

@@ -9,6 +9,103 @@ mod adoption_history;
 #[path = "person_owned_schedules/legacy_departure.rs"]
 mod legacy_departure;
 
+async fn edit_dose_slots(
+    app: &Application,
+    cookie: &str,
+    person: i64,
+    breakfast: &str,
+    tea_time: &str,
+) -> reqwest::Response {
+    let path = format!(
+        "/households/{}/people/{person}/dose-slots",
+        app.fixture.household.slug
+    );
+    let (cookie, html) = super::platform::form_page(app, cookie, &path).await;
+    let csrf = super::platform::hidden_field(&html, "authenticity_token");
+    let revision = super::platform::hidden_field(&html, "revision");
+    super::platform::post_form(
+        app,
+        &cookie,
+        &path,
+        &[
+            ("authenticity_token", &csrf),
+            ("revision", &revision),
+            ("breakfast", breakfast),
+            ("lunch", ""),
+            ("tea_time", tea_time),
+            ("bedtime", ""),
+        ],
+    )
+    .await
+}
+
+#[tokio::test]
+async fn named_dose_slots_preserve_past_dates_and_move_only_selected_positions() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let cookie =
+        super::platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let person = app.fixture.adult.id;
+    let url = format!(
+        "{}/api/v1/households/{}/schedules",
+        app.origin, app.fixture.household.id
+    );
+    let today = chrono::Utc::now().date_naive();
+    let yesterday = today.pred_opt().unwrap();
+    Application::assert_status(
+        edit_dose_slots(&app, &cookie, person, "08:40", "17:40").await,
+        200,
+    )
+    .await;
+    let response=app.client.post(&url).bearer_auth(&token).json(&json!({"schedule":{
+        "person_id":person.to_string(),"medication_id":app.fixture.medication.id.to_string(),
+        "dose_amount":"1","dose_unit":"tablet","start_date":yesterday,"origin_time_zone":"UTC",
+        "schedule_type":"multiple_daily","schedule_config":{"dose_slots":["tea_time","breakfast"]},"dose_cycle":"daily"
+    }})).send().await.unwrap();
+    let created = Application::assert_status(response, 201).await;
+    let id = created["data"]["id"].as_i64().unwrap();
+    assert_eq!(
+        created["data"]["schedule_config"]["times"],
+        json!(["17:40", "08:40"])
+    );
+    Application::assert_status(
+        edit_dose_slots(&app, &cookie, person, "", "17:40").await,
+        422,
+    )
+    .await;
+    Application::assert_status(
+        edit_dose_slots(&app, &cookie, person, "19:10", "17:40").await,
+        200,
+    )
+    .await;
+    let response = app
+        .client
+        .get(format!(
+            "{url}/{id}/dose_occurrences?start_date={yesterday}&end_date={today}"
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    let rows: Value = response.json().await.unwrap();
+    let rows = rows["data"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert!(
+        rows.iter()
+            .any(|row| row["position"] == 2
+                && row["scheduled_at"] == format!("{yesterday}T08:40:00Z"))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row["position"] == 2 && row["scheduled_at"] == format!("{today}T19:10:00Z"))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row["position"] == 1 && row["scheduled_at"] == format!("{today}T17:40:00Z"))
+    );
+    app.close().await;
+}
+
 #[tokio::test]
 async fn person_owned_schedule_second_household_requires_explicit_consent() {
     let app = Application::new().await;

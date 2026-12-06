@@ -21,7 +21,7 @@ import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
 /**
- * Dose amounts must fit two decimal places. Minimum hours are decimal strings representing a positive whole number because storage uses integer hours.
+ * A start date is required. Daily and multiple_daily schedules may omit the end date or set it to null. Other schedule types require an inclusive end date. Dose amounts must fit two decimal places. Minimum hours are decimal strings representing a positive whole number because storage uses integer hours.
  *
  * @param schedule 
  */

@@ -100,6 +100,10 @@ pub(crate) enum ScheduleType {
 }
 
 impl ScheduleType {
+    pub(crate) const fn allows_open_end(self) -> bool {
+        matches!(self, Self::Daily | Self::MultipleDaily)
+    }
+
     pub(crate) fn from_database(value: i32) -> Option<Self> {
         match value {
             0 => Some(Self::Daily),

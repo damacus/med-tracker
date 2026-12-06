@@ -59,6 +59,7 @@ fn clinical_mismatch(fields: &Map<String, Value>, row: &schedule::Model) -> Opti
     );
     matches!("schedule_type", row.schedule_type);
     matches!("schedule_config", row.schedule_config);
+    matches!("origin_time_zone", row.origin_time_zone);
     matches!("retired_at", row.retired_at.map(|time| time.and_utc()));
     None
 }

@@ -185,13 +185,31 @@ medication.
 
 ## Medication Administration Terms
 
-### Schedule
+### Medication schedule
 
-A date-bounded medication administration source tied to a person.
+A person’s instructions for when and how much medication to take. A daily
+schedule can run indefinitely or have a last day.
 
 - A `Schedule` carries dose and timing snapshots for its active period and
   supports scheduled types plus the retained `prn` type.
 - It is one source of medication administration.
+
+### Dose amount
+
+The quantity to take for one dose, expressed with its unit, such as one tablet.
+
+### Scheduled dose
+
+One expected dose under a **medication schedule**, such as the dose at Breakfast
+on Monday.
+
+### Recorded dose
+
+A dose recorded as taken, with the amount and time of administration.
+
+### Reminder
+
+A notification that a dose is due or may have been missed.
 
 ### PersonMedication
 

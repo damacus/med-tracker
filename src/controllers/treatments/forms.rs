@@ -39,6 +39,14 @@ pub(super) fn defaults(record: Option<&Value>) -> HashMap<String, String> {
             }
         }
         let config = &record["schedule_config"];
+        if let Some(slots) = config["dose_slots"].as_array() {
+            for slot in slots.iter().filter_map(Value::as_str) {
+                draft.insert(format!("slot_{slot}"), "on".into());
+            }
+        }
+        if let Some(enabled) = config["reminders_enabled"].as_bool() {
+            draft.insert("reminders_enabled".into(), enabled.to_string());
+        }
         for field in ["times", "dates"] {
             if let Some(values) = config[field].as_array() {
                 draft.insert(
@@ -215,7 +223,11 @@ pub(crate) fn body(
                     dose_unit,
                     frequency: Some(browser_forms::field(draft, "frequency").to_owned()),
                     start_date: Some(parse_date("start_date")?),
-                    end_date: Some(parse_date("end_date")?),
+                    end_date: Some(
+                        browser_forms::optional(draft, "end_date")
+                            .map(|_| parse_date("end_date"))
+                            .transpose()?,
+                    ),
                     notes,
                     max_daily_doses,
                     min_hours_between_doses,
@@ -325,11 +337,57 @@ fn same_taper_step(draft: &HashMap<String, String>, index: usize, original: &Val
         && stored_times == list(browser_forms::field(draft, &format!("step_{index}_times")))
 }
 
+pub(crate) fn slot_selection<'a>(
+    draft: &HashMap<String, String>,
+    existing: Option<&'a Value>,
+) -> Vec<&'a str> {
+    let mut slots: Vec<_> = existing
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|name| draft.contains_key(&format!("slot_{name}")))
+        .collect();
+    for name in crate::models::care::dose_slots::NAMES {
+        if draft.contains_key(&format!("slot_{name}")) && !slots.contains(&name) {
+            slots.push(name);
+        }
+    }
+    slots
+}
+
+pub(crate) fn reminder_selection(
+    draft: &HashMap<String, String>,
+) -> Result<Option<bool>, OperationError> {
+    match draft.get("reminders_enabled").map(String::as_str) {
+        Some("true") => Ok(Some(true)),
+        Some("false") => Ok(Some(false)),
+        Some(_) => Err(invalid("reminders_enabled", "is invalid")),
+        None if draft.contains_key("reminder_control_present") => Ok(Some(false)),
+        None => Ok(None),
+    }
+}
+
 pub(crate) fn configuration(
     draft: &HashMap<String, String>,
     existing: Option<&Value>,
 ) -> Result<Value, OperationError> {
     let mut config = serde_json::Map::new();
+    let slots = slot_selection(
+        draft,
+        existing.and_then(|r| r.pointer("/schedule_config/dose_slots")),
+    );
+    if !slots.is_empty() {
+        config.insert("dose_slots".into(), json!(slots));
+    }
+    let reminders_enabled = reminder_selection(draft)?.or_else(|| {
+        existing
+            .and_then(|record| record.pointer("/schedule_config/reminders_enabled"))
+            .and_then(Value::as_bool)
+    });
+    if let Some(enabled) = reminders_enabled {
+        config.insert("reminders_enabled".into(), json!(enabled));
+    }
     for field in ["times", "dates"] {
         let values = list(browser_forms::field(draft, field));
         if !values.is_empty() {

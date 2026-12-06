@@ -143,7 +143,7 @@ pub(crate) async fn refresh(tenant: &TenantTransaction) -> Result<(), OperationE
     refresh_for(tenant, None).await
 }
 
-pub(super) async fn refresh_for(
+pub(crate) async fn refresh_for(
     tenant: &TenantTransaction,
     person: Option<i64>,
 ) -> Result<(), OperationError> {

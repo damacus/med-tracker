@@ -48,6 +48,16 @@ device attempt. Due and missed deliveries expire one hour after their intended
 notification time; the missed time includes the 30-minute grace period.
 Low-stock deliveries expire 24 hours after threshold crossing.
 
+A medication schedule supplies the default for due and missed reminders.
+Recipients can override that default for each schedule in their household
+notification settings. Their master switch and alert category switches still
+apply. A daily schedule linked to Breakfast, Lunch, Tea time or Bedtime uses
+the scheduled dose time in its own time zone. If a slot edit moves an open dose,
+the next delivery check rejects alerts for the old time. A due alert may go out
+at the new future time even if one went out at the old time. When a dose moves
+into the past, the worker skips alerts whose intended time has already passed.
+A missed-dose alert whose grace period is still running remains eligible.
+
 Every poll also performs terminal cleanup within the existing restricted
 household database role, including inactive households and former recipients.
 It visits households in batches of 100 and changes at most 100 outstanding

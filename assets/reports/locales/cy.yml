@@ -1,5 +1,18 @@
 ---
 cy:
+  dose_slots:
+    title: "Amseroedd dosau dyddiol"
+    choose: "Dewiswch un amser ar gyfer dos dyddiol neu ddau i bedwar ar gyfer sawl dos y dydd. Gadewch y blychau heb eu ticio i nodi amseroedd ar wahân."
+    breakfast: "Brecwast"
+    lunch: "Cinio"
+    tea_time: "Amser te"
+    bedtime: "Amser gwely"
+    time: "Amser"
+    needed: "Mae angen amser"
+    edit: "Golygu amseroedd dosau"
+    save: "Cadw amseroedd dosau"
+    unused: "Gadewch amseroedd nas defnyddir yn wag."
+    effect: "Mae newid amser yn symud dosau yn y dyfodol a dosau sydd ar agor heddiw. Mae pob amserlen yn defnyddio ei chylchfa amser ei hun."
   guardian_declarations:
     title: "Datganiadau gwarcheidiaeth"
     statement: "Rwy’n datgan mai fi yw gwarcheidwad y person hwn."
@@ -2364,6 +2377,9 @@ cy:
       reminder_times_title: Amseroedd atgoffa
       reminder_times_description: Gosod pryd rydych am dderbyn atgoffa bob dydd
       categories_description: Dewiswch pa fathau o hysbysiadau i'w derbyn
+      schedule_reminders:
+        title: Nodiadau atgoffa’r amserlen
+        use_schedule: Defnyddio gosodiad yr amserlen
       managed_people:
         title: Pobl rydych chi'n eu rheoli
         description: Mae rhybuddion dos a fethwyd ar gyfer plant ac oedolion dibynnol
@@ -2637,7 +2653,7 @@ cy:
           title: Manylion y feddyginiaeth
           description: Dywedwch wrthym am y feddyginiaeth hon.
         dose:
-          title: Dos a chynllun
+          title: Dos ac amserlen
           description: Adeiladwch y cynllun meddyginiaeth cyntaf drwy ddewis pwy
             sy'n ei gymryd, y dos, a'r rhythm.
           person_title: Pwy fydd yn cymryd hwn?
@@ -2687,9 +2703,9 @@ cy:
           start_date: Dyddiad dechrau
           end_date: Dyddiad gorffen
           review_title: Adolygiad mewn iaith glir
-          review_placeholder: Adolygwch y cynllun meddyginiaeth cyn parhau.
-          review_button: Adolygu cynllun meddyginiaeth
-          review_required: Adolygwch y cynllun meddyginiaeth cyn parhau.
+          review_placeholder: Adolygwch yr amserlen feddyginiaeth cyn parhau.
+          review_button: Adolygu'r amserlen feddyginiaeth
+          review_required: Adolygwch yr amserlen feddyginiaeth cyn parhau.
         supply:
           title: Gosod cyflenwad
           description: Traciwch faint sydd gennych yn y pecyn a phryd i ail-archebu.

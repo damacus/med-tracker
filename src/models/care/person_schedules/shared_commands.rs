@@ -161,6 +161,7 @@ async fn lock(
     context: &Context<'_>,
 ) -> Result<(ClinicalActor, shared_schedule::Model), Failure> {
     let (actor, initial) = ClinicalActor::capture(db, principal, id).await?;
+    crate::models::care::dose_slots::locked(db, initial.person_id).await?;
     let row = shared_schedule::Entity::find_by_id(id.as_str())
         .lock_exclusive()
         .one(db)
@@ -202,6 +203,13 @@ pub(crate) async fn update(
     let change = match action {
         PersonalAction::Edit(input) => {
             treatments::amend_shared(&mut after, &input)?;
+            crate::models::care::dose_slots::resolve_config(
+                db,
+                after.person_id,
+                after.schedule_type,
+                &mut after.schedule_config,
+            )
+            .await?;
             Change::Edit
         }
         PersonalAction::Pause => {
@@ -410,6 +418,7 @@ async fn write(
         .reset_all()
         .update(db)
         .await?;
+    record_times(db, &before, &after).await?;
     super::pauses::record_resume(
         db,
         before.pause_instance_id.as_deref(),
@@ -513,6 +522,57 @@ fn canonical_patch(
         ]))
         .eq(&before.id),
     )
+}
+
+pub(crate) async fn save_slot_revision(
+    tenant: &TenantTransaction,
+    before: &shared_schedule::Model,
+    after: shared_schedule::Model,
+    declaration: Option<i64>,
+) -> Result<(), OperationError> {
+    let db = tenant.transaction();
+    let previous = scope_values(db).await?;
+    let authority = declaration.map_or_else(|| "self".to_owned(), |id| id.to_string());
+    clinical_scope(db, &before.id, &authority, "").await?;
+    let changed = canonical_patch(before, &after, Change::Edit)
+        .exec(db)
+        .await?;
+    clinical_scope(db, &previous.0, &previous.1, &previous.2).await?;
+    if changed.rows_affected != 1 {
+        return Err(OperationError::Forbidden);
+    }
+    let changes = view::clinical_changes(before, &after)?;
+    let revision = after.clinical_revision;
+    let plan_id = after.id.clone();
+    let saved = after.into_active_model().reset_all().update(db).await?;
+    record_times(db, before, &saved).await?;
+    version::Entity::insert(version::ActiveModel {
+        item_type:Set("SharedPersonSchedule".into()), item_id:Set(before.person_id),
+        event:Set("update".into()), object_changes:Set(Some(changes.to_string())),
+        whodunnit:Set(Some(tenant.scope().actor.account_id.to_string())),
+        household_id:Set(Some(tenant.scope().household_id)), actor_membership_id:Set(Some(tenant.membership().id)),
+        created_at:Set(Some(Utc::now().naive_utc())),request_id:Set(Some(tenant.scope().request_id.clone())),
+        audit_context:Set(json!({"person_schedule_id":plan_id,"clinical_revision":revision,"guardian_declaration_id":declaration,"policy_query":"update_dose_slots"})),
+        ..Default::default()
+    }).exec_without_returning(db).await?;
+    Ok(())
+}
+
+async fn record_times(
+    db: &DatabaseTransaction,
+    before: &shared_schedule::Model,
+    after: &shared_schedule::Model,
+) -> Result<(), OperationError> {
+    crate::models::care::dose_slots::history::record(
+        db,
+        &after.id,
+        after.clinical_revision,
+        &after.origin_time_zone,
+        after.updated_at,
+        &before.schedule_config,
+        &after.schedule_config,
+    )
+    .await
 }
 
 async fn scope_values(

@@ -339,7 +339,7 @@ pub async fn refresh_many(
         .filter(schedule::Column::Active.eq(true))
         .filter(schedule::Column::RetiredAt.is_null())
         .filter(schedule::Column::StartDate.lte(today))
-        .filter(schedule::Column::EndDate.gte(today))
+        .filter(super::treatments::end_on_or_after(today))
         .all(db)
         .await?;
     let all_medication_ids: Vec<i64> = assignments

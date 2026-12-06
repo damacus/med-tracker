@@ -290,7 +290,8 @@ fn schedule_row(
         && record
             .start_date
             .is_some_and(|start| start <= reference_date)
-        && record.end_date.is_some_and(|end| end >= reference_date);
+        && effective_end(record.schedule_type, record.end_date)
+            .is_some_and(|end| end >= reference_date);
     Schedule {
         source: TreatmentSource {
             id: record.id,

@@ -160,6 +160,7 @@ impl ImportPlan {
 fn allowed_fields(kind: &str) -> &'static [&'static str] {
     match kind {
         "people" => &[
+            "dose_slot_times",
             "portable_id",
             "updated_at",
             "etag",
@@ -205,6 +206,8 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "reorder_threshold",
         ],
         "schedules" => &[
+            "slot_timing_history",
+            "origin_time_zone",
             "portable_id",
             "updated_at",
             "etag",
@@ -260,6 +263,7 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "afternoon_time",
             "evening_time",
             "night_time",
+            "schedule_reminder_overrides",
         ],
         "medication_pause_periods" => &[
             "portable_id",

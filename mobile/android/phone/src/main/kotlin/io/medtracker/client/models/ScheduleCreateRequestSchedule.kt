@@ -28,10 +28,10 @@ import com.squareup.moshi.JsonClass
  * @param doseAmount 
  * @param doseUnit 
  * @param startDate 
- * @param endDate 
  * @param originTimeZone Optional explicit named timezone correction; otherwise capture the creating sharer's validated preference.
  * @param sourceDosageOptionId 
  * @param frequency 
+ * @param endDate Inclusive final date. Daily and multiple_daily schedules may use null to continue indefinitely.
  * @param notes 
  * @param maxDailyDoses 
  * @param minHoursBetweenDoses 
@@ -58,9 +58,6 @@ data class ScheduleCreateRequestSchedule (
     @Json(name = "start_date")
     val startDate: java.time.LocalDate,
 
-    @Json(name = "end_date")
-    val endDate: java.time.LocalDate,
-
     /* Optional explicit named timezone correction; otherwise capture the creating sharer's validated preference. */
     @Json(name = "origin_time_zone")
     val originTimeZone: kotlin.String? = null,
@@ -70,6 +67,10 @@ data class ScheduleCreateRequestSchedule (
 
     @Json(name = "frequency")
     val frequency: kotlin.String? = null,
+
+    /* Inclusive final date. Daily and multiple_daily schedules may use null to continue indefinitely. */
+    @Json(name = "end_date")
+    val endDate: java.time.LocalDate? = null,
 
     @Json(name = "notes")
     val notes: kotlin.String? = null,

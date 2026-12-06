@@ -41,7 +41,7 @@ pub async fn for_medications(
             .filter(schedule::Column::Id.gt(last_schedule_id))
             .filter(schedule::Column::Active.eq(true))
             .filter(schedule::Column::StartDate.lte(today))
-            .filter(schedule::Column::EndDate.gte(today))
+            .filter(crate::models::care::treatments::end_on_or_after(today))
             .order_by_asc(schedule::Column::Id)
             .limit(256)
             .all(db)

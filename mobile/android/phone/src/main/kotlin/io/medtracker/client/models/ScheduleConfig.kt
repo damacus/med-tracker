@@ -23,6 +23,8 @@ import com.squareup.moshi.JsonClass
 /**
  * 
  *
+ * @param remindersEnabled Default for due and missed reminders on this schedule. Each eligible recipient may override this setting for themselves.
+ * @param doseSlots Named slots belonging to the person taking the medication. Valid for once-daily and multiple-times-daily schedules.
  * @param times 
  * @param weekdays Each weekday is a full English name, its three-letter abbreviation, or a numeric string from 0 through 7. Names ignore surrounding whitespace and case; unrecognised values are rejected.
  * @param dates 
@@ -32,6 +34,14 @@ import com.squareup.moshi.JsonClass
 
 
 data class ScheduleConfig (
+
+    /* Default for due and missed reminders on this schedule. Each eligible recipient may override this setting for themselves. */
+    @Json(name = "reminders_enabled")
+    val remindersEnabled: kotlin.Boolean? = true,
+
+    /* Named slots belonging to the person taking the medication. Valid for once-daily and multiple-times-daily schedules. */
+    @Json(name = "dose_slots")
+    val doseSlots: kotlin.collections.Set<ScheduleConfig.DoseSlots>? = null,
 
     @Json(name = "times")
     val times: kotlin.collections.List<kotlin.String>? = null,
@@ -51,6 +61,19 @@ data class ScheduleConfig (
 
 ) {
 
+    /**
+     * Named slots belonging to the person taking the medication. Valid for once-daily and multiple-times-daily schedules.
+     *
+     * Values: breakfast,lunch,tea_time,bedtime,unknown_default_open_api
+     */
+    @JsonClass(generateAdapter = false)
+    enum class DoseSlots(val value: kotlin.String) {
+        @Json(name = "breakfast") breakfast("breakfast"),
+        @Json(name = "lunch") lunch("lunch"),
+        @Json(name = "tea_time") tea_time("tea_time"),
+        @Json(name = "bedtime") bedtime("bedtime"),
+        @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
 
 }
 

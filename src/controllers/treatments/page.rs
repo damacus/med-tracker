@@ -34,10 +34,12 @@ impl<'a> Page<'a> {
             request_id: browser::request_id(request),
         }
     }
-    async fn begin(&self) -> Result<(BrowserPrincipal, TenantTransaction), AuthenticationError> {
+    pub(super) async fn begin(
+        &self,
+    ) -> Result<(BrowserPrincipal, TenantTransaction), AuthenticationError> {
         browser::begin(self.ctx, self.session, self.slug, &self.request_id).await
     }
-    fn redirect(&self) -> Response {
+    pub(super) fn redirect(&self) -> Response {
         (
             StatusCode::SEE_OTHER,
             [
@@ -53,7 +55,7 @@ impl<'a> Page<'a> {
         )
             .into_response()
     }
-    fn render(&self, template: &str, mut data: Value, status: StatusCode) -> Response {
+    pub(super) fn render(&self, template: &str, mut data: Value, status: StatusCode) -> Response {
         let Ok(authenticity) = self.token.authenticity_token() else {
             return browser::unavailable();
         };

@@ -6,7 +6,7 @@
   {% for item in plans %}{% set plan = item.plan %}
   <article class="card shell-card"><div class="card-body gap-5">
     <h2 class="card-title break-words">{{ plan.medicine_name | default(value=labels.profiles.show.not_set) }}</h2>
-    <p>{{ plan.dose_amount | default(value='') }} {{ plan.dose_unit | default(value='') }} · {{ plan.start_date | default(value='') }} — {{ plan.end_date | default(value='') }}</p>
+    <p>{{ plan.dose_amount | default(value='') }} {{ plan.dose_unit | default(value='') }} · {{ plan.start_date | default(value='') }}{% if plan.end_date %} — {{ plan.end_date }}{% endif %}</p>
     <p>{{ labels.profiles.personal.origin_zone }}: <strong>{{ plan.origin_time_zone }}</strong></p>
     <dl class="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-4 gap-y-2">
       <dt class="font-semibold">{{ labels.treatments.form.schedule_type }}</dt><dd>{{ labels.treatments.types[plan.schedule_type] }}</dd>
@@ -26,10 +26,17 @@
         <label class="grid gap-2" for="amount-{{ plan.id }}">{{ labels.dose_outcomes.dose }}<input class="input w-full" id="amount-{{ plan.id }}" name="dose_amount" value="{{ plan.dose_amount | default(value='') }}" inputmode="decimal" required></label>
         <label class="grid gap-2" for="unit-{{ plan.id }}">{{ labels.dose_records.dose_unit }}<select class="select w-full" id="unit-{{ plan.id }}" name="dose_unit">{% for unit in ["tablet","capsule","gummy","mg","ml","g","mcg","IU","spray","drop","sachet","pad"] %}<option {% if plan.dose_unit == unit %}selected{% endif %}>{{ unit }}</option>{% endfor %}</select></label>
         <label class="grid gap-2" for="start-{{ plan.id }}">{{ labels.schedules.form.start_date }}<input class="input w-full" id="start-{{ plan.id }}" name="start_date" type="date" value="{{ plan.start_date }}" required></label>
-        <label class="grid gap-2" for="end-{{ plan.id }}">{{ labels.schedules.form.end_date }}<input class="input w-full" id="end-{{ plan.id }}" name="end_date" type="date" value="{{ plan.end_date }}" required></label>
+        <label class="grid gap-2" for="end-{{ plan.id }}">{{ labels.schedules.form.end_date }}<input class="input w-full" id="end-{{ plan.id }}" name="end_date" type="date" value="{{ plan.end_date }}" {% if plan.schedule_type != "daily" and plan.schedule_type != "multiple_daily" %}required{% endif %}></label>
         <label class="grid gap-2 sm:col-span-2" for="zone-{{ plan.id }}">{{ labels.profiles.personal.origin_zone }}<input class="input w-full" id="zone-{{ plan.id }}" name="origin_time_zone" value="{{ plan.origin_time_zone }}" required></label>
+        {% if plan.schedule_type == "daily" or plan.schedule_type == "multiple_daily" %}<fieldset class="sm:col-span-2 grid gap-2"><legend>{{ labels.dose_slots.title }}</legend>
+          <input type="hidden" name="select_slots" value="true"><p>{{ labels.dose_slots.choose }}</p>
+          <div class="flex flex-wrap gap-3">{% for slot in item.slots %}<label class="flex items-center gap-2"><input class="checkbox" type="checkbox" name="slot_{{ slot.name }}" {% if slot.checked %}checked{% endif %}>{{ labels.dose_slots[slot.name] }}</label>{% endfor %}</div>
+        </fieldset>{% endif %}
         {% if plan.schedule_type != "tapering" %}<label class="grid gap-2 sm:col-span-2" for="times-{{ plan.id }}">{{ labels.profiles.personal.plan_times }}<input class="input w-full" id="times-{{ plan.id }}" name="times" value="{{ item.times }}" placeholder="08:00, 20:00"></label>{% endif %}
         <label class="grid gap-2 sm:col-span-2" for="notes-{{ plan.id }}">{{ labels.schedules.form.notes }}<textarea class="textarea w-full" id="notes-{{ plan.id }}" name="notes">{{ plan.notes | default(value='') }}</textarea></label>
+        {% set reminder_control_id = "reminders-" ~ plan.id %}
+        {% set reminder_control_off = plan.schedule_config.reminders_enabled | default(value=true) == false %}
+        {% include "treatments/reminder_control.html" %}
       </div>
       <div class="flex flex-wrap gap-3">
         <button class="btn btn-neutral" type="submit" name="action" value="edit">{{ labels.profiles.personal.save_plan }}</button>

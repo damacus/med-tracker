@@ -26,5 +26,7 @@ pub(crate) struct NotificationPreference {
     pub afternoon_time: Option<String>,
     pub evening_time: Option<String>,
     pub night_time: Option<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub schedule_reminder_overrides: std::collections::BTreeMap<String, bool>,
     pub updated_at: String,
 }

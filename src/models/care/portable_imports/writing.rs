@@ -149,6 +149,27 @@ pub(crate) async fn write_records(
                 None
             };
             let fields = mapped_row(kind, row, index, tenant).map_err(import_invalid)?;
+            if kind == "schedules"
+                && let Some(config) = fields.get("schedule_config")
+                && config.get("dose_slots").is_some()
+            {
+                let person = fields
+                    .get("person_id")
+                    .and_then(Value::as_i64)
+                    .ok_or_else(|| import_invalid("Named schedule has no person"))?;
+                let schedule_type = fields
+                    .get("schedule_type")
+                    .and_then(Value::as_i64)
+                    .and_then(|v| i32::try_from(v).ok())
+                    .ok_or_else(|| import_invalid("Named schedule has no schedule type"))?;
+                crate::models::care::dose_slots::reconcile_import(
+                    db,
+                    person,
+                    schedule_type,
+                    config,
+                )
+                .await?;
+            }
             if existed && matches!(kind, "medication_takes" | "dose_occurrences") {
                 verify_immutable(db, kind, &fields).await?;
                 if kind == "medication_takes" {
@@ -182,6 +203,23 @@ pub(crate) async fn write_records(
                     .ok_or_else(|| OperationError::unavailable("invariant"))?
             };
             index.put(kind, portable_id.clone(), id);
+            if kind == "people"
+                && let Some(slots) = row.get("dose_slot_times")
+            {
+                crate::models::care::dose_slots::portable::restore_profile(db, id, slots).await?;
+            }
+            if kind == "schedules"
+                && let Some(history) = row.get("slot_timing_history")
+            {
+                crate::models::care::dose_slots::portable::restore_history(
+                    db,
+                    tenant.scope().household_id,
+                    id,
+                    existed,
+                    history,
+                )
+                .await?;
+            }
             if kind == "health_events" {
                 write_health_links(db, tenant, row, index, id).await?;
             }

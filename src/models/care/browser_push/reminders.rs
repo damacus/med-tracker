@@ -8,7 +8,7 @@ use crate::models::_entities::{
 use crate::models::{
     access::{self, HouseholdScope, TenantTransaction},
     care::{dose_occurrences, push_subscriptions},
-    entities::{account, household, medication, push_subscription},
+    entities::{account, household, medication, push_subscription, schedule},
     errors::OperationError,
     notification_preferences,
 };
@@ -22,7 +22,7 @@ use sea_orm::{
     sea_query::{Alias, Expr, ExprTrait, Func, JoinType, Query},
 };
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 #[derive(PartialEq)]
 struct Intent {
@@ -61,6 +61,26 @@ fn due_period_instants(
     instants
 }
 
+fn schedule_reminders_enabled(config: &Value, recipient_override: Option<bool>) -> bool {
+    recipient_override.unwrap_or_else(|| {
+        config
+            .get("reminders_enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    })
+}
+
+fn uses_named_slots(config: &Value) -> bool {
+    config
+        .get("dose_slots")
+        .and_then(Value::as_array)
+        .is_some_and(|slots| !slots.is_empty())
+}
+
+fn alert_predates_slot_change(changed_at: Option<NaiveDateTime>, intended: DateTime<Utc>) -> bool {
+    changed_at.is_some_and(|changed| intended.naive_utc() < changed)
+}
+
 async fn plans(
     tenant: &TenantTransaction,
     now: DateTime<Utc>,
@@ -84,7 +104,6 @@ async fn plans(
         .ok_or(OperationError::NotFound)?;
     let zone = crate::models::identity::time_zone::preferred(&owner.preferences, tenant.settings())
         .map_err(|_| OperationError::Unavailable)?;
-    let local = now.with_timezone(&zone);
     let earliest_due = now - chrono::Duration::hours(1);
     let earliest_scheduled = earliest_due - chrono::Duration::minutes(30);
     let managed = notification_preferences::managed::read(tenant).await?;
@@ -95,14 +114,14 @@ async fn plans(
             .filter(|person| !person.adult || person.enabled)
             .map(|person| person.id),
     );
-    let occurrences = if preference.dose_due_enabled || preference.missed_dose_enabled {
+    let mut occurrences = if preference.dose_due_enabled || preference.missed_dose_enabled {
         match dose_occurrences::with_dashboard_timezone(
             zone,
             dose_occurrences::projected_for_report(
                 tenant,
                 &subjects,
-                earliest_scheduled.with_timezone(&zone).date_naive(),
-                local.date_naive(),
+                earliest_scheduled.date_naive() - chrono::Duration::days(1),
+                now.date_naive() + chrono::Duration::days(1),
             ),
         )
         .await
@@ -114,6 +133,32 @@ async fn plans(
     } else {
         Vec::new()
     };
+    let schedule_ids = occurrences
+        .iter()
+        .filter(|occurrence| occurrence.source_type == "schedule")
+        .map(|occurrence| occurrence.source_id)
+        .collect::<BTreeSet<_>>();
+    let schedules = if schedule_ids.is_empty() {
+        HashMap::new()
+    } else {
+        schedule::Entity::find()
+            .in_tenant(tenant.scope().household_id)
+            .filter(schedule::Column::Id.is_in(schedule_ids))
+            .all(tenant.transaction())
+            .await?
+            .into_iter()
+            .map(|row| (row.id, row))
+            .collect::<HashMap<_, _>>()
+    };
+    occurrences.retain(|occurrence| {
+        occurrence.source_type != "schedule"
+            || schedules.get(&occurrence.source_id).is_some_and(|row| {
+                schedule_reminders_enabled(
+                    &row.schedule_config,
+                    notification_preferences::reminder_override(&preference, &row.portable_id),
+                )
+            })
+    });
     let times = [
         preference.morning_time,
         preference.afternoon_time,
@@ -127,6 +172,7 @@ async fn plans(
             && occurrence.expected
             && occurrence.outcome == "open"
             && let Some(intended) = occurrence.scheduled_at.map(|value| value.and_utc())
+            && !alert_predates_slot_change(occurrence.slot_changed_at, intended)
             && earliest_due < intended
             && intended <= now
         {
@@ -147,7 +193,12 @@ async fn plans(
                     occurrence.person_id == subject_id
                         && occurrence.expected
                         && occurrence.outcome == "open"
+                        && !alert_predates_slot_change(occurrence.slot_changed_at, intended_at)
                         && ((period_due
+                            && !(occurrence.source_type == "schedule"
+                                && schedules
+                                    .get(&occurrence.source_id)
+                                    .is_some_and(|row| uses_named_slots(&row.schedule_config)))
                             && occurrence.window_end >= intended_local.date_naive()
                             && occurrence.window_start <= intended_local.date_naive())
                             || occurrence
@@ -231,7 +282,9 @@ async fn plans(
         {
             let Some(scheduled) = occurrence.scheduled_at.filter(|time| {
                 let intended = time.and_utc() + chrono::Duration::minutes(30);
-                intended > earliest_due && intended <= now
+                intended > earliest_due
+                    && intended <= now
+                    && !alert_predates_slot_change(occurrence.slot_changed_at, intended)
             }) else {
                 continue;
             };
@@ -465,6 +518,37 @@ pub async fn deliver_account(
 mod tests {
     use super::*;
     use chrono::{NaiveDate, NaiveTime};
+
+    #[test]
+    fn recipient_can_override_schedule_default() {
+        assert!(schedule_reminders_enabled(&json!({}), None));
+        assert!(!schedule_reminders_enabled(
+            &json!({"reminders_enabled": false}),
+            None
+        ));
+        assert!(schedule_reminders_enabled(
+            &json!({"reminders_enabled": false}),
+            Some(true)
+        ));
+        assert!(!schedule_reminders_enabled(
+            &json!({"reminders_enabled": true}),
+            Some(false)
+        ));
+    }
+
+    #[test]
+    fn a_moved_slot_skips_an_elapsed_alert_and_keeps_a_future_alert() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        let changed_at = Some(day.and_hms_opt(9, 10, 0).unwrap());
+        assert!(alert_predates_slot_change(
+            changed_at,
+            day.and_hms_opt(9, 0, 0).unwrap().and_utc()
+        ));
+        assert!(!alert_predates_slot_change(
+            changed_at,
+            day.and_hms_opt(9, 30, 0).unwrap().and_utc()
+        ));
+    }
 
     #[test]
     fn saved_period_uses_occurrence_dst_gap_instant() {

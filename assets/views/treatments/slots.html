@@ -1,0 +1,16 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="max-w-xl mx-auto">
+  <a class="link" href="/households/{{ slug }}/people/{{ person_id }}/treatments">Back to treatments</a>
+  <h1 class="text-3xl font-semibold mt-4">{{ labels.dose_slots.edit }} · {{ person_name }}</h1>
+  <p class="mt-2">{{ labels.dose_slots.effect }}</p>
+  <form class="card shell-card mt-6" method="post" action="/households/{{ slug }}/people/{{ person_id }}/dose-slots"><div class="card-body gap-4">
+    <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    {% if error is defined %}<p class="shell-error" role="alert">{{ error }}</p>{% endif %}
+    {% for slot in slots %}<label class="grid gap-2">{{ labels.dose_slots[slot.name] }}<input class="input" type="time" name="{{ slot.name }}" value="{{ slot.time | default(value='') }}"></label>{% endfor %}
+    <p>{{ labels.dose_slots.unused }}</p>
+    <button class="btn btn-neutral w-fit" type="submit">{{ labels.dose_slots.save }}</button>
+  </div></form>
+</section>
+{% endblock content %}

@@ -91,6 +91,7 @@ pub(super) async fn save_decision(
     let model = if let Some(record) = &row.record {
         let mut model: dose_occurrence::ActiveModel = record.clone().into();
         model.outcome = Set("not_taken".to_owned());
+        model.scheduled_at = Set(row.scheduled_at);
         model.reason = Set(reason);
         model.note = Set(note);
         model.resolved_at = Set(Some(now));
@@ -176,6 +177,7 @@ pub(super) async fn link_take(
     let model = if let Some(record) = &row.record {
         let mut model: dose_occurrence::ActiveModel = record.clone().into();
         model.outcome = Set("taken".to_owned());
+        model.scheduled_at = Set(row.scheduled_at);
         model.medication_take_id = Set(Some(take.id));
         model.reason = Set(None);
         model.note = Set(None);

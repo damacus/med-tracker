@@ -7,6 +7,189 @@ use std::path::Path;
 use crate::harness::named;
 use crate::{fixtures, harness};
 
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn medication_onboarding_saves_daily_slot_dates_and_reminders() {
+    use med_tracker::models::_entities::{medications, schedules};
+    use sea_orm::{ColumnTrait, QueryFilter};
+
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/people/73001/dose-slots",
+                        journey.origin
+                    ),
+                    None,
+                ).await.unwrap();
+                for (slot, time) in [("breakfast", "08:00"), ("lunch", "12:00"), ("tea_time", "16:00"), ("bedtime", "20:00")] {
+                    page.locator(format!("[name='{slot}']")).fill(time, None).await.unwrap();
+                }
+                page.get_by_role(AriaRole::Button, named("Save dose slot times")).click(None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Edit dose slot times"))).to_be_visible().await.unwrap();
+                let end =
+                    (chrono::Utc::now().date_naive() + chrono::Duration::days(10)).to_string();
+                for (name, cadence, end_date, reminders) in [
+                    ("Ongoing synthetic tablets", "multiple_daily", "", "false"),
+                    ("Fixed synthetic tablets", "daily", end.as_str(), "true"),
+                ] {
+                    page.goto(
+                        &format!(
+                            "{}/households/persistence-fixture/medications/new",
+                            journey.origin
+                        ),
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                    page.get_by_label("Name", true)
+                        .fill(name, None)
+                        .await
+                        .unwrap();
+                    page.get_by_role(AriaRole::Button, named("Continue"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Person", true)
+                        .select_option("73001", None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Dose", true)
+                        .fill("1", None)
+                        .await
+                        .unwrap();
+                    page.locator("#schedule_type")
+                        .select_option(cadence, None)
+                        .await
+                        .unwrap();
+                    let slots = page.locator("[data-person-slots='73001']");
+                    assert_eq!(slots.locator("[data-slot-time]").count().await.unwrap(), 4);
+                    for (slot, time) in [("breakfast", "08:00"), ("lunch", "12:00"), ("tea_time", "16:00"), ("bedtime", "20:00")] {
+                        expect(slots.locator(format!("input[aria-labelledby^='slot-label-73001-{slot}']")))
+                            .to_have_value(time).await.unwrap();
+                    }
+                    let breakfast = slots.locator("[data-dose-slot='breakfast']");
+                    breakfast.focus().await.unwrap();
+                    page.keyboard().press("Space", None).await.unwrap();
+                    if cadence == "multiple_daily" {
+                        slots.get_by_text("Bedtime", true).click(None).await.unwrap();
+                    }
+                    expect(page.locator("#end_date"))
+                        .to_have_value("")
+                        .await
+                        .unwrap();
+                    page.locator("#end_date")
+                        .fill(end_date, None)
+                        .await
+                        .unwrap();
+                    if reminders == "false" {
+                        page.get_by_role(AriaRole::Switch, named("Schedule reminders")).click(None).await.unwrap();
+                    }
+                    page.get_by_role(AriaRole::Button, named("Review medication schedule"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    if cadence == "multiple_daily" {
+                        assert!(page.evaluate::<(), bool>(r#"() => {
+                            const box = selector => document.querySelector(selector).getBoundingClientRect();
+                            const stage = box('[data-stage="1"]');
+                            const review = box('[data-review-plan]');
+                            const start = box('#start_date');
+                            const end = box('#end_date');
+                            return review.width < stage.width * 0.75 && Math.abs(review.x + review.width / 2 - stage.x - stage.width / 2) < 1
+                                && Math.abs(start.y - end.y) < 1 && end.x > start.x
+                                && Math.abs(box('#person_id').y - box('#schedule_type').y) < 1;
+                        }"#, None).await.unwrap());
+                        page.evaluate::<(), bool>(r#"() => {
+                            const stage = document.querySelector('[data-stage="1"]');
+                            window.scrollTo(0, scrollY + stage.getBoundingClientRect().top - 92);
+                            return true;
+                        }"#, None).await.unwrap();
+                        harness::capture(page, "daily-medication-slots-desktop").await;
+                        page.set_viewport_size(Viewport {
+                            width: 390,
+                            height: 844,
+                        })
+                        .await
+                        .unwrap();
+                        let layout = r#"() => [...document.querySelectorAll('[data-person-slots="73001"] [data-dose-slot-row]')].map(row => {
+                            const time = row.querySelector('[data-slot-time]');
+                            const label = row.querySelector('label');
+                            const bounds = time.getBoundingClientRect();
+                            const labelBounds = label.getBoundingClientRect();
+                            return [Math.round(bounds.x), Math.round(bounds.y + scrollY), Math.round(bounds.height), Math.round(labelBounds.y + labelBounds.height / 2 - bounds.y - bounds.height / 2), Number(time.disabled)];
+                        })"#;
+                        let rows: Vec<[i32; 5]> = page.evaluate::<(), _>(layout, None).await.unwrap();
+                        assert!(rows.iter().all(|row| row[0] == rows[0][0] && row[2] == rows[0][2] && row[3] == 0));
+                        assert_eq!(rows.iter().map(|row| row[4]).collect::<Vec<_>>(), [0, 1, 1, 0]);
+                        slots.get_by_text("Lunch", true).click(None).await.unwrap();
+                        let updated: Vec<[i32; 5]> = page.evaluate::<(), _>(layout, None).await.unwrap();
+                        assert_eq!(updated[1][4], 0);
+                        assert!(rows.iter().zip(updated).all(|(before, after)| before[..4] == after[..4]));
+                        slots.get_by_text("Lunch", true).click(None).await.unwrap();
+                        page.get_by_role(AriaRole::Button, named("Review medication schedule")).click(None).await.unwrap();
+                        page.evaluate::<(), bool>(r#"() => {
+                            const slots = document.querySelector('[data-person-slots="73001"]');
+                            window.scrollTo(0, scrollY + slots.getBoundingClientRect().top - 77);
+                            return true;
+                        }"#, None).await.unwrap();
+                        harness::capture(page, "daily-medication-slots-mobile").await;
+                    }
+                    for _ in 0..2 {
+                        page.get_by_role(AriaRole::Button, named("Continue"))
+                            .click(None)
+                            .await
+                            .unwrap();
+                    }
+                    page.get_by_role(AriaRole::Button, named("Save Medication"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    expect(page.get_by_role(AriaRole::Heading, named(&format!("{name} created!"))))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+
+                    let medicine = medications::Entity::find()
+                        .filter(medications::Column::Name.eq(name))
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    let schedule = schedules::Entity::find()
+                        .filter(schedules::Column::MedicationId.eq(medicine.id))
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(
+                        schedule.end_date.map(|date| date.to_string()).as_deref(),
+                        (!end_date.is_empty()).then_some(end_date)
+                    );
+                    assert_eq!(
+                        schedule.schedule_config["reminders_enabled"],
+                        reminders == "true"
+                    );
+                    let selected = if cadence == "daily" {
+                        serde_json::json!(["breakfast"])
+                    } else {
+                        serde_json::json!(["breakfast", "bedtime"])
+                    };
+                    assert_eq!(schedule.schedule_config["dose_slots"], selected);
+                }
+            })
+        },
+    )
+    .await;
+}
+
 async fn guardian_recovery_screen(viewport: Viewport, screenshot: &'static str) {
     harness::journey(viewport, |journey| {
         Box::pin(async move {
@@ -589,7 +772,7 @@ async fn higher_priority_catalogue_result_prefills_main_and_extra_doses() {
                     .select_option("73001", None)
                     .await
                     .unwrap();
-                page.get_by_role(AriaRole::Button, named("Review medication plan"))
+                page.get_by_role(AriaRole::Button, named("Review medication schedule"))
                     .click(None)
                     .await
                     .unwrap();
@@ -707,7 +890,7 @@ async fn barcode_miss_flows_into_manual_medication_wizard() {
                 .click(None)
                 .await
                 .unwrap();
-            expect(page.get_by_role(AriaRole::Heading, named("Dose and plan")))
+            expect(page.get_by_role(AriaRole::Heading, named("Dose and schedule")))
                 .to_be_visible()
                 .await
                 .unwrap();
@@ -723,7 +906,7 @@ async fn barcode_miss_flows_into_manual_medication_wizard() {
                 .select_option("tablet", None)
                 .await
                 .unwrap();
-            page.get_by_role(AriaRole::Button, named("Review medication plan"))
+            page.get_by_role(AriaRole::Button, named("Review medication schedule"))
                 .click(None)
                 .await
                 .unwrap();

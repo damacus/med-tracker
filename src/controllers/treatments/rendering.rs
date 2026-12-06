@@ -50,6 +50,15 @@ pub(super) fn form(
     data["kind"] = json!(kind.path());
     data["record_id"] = json!(id);
     data["person_name"] = options["person_name"].clone();
+    let mut slots = options["dose_slots"].clone();
+    for slot in slots.as_array_mut().into_iter().flatten() {
+        slot["checked"] = json!(
+            slot["name"]
+                .as_str()
+                .is_some_and(|name| draft.contains_key(&format!("slot_{name}")))
+        );
+    }
+    data["slots"] = slots;
     data["draft"] = json!(draft);
     data["is_schedule"] = json!(matches!(kind, Kind::Schedule));
     let errors = match error {
@@ -238,7 +247,7 @@ fn field(
         || original.to_owned(),
         |value| value.normalize().to_string(),
     );
-    json!({"required":matches!(name, "start_date" | "end_date"),"name":name,"label":label,"kind":kind,"value":value,"step":if hours && decimal.is_some_and(|number| !number.fract().is_zero()) {"any"} else {"1"},"errors":errors.get(name).cloned().unwrap_or(json!([])),"options":[]})
+    json!({"required":name == "start_date","name":name,"label":label,"kind":kind,"value":value,"step":if hours && decimal.is_some_and(|number| !number.fract().is_zero()) {"any"} else {"1"},"errors":errors.get(name).cloned().unwrap_or(json!([])),"options":[]})
 }
 fn choices(values: &[&str]) -> Value {
     json!(

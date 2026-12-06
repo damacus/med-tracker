@@ -21,29 +21,58 @@
       <label for="description">{{ labels.forms.medications.description }}</label><textarea id="description" name="description" class="textarea w-full" {% if invalid_description %}aria-invalid="true" aria-describedby="form-error-description"{% endif %}>{{ draft.description }}</textarea>
       <label for="location_id">{{ labels.medications.index.location }}</label><select id="location_id" name="location_id" class="select w-full" required {% if invalid_location_id %}aria-invalid="true" aria-describedby="form-error-location_id"{% endif %}>{% for location in locations %}<option value="{{ location.id }}" {% if selected_location == location.id %}selected{% endif %}>{{ location.name }}</option>{% endfor %}</select>
     </div>
-    <div data-stage="1" class="flex flex-col gap-3" hidden>
+    <div data-stage="1" class="mx-auto flex w-full max-w-xl flex-col gap-5" hidden>
       <h2 class="card-title" tabindex="-1">{{ labels.forms.medications.wizard.dose.title }}</h2>
-      <label for="person_id">{{ labels.forms.medications.wizard.browser.person }}</label><select id="person_id" name="person_id" class="select w-full"><option value="">{{ labels.forms.medications.wizard.browser.no_person_plan }}</option>{% for person in people %}<option value="{{ person.id }}" {% if selected_person == person.id %}selected{% endif %}>{{ person.name }}</option>{% endfor %}</select>
-      <label for="dose_amount">{{ labels.forms.medications.standard_dosage }}</label><input id="dose_amount" name="dose_amount" type="number" min="0.01" step="0.01" class="input w-full" value="{{ draft.dose_amount }}" {% if invalid_dose_amount %}aria-invalid="true" aria-describedby="form-error-dose_amount"{% endif %}>
-      <label for="dose_unit">{{ labels.forms.medications.unit }}</label><select id="dose_unit" name="dose_unit" class="select w-full" {% if invalid_dose_unit %}aria-invalid="true" aria-describedby="form-error-dose_unit"{% endif %}>{% for unit in units %}<option {% if draft.dose_unit == unit %}selected{% endif %}>{{ unit }}</option>{% endfor %}</select>
-      <label for="schedule_type">{{ labels.forms.medications.wizard.browser.frequency }}</label><select id="schedule_type" name="schedule_type" class="select w-full" {% if invalid_schedule_type %}aria-invalid="true" aria-describedby="form-error-schedule_type"{% endif %}>{% for kind in ["multiple_daily","daily","weekly","specific_dates","prn","tapering"] %}<option value="{{ kind }}" {% if draft.schedule_type == kind %}selected{% endif %}>{{ labels.forms.medications.wizard.dose.schedule_types[kind].title }}</option>{% endfor %}</select>
+      <div class="grid w-full max-w-lg grid-cols-2 gap-3">
+        <div class="col-span-2 grid min-w-0 gap-2 sm:col-span-1">
+          <label for="person_id">{{ labels.forms.medications.wizard.browser.person }}</label><select id="person_id" name="person_id" class="select w-full"><option value="">{{ labels.forms.medications.wizard.browser.no_person_plan }}</option>{% for person in people %}<option value="{{ person.id }}" {% if selected_person == person.id %}selected{% endif %}>{{ person.name }}</option>{% endfor %}</select>
+        </div>
+        <div class="col-span-2 grid min-w-0 gap-2 sm:col-span-1">
+          <label for="schedule_type">{{ labels.forms.medications.wizard.browser.frequency }}</label><select id="schedule_type" name="schedule_type" class="select w-full" {% if invalid_schedule_type %}aria-invalid="true" aria-describedby="form-error-schedule_type"{% endif %}>{% for kind in ["multiple_daily","daily","weekly","specific_dates","prn","tapering"] %}<option value="{{ kind }}" {% if draft.schedule_type == kind %}selected{% endif %}>{{ labels.forms.medications.wizard.dose.schedule_types[kind].title }}</option>{% endfor %}</select>
+        </div>
+        <label class="grid min-w-0 gap-2" for="dose_amount">{{ labels.forms.medications.standard_dosage }}<input id="dose_amount" name="dose_amount" type="number" min="0.01" step="0.01" class="input w-full" value="{{ draft.dose_amount }}" {% if invalid_dose_amount %}aria-invalid="true" aria-describedby="form-error-dose_amount"{% endif %}></label>
+        <div class="grid min-w-0 gap-2">
+          <label for="dose_unit">{{ labels.forms.medications.unit }}</label><select id="dose_unit" name="dose_unit" class="select w-full" {% if invalid_dose_unit %}aria-invalid="true" aria-describedby="form-error-dose_unit"{% endif %}>{% for unit in units %}<option {% if draft.dose_unit == unit %}selected{% endif %}>{{ unit }}</option>{% endfor %}</select>
+        </div>
+      </div>
       <input type="hidden" name="frequency" value="{{ draft.frequency }}">
       <input type="hidden" name="max_daily_doses" value="{{ draft.max_daily_doses }}">
       <input type="hidden" name="min_hours_between_doses" value="{{ draft.min_hours_between_doses }}">
       <input type="hidden" name="dose_cycle" value="{{ draft.dose_cycle | default(value="daily") }}">
       <input type="hidden" name="times" value="{{ draft.times }}">
+      {% for profile in slot_profiles %}
+      <fieldset class="grid w-full max-w-lg gap-3" data-person-slots="{{ profile.id }}" hidden disabled>
+        <legend class="font-semibold">{{ labels.dose_slots.title }}</legend>
+        <p>{{ labels.dose_slots.choose }}</p>
+        <input type="hidden" name="slot_revision" value="{{ profile.revision }}">
+        <span class="sr-only" id="slot-time-label-{{ profile.id }}">{{ labels.dose_slots.time }}</span>
+        <div class="grid w-full max-w-sm gap-2">
+          {% for slot in profile.choices %}
+          <div class="group grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-3" data-dose-slot-row data-selected="{{ slot.checked }}">
+            <label class="flex min-h-11 min-w-0 cursor-pointer items-center gap-3">
+              <input type="checkbox" class="checkbox shrink-0" name="slot_{{ slot.name }}" data-dose-slot="{{ slot.name }}" {% if slot.checked %}checked{% endif %}>
+              <span id="slot-label-{{ profile.id }}-{{ slot.name }}" class="group-data-[selected=false]:text-base-content/70">{{ labels.dose_slots[slot.name] }}</span>
+            </label>
+            <input type="time" data-slot-time class="input w-full min-w-0 tabular-nums disabled:border-base-300 disabled:bg-base-200 disabled:text-base-content/70"
+              aria-labelledby="slot-label-{{ profile.id }}-{{ slot.name }} slot-time-label-{{ profile.id }}" value="{{ slot.display_time | default(value='') }}"
+              {% if slot.time %}readonly tabindex="-1"{% else %}name="slot_time_{{ slot.name }}"{% endif %} {% if not slot.checked %}disabled{% endif %}>
+          </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+      {% endfor %}
       <input type="hidden" name="dates" value="{{ draft.dates }}">
       {% for day in ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"] %}<input type="checkbox" name="weekday_{{ day }}" class="hidden" {% if draft["weekday_" ~ day] | default(value="") == "on" %}checked{% endif %}>{% endfor %}
-      <div data-schedule-panel="multiple_daily" class="grid gap-3">
-        <label for="daily-count">{{ labels.forms.medications.wizard.dose.doses_per_day }}</label><input id="daily-count" name="multiple_daily_count" data-plan-input="count" type="number" min="1" max="12" step="1" value="{{ draft.multiple_daily_count | default(value="2") }}" class="input w-full">
-        <label for="daily-hours">{{ labels.forms.medications.wizard.dose.hours_apart }}</label><input id="daily-hours" name="multiple_daily_hours" data-plan-input="hours" type="number" min="1" max="24" step="1" value="{{ draft.multiple_daily_hours | default(value="12") }}" class="input w-full">
-        <label for="first-dose-time">{{ labels.forms.medications.wizard.browser.first_dose_time }}</label><input id="first-dose-time" name="multiple_daily_first_time" data-plan-input="first" type="time" value="{{ draft.multiple_daily_first_time | default(value="08:00") }}" class="input w-full">
-        <label for="second-dose-time">{{ labels.forms.medications.wizard.browser.second_dose_time }}</label><input id="second-dose-time" name="multiple_daily_second_time" data-plan-input="second" type="time" value="{{ draft.multiple_daily_second_time | default(value="20:00") }}" class="input w-full">
+      <div data-schedule-panel="multiple_daily" class="grid w-full max-w-lg grid-cols-2 gap-3">
+        <label class="grid min-w-0 gap-2" for="daily-count">{{ labels.forms.medications.wizard.dose.doses_per_day }}<input id="daily-count" name="multiple_daily_count" data-plan-input="count" type="number" min="1" max="12" step="1" value="{{ draft.multiple_daily_count | default(value="2") }}" class="input w-full"></label>
+        <label class="grid min-w-0 gap-2" for="daily-hours">{{ labels.forms.medications.wizard.dose.hours_apart }}<input id="daily-hours" name="multiple_daily_hours" data-plan-input="hours" type="number" min="1" max="24" step="1" value="{{ draft.multiple_daily_hours | default(value="12") }}" class="input w-full"></label>
+        <label class="grid min-w-0 gap-2" for="first-dose-time">{{ labels.forms.medications.wizard.browser.first_dose_time }}<input id="first-dose-time" name="multiple_daily_first_time" data-plan-input="first" type="time" value="{{ draft.multiple_daily_first_time | default(value="08:00") }}" class="input w-full"></label>
+        <label class="grid min-w-0 gap-2" for="second-dose-time">{{ labels.forms.medications.wizard.browser.second_dose_time }}<input id="second-dose-time" name="multiple_daily_second_time" data-plan-input="second" type="time" value="{{ draft.multiple_daily_second_time | default(value="20:00") }}" class="input w-full"></label>
       </div>
-      <div data-schedule-panel="daily" class="grid gap-3" hidden><label for="daily-time">{{ labels.forms.medications.wizard.dose.dose_time }}</label><input id="daily-time" name="daily_time" data-plan-input="daily-time" type="time" value="{{ draft.daily_time | default(value="08:00") }}" class="input w-full"></div>
-      <div data-schedule-panel="weekly" class="grid gap-3" hidden>
-        <label for="weekly-day">{{ labels.forms.medications.wizard.browser.weekly_day }}</label><select id="weekly-day" name="weekly_day" data-plan-input="weekly-day" class="select w-full">{% for day in ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"] %}<option value="{{ day }}" {% if draft.weekly_day | default(value="monday") == day %}selected{% endif %}>{{ labels.treatments.weekdays[day] }}</option>{% endfor %}</select>
-        <label for="weekly-time">{{ labels.forms.medications.wizard.browser.weekly_time }}</label><input id="weekly-time" name="weekly_time" data-plan-input="weekly-time" type="time" value="{{ draft.weekly_time | default(value="08:00") }}" class="input w-full">
+      <div data-schedule-panel="daily" class="grid w-40 max-w-full gap-2" hidden><label for="daily-time">{{ labels.forms.medications.wizard.dose.dose_time }}</label><input id="daily-time" name="daily_time" data-plan-input="daily-time" type="time" value="{{ draft.daily_time | default(value="08:00") }}" class="input w-full"></div>
+      <div data-schedule-panel="weekly" class="grid w-full max-w-lg grid-cols-2 gap-3" hidden>
+        <div class="grid min-w-0 gap-2"><label for="weekly-day">{{ labels.forms.medications.wizard.browser.weekly_day }}</label><select id="weekly-day" name="weekly_day" data-plan-input="weekly-day" class="select w-full">{% for day in ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"] %}<option value="{{ day }}" {% if draft.weekly_day | default(value="monday") == day %}selected{% endif %}>{{ labels.treatments.weekdays[day] }}</option>{% endfor %}</select></div>
+        <label class="grid min-w-0 gap-2" for="weekly-time">{{ labels.forms.medications.wizard.browser.weekly_time }}<input id="weekly-time" name="weekly_time" data-plan-input="weekly-time" type="time" value="{{ draft.weekly_time | default(value="08:00") }}" class="input w-full"></label>
       </div>
       <div data-schedule-panel="specific_dates" class="grid gap-3" hidden><label for="specific-date">{{ labels.forms.medications.wizard.browser.specific_date }}</label><div class="flex gap-2"><input id="specific-date" data-plan-input="specific-date" type="date" class="input w-full"><button type="button" data-add-date class="btn btn-outline">{{ labels.forms.medications.wizard.dose.add_specific_date }}</button></div><p data-specific-dates-list></p></div>
       <div data-schedule-panel="prn" class="grid gap-3" hidden>
@@ -51,10 +80,18 @@
         <label for="prn-hours">{{ labels.forms.medications.wizard.dose.min_hours_between }}</label><input id="prn-hours" name="prn_hours" data-plan-input="prn-hours" type="number" min="1" step="1" value="{{ draft.prn_hours | default(value="4") }}" class="input w-full">
       </div>
       <div data-schedule-panel="tapering" class="grid gap-3" hidden><label for="tapering-plan">{{ labels.forms.medications.wizard.dose.tapering_plan }}</label><textarea id="tapering-plan" name="tapering_plan" class="textarea w-full">{{ draft.tapering_plan | default(value="") }}</textarea></div>
-      <label for="start_date">{{ labels.forms.medications.wizard.dose.start_date }}</label><input id="start_date" name="start_date" type="date" class="input w-full" value="{{ draft.start_date }}">
-      <label for="end_date">{{ labels.forms.medications.wizard.dose.end_date }}</label><input id="end_date" name="end_date" type="date" class="input w-full" value="{{ draft.end_date }}">
+      <div class="grid w-full max-w-sm grid-cols-2 gap-3">
+        <label class="grid min-w-0 gap-2" for="start_date">{{ labels.forms.medications.wizard.dose.start_date }}<input id="start_date" name="start_date" type="date" class="input w-full min-w-0" value="{{ draft.start_date }}"></label>
+        <label class="grid min-w-0 gap-2" for="end_date">{{ labels.forms.medications.wizard.dose.end_date }}<input id="end_date" name="end_date" type="date" class="input w-full min-w-0" value="{{ draft.end_date }}" data-finite-default="{{ finite_schedule_default_end }}"></label>
+      </div>
       <input type="hidden" name="step_count" value="{{ draft.step_count }}">
-      <p>{{ labels.forms.medications.wizard.dose.review_placeholder }}</p><button type="button" class="btn btn-outline" data-review-plan>{{ labels.forms.medications.wizard.dose.review_button }}</button><p data-plan-summary aria-live="polite"></p>
+      {% set reminder_control_id = "wizard-reminders" %}
+      {% set reminder_control_off = (draft.reminders_enabled | default(value="true") == "false") or (draft.reminder_control_present is defined and draft.reminders_enabled is not defined) %}
+      {% include "treatments/reminder_control.html" %}
+      <div class="flex flex-col items-center gap-2 border-t border-base-300 pt-4">
+        <button type="button" class="btn btn-outline w-fit" data-review-plan>{{ labels.forms.medications.wizard.dose.review_button }}</button>
+        <p class="text-balance text-center text-sm" data-plan-summary aria-live="polite"></p>
+      </div>
     </div>
     <div data-stage="2" class="flex flex-col gap-3" hidden>
       <h2 class="card-title" tabindex="-1">{{ labels.forms.medications.wizard.steps.supply }}</h2>
@@ -68,7 +105,7 @@
       <label for="warnings">{{ labels.forms.medications.warnings }}</label><textarea id="warnings" name="warnings" class="textarea w-full" {% if invalid_warnings %}aria-invalid="true" aria-describedby="form-error-warnings"{% endif %}>{{ draft.warnings }}</textarea>
       <p>{{ labels.forms.medications.wizard.browser.pack_warning }}</p>
     </div>
-    <div class="flex flex-wrap gap-3 mt-6"><button type="button" class="btn btn-outline" data-back hidden>{{ labels.forms.medications.back }}</button><button type="button" class="btn btn-neutral" data-continue disabled>{{ labels.forms.medications.wizard.continue }}</button><button type="submit" class="btn btn-neutral" data-save hidden>{{ labels.forms.medications.save_medication }}</button></div>
+    <div class="mx-auto mt-6 flex w-full max-w-xl flex-wrap gap-3"><button type="button" class="btn btn-outline" data-back hidden>{{ labels.forms.medications.back }}</button><button type="button" class="btn btn-neutral" data-continue disabled>{{ labels.forms.medications.wizard.continue }}</button><button type="submit" class="btn btn-neutral" data-save hidden>{{ labels.forms.medications.save_medication }}</button></div>
   </form>
 </section>
 {% if wizard_variant != "fullpage" %}</div></dialog>{% endif %}

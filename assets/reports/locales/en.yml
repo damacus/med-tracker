@@ -1,5 +1,18 @@
 ---
 en:
+  dose_slots:
+    title: "Daily dose slots"
+    choose: "Choose one slot for a daily schedule or two to four for several doses a day. Leave the slots unchecked to use explicit times."
+    breakfast: "Breakfast"
+    lunch: "Lunch"
+    tea_time: "Tea time"
+    bedtime: "Bedtime"
+    time: "Time"
+    needed: "Time needed"
+    edit: "Edit dose slot times"
+    save: "Save dose slot times"
+    unused: "Leave unused slots blank."
+    effect: "Changing a time moves future doses and doses still open today. Each schedule uses its own time zone."
   guardian_declarations:
     title: "Guardian declarations"
     statement: "I declare that I am this person’s guardian."
@@ -2680,6 +2693,9 @@ en:
       reminder_times_title: Reminder times
       reminder_times_description: Set when you want to receive reminders each day
       categories_description: Choose which notification types to receive
+      schedule_reminders:
+        title: Schedule reminders
+        use_schedule: Use schedule setting
       managed_people:
         title: People you manage
         description: Missed-dose alerts for children and dependent adults are included
@@ -2993,7 +3009,7 @@ en:
           title: Medication details
           description: Tell us about this medication.
         dose:
-          title: Dose and plan
+          title: Dose and schedule
           description: Build the first medication plan by choosing who takes it, the
             dose, and the rhythm.
           person_title: Who will take this?
@@ -3043,9 +3059,9 @@ en:
           start_date: Start date
           end_date: End date
           review_title: Plain-English review
-          review_placeholder: Review the medication plan before continuing.
-          review_button: Review medication plan
-          review_required: Tap "Review medication plan" before continuing.
+          review_placeholder: Review the medication schedule before continuing.
+          review_button: Review medication schedule
+          review_required: Select "Review medication schedule" before continuing.
         supply:
           title: Supply setup
           description: Track how much you have in the pack and when to reorder.

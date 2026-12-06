@@ -7,7 +7,10 @@ pub(super) fn applies_on(source: &Source, date: NaiveDate) -> bool {
     let Some(kind) = source.schedule_type else {
         return true;
     };
-    let (Some(start), Some(end)) = (source.start_date, source.end_date) else {
+    let (Some(start), Some(end)) = (
+        source.start_date,
+        super::super::treatments::effective_end(kind, source.end_date),
+    ) else {
         return false;
     };
     if date < start || date > end {
