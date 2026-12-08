@@ -7166,9 +7166,9 @@ dependencies = [
 
 [[package]]
 name = "sghtmltopdf"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "daffa2df84980b4d45f2938c8d1a90ffa0a5345f676a385758fc923d7daaded3"
+checksum = "55a4072cebd054b8271dfe4b420319cee50cdbd2fb35c1b8f984f5cd753cdaf2"
 dependencies = [
  "base64 0.22.1",
  "clap",
