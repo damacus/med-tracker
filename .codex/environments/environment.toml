@@ -13,22 +13,14 @@ for cmd in wt task; do
   fi
 done
 
-for tool in ruby node; do
-  if ! mise which "$tool" >/dev/null 2>&1; then
-    echo "Missing required mise tool: $tool"
-    exit 1
-  fi
-done
+if ! mise which node >/dev/null 2>&1; then
+  echo "Missing required mise tool: node"
+  exit 1
+fi
 '''
 
 [cleanup]
-script = '''
-task stop-all || true
-if command -v wt >/dev/null 2>&1; then
-  wt status >/dev/null 2>&1 || true
-  wt list >/dev/null 2>&1 || true
-fi
-'''
+script = 'task dev:down test:down'
 
 [[actions]]
 name = "dev:up"
@@ -36,19 +28,14 @@ icon = "terminal"
 command = "task dev:up"
 
 [[actions]]
-name = "dev:open-ui"
-icon = "globe"
-command = "task dev:open-ui"
-
-[[actions]]
-name = "dev:stop"
+name = "dev:down"
 icon = "stop"
-command = "task dev:stop"
+command = "task dev:down"
 
 [[actions]]
-name = "dev:port"
+name = "dev:ps"
 icon = "network"
-command = "task dev:port"
+command = "task dev:ps"
 
 [[actions]]
 name = "test"
@@ -56,34 +43,19 @@ icon = "play"
 command = "task test"
 
 [[actions]]
-name = "rubocop"
+name = "lint"
 icon = "wrench"
-command = "task rubocop"
+command = "task lint"
 
 [[actions]]
-name = "playwright"
+name = "test:browser"
 icon = "play"
-command = "task playwright"
+command = "task test:browser"
 
 [[actions]]
 name = "dev:seed"
 icon = "leaf"
 command = "task dev:seed"
-
-[[actions]]
-name = "dev:rebuild (destructive)"
-icon = "fire"
-command = "task dev:rebuild"
-
-[[actions]]
-name = "test:rebuild (destructive)"
-icon = "fire"
-command = "task test:rebuild"
-
-[[actions]]
-name = "test seed"
-icon = "leaf"
-command = "task test TEST_FILE=${TEST_FILE}"
 
 [[actions]]
 name = "wt status"
