@@ -214,6 +214,7 @@ fn reserve_identity(
 
 #[derive(Clone)]
 pub(super) struct Occurrence {
+    pub(super) expected_scheduled_at: Option<NaiveDateTime>,
     pub(super) window_start: NaiveDate,
     pub(super) window_end: NaiveDate,
     pub(super) position: i32,
@@ -433,6 +434,7 @@ pub(super) fn projected_loaded_in_mode(
                 window_end: slot.window_end,
                 position: slot.position,
                 scheduled_at: slot.scheduled_at,
+                expected_scheduled_at: slot.scheduled_at,
                 expected: true,
                 record: None,
                 legacy_take_id: None,
@@ -446,7 +448,9 @@ pub(super) fn projected_loaded_in_mode(
             continue;
         }
         let identity = (record.window_starts_on, record.position);
-        let expected = rows.contains_key(&identity);
+        let projected = rows.get(&identity);
+        let expected = projected.is_some();
+        let expected_scheduled_at = projected.and_then(|row| row.scheduled_at);
         rows.insert(
             identity,
             Occurrence {
@@ -454,6 +458,7 @@ pub(super) fn projected_loaded_in_mode(
                 window_end: finish,
                 position: record.position,
                 scheduled_at: record.scheduled_at,
+                expected_scheduled_at,
                 expected,
                 record: Some(record.clone()),
                 legacy_take_id: None,

@@ -203,7 +203,7 @@ async fn plans(
                 tenant,
                 subject_id,
                 due.iter()
-                    .map(|occurrence| (occurrence.source_type, occurrence.source_id))
+                    .map(|occurrence| (occurrence.source.name(), occurrence.source.id()))
                     .collect(),
             )
             .await?
@@ -259,7 +259,7 @@ async fn plans(
             let Some(epoch) = authority::capture(
                 tenant,
                 occurrence.person_id,
-                vec![(occurrence.source_type, occurrence.source_id)],
+                vec![(occurrence.source.name(), occurrence.source.id())],
             )
             .await?
             else {

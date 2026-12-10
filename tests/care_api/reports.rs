@@ -1450,7 +1450,7 @@ async fn gp_current_medicines_use_retained_friendly_name_sorting() {
 }
 
 #[tokio::test]
-async fn ordinary_report_counts_daily_doses_from_each_taper_steps_times() {
+async fn ordinary_report_counts_and_scores_doses_against_revised_taper_times() {
     use med_tracker::models::{
         access::{Actor, HouseholdScope, PersonAccess, begin},
         care::reports,
@@ -1460,21 +1460,98 @@ async fn ordinary_report_counts_daily_doses_from_each_taper_steps_times() {
     let fixture_household_id = app.fixture.household.id;
     let fixture_person_id = app.fixture.account.person_id;
     let fixture_medication_id = app.fixture.medication.id;
-    let _schedules_83999 = med_tracker::models::_entities::schedules::ActiveModel {
-household_id: sea_orm::Set(fixture_household_id),
-person_id: sea_orm::Set(fixture_person_id),
-medication_id: sea_orm::Set(fixture_medication_id),
-active: sea_orm::Set(true),
-start_date: sea_orm::Set(Some("2026-07-01".parse::<chrono::NaiveDate>().unwrap())),
-end_date: sea_orm::Set(Some("2026-12-31".parse::<chrono::NaiveDate>().unwrap())),
-dose_amount: sea_orm::Set(Some("4".parse::<sea_orm::prelude::Decimal>().unwrap())),
-dose_unit: sea_orm::Set(Some("tablet".to_owned())),
-schedule_type: sea_orm::Set(5),
-schedule_config: sea_orm::Set(serde_json::from_str::<serde_json::Value>("{\"taper_steps\":[{\"start_date\":\"2026-07-01\",\"end_date\":\"2026-07-10\",\"amount\":\"4\",\"unit\":\"tablet\",\"times\":[\"08:00\"]},{\"start_date\":\"2026-07-11\",\"end_date\":\"2026-07-20\",\"amount\":1,\"unit\":\"tablet\",\"times\":[\"08:00\",\"20:00\"]}]}").unwrap()),
-created_at: sea_orm::Set((chrono::Utc::now()).naive_utc()),
-updated_at: sea_orm::Set((chrono::Utc::now()).naive_utc()),
-..Default::default()
-}.insert(&app.fixture.admin).await.unwrap();
+    med_tracker::models::_entities::accounts::Entity::update_many()
+        .col_expr(
+            med_tracker::models::_entities::accounts::Column::Preferences,
+            sea_orm::sea_query::Expr::value({
+                let mut preferences = app.fixture.account.preferences.clone();
+                preferences["time_zone"] = serde_json::json!("America/New_York");
+                preferences
+            }),
+        )
+        .filter(med_tracker::models::_entities::accounts::Column::Id.eq(fixture_account_id))
+        .exec(&app.fixture.admin)
+        .await
+        .unwrap();
+    let schedule = med_tracker::models::_entities::schedules::ActiveModel {
+        household_id: sea_orm::Set(fixture_household_id),
+        person_id: sea_orm::Set(fixture_person_id),
+        medication_id: sea_orm::Set(fixture_medication_id),
+        active: sea_orm::Set(true),
+        start_date: sea_orm::Set(Some("2026-07-01".parse().unwrap())),
+        end_date: sea_orm::Set(Some("2026-12-31".parse().unwrap())),
+        dose_amount: sea_orm::Set(Some(sea_orm::prelude::Decimal::from(4))),
+        dose_unit: sea_orm::Set(Some("tablet".to_owned())),
+        origin_time_zone: sea_orm::Set(Some("UTC".into())),
+        schedule_type: sea_orm::Set(5),
+        schedule_config: sea_orm::Set(serde_json::json!({
+            "taper_steps": [
+                {
+                    "start_date": "2026-07-01",
+                    "end_date": "2026-07-10",
+                    "amount": "4",
+                    "unit": "tablet",
+                    "times": ["02:00"]
+                },
+                {
+                    "start_date": "2026-07-11",
+                    "end_date": "2026-07-20",
+                    "amount": 1,
+                    "unit": "tablet",
+                    "times": ["02:00", "20:00"]
+                }
+            ]
+        })),
+        created_at: sea_orm::Set(chrono::Utc::now().naive_utc()),
+        updated_at: sea_orm::Set(chrono::Utc::now().naive_utc()),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    for day in 6..=12 {
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 7, day).unwrap();
+        let hours: &[u32] = if day >= 11 { &[2, 20] } else { &[2] };
+        for (position, &hour) in hours.iter().enumerate() {
+            let revised_at = date.and_hms_opt(hour, 0, 0).unwrap();
+            let taken_at = if day == 12 && position == 1 {
+                revised_at + chrono::Duration::seconds(90 * 60 + 59)
+            } else {
+                revised_at
+            };
+            let take = med_tracker::models::_entities::medication_takes::ActiveModel {
+                household_id: sea_orm::Set(fixture_household_id),
+                schedule_id: sea_orm::Set(Some(schedule.id)),
+                dose_amount: sea_orm::Set(Some(sea_orm::prelude::Decimal::ONE)),
+                dose_unit: sea_orm::Set(Some("tablet".into())),
+                taken_at: sea_orm::Set(Some(taken_at)),
+                created_at: sea_orm::Set(taken_at),
+                updated_at: sea_orm::Set(taken_at),
+                ..Default::default()
+            }
+            .insert(&app.fixture.admin)
+            .await
+            .unwrap();
+            med_tracker::models::_entities::medication_dose_occurrences::ActiveModel {
+                household_id: sea_orm::Set(fixture_household_id),
+                schedule_id: sea_orm::Set(Some(schedule.id)),
+                medication_take_id: sea_orm::Set(Some(take.id)),
+                position: sea_orm::Set(i32::try_from(position + 1).unwrap()),
+                window_starts_on: sea_orm::Set(date),
+                window_ends_on: sea_orm::Set(Some(date)),
+                scheduled_at: sea_orm::Set(Some(revised_at - chrono::Duration::hours(4))),
+                outcome: sea_orm::Set("taken".into()),
+                resolved_at: sea_orm::Set(Some(taken_at)),
+                resolved_by_membership_id: sea_orm::Set(Some(app.fixture.membership.id)),
+                created_at: sea_orm::Set(taken_at),
+                updated_at: sea_orm::Set(taken_at),
+                ..Default::default()
+            }
+            .insert(&app.fixture.admin)
+            .await
+            .unwrap();
+        }
+    }
     let scope = HouseholdScope {
         actor: Actor {
             account_id: fixture_account_id,
@@ -1489,31 +1566,57 @@ updated_at: sea_orm::Set((chrono::Utc::now()).naive_utc()),
     let report = reports::ordinary_history(
         &tenant,
         &people,
-        chrono::NaiveDate::from_ymd_opt(2026, 7, 8).unwrap(),
+        chrono::NaiveDate::from_ymd_opt(2026, 7, 6).unwrap(),
         chrono::NaiveDate::from_ymd_opt(2026, 7, 12).unwrap(),
         chrono::DateTime::parse_from_rfc3339("2026-07-12T12:00:00Z")
             .unwrap()
             .to_utc(),
-        chrono_tz::UTC,
+        chrono_tz::America::New_York,
     )
     .await
-    .map(|report| serde_json::to_value(report).unwrap())
     .unwrap();
-    let days = report["daily_outcomes"].as_array().unwrap();
+    let timing_summary = "100% of logged doses were close to their scheduled time.";
+    tenant.rollback().await.unwrap();
+    let cookie = platform::sign_in(&app, fixture_account_id, &app.fixture.account.email).await;
+    let (_, page) = platform::form_page(
+        &app,
+        &cookie,
+        &format!(
+            "/households/{}/reports?person_id={fixture_person_id}&start_date=2026-07-06&end_date=2026-07-12",
+            app.fixture.household.slug
+        ),
+    )
+    .await;
+    assert!(
+        page.contains(timing_summary),
+        "timing insight: {}",
+        serde_json::to_string(&report.smart_insights).unwrap()
+    );
+    assert_eq!(
+        report.medication_takes.len(),
+        8,
+        "Sunday's take stays outside viewer history"
+    );
     for (date, expected) in [
+        ("2026-07-06", 1),
+        ("2026-07-07", 1),
         ("2026-07-08", 1),
         ("2026-07-09", 1),
         ("2026-07-10", 1),
         ("2026-07-11", 2),
         ("2026-07-12", 2),
     ] {
-        let day = days.iter().find(|row| row["date"] == date).unwrap();
+        let date = date.parse::<chrono::NaiveDate>().unwrap();
+        let day = report
+            .daily_outcomes
+            .iter()
+            .find(|row| row.date == date)
+            .unwrap();
         assert_eq!(
-            day["expected"], expected,
-            "taper step times must set the daily dose count: {report}"
+            day.expected, expected,
+            "expected doses on {date} follow the taper step"
         );
     }
-    tenant.rollback().await.unwrap();
     app.close().await;
 }
 

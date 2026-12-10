@@ -21,6 +21,13 @@ pub(super) enum Source {
 }
 
 impl Source {
+    pub(super) fn key(&self) -> SourceKey {
+        match self {
+            Self::Schedule(row) => SourceKey::Schedule(row.id),
+            Self::Assignment(row) => SourceKey::Assignment(row.id),
+        }
+    }
+
     pub(super) fn calendar_settings(&self, settings: Option<&Value>) -> Option<Value> {
         let mut settings = settings.cloned().unwrap_or_else(|| json!({}));
         if let Self::Schedule(row) = self

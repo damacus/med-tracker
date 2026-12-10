@@ -29,7 +29,7 @@ impl DosePreviews {
     }
 }
 
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum SourceKey {
     Assignment(i64),
     Schedule(i64),
@@ -166,10 +166,7 @@ pub(super) fn project(
     DashboardOccurrence {
         person_id: PersonId::from_database(report.person_id),
         medication_id: MedicationId::from_database(report.medication_id),
-        source: match source.kind() {
-            Kind::Schedule => SourceKey::Schedule(report.source_id),
-            Kind::Assignment => SourceKey::Assignment(report.source_id),
-        },
+        source: report.source,
         window_start: report.window_start,
         window_end: report.window_end,
         scheduled_at: report.scheduled_at,
