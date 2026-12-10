@@ -1036,9 +1036,13 @@ async fn treatment_forms_create_and_edit_without_losing_clinical_fields() {
                     .await
                     .unwrap();
                 assert!(page.evaluate::<(), bool>(
-                    r#"() => ["start_date", "end_date"].every(id => document.getElementById(id).required)"#,
+                    r#"() => document.getElementById("start_date").required && !document.getElementById("end_date").required"#,
                     None,
                 ).await.unwrap());
+                page.get_by_label("End date", true)
+                    .fill("2026-10-21", None)
+                    .await
+                    .unwrap();
                 page.evaluate::<(), bool>(
                     r#"() => { document.getElementById("end_date").form.noValidate = true; return true; }"#,
                     None,
