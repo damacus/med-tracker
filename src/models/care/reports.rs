@@ -1,6 +1,9 @@
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
-    care::{dose_occurrences, doses, review_prompts},
+    care::{
+        dose_occurrences::{self, SourceKey},
+        doses, review_prompts,
+    },
     entities::{
         health_event, health_event_medication, location, medication, medication_take, person,
         person_medication, review_prompt, schedule, security_audit_event,
@@ -22,14 +25,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 mod types;
 pub use types::*;
 
-type CycleKey<'a> = (&'a str, i64, NaiveDate, NaiveDate);
+type CycleKey = (SourceKey, NaiveDate, NaiveDate);
 type CycleCounts = (i64, i64, usize, usize, usize, usize);
-
-struct InsightPeriod {
-    start: NaiveDate,
-    end: NaiveDate,
-    today: NaiveDate,
-}
 
 pub async fn actor_adult(
     tenant: &TenantTransaction,
@@ -624,10 +621,9 @@ fn insight_summary(
     alerts: &[InventoryAlert],
     schedules: &[schedule::Model],
     medicines: &HashMap<i64, medication::Model>,
-    period: InsightPeriod,
-    settings: Option<&serde_json::Value>,
+    today: NaiveDate,
+    timing_percentage: Option<u64>,
 ) -> SmartInsights {
-    let InsightPeriod { start, end, today } = period;
     let expected: u64 = daily.iter().map(|row| row.expected as u64).sum::<u64>()
         + cycles.iter().map(|row| row.expected as u64).sum::<u64>();
     let logged: u64 = daily
@@ -744,55 +740,13 @@ fn insight_summary(
             severity: "positive",
         });
     }
-    let mut expected_times = Vec::new();
-    for source in schedules {
-        let mut day = start;
-        while day <= end {
-            if dose_occurrences::expected_schedule_doses_for_report(source, day, settings) > 0
-                && let Some(times) = source
-                    .schedule_config
-                    .get("times")
-                    .and_then(Value::as_array)
-            {
-                for time in times {
-                    if let Some(time) = time
-                        .as_str()
-                        .and_then(|value| chrono::NaiveTime::parse_from_str(value, "%H:%M").ok())
-                    {
-                        expected_times.push((source.id, day.and_time(time)));
-                    }
-                }
-            }
-            day += Duration::days(1);
-        }
-    }
-    if expected_times.len() >= 5 {
-        let mut used = HashSet::new();
-        let on_time = expected_times
-            .iter()
-            .filter(|(source_id, expected_at)| {
-                takes
-                    .iter()
-                    .enumerate()
-                    .find(|(index, take)| {
-                        !used.contains(index)
-                            && take.source_id == *source_id
-                            && within_ninety_report_minutes(take.taken_at.0, *expected_at)
-                    })
-                    .is_some_and(|(index, _)| used.insert(index))
-            })
-            .count();
-        let percentage = (on_time as f64 / expected_times.len() as f64 * 100.0).round() as u64;
-        if percentage >= 80 {
-            insights.push(Insight {
-                title: "Consistent dose timing",
-                summary: format!(
-                    "{percentage}% of logged doses were close to their scheduled time."
-                ),
-                detail: "Your logged timing has been steady in this report window.".to_owned(),
-                severity: "positive",
-            });
-        }
+    if let Some(percentage) = timing_percentage.filter(|percentage| *percentage >= 80) {
+        insights.push(Insight {
+            title: "Consistent dose timing",
+            summary: format!("{percentage}% of logged doses were close to their scheduled time."),
+            detail: "Your logged timing has been steady in this report window.".to_owned(),
+            severity: "positive",
+        });
     }
     let prn = takes
         .iter()
@@ -845,10 +799,47 @@ fn insight_summary(
     }
 }
 
-fn within_ninety_report_minutes(
-    taken_at: chrono::NaiveDateTime,
-    expected_at: chrono::NaiveDateTime,
-) -> bool {
+fn schedule_timing_percentage(
+    occurrences: &[dose_occurrences::ReportOccurrence],
+    recorded: &HashMap<SourceKey, Vec<DateTime<Utc>>>,
+) -> Option<u64> {
+    let mut scheduled = HashMap::<SourceKey, Vec<DateTime<Utc>>>::new();
+    for row in occurrences {
+        if matches!(row.source, SourceKey::Schedule(_))
+            && let Some(at) = row.expected_scheduled_at
+        {
+            scheduled.entry(row.source).or_default().push(at);
+        }
+    }
+    let total: usize = scheduled.values().map(Vec::len).sum();
+    if total < 5 {
+        return None;
+    }
+    let mut on_time = 0;
+    for (id, mut times) in scheduled {
+        let Some(actual) = recorded.get(&id) else {
+            continue;
+        };
+        let mut actual = actual.iter().copied().peekable();
+        times.sort_unstable();
+        for expected in times {
+            while let Some(&at) = actual.peek() {
+                if within_ninety_report_minutes(at, expected) {
+                    actual.next();
+                    on_time += 1;
+                    break;
+                }
+                if at > expected {
+                    break;
+                }
+                actual.next();
+            }
+        }
+    }
+    Some((on_time as f64 / total as f64 * 100.0).round() as u64)
+}
+
+fn within_ninety_report_minutes(taken_at: DateTime<Utc>, expected_at: DateTime<Utc>) -> bool {
     let minute = taken_at.with_second(0).and_then(|at| at.with_nanosecond(0));
     minute.is_some_and(|at| (at - expected_at).num_minutes().abs() <= 90)
 }
@@ -891,11 +882,11 @@ pub async fn ordinary_history(
         .filter(person_medication::Column::PersonId.is_in(ids.clone()))
         .all(db)
         .await?;
-    let sources: HashMap<(&str, i64), (i64, i64, &str)> = schedules
+    let sources: HashMap<SourceKey, (i64, i64, &str)> = schedules
         .iter()
         .map(|row| {
             (
-                ("schedule", row.id),
+                SourceKey::Schedule(row.id),
                 (
                     row.person_id,
                     row.medication_id,
@@ -909,7 +900,7 @@ pub async fn ordinary_history(
         })
         .chain(assignments.iter().map(|row| {
             (
-                ("person_medication", row.id),
+                SourceKey::Assignment(row.id),
                 (
                     row.person_id,
                     row.medication_id,
@@ -942,8 +933,10 @@ pub async fn ordinary_history(
             .to_owned()
     };
     let today = generated_at.with_timezone(&zone).date_naive();
-    let take_scan_start = start.min(today) - Duration::days(1);
-    let take_scan_end = end.max(today) + Duration::days(2);
+    let timing_first_day = start - Duration::days(1);
+    let timing_last_day = end + Duration::days(1);
+    let take_scan_start = timing_first_day.min(today - Duration::days(1));
+    let take_scan_end = timing_last_day.max(today + Duration::days(1)) + Duration::days(1);
     let takes = medication_take::Entity::find()
         .in_tenant(household_id)
         .filter(
@@ -963,34 +956,38 @@ pub async fn ordinary_history(
         .all(db)
         .await?;
     let mut take_rows = Vec::new();
+    let mut schedule_take_times = HashMap::<SourceKey, Vec<DateTime<Utc>>>::new();
     let mut today_medicines: BTreeMap<(String, i64), BTreeMap<i64, String>> = BTreeMap::new();
     let mut actual_by_day: HashMap<NaiveDate, usize> = HashMap::new();
-    let cycle_sources: HashSet<(&str, i64, NaiveDate, NaiveDate)> = outcomes
+    let cycle_sources: HashSet<CycleKey> = outcomes
         .iter()
         .filter(|row| row.window_end > row.window_start)
-        .map(|row| {
-            (
-                row.source_type,
-                row.source_id,
-                row.window_start,
-                row.window_end,
-            )
-        })
+        .map(|row| (row.source, row.window_start, row.window_end))
         .collect();
     for take in &takes {
-        let source_key = take.schedule_id.map(|id| ("schedule", id)).or_else(|| {
-            take.person_medication_id
-                .map(|id| ("person_medication", id))
-        });
-        let Some((person_id, medication_id, source_type)) =
-            source_key.and_then(|key| sources.get(&key).copied())
+        let Some(source_key) = take
+            .schedule_id
+            .map(SourceKey::Schedule)
+            .or_else(|| take.person_medication_id.map(SourceKey::Assignment))
         else {
+            continue;
+        };
+        let Some(&(person_id, medication_id, source_type)) = sources.get(&source_key) else {
             continue;
         };
         let Some(taken_at) = take.taken_at else {
             continue;
         };
-        let at = DateTime::<Utc>::from_naive_utc_and_offset(taken_at, Utc).with_timezone(&zone);
+        let taken_at = taken_at.and_utc();
+        if matches!(source_key, SourceKey::Schedule(_))
+            && (timing_first_day..=timing_last_day).contains(&taken_at.date_naive())
+        {
+            schedule_take_times
+                .entry(source_key)
+                .or_default()
+                .push(taken_at);
+        }
+        let at = taken_at.with_timezone(&zone);
         let day = at.date_naive();
         if day == today {
             today_medicines
@@ -1004,21 +1001,15 @@ pub async fn ordinary_history(
         if day < start || day > end {
             continue;
         }
-        let cycle = source_key.is_some_and(|(kind, id)| {
-            cycle_sources
-                .iter()
-                .any(|(source_kind, source_id, first, last)| {
-                    *source_kind == kind && *source_id == id && *first <= day && day <= *last
-                })
-        });
+        let cycle = cycle_sources
+            .iter()
+            .any(|(source, first, last)| *source == source_key && *first <= day && day <= *last);
         if !cycle {
             *actual_by_day.entry(day).or_default() += 1;
         }
         take_rows.push(OrdinaryTake {
             taken_at: LocalMinute(at.naive_local()),
-            source_id: source_key
-                .map(|(_, id)| id)
-                .ok_or(OperationError::Unavailable)?,
+            source_id: source_key.id(),
             person_name: names.get(&person_id).copied().unwrap_or("").to_owned(),
             medication_name: medication_name(medication_id),
             dose_amount: take.dose_amount,
@@ -1029,7 +1020,7 @@ pub async fn ordinary_history(
     }
     let now_utc = generated_at.naive_utc();
     let mut daily: BTreeMap<NaiveDate, (usize, usize, usize)> = BTreeMap::new();
-    let mut cycles: BTreeMap<CycleKey<'_>, CycleCounts> = BTreeMap::new();
+    let mut cycles: BTreeMap<CycleKey, CycleCounts> = BTreeMap::new();
     let mut not_taken = Vec::new();
     for row in &outcomes {
         if !row.expected && row.outcome == "open" {
@@ -1054,12 +1045,7 @@ pub async fn ordinary_history(
         }
         if row.window_end > row.window_start {
             let counts = cycles
-                .entry((
-                    row.source_type,
-                    row.source_id,
-                    row.window_start,
-                    row.window_end,
-                ))
+                .entry((row.source, row.window_start, row.window_end))
                 .or_insert((row.person_id, row.medication_id, 0, 0, 0, 0));
             counts.2 += usize::from(row.expected);
             counts.3 += usize::from(row.outcome == "taken");
@@ -1076,12 +1062,12 @@ pub async fn ordinary_history(
         .into_iter()
         .map(
             |(
-                (_, source_id, first, last),
+                (source, first, last),
                 (person_id, medication_id, expected, actual, not_taken, missed),
             )| CycleSummary {
                 window_starts_on: first,
                 window_ends_on: last,
-                source_id,
+                source_id: source.id(),
                 person_name: names.get(&person_id).copied().unwrap_or("").to_owned(),
                 medication_name: medication_name(medication_id),
                 expected,
@@ -1195,8 +1181,8 @@ pub async fn ordinary_history(
         &inventory_alerts,
         &schedules,
         &medicines,
-        InsightPeriod { start, end, today },
-        tenant.settings(),
+        today,
+        schedule_timing_percentage(&outcomes, &schedule_take_times),
     );
     let total_expected: usize = daily_outcomes.iter().map(|row| row.expected).sum::<usize>()
         + cycle_summaries
@@ -1268,8 +1254,14 @@ mod typed_report_tests {
             .unwrap()
             .and_hms_opt(9, 30, 59)
             .unwrap();
-        assert!(!within_ninety_report_minutes(early, expected));
-        assert!(within_ninety_report_minutes(boundary, expected));
+        assert!(!within_ninety_report_minutes(
+            early.and_utc(),
+            expected.and_utc()
+        ));
+        assert!(within_ninety_report_minutes(
+            boundary.and_utc(),
+            expected.and_utc()
+        ));
         let _ = accepts_report;
     }
 
