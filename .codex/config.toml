@@ -1,0 +1,4 @@
+[mcp_servers.serena]
+command = "serena"
+args = ["start-mcp-server", "--context=codex", "--project-from-cwd", "--enable-web-dashboard=false"]
+startup_timeout_sec = 120
