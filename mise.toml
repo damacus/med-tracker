@@ -1,9 +1,9 @@
 [tools]
 "npm:portless" = "0.19.0"
-"npm:@fission-ai/openspec" = "2.2.0"
+"npm:@fission-ai/openspec" = "2.3.0"
 "cargo:cargo-nextest" = "0.9.152"
 "cargo:cargo-machete" = "0.10.1"
-"cargo:cargo-deny" = "0.22.2"
-lefthook = "2.2.4"
+"cargo:cargo-deny" = "0.22.3"
+lefthook = "2.3.1"
 node = "26"
 ruby = "4.0.10"

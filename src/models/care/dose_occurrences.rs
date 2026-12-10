@@ -25,7 +25,7 @@ use crate::models::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use calendar::{config_times, cycle_bounds, date, local_midnight};
 pub(crate) use calendar::{scheduled_time_in_zone, with_dashboard_timezone};
-use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use identity::{Kind, Source};
 use input::ActionInput;
@@ -61,10 +61,10 @@ pub struct OccurrenceWritten {
 
 pub(crate) struct ReportOccurrence {
     pub slot_changed_at: Option<NaiveDateTime>,
+    pub expected_scheduled_at: Option<DateTime<Utc>>,
     pub person_id: i64,
     pub medication_id: i64,
-    pub source_id: i64,
-    pub source_type: &'static str,
+    pub source: SourceKey,
     pub window_start: NaiveDate,
     pub window_end: NaiveDate,
     pub scheduled_at: Option<NaiveDateTime>,
@@ -426,11 +426,11 @@ async fn projected_for_range(
                 },
                 person_id: source.person_id(),
                 medication_id,
-                source_id: source.id(),
-                source_type: source.kind().name(),
+                source: source.key(),
                 window_start: occurrence.window_start,
                 window_end: occurrence.window_end,
                 scheduled_at: occurrence.scheduled_at,
+                expected_scheduled_at: occurrence.expected_scheduled_at.map(|at| at.and_utc()),
                 expected: occurrence.expected,
                 outcome: outcome.to_owned(),
                 reason: record.and_then(|row| row.reason.clone()),

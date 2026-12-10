@@ -7,7 +7,10 @@ use crate::models::_entities::{
 };
 use crate::models::{
     access::{self, HouseholdScope, TenantTransaction},
-    care::{dose_occurrences, push_subscriptions},
+    care::{
+        dose_occurrences::{self, SourceKey},
+        push_subscriptions,
+    },
     entities::{account, household, medication, push_subscription, schedule},
     errors::OperationError,
     notification_preferences,
@@ -135,8 +138,10 @@ async fn plans(
     };
     let schedule_ids = occurrences
         .iter()
-        .filter(|occurrence| occurrence.source_type == "schedule")
-        .map(|occurrence| occurrence.source_id)
+        .filter_map(|occurrence| match occurrence.source {
+            SourceKey::Schedule(id) => Some(id),
+            SourceKey::Assignment(_) => None,
+        })
         .collect::<BTreeSet<_>>();
     let schedules = if schedule_ids.is_empty() {
         HashMap::new()
@@ -150,14 +155,14 @@ async fn plans(
             .map(|row| (row.id, row))
             .collect::<HashMap<_, _>>()
     };
-    occurrences.retain(|occurrence| {
-        occurrence.source_type != "schedule"
-            || schedules.get(&occurrence.source_id).is_some_and(|row| {
-                schedule_reminders_enabled(
-                    &row.schedule_config,
-                    notification_preferences::reminder_override(&preference, &row.portable_id),
-                )
-            })
+    occurrences.retain(|occurrence| match occurrence.source {
+        SourceKey::Assignment(_) => true,
+        SourceKey::Schedule(id) => schedules.get(&id).is_some_and(|row| {
+            schedule_reminders_enabled(
+                &row.schedule_config,
+                notification_preferences::reminder_override(&preference, &row.portable_id),
+            )
+        }),
     });
     let times = [
         preference.morning_time,
@@ -195,9 +200,9 @@ async fn plans(
                         && occurrence.outcome == "open"
                         && !alert_predates_slot_change(occurrence.slot_changed_at, intended_at)
                         && ((period_due
-                            && !(occurrence.source_type == "schedule"
-                                && schedules
-                                    .get(&occurrence.source_id)
+                            && !matches!(occurrence.source, SourceKey::Schedule(id)
+                                if schedules
+                                    .get(&id)
                                     .is_some_and(|row| uses_named_slots(&row.schedule_config)))
                             && occurrence.window_end >= intended_local.date_naive()
                             && occurrence.window_start <= intended_local.date_naive())
@@ -254,7 +259,7 @@ async fn plans(
                 tenant,
                 subject_id,
                 due.iter()
-                    .map(|occurrence| (occurrence.source_type, occurrence.source_id))
+                    .map(|occurrence| (occurrence.source.name(), occurrence.source.id()))
                     .collect(),
             )
             .await?
@@ -312,7 +317,7 @@ async fn plans(
             let Some(epoch) = authority::capture(
                 tenant,
                 occurrence.person_id,
-                vec![(occurrence.source_type, occurrence.source_id)],
+                vec![(occurrence.source.name(), occurrence.source.id())],
             )
             .await?
             else {

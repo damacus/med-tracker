@@ -227,6 +227,7 @@ fn reserve_identity(
 
 #[derive(Clone)]
 pub(super) struct Occurrence {
+    pub(super) expected_scheduled_at: Option<NaiveDateTime>,
     pub(super) window_start: NaiveDate,
     pub(super) window_end: NaiveDate,
     pub(super) position: i32,
@@ -457,6 +458,7 @@ pub(super) fn projected_loaded_in_mode(
                 window_end: slot.window_end,
                 position: slot.position,
                 scheduled_at: slot.scheduled_at,
+                expected_scheduled_at: slot.scheduled_at,
                 expected: true,
                 record: None,
                 legacy_take_id: None,
@@ -470,19 +472,24 @@ pub(super) fn projected_loaded_in_mode(
             continue;
         }
         let identity = (record.window_starts_on, record.position);
-        let expected = rows.contains_key(&identity);
-        let scheduled_at = if record.outcome == "open"
-            && let Source::Schedule(schedule) = source
-            && context
+        let projected = rows.get(&identity);
+        let expected = projected.is_some();
+        let expected_scheduled_at = projected.and_then(|row| row.expected_scheduled_at);
+        let slot_changed = matches!(source, Source::Schedule(schedule)
+            if context
                 .slot_history
                 .changed_at(schedule, record.window_starts_on, record.position)
-                .is_some()
-        {
-            rows.get(&identity)
-                .and_then(|row| row.scheduled_at)
-                .or(record.scheduled_at)
+                .is_some());
+        let open = record.outcome == "open";
+        let scheduled_at = if open && slot_changed {
+            expected_scheduled_at.or(record.scheduled_at)
         } else {
             record.scheduled_at
+        };
+        let expected_scheduled_at = if !open && slot_changed {
+            expected_scheduled_at.map(|at| scheduled_at.unwrap_or(at))
+        } else {
+            expected_scheduled_at
         };
         rows.insert(
             identity,
@@ -491,6 +498,7 @@ pub(super) fn projected_loaded_in_mode(
                 window_end: finish,
                 position: record.position,
                 scheduled_at,
+                expected_scheduled_at,
                 expected,
                 record: Some(record.clone()),
                 legacy_take_id: None,
@@ -539,11 +547,13 @@ pub(super) fn projected_loaded_in_mode(
                     window_end: day,
                     position: slot.position,
                     scheduled_at: slot.scheduled_at,
+                    expected_scheduled_at: slot.scheduled_at,
                     expected: true,
                     record: None,
                     legacy_take_id: None,
                 });
                 row.scheduled_at = slot.scheduled_at;
+                row.expected_scheduled_at = slot.scheduled_at;
                 row.legacy_take_id = Some(take.id);
             }
         } else if let Some((_, row)) = rows.iter_mut().find(|((date, _), row)| {
@@ -801,6 +811,7 @@ mod tests {
         for (row, take) in rows.iter().zip(&takes) {
             assert_eq!(row.legacy_take_id, Some(take.id));
             assert_eq!(row.scheduled_at, take.taken_at);
+            assert_eq!(row.expected_scheduled_at, take.taken_at);
         }
     }
 
