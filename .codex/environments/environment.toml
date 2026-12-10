@@ -20,7 +20,10 @@ fi
 '''
 
 [cleanup]
-script = 'task dev:down test:down'
+script = '''
+task dev:down || true
+task test:down || true
+'''
 
 [[actions]]
 name = "dev:up"
