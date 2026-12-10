@@ -73,4 +73,3 @@ name = "self_cell"
 unknown-registry = "deny"
 unknown-git = "deny"
 required-git-spec = "rev"
-allow-git = ["https://github.com/better-auth-rs/better-auth-rs"]
