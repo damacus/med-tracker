@@ -4,6 +4,6 @@
 "cargo:cargo-nextest" = "0.9.152"
 "cargo:cargo-machete" = "0.10.1"
 "cargo:cargo-deny" = "0.22.3"
-lefthook = "2.3.1"
+lefthook = "2.3.2"
 node = "26"
 ruby = "4.0.10"
