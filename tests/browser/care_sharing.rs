@@ -217,9 +217,9 @@ async fn dependent_sharing_consent_approval_and_manager_stock_binding() {
                         .unwrap();
                     assert!(
                         !page
-                            .evaluate::<(), bool>(
+                            .evaluate::<bool>(
                                 "() => document.documentElement.scrollWidth > innerWidth",
-                                None
+                                None::<()>
                             )
                             .await
                             .unwrap(),
@@ -448,9 +448,9 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                         .unwrap();
                     assert!(
                         !page
-                            .evaluate::<(), bool>(
+                            .evaluate::<bool>(
                                 "() => document.documentElement.scrollWidth > innerWidth",
-                                None
+                                None::<()>
                             )
                             .await
                             .unwrap(),
@@ -522,7 +522,7 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                     .to_be_visible()
                     .await
                     .unwrap();
-                let preview_checks = page.evaluate::<(), Vec<String>>(r#"async () => {
+                let preview_checks = page.evaluate::<Vec<String>>(r#"async () => {
                     const form = document.querySelector('#record-dose-dialog form[data-dose-form]');
                     const actual = form.querySelector('[name=actual_dose_amount]');
                     const time = form.querySelector('[name=taken_at]');
@@ -549,7 +549,7 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                     const result = [kept, actual.value, form.querySelector('[data-actual-dose-unit]').textContent, String(actual.validity.valueMissing), ready];
                     window.fetch = originalFetch;
                     return result;
-                }"#, None).await.unwrap();
+                }"#, None::<()>).await.unwrap();
                 assert_eq!(preview_checks, ["1.5", "", "ml", "true", "Ready to record. Check the amount given."]);
                 expect(page.locator(format!("label[for=stock-source-schedule-{bound_id}]")))
                     .to_contain_text("Stock source")
@@ -568,9 +568,9 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                         .unwrap();
                     assert!(
                         !page
-                            .evaluate::<(), bool>(
+                            .evaluate::<bool>(
                                 "() => document.documentElement.scrollWidth > innerWidth",
-                                None
+                                None::<()>
                             )
                             .await
                             .unwrap(),

@@ -41,9 +41,9 @@ async fn inspect_form(page: &Page, name: &str) {
             );
             assert!(
                 !page
-                    .evaluate::<(), bool>(
+                    .evaluate::<bool>(
                         "() => document.documentElement.scrollWidth > innerWidth",
-                        None
+                        None::<()>
                     )
                     .await
                     .unwrap()
@@ -200,7 +200,7 @@ async fn profile_dialogs_keep_failed_proofs_and_synthetic_secret_results_in_plac
             page.keyboard().press("Enter", None).await.unwrap();
             expect(page.locator(format!("dialog[open] [data-flow-kind={panel}]"))).to_be_visible().await.unwrap();
             assert_eq!(page.url(), profile);
-            assert!(!page.evaluate::<(), bool>("() => document.querySelector('dialog[open]').scrollWidth > innerWidth", None).await.unwrap());
+            assert!(!page.evaluate::<bool>("() => document.querySelector('dialog[open]').scrollWidth > innerWidth", None::<()>).await.unwrap());
             page.keyboard().press("Escape", None).await.unwrap();
             expect(opener).to_be_focused().await.unwrap();
         }
@@ -218,7 +218,7 @@ async fn profile_dialogs_keep_failed_proofs_and_synthetic_secret_results_in_plac
         page.locator("#security [data-profile-flow-entry=keys]").click(None).await.unwrap();
         expect(page.locator("dialog[open] #key-name")).to_be_visible().await.unwrap();
         page.get_by_label("Name", true).fill("Synthetic display only", None).await.unwrap();
-        page.evaluate::<(), ()>(r#"() => {
+        page.evaluate::<()>(r#"() => {
             const original = window.fetch.bind(window);
             window.__profileMutationCount = 0;
             window.fetch = (url, options) => {
@@ -229,17 +229,17 @@ async fn profile_dialogs_keep_failed_proofs_and_synthetic_secret_results_in_plac
                     text: async () => '<section data-profile-flow-root data-flow-kind="keys" data-flow-outcome="secret-result" data-flow-secret="true" data-flow-profile="/profile"><h1>Synthetic one-time result</h1><label for="synthetic-key">Synthetic key</label><input id="synthetic-key" readonly value="synthetic-secret-visible-once"><a href="/profile#security" data-profile-flow-done>Done</a></section>'
                 }); });
             };
-        }"#, None).await.unwrap();
+        }"#, None::<()>).await.unwrap();
         page.get_by_role(AriaRole::Button, named("Create API key")).click(None).await.unwrap();
         expect(page.locator("dialog[open]")).to_have_attribute("aria-busy", "true").await.unwrap();
         page.keyboard().press("Escape", None).await.unwrap();
         expect(page.locator("dialog[open]")).to_be_visible().await.unwrap();
-        page.evaluate::<(), ()>("() => window.__finishProfileMutation()", None).await.unwrap();
+        page.evaluate::<()>("() => window.__finishProfileMutation()", None::<()>).await.unwrap();
         expect(page.locator("dialog[open] [data-flow-outcome=secret-result]")).to_be_visible().await.unwrap();
         expect(page.get_by_label("Synthetic key", true)).to_have_value("synthetic-secret-visible-once").await.unwrap();
         page.locator("dialog [data-profile-flow-done]").click(None).await.unwrap();
-        assert!(!page.evaluate::<(), bool>("() => document.documentElement.outerHTML.includes('synthetic-secret-visible-once')", None).await.unwrap());
-        assert_eq!(page.evaluate::<(), u32>("() => window.__profileMutationCount", None).await.unwrap(), 1);
+        assert!(!page.evaluate::<bool>("() => document.documentElement.outerHTML.includes('synthetic-secret-visible-once')", None::<()>).await.unwrap());
+        assert_eq!(page.evaluate::<u32>("() => window.__profileMutationCount", None::<()>).await.unwrap(), 1);
         assert_eq!(page.url(), profile);
     })).await;
 }

@@ -452,9 +452,9 @@ async fn household_member_table_and_confirmation_at_desktop_and_mobile() {
                     .unwrap();
                 assert!(
                     !page
-                        .evaluate::<(), bool>(
+                        .evaluate::<bool>(
                             "() => document.documentElement.scrollWidth > innerWidth",
-                            None
+                            None::<()>
                         )
                         .await
                         .unwrap()
@@ -467,7 +467,7 @@ async fn household_member_table_and_confirmation_at_desktop_and_mobile() {
                     .to_be_visible()
                     .await
                     .unwrap();
-                page.evaluate::<(), bool>("() => { window.scrollTo(0,0); return true; }", None)
+                page.evaluate::<bool>("() => { window.scrollTo(0,0); return true; }", None::<()>)
                     .await
                     .unwrap();
                 page.screenshot_to_file(
@@ -499,7 +499,7 @@ async fn household_member_table_and_confirmation_at_desktop_and_mobile() {
                     .to_be_visible()
                     .await
                     .unwrap();
-                page.evaluate::<(), bool>("() => { window.scrollTo(0,0); return true; }", None)
+                page.evaluate::<bool>("() => { window.scrollTo(0,0); return true; }", None::<()>)
                     .await
                     .unwrap();
                 page.screenshot_to_file(
@@ -664,14 +664,14 @@ async fn barcode_miss_flows_into_manual_medication_wizard() {
                     .to_contain_text("No matching product").await.unwrap();
                 for (width, height, name) in [(1440, 1000, "desktop"), (390, 844, "mobile")] {
                     page.set_viewport_size(Viewport { width, height }).await.unwrap();
-                    let before_catalogue = page.evaluate::<(), Vec<bool>>(
+                    let before_catalogue = page.evaluate::<Vec<bool>>(
                         r#"() => { const catalogue = document.querySelector("[data-medicine-form]"); return ["[data-lookup-status]", "[data-lookup-results]", "[data-manual-entry]"].map(selector => Boolean(document.querySelector(selector).compareDocumentPosition(catalogue) & Node.DOCUMENT_POSITION_FOLLOWING)); }"#,
-                        None,
+                        None::<()>,
                     ).await.unwrap();
                     assert_eq!(before_catalogue, vec![mode == "barcode"; 3]);
-                    page.evaluate::<(), bool>(
+                    page.evaluate::<bool>(
                         r#"() => { document.querySelector("[data-lookup-status]").scrollIntoView({block: "center"}); return true; }"#,
-                        None,
+                        None::<()>,
                     ).await.unwrap();
                     expect(page.get_by_role(AriaRole::Status, None)).to_be_visible().await.unwrap();
                     expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
@@ -852,29 +852,29 @@ async fn treatment_forms_create_and_edit_without_losing_clinical_fields() {
                     .fill("2026-10-22", None)
                     .await
                     .unwrap();
-                assert!(page.evaluate::<(), bool>(
+                assert!(page.evaluate::<bool>(
                     r#"() => ["start_date", "end_date"].every(id => document.getElementById(id).required)"#,
-                    None,
+                    None::<()>,
                 ).await.unwrap());
-                page.evaluate::<(), bool>(
+                page.evaluate::<bool>(
                     r#"() => { document.getElementById("end_date").form.noValidate = true; return true; }"#,
-                    None,
+                    None::<()>,
                 ).await.unwrap();
                 page.get_by_role(AriaRole::Button, named("Add schedule"))
                     .click(None).await.unwrap();
                 expect(page.locator("main")).to_contain_text("Check the highlighted fields and try again.")
                     .await.unwrap();
-                assert!(page.evaluate::<(), bool>(
+                assert!(page.evaluate::<bool>(
                     r#"() => { const input = document.getElementById("end_date"); return input.getAttribute("aria-invalid") === "true" && input.classList.contains("input-error") && input.parentElement.contains(document.getElementById("end_date-error")) && document.getElementById("dose_amount").value === "0.10"; }"#,
-                    None,
+                    None::<()>,
                 ).await.unwrap());
                 for (width, height, name) in [(1440, 1000, "desktop"), (390, 844, "mobile")] {
                     page.set_viewport_size(Viewport { width, height }).await.unwrap();
-                    assert!(!page.evaluate::<(), bool>(
-                        "() => document.documentElement.scrollWidth > innerWidth", None,
+                    assert!(!page.evaluate::<bool>(
+                        "() => document.documentElement.scrollWidth > innerWidth", None::<()>,
                     ).await.unwrap());
-                    assert!(page.evaluate::<(), bool>(
-                        r#"() => { const start = document.getElementById("start_date").getBoundingClientRect(); const end = document.getElementById("end_date").getBoundingClientRect(); return innerWidth < 640 || Math.abs(start.top - end.top) < 1; }"#, None,
+                    assert!(page.evaluate::<bool>(
+                        r#"() => { const start = document.getElementById("start_date").getBoundingClientRect(); const end = document.getElementById("end_date").getBoundingClientRect(); return innerWidth < 640 || Math.abs(start.top - end.top) < 1; }"#, None::<()>,
                     ).await.unwrap());
                     page.screenshot_to_file(
                         Path::new(&format!("docs/screenshots/browser-journeys/schedule-required-date-{name}.png")),
@@ -1057,9 +1057,9 @@ async fn legacy_manage_grant_does_not_show_treatment_edit_controls() {
                     .unwrap();
                 assert!(
                     !page
-                        .evaluate::<(), bool>(
+                        .evaluate::<bool>(
                             "() => document.documentElement.scrollWidth > innerWidth",
-                            None
+                            None::<()>
                         )
                         .await
                         .unwrap()
@@ -1136,13 +1136,13 @@ window.__barcodeScannerTestLibrary = { Html5Qrcode: class {
                 .unwrap();
             expect(dialog.clone()).to_be_hidden().await.unwrap();
             let stops: i64 = page
-                .evaluate::<(), i64>("() => window.__cameraStops", None)
+                .evaluate::<i64>("() => window.__cameraStops", None::<()>)
                 .await
                 .unwrap();
             assert_eq!(stops, 1);
-            page.evaluate::<(), serde_json::Value>(
+            page.evaluate::<serde_json::Value>(
                 "() => window.__decodeBarcode('1234567890123')",
-                None,
+                None::<()>,
             )
             .await
             .unwrap();
@@ -1159,14 +1159,14 @@ window.__barcodeScannerTestLibrary = { Html5Qrcode: class {
                 .click(None)
                 .await
                 .unwrap();
-            page.evaluate::<(), serde_json::Value>(
+            page.evaluate::<serde_json::Value>(
                 "() => window.__decodeBarcode('1234567890123')",
-                None,
+                None::<()>,
             )
             .await
             .unwrap();
             let sounds: i64 = page
-                .evaluate::<(), i64>("() => window.__scanSounds", None)
+                .evaluate::<i64>("() => window.__scanSounds", None::<()>)
                 .await
                 .unwrap();
             assert_eq!(sounds, 1);
@@ -1195,9 +1195,9 @@ window.__barcodeScannerTestLibrary = { Html5Qrcode: class {
                     .unwrap();
                 assert!(
                     !page
-                        .evaluate::<(), bool>(
+                        .evaluate::<bool>(
                             "() => document.documentElement.scrollWidth > innerWidth",
-                            None,
+                            None::<()>,
                         )
                         .await
                         .unwrap()
@@ -1236,9 +1236,9 @@ window.__barcodeScannerTestLibrary = { Html5Qrcode: class {
                 expect(refill.clone()).to_be_visible().await.unwrap();
                 assert!(
                     !page
-                        .evaluate::<(), bool>(
+                        .evaluate::<bool>(
                             "() => document.documentElement.scrollWidth > innerWidth",
-                            None,
+                            None::<()>,
                         )
                         .await
                         .unwrap()
@@ -1384,7 +1384,7 @@ async fn finish_finder_lookup(
     payload: &serde_json::Value,
     status: u16,
 ) {
-    page.evaluate::<_, ()>(
+    page.evaluate::<()>(
         r#"async ({ query, payload, status }) => {
             const deadline = performance.now() + 4000;
             while (!window.finderLookups.has(query) && performance.now() < deadline)

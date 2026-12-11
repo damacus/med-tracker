@@ -47,9 +47,9 @@ async fn person_editing_preserves_form_and_saved_fields() {
                         .unwrap();
                     assert!(
                         !page
-                            .evaluate::<(), bool>(
+                            .evaluate::<bool>(
                                 "() => document.documentElement.scrollWidth > innerWidth",
-                                None
+                                None::<()>
                             )
                             .await
                             .unwrap()

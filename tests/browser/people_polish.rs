@@ -10,16 +10,16 @@ async fn capture(page: &playwright_rs::protocol::Page, name: &str) {
         .unwrap();
     assert!(
         !page
-            .evaluate::<(), bool>(
+            .evaluate::<bool>(
                 "() => document.documentElement.scrollWidth > innerWidth",
-                None
+                None::<()>
             )
             .await
             .unwrap(),
         "overflow in {name}"
     );
     if page
-        .evaluate::<(), bool>("() => innerWidth < 1024", None)
+        .evaluate::<bool>("() => innerWidth < 1024", None::<()>)
         .await
         .unwrap()
     {
@@ -83,9 +83,9 @@ async fn people_polish_cards_and_medication_journey() {
                         .unwrap();
                     assert!(
                         !page
-                            .evaluate::<(), bool>(
+                            .evaluate::<bool>(
                                 "() => document.documentElement.scrollWidth > innerWidth",
-                                None
+                                None::<()>
                             )
                             .await
                             .unwrap()
@@ -157,7 +157,7 @@ async fn people_polish_cards_and_medication_journey() {
                     .unwrap();
                 expect(page.locator("#person_type")).to_be_focused().await.unwrap();
                 capture(page, "error-320").await;
-                page.evaluate::<(),bool>("() => { window.scrollTo(0,0); return true; }",None).await.unwrap();
+                page.evaluate::<bool>("() => { window.scrollTo(0,0); return true; }",None::<()>).await.unwrap();
                 capture(page, "error-summary-320").await;
                 page.set_viewport_size(Viewport {
                     width: 1440,

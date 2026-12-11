@@ -90,9 +90,9 @@ async fn native_auth_reset_key_mfa_backup_and_email_forms_complete() {
                     .fill("persistence@example.test", None)
                     .await
                     .unwrap();
-                page.evaluate::<Value, ()>(
+                page.evaluate::<()>(
                     "() => { navigator.serviceWorker.getRegistration = async () => { throw Error('Notification worker unavailable'); }; }",
-                    None,
+                    None::<()>,
                 )
                 .await
                 .unwrap();
