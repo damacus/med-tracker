@@ -1357,11 +1357,15 @@ window.__barcodeScannerTestLibrary = { Html5Qrcode: class {
                 .await
                 .unwrap();
             assert_eq!(sounds, 1);
+            expect(dialog.locator("[data-lookup-status]"))
+                .to_be_focused()
+                .await
+                .unwrap();
             expect(dialog.get_by_text("Medicine found in your household.", false))
                 .to_be_visible()
                 .await
                 .unwrap();
-            expect(dialog.get_by_role(AriaRole::Link, named("Add stock")))
+            expect(dialog.get_by_role(AriaRole::Link, named("Add stock · Synthetic tablets · Synthetic cabinet")))
                 .to_have_class_regex("btn-primary")
                 .await
                 .unwrap();
@@ -1388,7 +1392,7 @@ window.__barcodeScannerTestLibrary = { Html5Qrcode: class {
                 harness::capture(page, name).await;
             }
             dialog
-                .get_by_role(AriaRole::Link, named("Add stock"))
+                .get_by_role(AriaRole::Link, named("Add stock · Synthetic tablets · Synthetic cabinet"))
                 .click(None)
                 .await
                 .unwrap();
@@ -1435,4 +1439,150 @@ window.__barcodeScannerTestLibrary = { Html5Qrcode: class {
         })
     })
     .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn medication_finder_typed_lookup_respects_keyboard_focus() {
+    harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {
+        Box::pin(async move {
+            let page = &journey.page;
+            page.add_init_script(r#"(() => {
+                const fetch = window.fetch.bind(window);
+                window.finderLookups = new Map();
+                window.fetch = (resource, options) => {
+                    const url = new URL(resource, location.origin);
+                    if (!url.pathname.endsWith('/medications/lookup')) return fetch(resource, options);
+                    return new Promise(resolve => window.finderLookups.set(url.searchParams.get('q'),
+                        (body, status) => resolve(new Response(JSON.stringify(body), { status }))));
+                };
+            })()"#).await.unwrap();
+            harness::sign_in(journey).await;
+            let inventory = format!("{}/households/persistence-fixture/medications", journey.origin);
+            page.goto(&format!("{inventory}/finder"), None).await.unwrap();
+            let catalogue = page.locator("#medicine-name");
+            let status = page.locator("[data-lookup-status]");
+            let search = page.locator("[data-medicine-form] [type=submit]");
+            let matches = serde_json::json!({
+                "matches": [
+                    { "id": 80001, "name": "Synthetic tablets", "location": "Synthetic cabinet", "current_supply": "10" },
+                    { "id": 80002, "name": "Synthetic tablets", "location": "Travel bag", "current_supply": "20" }
+                ],
+                "results": [],
+                "permissions": { "can_create": true }
+            });
+            catalogue.fill("Synthetic catalogue", None).await.unwrap();
+            page.keyboard().press("Enter", None).await.unwrap();
+            finish_finder_lookup(page, "Synthetic catalogue", &matches, 200).await;
+            expect(status.clone()).to_be_focused().await.unwrap();
+            let cabinet = page.get_by_role(AriaRole::Link, named("Add stock · Synthetic tablets · Synthetic cabinet"));
+            let bag = page.get_by_role(AriaRole::Link, named("Add stock · Synthetic tablets · Travel bag"));
+            page.keyboard().press("Tab", None).await.unwrap();
+            expect(cabinet.clone()).to_be_focused().await.unwrap();
+            expect(cabinet).to_have_text("Add stock").await.unwrap();
+            page.keyboard().press("Tab", None).await.unwrap();
+            expect(bag).to_be_focused().await.unwrap();
+            harness::capture(page, "finder-keyboard-results-desktop").await;
+
+            catalogue.fill("Tab away", None).await.unwrap();
+            page.keyboard().press("Enter", None).await.unwrap();
+            page.keyboard().press("Tab", None).await.unwrap();
+            expect(page.locator("#medicine-form")).to_be_focused().await.unwrap();
+            page.keyboard().press("Shift+Tab", None).await.unwrap();
+            expect(catalogue.clone()).to_be_focused().await.unwrap();
+            finish_finder_lookup(page, "Tab away", &matches, 200).await;
+            expect(status.clone()).to_contain_text("Possible matches found").await.unwrap();
+            expect(catalogue.clone()).to_be_focused().await.unwrap();
+
+            catalogue.fill("Before editing", None).await.unwrap();
+            page.keyboard().press("Enter", None).await.unwrap();
+            expect(status.clone()).to_have_text("Searching medicines…").await.unwrap();
+            catalogue.fill("Still editing", None).await.unwrap();
+            finish_finder_lookup(page, "Before editing", &matches, 200).await;
+            expect(status.clone()).to_contain_text("Possible matches found").await.unwrap();
+            expect(catalogue.clone()).to_be_focused().await.unwrap();
+
+            catalogue.fill("Superseded", None).await.unwrap();
+            page.keyboard().press("Enter", None).await.unwrap();
+            expect(status.clone()).to_have_text("Searching medicines…").await.unwrap();
+            catalogue.fill("Latest", None).await.unwrap();
+            search.press("Enter", None).await.unwrap();
+            finish_finder_lookup(page, "Superseded", &matches, 200).await;
+            finish_finder_lookup(page, "Latest", &serde_json::json!({
+                "matches": [],
+                "results": [{ "display": "Synthetic catalogue result" }],
+                "permissions": { "can_create": true }
+            }), 200).await;
+            expect(status.clone()).to_have_text("Product found. Review the details before adding it.").await.unwrap();
+            expect(status.clone()).to_be_focused().await.unwrap();
+
+            for (query, response, message) in [
+                ("Missing product", 200, "No matching product."),
+                ("Lookup error", 503, "Medication search is temporarily unavailable."),
+            ] {
+                catalogue.fill(query, None).await.unwrap();
+                page.keyboard().press("Enter", None).await.unwrap();
+                finish_finder_lookup(page, query, &serde_json::json!({ "results": [], "permissions": {} }), response).await;
+                expect(status.clone()).to_contain_text(message).await.unwrap();
+                if response == 200 {
+                    expect(status.clone()).to_be_focused().await.unwrap();
+                    page.keyboard().press("Tab", None).await.unwrap();
+                    expect(page.get_by_role(AriaRole::Link, named("Enter medication manually")))
+                        .to_be_focused().await.unwrap();
+                } else {
+                    expect(catalogue.clone()).to_be_focused().await.unwrap();
+                }
+            }
+
+            page.set_viewport_size(Viewport { width: 390, height: 844 }).await.unwrap();
+            page.goto(&inventory, None).await.unwrap();
+            let scanner = page.get_by_role(AriaRole::Button, named("Scan stock"));
+            scanner.press("Enter", None).await.unwrap();
+            let barcode = page.locator("#inventory-scan-barcode");
+            barcode.fill("1234567890123", None).await.unwrap();
+            page.keyboard().press("Enter", None).await.unwrap();
+            finish_finder_lookup(page, "1234567890123", &matches, 200).await;
+            expect(status.clone()).to_be_focused().await.unwrap();
+            harness::capture(page, "finder-keyboard-results-mobile").await;
+
+            barcode.fill("1234567890125", None).await.unwrap();
+            page.keyboard().press("Enter", None).await.unwrap();
+            finish_finder_lookup(page, "1234567890125", &serde_json::json!({ "results": [], "permissions": {} }), 200).await;
+            expect(status.clone()).to_have_text("No matching product. You can enter the medication manually.").await.unwrap();
+            expect(status.clone()).to_be_focused().await.unwrap();
+            page.keyboard().press("Tab", None).await.unwrap();
+            expect(page.get_by_role(AriaRole::Link, named("Enter medication manually"))).to_be_focused().await.unwrap();
+
+            barcode.fill("1234567890124", None).await.unwrap();
+            page.keyboard().press("Enter", None).await.unwrap();
+            expect(status.clone()).to_have_text("Searching medicines…").await.unwrap();
+            page.keyboard().press("Escape", None).await.unwrap();
+            expect(scanner).to_be_focused().await.unwrap();
+            finish_finder_lookup(page, "1234567890124", &matches, 200).await;
+            expect(page.locator("#inventory-scan-dialog")).to_be_hidden().await.unwrap();
+            assert_eq!(page.locator("[data-lookup-results] a").count().await.unwrap(), 0);
+        })
+    }).await;
+}
+
+async fn finish_finder_lookup(
+    page: &playwright_rs::protocol::Page,
+    query: &str,
+    payload: &serde_json::Value,
+    status: u16,
+) {
+    page.evaluate::<_, ()>(
+        r#"async ({ query, payload, status }) => {
+            const deadline = performance.now() + 4000;
+            while (!window.finderLookups.has(query) && performance.now() < deadline)
+                await new Promise(requestAnimationFrame);
+            const finish = window.finderLookups.get(query);
+            window.finderLookups.delete(query);
+            finish(payload, status);
+            await new Promise(requestAnimationFrame);
+        }"#,
+        Some(&serde_json::json!({ "query": query, "payload": payload, "status": status })),
+    )
+    .await
+    .unwrap();
 }

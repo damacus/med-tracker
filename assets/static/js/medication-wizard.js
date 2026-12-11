@@ -9,6 +9,7 @@
   const next = root.querySelector('[data-continue]');
   const back = root.querySelector('[data-back]');
   const save = root.querySelector('[data-save]');
+  const errorSummary = root.querySelector('[data-dialog-error-focus]');
   const field = name => form.elements[name];
   const value = name => field(name)?.value || '';
   const plan = name => root.querySelector('[data-plan-input="' + name + '"]')?.value || '';
@@ -18,7 +19,7 @@
   let defaultedEndDate = false;
   let previousScheduleType = value('schedule_type');
   const needsEndDate = kind => !['daily', 'multiple_daily', 'prn'].includes(kind);
-  function show() {
+  function show(focusTarget = stages[stage].querySelector('h2')) {
     stages.forEach((element, index) => { element.hidden = index !== stage; });
     root.querySelectorAll('.step').forEach((element, index) => {
       element.classList.toggle('step-primary', index <= stage);
@@ -29,7 +30,7 @@
     next.hidden = stage === stages.length - 1;
     save.hidden = stage !== stages.length - 1;
     field('wizard_step').value = String(stage);
-    stages[stage].querySelector('h2').focus();
+    focusTarget.focus();
   }
   function shifted(time, hours) {
     const match = /^(\d{2}):(\d{2})$/.exec(time);
@@ -196,6 +197,17 @@
     root.querySelector('[data-extra-option]:last-child input')?.focus();
   });
   renderOptions();
+  errorSummary?.addEventListener('click', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    const target = document.getElementById(link.hash.slice(1));
+    const targetStage = stages.findIndex(element => element.contains(target));
+    if (targetStage === -1) return;
+    event.preventDefault();
+    stage = targetStage;
+    show(target.closest('[data-schedule-panel]')?.hidden ? field('schedule_type') : target);
+  });
   next.addEventListener('click', () => { if (valid()) { stage++; show(); } });
   back.addEventListener('click', () => { stage--; show(); });
   field('end_date').addEventListener('input', () => { defaultedEndDate = false; });
@@ -239,6 +251,6 @@
   });
   root.querySelector('[data-specific-dates-list]').textContent = value('dates');
   schedule();
-  show();
+  show(errorSummary ?? undefined);
   next.disabled = false;
 })();

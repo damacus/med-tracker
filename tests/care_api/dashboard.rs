@@ -839,6 +839,40 @@ async fn dashboard_future_assignment_take_blocks_cooldown_without_a_dose_cap() {
     assert_eq!(row["can_record"], false);
 }
 
+#[tokio::test]
+async fn dashboard_earlier_take_from_previous_schedule_blocks_assignment() {
+    let app = Application::new().await;
+    let mut assignment = app.fixture.assignment.clone().into_active_model();
+    assignment.max_daily_doses = Set(None);
+    assignment.min_hours_between_doses = Set(Some(48));
+    let assignment = assignment.update(&app.fixture.admin).await.unwrap();
+    let yesterday = (chrono::Utc::now() - chrono::Duration::days(1)).naive_utc();
+    let mut previous = schedule(&app, 0, json!({"times": ["09:00"]}));
+    previous.person_id = Set(assignment.person_id);
+    previous.medication_id = Set(assignment.medication_id);
+    previous.start_date = Set(Some(yesterday.date()));
+    previous.end_date = Set(Some(yesterday.date()));
+    let previous = previous.insert(&app.fixture.admin).await.unwrap();
+    take(&app, None, Some(previous.id), 1, yesterday)
+        .insert(&app.fixture.admin)
+        .await
+        .unwrap();
+    let data = snapshot(&app).await;
+    let row = data["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| {
+            row["source_type"] == "person_medication"
+                && row["source_id"] == assignment.id
+                && row["outcome"] == "open"
+        })
+        .unwrap();
+    assert_eq!(row["status"], "cooldown");
+    assert_eq!(row["can_record"], false);
+    app.close().await;
+}
+
 async fn snapshot_in_zone(app: &Application, zone: chrono_tz::Tz) -> serde_json::Value {
     let tenant = access::begin(
         &app.context.db,
@@ -982,13 +1016,16 @@ async fn dashboard_taper_dose_matches_preview_and_preserves_recorded_doses() {
     )
     .await
     .unwrap();
+    let midnight = today
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc()
+        .with_timezone(&chrono_tz::UTC);
     let preview = med_tracker::models::care::doses::browser_preview(
         &tenant,
         app.fixture.medication.id,
         "schedule",
         &taper.id.to_string(),
-        &format!("{today}T00:00"),
-        chrono_tz::UTC,
+        midnight,
     )
     .await
     .unwrap();
@@ -1003,8 +1040,7 @@ async fn dashboard_taper_dose_matches_preview_and_preserves_recorded_doses() {
             app.fixture.medication.id,
             "schedule",
             "../invalid",
-            &format!("{today}T00:00"),
-            chrono_tz::UTC,
+            midnight,
         )
         .await,
         Err(med_tracker::models::errors::OperationError::NotFound)
@@ -1063,7 +1099,7 @@ async fn dashboard_preserves_legacy_as_needed_sources_and_excludes_them_from_met
 }
 
 #[tokio::test]
-async fn dashboard_visible_stock_fallback_tracks_availability_without_recording_options() {
+async fn dashboard_stock_uses_the_selected_dosage_without_exposing_recording_options() {
     use med_tracker::models::{
         care::treatments,
         entities::{dosage, medication},
@@ -1076,6 +1112,7 @@ async fn dashboard_visible_stock_fallback_tracks_availability_without_recording_
         medication_id: Set(app.fixture.medication.id),
         amount: Set(Decimal::new(2, 0)),
         unit: Set("tablet".into()),
+        current_supply: Set(Some(Decimal::TEN)),
         frequency: Set("daily".into()),
         default_dose_cycle: Set(0),
         default_max_daily_doses: Set(4),
@@ -1091,38 +1128,77 @@ async fn dashboard_visible_stock_fallback_tracks_availability_without_recording_
     let mut source = schedule(&app, 0, json!({"times":["00:00"]}));
     source.source_dosage_option_id = Set(Some(option.id));
     let source = source.insert(&app.fixture.admin).await.unwrap();
-    let tenant = access::begin(
-        &app.context.db,
-        &HouseholdScope {
-            actor: Actor {
-                account_id: app.fixture.account.id,
-            },
-            household_id: app.fixture.household.id,
-            request_id: "dashboard-visible-stock".into(),
-        },
-        app.context.config.settings.as_ref(),
-    )
-    .await
-    .unwrap();
-    let (projected, _) = treatments::lifecycle::read(&tenant, &source.id.to_string())
+    let mut sibling = option.clone().into_active_model();
+    sibling.id = sea_orm::ActiveValue::NotSet;
+    sibling.description = Set(Some("Second option".into()));
+    sibling.portable_id = Set(uuid::Uuid::new_v4().to_string());
+    let sibling = sibling.insert(&app.fixture.admin).await.unwrap();
+    let token = app.token().await;
+    let base = format!(
+        "{}/api/v1/households/{}",
+        app.origin, app.fixture.household.id
+    );
+    let reservation = app
+        .client
+        .post(format!(
+            "{base}/medications/{}/stock_allocations",
+            app.fixture.medication.id
+        ))
+        .bearer_auth(&token)
+        .json(&json!({"stock_allocation": {
+            "submission_id": uuid::Uuid::new_v4(),
+            "person_id": app.fixture.account.person_id,
+            "dosage_id": sibling.id,
+            "stock_unit": "tablet",
+            "quantity": "1"
+        }}))
+        .send()
         .await
         .unwrap();
-    assert!(
-        serde_json::to_value(&projected.data)
-            .unwrap()
-            .get("source_dosage_option_id")
-            .is_none()
-    );
-    let mut visible = projected.data;
-    assert!(visible.source.can_record);
-    visible.source.can_record = false;
-    visible.source.eligible_stock_medication_ids.clear();
-    let schedules = [visible];
-
+    Application::assert_status(reservation, 201).await;
     for (supply, expected) in [(Decimal::TEN, true), (Decimal::ZERO, false)] {
-        let mut medicine = app.fixture.medication.clone().into_active_model();
-        medicine.current_supply = Set(Some(supply));
-        medicine.update(&app.fixture.admin).await.unwrap();
+        let mut selected = option.clone().into_active_model();
+        selected.current_supply = Set(Some(supply));
+        selected.update(&app.fixture.admin).await.unwrap();
+        let response = app
+            .client
+            .get(format!("{base}/schedules/{}", source.id))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        let schedule = Application::assert_status(response, 200).await;
+        assert!(schedule["data"].get("source_dosage_option_id").is_none());
+        let choices = &schedule["data"]["eligible_stock_medication_ids"];
+        assert_eq!(
+            choices,
+            &if expected {
+                json!([app.fixture.medication.id])
+            } else {
+                json!([])
+            }
+        );
+        let tenant = access::begin(
+            &app.context.db,
+            &HouseholdScope {
+                actor: Actor {
+                    account_id: app.fixture.account.id,
+                },
+                household_id: app.fixture.household.id,
+                request_id: "dashboard-visible-stock".into(),
+            },
+            app.context.config.settings.as_ref(),
+        )
+        .await
+        .unwrap();
+        let (projected, _) = treatments::lifecycle::read(&tenant, &source.id.to_string())
+            .await
+            .unwrap();
+        let mut visible = projected.data;
+        assert!(visible.source.can_record);
+        visible.source.can_record = false;
+        visible.source.eligible_stock_medication_ids.clear();
+        let schedules = [visible];
         let medication = access::medication_scope(&tenant)
             .filter(medication::Column::Id.eq(app.fixture.medication.id))
             .one(tenant.transaction())
@@ -1136,8 +1212,8 @@ async fn dashboard_visible_stock_fallback_tracks_availability_without_recording_
         assert_eq!(stock.schedules.get(&source.id), Some(&expected));
         assert!(!schedules[0].source.can_record);
         assert!(schedules[0].source.eligible_stock_medication_ids.is_empty());
+        tenant.commit().await.unwrap();
     }
-    tenant.commit().await.unwrap();
     app.close().await;
 }
 
@@ -1342,8 +1418,7 @@ async fn dashboard_weekday_strings_agree_with_preview_and_recording() {
         app.fixture.medication.id,
         "schedule",
         &weekday_schedule.id.to_string(),
-        &now.format("%Y-%m-%dT%H:%M").to_string(),
-        chrono_tz::UTC,
+        now.with_timezone(&chrono_tz::UTC),
     )
     .await
     .unwrap();

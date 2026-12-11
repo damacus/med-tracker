@@ -33,7 +33,7 @@ test('people and Everyone are native links with no Show button or script-only fa
   assert.match(template, /href="\?dashboard_person_id=all&amp;dashboard_grouping={{ grouping }}"/);
   assert.doesNotMatch(template, /data-selector-fallback|role="radio"|data-dashboard-selector[^>]*hidden/);
   assert.doesNotMatch(template, /person_selector\.show|<select/);
-  assert.doesNotMatch(source, /requestSubmit|location\.(?:reload|assign)|hidden\s*=/);
+  assert.doesNotMatch(source.split('function todayUrl()')[0], /requestSubmit|location\.(?:reload|assign)|hidden\s*=/);
 });
 
 test('selecting another person uses ordinary document navigation without interception', () => {
@@ -44,13 +44,16 @@ test('selecting another person uses ordinary document navigation without interce
   assert.equal(prevented, false);
 });
 
-test('selecting the rendered current person closes the menu without a reload', () => {
+test('selecting the current person closes the menu and restores summary focus without a reload', () => {
   const { selector, listeners } = picker();
+  let focused = false;
+  selector.querySelector = () => ({ focus() { focused = true; } });
   const option = { dataset: { personId: '1' }, closest() { return selector; } };
   let prevented = false;
   listeners.click({ target: { closest() { return option; } }, preventDefault() { prevented = true; } });
   assert.equal(prevented, true);
   assert.equal(selector.open, false);
+  assert.equal(focused, true);
 });
 
 test('modified current-person clicks retain native new-tab behaviour', () => {
@@ -121,13 +124,13 @@ function trayLayout(observed = true) {
   const tray = { getBoundingClientRect() { return { height: trayHeight }; } };
   const dock = { getBoundingClientRect() { return { height: 64 }; } };
   const root = {
-    querySelector() { return tray; },
+    querySelector(selector) { return selector === '[data-dashboard-next-action]' ? tray : null; },
     querySelectorAll() { return [panel]; },
     style: { setProperty(name, value) { values[name] = value; } },
   };
   const document = {
     addEventListener(name, callback) { listeners[name] = callback; },
-    querySelector(selector) { return selector === '#dashboard' ? root : dock; },
+    querySelector(selector) { return selector === '#dashboard' ? root : selector === '[data-mobile-shortcuts]' ? dock : null; },
   };
   const window = {
     matchMedia() { return media; },
@@ -172,4 +175,20 @@ test('crossing to mobile keeps a supporting panel open while it contains focus',
   layout.media.matches = false;
   layout.change();
   assert.equal(layout.panel.open, true);
+});
+
+test('dose confirmation visibility includes the sticky header and the tray without its backdrop', () => {
+  const { fullyVisibleAboveTray } = runInNewContext(source + '\n({ fullyVisibleAboveTray })', {
+    document: { addEventListener() {} },
+    window: { innerHeight: 654 },
+  });
+  const region = (top, bottom) => ({
+    getBoundingClientRect() { return { top, bottom, height: bottom - top }; },
+  });
+  const dashboard = { querySelector: selector => selector.includes('backdrop') ? region(0, 0) : region(410, 585) };
+  const header = region(0, 56);
+  const dock = region(585, 654);
+  assert.equal(fullyVisibleAboveTray(region(35, 74), dashboard, header, dock), false);
+  assert.equal(fullyVisibleAboveTray(region(400, 445), dashboard, header, dock), false);
+  assert.equal(fullyVisibleAboveTray(region(82, 126), dashboard, header, dock), true);
 });

@@ -1,7 +1,8 @@
 use crate::harness::{self, named};
 use base64::Engine as _;
 use med_tracker::models::_entities::{
-    accounts, household_memberships, medication_takes, person_medications,
+    accounts, household_memberships, medication_dose_occurrences, medication_takes,
+    person_medications,
 };
 use playwright_rs::expect;
 use playwright_rs::protocol::{Animations, AriaRole, FilePayload, ScreenshotOptions, Viewport};
@@ -32,6 +33,34 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                     taken_from_medication_id: Set(Some(assignment.medication_id)), dose_amount: Set(Some(sea_orm::prelude::Decimal::new(2, 0))), dose_unit: Set(Some("tablet".into())),
                     taken_at: Set(Some(now)), created_at: Set(now), updated_at: Set(now), ..Default::default()
                 }.insert(&journey.admin).await.unwrap();
+                let recorder = household_memberships::Entity::find()
+                    .filter(household_memberships::Column::HouseholdId.eq(assignment.household_id))
+                    .filter(household_memberships::Column::PersonId.eq(account.person_id))
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let scheduled = now - chrono::Duration::days(1);
+                medication_dose_occurrences::ActiveModel {
+                    household_id: Set(assignment.household_id),
+                    person_medication_id: Set(Some(assignment.id)),
+                    portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                    window_starts_on: Set(scheduled.date()),
+                    window_ends_on: Set(Some(scheduled.date())),
+                    position: Set(1),
+                    scheduled_at: Set(Some(scheduled)),
+                    outcome: Set("not_taken".into()),
+                    reason: Set(Some("refused".into())),
+                    note: Set(Some("Synthetic refused dose".into())),
+                    resolved_by_membership_id: Set(Some(recorder.id)),
+                    resolved_at: Set(Some(now)),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(&journey.admin)
+                .await
+                .unwrap();
                 household_memberships::Entity::update_many()
                     .col_expr(
                         household_memberships::Column::Status,
@@ -182,7 +211,9 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                 }
                 page.get_by_role(AriaRole::Link, named("Care history")).click(None).await.unwrap();
                 expect(page.get_by_role(AriaRole::Heading, named("Care history"))).to_be_visible().await.unwrap();
-                expect(page.get_by_role(AriaRole::Heading, named("Synthetic tablets"))).to_be_visible().await.unwrap();
+                let refusal = "li:has-text('Synthetic refused dose')";
+                expect(page.locator(refusal)).to_contain_text("Scheduled for").await.unwrap();
+                expect(page.locator(refusal)).to_contain_text("Recorded at").await.unwrap();
                 let directory = std::path::Path::new("docs/screenshots/care-history");
                 std::fs::create_dir_all(directory).unwrap();
                 for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {

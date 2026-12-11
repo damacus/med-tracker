@@ -1238,6 +1238,25 @@ async fn dose_take_backdated_interval_rejects_close_later_neighbour_and_accepts_
 
 #[tokio::test]
 async fn dose_take_checks_later_schedule_outside_proposed_date_for_cooldown_only() {
+    check_neighbour(
+        "2026-10-06T01:00:00Z",
+        "2026-10-05T23:00:00Z",
+        "2026-10-05T21:00:00Z",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn dose_take_checks_earlier_schedule_outside_proposed_date_for_cooldown_only() {
+    check_neighbour(
+        "2026-10-06T23:00:00Z",
+        "2026-10-07T01:00:00Z",
+        "2026-10-07T03:00:00Z",
+    )
+    .await;
+}
+
+async fn check_neighbour(scheduled_time: &str, close_time: &str, boundary_time: &str) {
     let fixture = Fixture::new().await;
     fixture
         .update_assignment(|row| {
@@ -1249,9 +1268,9 @@ async fn dose_take_checks_later_schedule_outside_proposed_date_for_cooldown_only
     let schedule = fixture
         .schedule(
             0,
-            serde_json::json!({"times":["01:00"]}),
-            "2026-10-06",
-            "2026-10-06",
+            serde_json::json!({"times":[&scheduled_time[11..16]]}),
+            &scheduled_time[..10],
+            &scheduled_time[..10],
             2,
         )
         .await;
@@ -1259,7 +1278,7 @@ async fn dose_take_checks_later_schedule_outside_proposed_date_for_cooldown_only
     scheduled.client_uuid = None;
     scheduled.source_type = "schedule".into();
     scheduled.source_id = schedule.id.to_string();
-    scheduled.taken_at = "2026-10-06T01:00:00Z".into();
+    scheduled.taken_at = scheduled_time.into();
     assert!(matches!(
         take(&fixture, Command::Take(scheduled.validate().unwrap())).await,
         Ok(Outcome::Created(_))
@@ -1268,7 +1287,7 @@ async fn dose_take_checks_later_schedule_outside_proposed_date_for_cooldown_only
     let before = fixture.effect().await;
     let mut close = take_input(&fixture);
     close.client_uuid = None;
-    close.taken_at = "2026-10-05T23:00:00Z".into();
+    close.taken_at = close_time.into();
     assert!(matches!(
         take(&fixture, Command::Take(close.validate().unwrap())).await,
         Err(OperationError::Validation { .. })
@@ -1277,7 +1296,7 @@ async fn dose_take_checks_later_schedule_outside_proposed_date_for_cooldown_only
 
     let mut boundary = take_input(&fixture);
     boundary.client_uuid = None;
-    boundary.taken_at = "2026-10-05T21:00:00Z".into();
+    boundary.taken_at = boundary_time.into();
     assert!(matches!(
         take(&fixture, Command::Take(boundary.validate().unwrap())).await,
         Ok(Outcome::Created(_))

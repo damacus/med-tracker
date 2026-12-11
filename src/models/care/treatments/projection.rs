@@ -295,6 +295,7 @@ fn schedule_row(
     Schedule {
         source: TreatmentSource {
             id: record.id,
+            source_dosage_option_id: record.source_dosage_option_id,
             portable_id: record.portable_id,
             person_id: record.person_id,
             person_portable_id: associations.people.get(&record.person_id).cloned(),
@@ -364,6 +365,7 @@ fn assignment_row(record: person_medication::Model, associations: &SourceContext
     Assignment {
         source: TreatmentSource {
             id: record.id,
+            source_dosage_option_id: record.source_dosage_option_id,
             portable_id: record.portable_id,
             person_id: record.person_id,
             person_portable_id: associations.people.get(&record.person_id).cloned(),
@@ -471,7 +473,7 @@ fn visible_dashboard_source(source: &TreatmentSource, plan: Option<&str>) -> Sou
         person_schedule_id: plan.map(str::to_owned),
         person_id: source.person_id,
         medication_id: source.medication_id,
-        dosage_id: None,
+        dosage_id: source.source_dosage_option_id,
         dose_amount: source
             .dose_amount
             .as_deref()

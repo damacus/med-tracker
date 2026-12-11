@@ -267,6 +267,7 @@ cy:
     open: Agor chwilio byd-eang
     open_short: Chwilio
     shortcut_hint: Ctrl K
+    keyboard_hint: ↑/↓ i ddewis, Enter i agor, Esc i gau
     input_label: Chwilio MedTracker
     placeholder: Chwilio pobl, meddyginiaethau, lleoliadau...
     close: Cau chwilio
@@ -1157,6 +1158,10 @@ cy:
       taken_at: 'Cymerwyd am'
       stock_remaining: "Stoc sy'n weddill"
       invalid_time: 'Mae’r amser cymryd yn annilys.'
+      repeated_time: 'Mae’r amser hwn yn digwydd ddwywaith'
+      choose_offset: 'Dewiswch y gwrthbwysiad UTC'
+      first_occurrence: 'Y tro cyntaf'
+      second_occurrence: 'Yr ail dro'
       foreign_source: 'Nid yw’r ffynhonnell hon yn perthyn i’r feddyginiaeth hon.'
       forbidden: 'Ni allwch gofnodi’r dos hwn.'
       conflict: 'Mae’r cais dos hwn yn gwrthdaro â chofnod blaenorol.'
@@ -2642,6 +2647,7 @@ cy:
           maximum_daily_doses: Uchafswm dosau dyddiol
           add_dose_option: Ychwanegu opsiwn dos
           pack_warning: Adolygwch gyfarwyddiadau'r pecyn cyn cadw'r feddyginiaeth hon.
+          save_failed: Ni fu modd cadw’r feddyginiaeth. Gwiriwch y manylion a rhowch gynnig arall arni.
         progress_label: Cynnydd gosod meddyginiaeth
         continue: Parhau
         steps:
@@ -2731,6 +2737,10 @@ cy:
     subtitle: Amserlen meddyginiaeth eich teulu am heddiw.
     todays_schedule: Amserlen Heddiw
     timeline:
+      dose_recorded: "Cofnodwyd y dos."
+      dose_refresh_required: "Cofnodwyd y dos. Adnewyddwch Heddiw i ddiweddaru’r llinell amser."
+      dose_unconfirmed: "Ni allem gadarnhau a gofnodwyd y dos. Adnewyddwch Heddiw a gwiriwch cyn rhoi cynnig arall arni."
+      refresh_today: "Adnewyddu Heddiw"
       title: "Gweithgarwch heddiw"
       taken_at: "Cymerwyd am"
       details: "Rhagor o fanylion"

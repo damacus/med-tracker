@@ -8,6 +8,23 @@ use crate::models::{
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 
+const ERROR_FIELDS: &[(&str, u8)] = &[
+    ("name", 0),
+    ("friendly_name", 0),
+    ("description", 0),
+    ("location_id", 0),
+    ("person_id", 1),
+    ("dose_amount", 1),
+    ("dose_unit", 1),
+    ("schedule_type", 1),
+    ("start_date", 1),
+    ("end_date", 1),
+    ("tapering_plan", 1),
+    ("current_supply", 2),
+    ("reorder_threshold", 2),
+    ("warnings", 3),
+];
+
 pub(super) async fn open(
     ctx: &AppContext,
     session: &Session<SessionPgPool>,
@@ -22,48 +39,25 @@ pub(super) async fn open(
         error,
         language,
     } = request;
-    let field_errors = if matches!(error, Some(OperationError::Validation { details }) if details["errors"].is_object())
-    {
+    let structured_errors = matches!(error, Some(OperationError::Validation { details }) if details["errors"].is_object());
+    let field_errors = if structured_errors {
         management::errors(error)
             .into_iter()
             .filter(|entry| {
-                matches!(
-                    entry["field"].as_str(),
-                    Some(
-                        "name"
-                            | "friendly_name"
-                            | "description"
-                            | "location_id"
-                            | "dose_amount"
-                            | "dose_unit"
-                            | "schedule_type"
-                            | "start_date"
-                            | "end_date"
-                            | "current_supply"
-                            | "reorder_threshold"
-                            | "warnings"
-                    )
-                )
+                ERROR_FIELDS
+                    .iter()
+                    .any(|(field, _)| entry["field"] == *field)
             })
             .collect::<Vec<_>>()
     } else {
         Vec::new()
     };
-    if let Some(field) = field_errors
-        .first()
-        .and_then(|entry| entry["field"].as_str())
-    {
-        let step = match field {
-            "name" | "friendly_name" | "description" | "location_id" => Some(0),
-            "dose_amount" | "dose_unit" | "frequency" | "schedule_type" | "start_date"
-            | "end_date" => Some(1),
-            "current_supply" | "reorder_threshold" => Some(2),
-            "warnings" => Some(3),
-            _ => None,
-        };
-        if let Some(step) = step {
-            draft.insert("wizard_step".into(), step.to_string());
-        }
+    if let Some((_, step)) = field_errors.first().and_then(|entry| {
+        ERROR_FIELDS
+            .iter()
+            .find(|(field, _)| entry["field"] == *field)
+    }) {
+        draft.insert("wizard_step".into(), step.to_string());
     }
     let (principal, tenant) = match begin(ctx, session, slug, &request_id).await {
         Ok(value) => value,
@@ -201,30 +195,21 @@ pub(super) async fn open(
             .collect::<Vec<_>>()
     );
     data["authenticity_token"] = json!(authenticity);
-    for field in [
-        "name",
-        "friendly_name",
-        "description",
-        "location_id",
-        "dose_amount",
-        "dose_unit",
-        "schedule_type",
-        "current_supply",
-        "reorder_threshold",
-        "warnings",
-    ] {
+    for (field, _) in ERROR_FIELDS {
         data[format!("invalid_{field}")] =
-            json!(field_errors.iter().any(|entry| entry["field"] == field));
+            json!(field_errors.iter().any(|entry| entry["field"] == *field));
+    }
+    if field_errors.is_empty() {
+        data["error"] = match error {
+            Some(OperationError::Validation { details })
+                if structured_errors || details.get("error").and_then(Value::as_str).is_none() =>
+            {
+                data["labels"]["forms"]["medications"]["wizard"]["browser"]["save_failed"].clone()
+            }
+            _ => json!(error.map(forms::message)),
+        };
     }
     data["errors"] = json!(field_errors);
-    data["error"] = json!(if data["errors"]
-        .as_array()
-        .is_some_and(|errors| !errors.is_empty())
-    {
-        None
-    } else {
-        error.map(forms::message)
-    });
     data["wizard_variant"] = json!(wizard_variant);
     data["units"] = json!([
         "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop", "sachet",

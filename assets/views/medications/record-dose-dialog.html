@@ -1,7 +1,8 @@
-<dialog id="record-dose-dialog" class="modal" aria-labelledby="record-dose-dialog-title" lang="{{ dose.dose_lang }}" {% if dose.dose_open %}data-dialog-auto-open{% endif %}>
+<dialog id="record-dose-dialog" class="modal" aria-labelledby="record-dose-dialog-title" lang="{{ dose.dose_lang }}" {% if dose.dose_open %}data-dialog-auto-open{% endif %}{% if dose.dashboard_save_rejected | default(value=false) %} data-dashboard-dose-rejected{% endif %}>
   <div class="modal-box max-w-2xl max-h-[85vh] overflow-y-auto">
     <h2 id="record-dose-dialog-title" class="text-xl font-semibold">{{ dose.dose_i18n.record }}</h2>
     <p class="mt-2 text-base-content/70">{{ dose.dose_i18n.confirm }}</p>
+    {% if dose.dashboard_return %}<p role="status" data-dashboard-dose-saving></p>{% endif %}
     {% if dose.dose_unmatched_error %}<p role="alert" class="alert mt-4" lang="{{ dose.dose_unmatched_error_lang }}" tabindex="-1" data-dialog-error-focus>{{ dose.dose_unmatched_error }}</p>{% endif %}
     {% if dose.historical_record_url %}<a class="link inline-flex items-center min-h-11 mt-2" href="{{ dose.historical_record_url }}">{{ labels.medications.take_action.historical_record_link }}</a>{% endif %}
     {% for source in dose.assignments %}
@@ -29,8 +30,15 @@
             <p role="status" data-dose-unit-changed hidden>{{ dose.dose_i18n.unit_changed }}</p>
           </div>
           <div class="grid gap-2 min-w-0"><label for="taken-at-{{ source.source_type }}-{{ source.id }}" class="font-semibold">{{ dose.dose_i18n.taken_at }}</label>
-            <input id="taken-at-{{ source.source_type }}-{{ source.id }}" name="taken_at" type="datetime-local" class="input w-full min-w-0" value="{{ source.draft.taken_at }}" {% if source.time_error %}aria-invalid="true" aria-describedby="taken-at-error-{{ source.source_type }}-{{ source.id }}" data-dialog-error-focus{% endif %} {% if source.autofocus %}autofocus{% endif %} required>
-            {% if source.time_error %}<p id="taken-at-error-{{ source.source_type }}-{{ source.id }}" role="alert" class="text-error text-sm">{{ dose.dose_i18n.invalid_time }}</p>{% endif %}
+            <input id="taken-at-{{ source.source_type }}-{{ source.id }}" name="taken_at" type="datetime-local" class="input w-full min-w-0" value="{{ source.draft.taken_at }}" {% if source.time_error and not source.offsets %}aria-invalid="true" aria-describedby="taken-at-error-{{ source.source_type }}-{{ source.id }}" data-dialog-error-focus{% endif %} {% if source.autofocus %}autofocus{% endif %} required>
+            {% if source.time_error and not source.offsets %}<p id="taken-at-error-{{ source.source_type }}-{{ source.id }}" role="alert" class="text-error text-sm">{{ dose.dose_i18n.invalid_time }}</p>{% endif %}
+            <div data-dose-offset-choice {% if not source.offsets %}hidden{% endif %}>
+              <label for="offset-{{ source.source_type }}-{{ source.id }}" class="block font-semibold">{{ dose.dose_i18n.repeated_time }} ({{ dose.dose_zone }})</label>
+              <select id="offset-{{ source.source_type }}-{{ source.id }}" name="taken_at_offset" class="select w-full min-w-0" data-first-label="{{ dose.dose_i18n.first_occurrence }}" data-second-label="{{ dose.dose_i18n.second_occurrence }}" required {% if not source.offsets %}disabled{% elif source.time_error %}aria-invalid="true" data-dialog-error-focus{% endif %}>
+                <option value="">{{ dose.dose_i18n.choose_offset }}</option>
+                {% if source.offsets %}{% for offset in source.offsets %}<option value="{{ offset }}" {% if source.offset == offset %}selected{% endif %}>{% if loop.first %}{{ dose.dose_i18n.first_occurrence }}{% else %}{{ dose.dose_i18n.second_occurrence }}{% endif %} (UTC{{ offset }})</option>{% endfor %}{% endif %}
+              </select>
+            </div>
           </div>
           <div class="grid gap-2 min-w-0">
             {% if dose.dashboard_return %}<label for="stock-source-{{ source.source_type }}-{{ source.id }}" class="font-semibold">{{ dose.dose_i18n.stock_source }}</label>

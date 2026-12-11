@@ -89,6 +89,7 @@ class OfflineQueueRepository(
     private val store: OfflineQueueStore = InMemoryOfflineQueueStore()
 ) {
     private val mutex = Mutex()
+    private val drainMutex = Mutex()
     private val _pendingMutations = MutableStateFlow(store.load())
     val pendingMutations: StateFlow<List<OfflineMutation>> = _pendingMutations.asStateFlow()
 
@@ -132,7 +133,7 @@ class OfflineQueueRepository(
     suspend fun flushPending(
         eligible: (OfflineMutation) -> Boolean = { true },
         executor: suspend (OfflineMutation) -> Result<Unit>
-    ): FlushResult {
+    ): FlushResult = drainMutex.withLock {
         val snapshot = mutex.withLock { _pendingMutations.value.filter(eligible) }
         var succeeded = 0
         var failed = 0
@@ -155,7 +156,7 @@ class OfflineQueueRepository(
                 failed++
             }
         }
-        return FlushResult(
+        FlushResult(
             succeeded = succeeded,
             failed = failed,
             remaining = pendingCount()
