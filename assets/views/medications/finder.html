@@ -1,6 +1,6 @@
 {% extends "layouts/base.html" %}
 {% block content %}
-<section class="max-w-3xl mx-auto" data-medication-finder data-household="{{ slug }}" data-can-adjust="{{ can_adjust }}">
+<section class="max-w-3xl mx-auto" data-medication-finder data-add-stock="{{ labels.medications.show.browser.add_stock }}" data-household="{{ slug }}" data-can-adjust="{{ can_adjust }}">
   <a class="link" href="/households/{{ slug }}/medications">Back to medications</a>
   <h1 class="text-3xl font-semibold mt-4">Medication Finder</h1>
   <p class="mt-2">Scan a pack or enter its barcode to find a medicine and add stock.</p>

@@ -1,6 +1,7 @@
 (() => {
   const root = document.querySelector('[data-medication-finder]');
   if (!root) return;
+  const dialog = root.closest('dialog');
   const prefix = `/households/${encodeURIComponent(root.dataset.household)}/medications`;
   const form = root.querySelector('[data-barcode-form]');
   const medicineForm = root.querySelector('[data-medicine-form]');
@@ -14,6 +15,7 @@
   const cameraStatus = root.querySelector('[data-camera-status]');
   const canAdjust = root.dataset.canAdjust === 'true';
   let request;
+  let submission;
   let generation = 0;
   let camera;
   let cameraGeneration = 0;
@@ -94,8 +96,11 @@
         const detail = document.createElement('p');
         detail.textContent = `${match.location} · Current supply: ${match.current_supply || 'not tracked'}`;
         card.append(heading, detail);
-        if (canAdjust) card.append(link('Add stock', `${prefix}/${match.id}?refill=true`, true));
-        else {
+        if (canAdjust) {
+          const action = link(root.dataset.addStock, `${prefix}/${match.id}?refill=true`, true);
+          action.setAttribute('aria-label', `${action.textContent} · ${match.name} · ${match.location}`);
+          card.append(action);
+        } else {
           const note = document.createElement('p');
           note.textContent = 'Ask a household manager to add stock.';
           card.append(note);
@@ -146,6 +151,7 @@
         }
         results.append(card);
       }
+      return query.length > 0;
     } catch (error) {
       if (error.name !== 'AbortError' && sequence === generation) status.textContent = error.message === 'sign-in' ? 'Your session has ended. Sign in again and retry the scan.' : error.message === 'permission' ? 'You no longer have access to search this household. Ask a household manager for access.' : 'Medication search is temporarily unavailable. Check your connection and try again.';
     }
@@ -221,10 +227,46 @@
     cameraStatus.textContent = 'Scanner stopped.';
     start.focus();
   });
-  form.addEventListener('submit', async event => { event.preventDefault(); await stopCamera(); await find(); });
-  medicineForm?.addEventListener('submit', async event => { event.preventDefault(); await stopCamera(); await find('medicine'); });
-  const dialog = root.closest('dialog');
+  function cancelSubmission() {
+    submission?.abort();
+    submission = undefined;
+  }
+
+  async function submitLookup(event, mode) {
+    event.preventDefault();
+    cancelSubmission();
+    const current = new AbortController();
+    submission = current;
+    const { signal } = current;
+    const origin = document.activeElement;
+    const canFocus = event.currentTarget.contains(origin);
+    if (canFocus) {
+      const releaseFocus = () => current.abort();
+      origin.addEventListener('blur', releaseFocus, { signal });
+      root.addEventListener('input', releaseFocus, { signal });
+      root.addEventListener('change', releaseFocus, { signal });
+      window.addEventListener('blur', releaseFocus, { signal });
+      document.addEventListener('keydown', key => {
+        if (key.key === 'Tab') releaseFocus();
+      }, { signal, capture: true });
+    }
+    try {
+      await stopCamera();
+      if (submission !== current || (dialog && !dialog.open)) return;
+      const completed = await find(mode);
+      if (completed && canFocus && !signal.aborted && origin === document.activeElement && (!dialog || dialog.open)) {
+        status.focus();
+      }
+    } finally {
+      current.abort();
+      if (submission === current) submission = undefined;
+    }
+  }
+
+  form.addEventListener('submit', event => submitLookup(event, 'barcode'));
+  medicineForm?.addEventListener('submit', event => submitLookup(event, 'medicine'));
   const closeScanner = () => {
+    cancelSubmission();
     ++generation;
     request?.abort();
     stopCamera();
@@ -233,7 +275,7 @@
   dialog?.addEventListener('cancel', closeScanner);
   dialog?.addEventListener('close', closeScanner);
   dialog?.querySelector('[data-dialog-close]')?.addEventListener('click', closeScanner);
-  window.addEventListener('pagehide', () => { request?.abort(); stopCamera(); audio?.close().catch(() => {}); });
+  window.addEventListener('pagehide', () => { cancelSubmission(); request?.abort(); stopCamera(); audio?.close().catch(() => {}); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); });
   for (const control of root.querySelectorAll('[type="submit"], [data-camera-start]')) control.disabled = false;
 })();

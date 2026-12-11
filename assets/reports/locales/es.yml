@@ -254,6 +254,7 @@ es:
     open: Abrir búsqueda global
     open_short: Buscar
     shortcut_hint: Ctrl K
+    keyboard_hint: ↑/↓ para seleccionar, Intro para abrir, Esc para cerrar
     input_label: Buscar en MedTracker
     placeholder: Buscar personas, medicamentos, ubicaciones...
     close: Cerrar búsqueda
@@ -2602,6 +2603,7 @@ es:
           maximum_daily_doses: Máximo de dosis diarias
           add_dose_option: Añadir opción de dosis
           pack_warning: Revise las instrucciones del envase antes de guardar este medicamento.
+          save_failed: No se pudo guardar el medicamento. Revisa los datos e inténtalo de nuevo.
         progress_label: Progreso de configuración del medicamento
         continue: Continuar
         steps:
@@ -2689,6 +2691,10 @@ es:
     greeting_evening: Buenas noches, %{name}
     subtitle: El horario de medicamentos de su familia para hoy.
     timeline:
+      dose_recorded: "Dosis registrada."
+      dose_refresh_required: "Dosis registrada. Actualiza Hoy para ver los cambios en la cronología."
+      dose_unconfirmed: "No pudimos confirmar si se registró la dosis. Actualiza Hoy y compruébalo antes de volver a intentarlo."
+      refresh_today: "Actualizar Hoy"
       title: "Actividad de hoy"
       taken_at: "Tomada a las"
       details: "Más detalles"

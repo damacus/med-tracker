@@ -1,6 +1,6 @@
 use crate::harness;
 use playwright_rs::{
-    expect,
+    expect, expect_page,
     protocol::{Animations, ScreenshotOptions, Viewport},
 };
 
@@ -56,4 +56,86 @@ async fn dashboard_timeline_accessibility_and_reflow() {
             page.screenshot_to_file(&directory.join("mobile-saved-theme.png"), ScreenshotOptions::builder().animations(Animations::Disabled).full_page(true).build()).await.unwrap();
         })
     }).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_person_chooser_keyboard_keeps_focus_and_native_navigation() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let dashboard = format!(
+                    "{}/households/persistence-fixture/dashboard",
+                    journey.origin
+                );
+                for (size, width, height, person, other) in [
+                    ("desktop", 1440, 1000, "73001", "all"),
+                    ("mobile", 390, 844, "all", "73001"),
+                ] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    let url =
+                        format!("{dashboard}?dashboard_person_id={person}&dashboard_grouping=time");
+                    assert!(page.goto(&url, None).await.unwrap().unwrap().ok());
+
+                    let chooser = page.locator("[data-dashboard-selector]");
+                    let summary = chooser.locator("summary");
+                    let links = chooser.locator("a[data-person-id]");
+                    let current = chooser
+                        .locator(format!("a[data-person-id='{person}'][aria-current='true']"));
+                    summary.focus().await.unwrap();
+                    page.keyboard().press("ArrowDown", None).await.unwrap();
+                    expect(current.clone()).to_be_focused().await.unwrap();
+                    harness::capture(page, &format!("dashboard-person-chooser-keyboard-{size}"))
+                        .await;
+
+                    page.keyboard().press("ArrowDown", None).await.unwrap();
+                    expect(current.clone()).not().to_be_focused().await.unwrap();
+                    page.keyboard().press("ArrowUp", None).await.unwrap();
+                    expect(current.clone()).to_be_focused().await.unwrap();
+                    page.keyboard().press("Escape", None).await.unwrap();
+                    expect(summary.clone()).to_be_focused().await.unwrap();
+                    expect(links.first()).to_be_hidden().await.unwrap();
+
+                    page.keyboard().press("ArrowDown", None).await.unwrap();
+                    page.keyboard().press("Enter", None).await.unwrap();
+                    expect(summary.clone()).to_be_focused().await.unwrap();
+                    expect(links.first()).to_be_hidden().await.unwrap();
+                    assert_eq!(page.url(), url);
+
+                    for activation in ["Enter", "Space"] {
+                        page.keyboard().press(activation, None).await.unwrap();
+                        expect(summary.clone()).to_be_focused().await.unwrap();
+                        page.keyboard().press("Tab", None).await.unwrap();
+                        expect(links.first()).to_be_focused().await.unwrap();
+                        page.keyboard().press("Escape", None).await.unwrap();
+                        expect(summary.clone()).to_be_focused().await.unwrap();
+                    }
+
+                    page.keyboard().press("ArrowDown", None).await.unwrap();
+                    let other_link = chooser.locator(format!("a[data-person-id='{other}']"));
+                    page.keyboard()
+                        .press(if other == "all" { "End" } else { "Home" }, None)
+                        .await
+                        .unwrap();
+                    expect(other_link).to_be_focused().await.unwrap();
+                    page.keyboard().press("Enter", None).await.unwrap();
+                    expect_page(page)
+                        .to_have_url(&format!(
+                            "{dashboard}?dashboard_person_id={other}&dashboard_grouping=time"
+                        ))
+                        .await
+                        .unwrap();
+                }
+            })
+        },
+    )
+    .await;
 }

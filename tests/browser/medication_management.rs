@@ -380,3 +380,190 @@ async fn medication_management_member_sections() {
         capture(page, "member", "mobile").await;
     })).await;
 }
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn medication_wizard_recovers_keyboard_focus_after_rejected_save() {
+    use med_tracker::models::_entities::accounts;
+
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let url = format!(
+                    "{}/households/persistence-fixture/medications/new",
+                    journey.origin
+                );
+                for (variant, width, height, invalid_field) in [
+                    ("fullpage", 1440, 1000, "name"),
+                    ("modal", 390, 844, "current_supply"),
+                    ("slideover", 390, 844, "end_date"),
+                ] {
+                    let mut preferences = accounts::Entity::find_by_id(71001)
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .preferences;
+                    preferences["wizard_variant"] = serde_json::json!(variant);
+                    accounts::ActiveModel {
+                        id: Set(71001),
+                        preferences: Set(preferences),
+                        ..Default::default()
+                    }
+                    .update(&journey.admin)
+                    .await
+                    .unwrap();
+
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    page.goto(&url, None).await.unwrap();
+                    expect(page.locator("[data-medication-wizard]"))
+                        .to_have_attribute("data-wizard-variant", variant)
+                        .await
+                        .unwrap();
+                    enter_medication_wizard_draft(
+                        page,
+                        if invalid_field == "name" {
+                            "   "
+                        } else {
+                            "Synthetic rejected draft"
+                        },
+                        invalid_field,
+                    )
+                    .await;
+                    page.locator("[data-save]")
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+
+                    let wizard = page.locator("[data-medication-wizard]");
+                    let summary = wizard.locator("[aria-labelledby='form-errors-title']");
+                    expect(summary.clone()).to_be_focused().await.unwrap();
+                    if variant != "fullpage" {
+                        expect(page.locator("#medication-wizard-dialog:modal"))
+                            .to_be_visible()
+                            .await
+                            .unwrap();
+                    }
+                    let field = wizard.locator(format!("#{invalid_field}"));
+                    expect(field.clone())
+                        .to_have_attribute("aria-invalid", "true")
+                        .await
+                        .unwrap();
+                    if invalid_field == "name" {
+                        field.fill("Corrected synthetic draft", None).await.unwrap();
+                        page.locator("[data-continue]")
+                            .press("Enter", None)
+                            .await
+                            .unwrap();
+                    } else {
+                        page.locator("[data-back]")
+                            .press("Enter", None)
+                            .await
+                            .unwrap();
+                    }
+                    expect(wizard.locator("[data-stage]:visible h2"))
+                        .to_be_focused()
+                        .await
+                        .unwrap();
+                    expect(field.clone()).to_be_hidden().await.unwrap();
+
+                    summary.focus().await.unwrap();
+                    page.keyboard().press("Tab", None).await.unwrap();
+                    expect(summary.locator(format!("a[href='#{invalid_field}']")))
+                        .to_be_focused()
+                        .await
+                        .unwrap();
+                    page.keyboard().press("Enter", None).await.unwrap();
+                    expect(field.clone()).to_be_focused().await.unwrap();
+                    expect(field.clone()).to_be_visible().await.unwrap();
+                    expect(field)
+                        .to_have_value(match invalid_field {
+                            "name" => "Corrected synthetic draft",
+                            "current_supply" => "100000000",
+                            _ => "2026-07-05",
+                        })
+                        .await
+                        .unwrap();
+                    expect(wizard.locator("#warnings"))
+                        .to_have_value("Keep this synthetic warning")
+                        .await
+                        .unwrap();
+                    capture(page, "wizard-error-keyboard", variant).await;
+                }
+
+                for (query, name, message) in [
+                    (
+                        "",
+                        "Synthetic tablets",
+                        "A matching medication is already in this household",
+                    ),
+                    (
+                        "?barcode=invalid",
+                        "Synthetic draft with an invalid barcode",
+                        "The medication could not be saved. Check the details and try again.",
+                    ),
+                ] {
+                    page.goto(&format!("{url}{query}"), None).await.unwrap();
+                    enter_medication_wizard_draft(page, name, "").await;
+                    page.locator("[data-save]")
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    let summary = page.locator("[data-medication-wizard] > [role='alert']");
+                    expect(summary.clone()).to_be_focused().await.unwrap();
+                    expect(summary).to_contain_text(message).await.unwrap();
+                    expect(page.locator("#warnings"))
+                        .to_have_value("Keep this synthetic warning")
+                        .await
+                        .unwrap();
+                }
+            })
+        },
+    )
+    .await;
+}
+
+async fn enter_medication_wizard_draft(page: &Page, name: &str, invalid_field: &str) {
+    page.locator("#name").fill(name, None).await.unwrap();
+    let next = page.locator("[data-continue]");
+    next.press("Enter", None).await.unwrap();
+    if invalid_field == "end_date" {
+        page.locator("#person_id")
+            .select_option("73001", None)
+            .await
+            .unwrap();
+        page.locator("#dose_amount").fill("1", None).await.unwrap();
+        page.locator("#start_date")
+            .fill("2026-07-06", None)
+            .await
+            .unwrap();
+        page.locator("#end_date")
+            .fill("2026-07-05", None)
+            .await
+            .unwrap();
+    }
+    page.locator("[data-review-plan]")
+        .press("Enter", None)
+        .await
+        .unwrap();
+    next.press("Enter", None).await.unwrap();
+    if invalid_field == "current_supply" {
+        page.locator("#current_supply")
+            .fill("100000000", None)
+            .await
+            .unwrap();
+    }
+    next.press("Enter", None).await.unwrap();
+    page.locator("#warnings")
+        .fill("Keep this synthetic warning", None)
+        .await
+        .unwrap();
+}

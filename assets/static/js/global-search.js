@@ -6,6 +6,7 @@
   const results = panel.querySelector('[data-global-search-results]');
   const status = panel.querySelector('[data-global-search-status]');
   const form = panel.querySelector('[data-global-search-form]');
+  const keyboardHint = panel.querySelector('#global_search_keyboard_hint');
   const triggers = [...document.querySelectorAll('[data-global-search-trigger]')];
   const apple = /Mac|iPhone|iPad|iPod/i.test(navigator.userAgentData?.platform || navigator.platform || '');
   function shortcutHints() {
@@ -25,6 +26,8 @@
   shortcutHints();
   let opener;
   let active = -1;
+  let keyboardSelected = false;
+  let composing = false;
   let controller;
   let timer;
   let generation = 0;
@@ -46,6 +49,7 @@
         panel.setAttribute('aria-label', translated.dialog_label);
         panel.querySelector('label[for="global_search_query"]').textContent = translated.input_label;
         input.placeholder = translated.placeholder;
+        keyboardHint.textContent = translated.keyboard_hint;
         panel.querySelectorAll('[data-global-search-close]').forEach(button => button.setAttribute('aria-label', translated.close));
         Object.assign(panel.dataset, {
           loading: translated.loading,
@@ -68,10 +72,11 @@
 
   function rows() { return [...results.querySelectorAll('[data-global-search-result]')]; }
 
-  function setActive(index) {
+  function setActive(index, byKeyboard = false) {
     const links = rows();
     if (!links.length) return;
     active = (index + links.length) % links.length;
+    keyboardSelected = byKeyboard;
     links.forEach((link, position) => {
       const selected = position === active;
       link.dataset.globalSearchActive = selected ? 'true' : 'false';
@@ -84,6 +89,7 @@
 
   function clear() {
     active = -1;
+    keyboardSelected = false;
     results.replaceChildren();
     status.textContent = '';
   }
@@ -122,13 +128,14 @@
     panel.showModal();
     triggers.forEach(button => button.setAttribute('aria-expanded', 'true'));
     input.value = '';
-    clear();
     input.focus({ preventScroll: true });
+    void search('');
   }
 
   function finishClose() {
     if (panel.open || !searchOpen) return;
     searchOpen = false;
+    composing = false;
     abort();
     triggers.forEach(button => button.setAttribute('aria-expanded', 'false'));
     opener?.focus?.({ preventScroll: true });
@@ -188,8 +195,7 @@
   async function search(query) {
     abort();
     const sequence = generation;
-    if (!query) { clear(); return; }
-    results.replaceChildren();
+    clear();
     status.textContent = labels.loading;
     controller = new AbortController();
     const url = new URL(panel.dataset.searchUrl, location.origin);
@@ -221,27 +227,47 @@
 
   triggers.forEach(button => button.addEventListener('click', open));
   panel.querySelectorAll('[data-global-search-close]').forEach(button => button.addEventListener('click', close));
-  input.addEventListener('input', () => {
+  function queueSearch() {
+    if (!searchOpen) return;
     abort();
     clear();
     timer = setTimeout(() => search(input.value.trim()), 150);
+  }
+  input.addEventListener('compositionstart', () => {
+    composing = true;
+    abort();
+    clear();
+  });
+  input.addEventListener('compositionend', () => {
+    composing = false;
+    queueSearch();
+  });
+  input.addEventListener('input', event => {
+    if (!composing && !event.isComposing) queueSearch();
   });
   input.addEventListener('keydown', event => {
-    if (event.key === 'ArrowDown') { event.preventDefault(); setActive(active + 1); }
-    else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(active - 1); }
-    else if (event.key === 'Enter' && rows().length) {
-      event.preventDefault();
-      location.assign((rows()[active] || rows()[0]).href);
-    }
+    if (composing || event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const count = rows().length;
+    if (!count) return;
+    event.preventDefault();
+    const previous = active < 0 ? count - 1 : active - 1;
+    setActive(event.key === 'ArrowDown' ? active + 1 : previous, true);
   });
   panel.addEventListener('cancel', close);
   panel.addEventListener('close', finishClose);
   form.addEventListener('submit', event => {
-    if (!rows().length) return;
+    if (composing || (!input.value.trim() && !keyboardSelected)) {
+      event.preventDefault();
+      return;
+    }
+    const links = rows();
+    if (!links.length) return;
     event.preventDefault();
-    location.assign((rows()[active] || rows()[0]).href);
+    location.assign((links[active] || links[0]).href);
   });
   document.addEventListener('keydown', event => {
+    if (composing || event.isComposing) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') open(event);
   });
 })();

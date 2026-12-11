@@ -107,6 +107,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const recordingKeys = [...sourceKeys, 'record_occurrence_key', 'record_occurrence_etag'];
       const dashboardRecording = dialog.id === 'record-dose-dialog' && url.searchParams.has('record_medication_id');
       dialog.addEventListener('close', () => {
+        if (dashboardRecording && dialog.returnValue === 'recorded') return;
         if (dashboardRecording) {
           const current = new URL(window.location.href);
           for (const key of recordingKeys) current.searchParams.delete(key);

@@ -1,5 +1,11 @@
 .dashboard-page { max-width:72rem; min-width:0; padding:1rem 0 2rem; }
 .dashboard-page :is(a, button, summary, input, select) { scroll-margin-block:6rem calc(var(--dashboard-tray-height, 0px) + var(--dashboard-dock-height, 4rem) + 1.5rem); }
+.dashboard-dose-fallback { position:fixed; top:calc(var(--dashboard-header-height, 0px) + .75rem); inset-inline:1rem; width:fit-content; max-width:calc(100vw - 2rem); margin-inline:auto; z-index:26; pointer-events:none; }
+.dashboard-dose-fallback a { pointer-events:auto; }
+.dashboard-dose-fallback-inline { position:static; margin:0 0 .75rem; }
+.dashboard-dose-fallback-inline:empty { margin:0; }
+[data-dashboard-dose-notice].alert-soft { color:var(--color-base-content); }
+[data-dashboard-dose-notice]:focus { outline:2px solid var(--primary); outline-offset:2px; }
 .dashboard-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1.5rem; }
 .dashboard-person-nav { margin-bottom:1.5rem; }
 .dashboard-selector { width:min(100%, 26rem); }
