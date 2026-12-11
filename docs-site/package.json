@@ -7,7 +7,7 @@
     "check": "ruby scripts/check.rb"
   },
   "dependencies": {
-    "@awesome.me/webawesome": "3.15.0",
+    "@awesome.me/webawesome": "3.16.0",
     "esbuild": "0.28.2",
     "mermaid": "12.4.1",
     "pagefind": "1.6.0",
