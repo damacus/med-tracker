@@ -1,6 +1,6 @@
 use std::io::{self, BufRead, Write};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use medtracker_api_client::ApiClient;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,10 +32,7 @@ pub async fn run_stdio() -> Result<()> {
             continue;
         }
 
-        let response = match handle_line(&client, &line).await {
-            Ok(response) => response,
-            Err(error) => error_response(None, &error.to_string()),
-        };
+        let response = handle_line(&client, &line).await;
         writeln!(stdout, "{response}")?;
         stdout.flush()?;
     }
@@ -43,9 +40,15 @@ pub async fn run_stdio() -> Result<()> {
     Ok(())
 }
 
-async fn handle_line(client: &ApiClient, line: &str) -> Result<Value> {
-    let request: Request = serde_json::from_str(line).context("invalid JSON-RPC request")?;
-    let id = request.id.clone();
+async fn handle_line(client: &ApiClient, line: &str) -> Value {
+    let request: Request = match serde_json::from_str(line) {
+        Ok(request) => request,
+        Err(error) if error.is_data() && serde_json::from_str::<Value>(line).is_ok() => {
+            return error_response(None, -32600, "invalid JSON-RPC request");
+        }
+        Err(_) => return error_response(None, -32700, "invalid JSON"),
+    };
+    let id = request.id.as_ref();
     let result = match request.method.as_str() {
         "initialize" => json!({
             "protocolVersion": "2025-06-18",
@@ -58,15 +61,18 @@ async fn handle_line(client: &ApiClient, line: &str) -> Result<Value> {
             }
         }),
         "tools/list" => json!({ "tools": tool_list() }),
-        "tools/call" => call_tool(client, request.params).await?,
-        method => bail!("unsupported MCP method: {method}"),
+        "tools/call" => match call_tool(client, request.params).await {
+            Ok(result) => result,
+            Err(error) => return error_response(id, -32603, &error.to_string()),
+        },
+        method => return error_response(id, -32601, &format!("unsupported MCP method: {method}")),
     };
 
-    Ok(json!({
+    json!({
         "jsonrpc": request.jsonrpc.unwrap_or_else(|| "2.0".to_string()),
         "id": id,
         "result": result
-    }))
+    })
 }
 
 async fn call_tool(client: &ApiClient, params: Value) -> Result<Value> {
@@ -138,12 +144,12 @@ fn json_value<T: serde::Serialize>(value: T) -> Result<Value> {
     serde_json::to_value(value).context("failed to serialize API model")
 }
 
-fn error_response(id: Option<&Value>, message: &str) -> Value {
+fn error_response(id: Option<&Value>, code: i32, message: &str) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": id,
         "error": {
-            "code": -32603,
+            "code": code,
             "message": message
         }
     })
@@ -176,7 +182,7 @@ mod tests {
     async fn tools_list_returns_schema_definitions() -> Result<()> {
         let client = ApiClient::new("http://localhost:3000", None)?;
         let response =
-            handle_line(&client, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).await?;
+            handle_line(&client, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).await;
 
         assert_eq!(
             response
