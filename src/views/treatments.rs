@@ -27,6 +27,8 @@ pub struct Assignment {
 #[derive(PartialEq, Serialize)]
 pub struct TreatmentSource {
     pub id: i64,
+    #[serde(skip)]
+    pub(crate) source_dosage_option_id: Option<i64>,
     pub portable_id: String,
     pub person_id: i64,
     pub person_portable_id: Option<String>,
