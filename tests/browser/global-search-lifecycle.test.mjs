@@ -6,6 +6,7 @@ import test from 'node:test';
 function fixture({ native = true, enhanced = true } = {}) {
   let document;
   const queued = [];
+  const searches = [];
   class Element {
     constructor() { this.attributes = new Map(); this.listeners = new Map(); this.textContent = ''; }
     setAttribute(name, value) { this.attributes.set(name, String(value)); }
@@ -46,7 +47,7 @@ function fixture({ native = true, enhanced = true } = {}) {
     navigation.dispatch('close');
   };
   const panel = new Element();
-  panel.dataset = { labelsReady: 'true', household: 'synthetic-household' };
+  panel.dataset = { labelsReady: 'true', household: 'synthetic-household', searchUrl: '/households/synthetic-household/search.json' };
   panel.open = false;
   panel.showModal = () => { panel.open = true; };
   panel.close = () => { panel.open = false; queued.push(() => panel.dispatch('close')); };
@@ -72,9 +73,14 @@ function fixture({ native = true, enhanced = true } = {}) {
   };
   runInNewContext(readFileSync('assets/static/js/global-search.js', 'utf8'), {
     document, Element, navigator: { platform: 'Linux' }, setTimeout, clearTimeout,
+    AbortController, URL, location: { origin: 'https://example.test' },
+    async fetch(url, { signal }) {
+      searches.push({ url, signal });
+      return { ok: true, json: async () => ({ results: [] }) };
+    },
   });
   return {
-    search, summary, disclosure, navigation, panel, input, document,
+    search, summary, disclosure, navigation, panel, input, document, searches,
     openSearch() { document.dispatch('keydown', { key: 'k', ctrlKey: true, currentTarget: document }); },
     escapeSearch() { panel.dispatch('cancel'); },
     deliverQueuedClose() { const callback = queued.shift(); assert.ok(callback, 'search close event was not queued'); callback(); },
@@ -92,7 +98,10 @@ test('Ctrl+K closes a native household disclosure before its queued toggle updat
   assert.equal(ui.navigationCloses(), 1);
   assert.equal(ui.panel.open, true);
   assert.equal(ui.document.activeElement, ui.input);
+  assert.equal(ui.searches[0].url.pathname, '/households/synthetic-household/search.json');
+  assert.equal(ui.searches[0].url.searchParams.get('q'), '');
   ui.escapeSearch();
+  assert.equal(ui.searches[0].signal.aborted, true);
   assert.equal(ui.document.activeElement, ui.summary);
   assert.equal(ui.summary.focusOptions.preventScroll, true);
 });

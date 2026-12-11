@@ -254,6 +254,7 @@ ga:
     open: Oscail cuardach domhanda
     open_short: Cuardaigh
     shortcut_hint: Ctrl K
+    keyboard_hint: ↑/↓ le roghnú, Enter le hoscailt, Esc le dúnadh
     input_label: Cuardaigh MedTracker
     placeholder: Cuardaigh daoine, cógais, suíomhanna...
     close: Dún cuardach
@@ -2924,6 +2925,7 @@ ga:
           maximum_daily_doses: Uasmhéid dáileog sa lá
           add_dose_option: Cuir rogha dáileoige leis
           pack_warning: Seiceáil treoracha an phacáiste sula sábhálann tú an cógas seo.
+          save_failed: Níorbh fhéidir an cógas a shábháil. Seiceáil na sonraí agus bain triail eile as.
         progress_label: Dul chun cinn socraithe leighis
         continue: Lean ar aghaidh
         steps:
@@ -3015,6 +3017,10 @@ ga:
     subtitle: Sceideal leigheasanna do theaghlaigh inniu.
     todays_schedule: Sceideal an Lae Innuit
     timeline:
+      dose_recorded: "Taifeadadh an dáileog."
+      dose_refresh_required: "Taifeadadh an dáileog. Athlódáil Inniu chun an amlíne a nuashonrú."
+      dose_unconfirmed: "Níorbh fhéidir a dheimhniú ar taifeadadh an dáileog. Athlódáil Inniu agus seiceáil sula mbainfidh tú triail eile as."
+      refresh_today: "Athlódáil Inniu"
       title: "Gníomhaíocht an lae inniu"
       taken_at: "Tógtha ag"
       details: "Tuilleadh sonraí"

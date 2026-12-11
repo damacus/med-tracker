@@ -8,13 +8,13 @@ function scanner(found, canAdjust = true) {
   let sounds = 0;
   const controls = {};
   function element() {
-    return { children: [], addEventListener(name, handler) { this[name] = handler; }, focus() {}, querySelector() { return element(); }, append(...items) { this.children.push(...items); }, replaceChildren() { this.children = []; } };
+    return { children: [], setAttribute(name, value) { this[name] = value; }, addEventListener(name, handler) { this[name] = handler; }, focus() {}, querySelector() { return element(); }, append(...items) { this.children.push(...items); }, replaceChildren() { this.children = []; } };
   }
   for (const key of ['start', 'stop', 'status', 'results', 'cameraStatus']) controls[key] = element();
   const form = element();
   form.elements = { q: { value: '' } };
   const root = {
-    dataset: { household: 'test', canAdjust: String(canAdjust) },
+    dataset: { household: 'test', canAdjust: String(canAdjust), addStock: 'Add stock' },
     closest() { return null; },
     querySelector(selector) {
       return { '[data-barcode-form]': form, '[data-lookup-status]': controls.status,
@@ -57,6 +57,7 @@ test('a barcode matching stock offers stock rather than another medicine', async
   await subject.read('1234567890123');
   const links = subject.controls.results.children.flatMap(card => card.children).filter(item => item.href);
   assert.deepEqual(links.map(item => item.textContent), ['Add stock']);
+  assert.equal(links[0]['aria-label'], 'Add stock · Medicine · Home');
   assert.match(links[0].href, /\/1\?refill=true$/);
 });
 

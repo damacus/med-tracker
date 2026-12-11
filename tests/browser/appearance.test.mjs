@@ -46,7 +46,7 @@ function searchControls(platform, translated, existingSidebarHint = false) {
     document, Element, navigator: { platform },
     fetch: async () => ({ ok: true, json: async () => ({ locale: 'es', labels: translated }) }),
   });
-  return { triggers, panel };
+  return { triggers, panel, fields };
 }
 
 test('existing server sidebar hints keep words separated in the accessible search name', () => {
@@ -69,10 +69,11 @@ for (const [platform, hint, shortcut] of [['MacIntel', '⌘K', 'Meta+K'], ['Win3
 }
 
 test('search retains fetched descriptive names after shortcut hints refresh', async () => {
-  const translated = { open: 'Abrir búsqueda global', open_short: 'Buscar', results: {}, types: {} };
-  const { triggers, panel } = searchControls('MacIntel', translated);
+  const translated = { open: 'Abrir búsqueda global', open_short: 'Buscar', keyboard_hint: '↑/↓ para seleccionar', results: {}, types: {} };
+  const { triggers, panel, fields } = searchControls('MacIntel', translated);
   await new Promise(setImmediate);
   assert.equal(panel.dataset.labelsReady, 'true');
+  assert.equal(fields.get('#global_search_keyboard_hint').textContent, translated.keyboard_hint);
   for (const trigger of triggers) {
     assert.equal(trigger.attributes['aria-label'], `${translated.open} — Buscar ⌘K`);
     assert.equal(trigger.textContent, 'Buscar ⌘K');

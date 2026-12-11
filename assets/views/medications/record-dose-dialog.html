@@ -1,7 +1,8 @@
-<dialog id="record-dose-dialog" class="modal" aria-labelledby="record-dose-dialog-title" lang="{{ dose.dose_lang }}" {% if dose.dose_open %}data-dialog-auto-open{% endif %}>
+<dialog id="record-dose-dialog" class="modal" aria-labelledby="record-dose-dialog-title" lang="{{ dose.dose_lang }}" {% if dose.dose_open %}data-dialog-auto-open{% endif %}{% if dose.dashboard_save_rejected | default(value=false) %} data-dashboard-dose-rejected{% endif %}>
   <div class="modal-box max-w-2xl max-h-[85vh] overflow-y-auto">
     <h2 id="record-dose-dialog-title" class="text-xl font-semibold">{{ dose.dose_i18n.record }}</h2>
     <p class="mt-2 text-base-content/70">{{ dose.dose_i18n.confirm }}</p>
+    {% if dose.dashboard_return %}<p role="status" data-dashboard-dose-saving></p>{% endif %}
     {% if dose.dose_unmatched_error %}<p role="alert" class="alert mt-4" lang="{{ dose.dose_unmatched_error_lang }}" tabindex="-1" data-dialog-error-focus>{{ dose.dose_unmatched_error }}</p>{% endif %}
     {% if dose.historical_record_url %}<a class="link inline-flex items-center min-h-11 mt-2" href="{{ dose.historical_record_url }}">{{ labels.medications.take_action.historical_record_link }}</a>{% endif %}
     {% for source in dose.assignments %}

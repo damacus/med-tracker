@@ -1,5 +1,7 @@
 use crate::harness;
+use med_tracker::models::_entities::person_medications;
 use playwright_rs::{expect, protocol::Viewport};
+use sea_orm::{ActiveModelTrait, Set};
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
@@ -40,6 +42,52 @@ async fn report_outcomes_keep_dates_readable_and_scroll_by_keyboard() {
                 page.evaluate::<(), bool>("() => { document.querySelector('[aria-labelledby=\"daily-title\"] [role=\"region\"]').scrollLeft = 0; document.getElementById('daily-title').scrollIntoView({block:'center'}); return true; }", None).await.unwrap();
                 harness::capture(page, &format!("report-outcomes-{size}")).await;
             }
+
+            let cycle_start = chrono::NaiveDate::from_ymd_opt(2026, 7, 6).unwrap();
+            person_medications::ActiveModel {
+                id: Set(81001),
+                administration_kind: Set(0),
+                active: Set(true),
+                max_daily_doses: Set(Some(1)),
+                dose_cycle: Set(Some(1)),
+                created_at: Set(cycle_start.and_hms_opt(12, 0, 0).unwrap()),
+                ..Default::default()
+            }.update(&journey.admin).await.unwrap();
+
+            page.set_viewport_size(Viewport { width: 320, height: 844 }).await.unwrap();
+            let url = format!(
+                "{}/households/persistence-fixture/reports?person_id=73001&start_date=2026-07-06&end_date=2026-07-12",
+                journey.origin
+            );
+            assert!(page.goto(&url, None).await.unwrap().unwrap().ok());
+            let outcomes = page.locator(".table-scroll[aria-labelledby='daily-title']");
+            outcomes.focus().await.unwrap();
+            page.keyboard().press("Tab", None).await.unwrap();
+            let cycles = page.locator("#cycles-title ~ div:has(> table)");
+            expect(cycles).to_be_focused().await.unwrap();
+            let ready_to_scroll: bool = page.evaluate(r#"() => {
+                const region = document.activeElement;
+                const dock = document.querySelector('[data-mobile-shortcuts]');
+                return region.matches('[role=region][aria-labelledby=cycles-title][tabindex="0"]:focus-visible')
+                    && getComputedStyle(region).boxShadow !== 'none'
+                    && region.getBoundingClientRect().bottom <= dock.getBoundingClientRect().top
+                    && region.scrollLeft === 0
+                    && region.scrollWidth > region.clientWidth;
+            }"#, None::<&()>).await.unwrap();
+            assert!(ready_to_scroll, "cycles must overflow with visible keyboard focus above the dock at 320px");
+            page.keyboard().press("ArrowRight", None).await.unwrap();
+            page.wait_for_function(
+                "() => document.activeElement.scrollLeft > 0",
+                None,
+            ).await.unwrap();
+            harness::capture(page, "report-cycles-keyboard-narrow").await;
+
+            page.set_viewport_size(Viewport { width: 1440, height: 1000 }).await.unwrap();
+            page.evaluate::<(), bool>(
+                "() => { document.getElementById('cycles-title').scrollIntoView({ block: 'center' }); return true; }",
+                None,
+            ).await.unwrap();
+            harness::capture(page, "report-cycles-keyboard-desktop").await;
         })
     }).await;
 }

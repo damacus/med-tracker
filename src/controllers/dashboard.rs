@@ -310,6 +310,7 @@ async fn show(
         dose["authenticity_token"] = json!(authenticity_token);
         dose["can_record_any"] = json!(detail.assignments.iter().any(|source| source.can_record));
         dose["dashboard_return"] = json!(true);
+        dose["dashboard_save_rejected"] = json!(failure.is_some());
         dose["record_occurrence_key"] = json!(super::medications::forms::field(
             &draft,
             "record_occurrence_key"
@@ -524,14 +525,19 @@ async fn take(
             ),
         )
         .await?;
-        if as_needed {
-            doses::execute_attempt_in_timezone(
+        let take_id = if as_needed {
+            match doses::execute_attempt_in_timezone(
                 &tenant,
                 input,
                 principal.time_zone(),
                 Some(principal.provenance()),
             )
-            .await?;
+            .await?
+            {
+                doses::Outcome::Created(record) | doses::Outcome::Replayed(record) => {
+                    Some(record.id)
+                }
+            }
         } else {
             dose_occurrences::with_dashboard_timezone(
                 principal.time_zone(),
@@ -549,9 +555,11 @@ async fn take(
                     Some(principal.provenance()),
                 ),
             )
-            .await?;
-        }
-        Ok::<(), OperationError>(())
+            .await?
+            .row
+            .medication_take_id
+        };
+        Ok::<Option<i64>, OperationError>(take_id)
     }
     .await;
     let query = Selection {
@@ -561,9 +569,23 @@ async fn take(
         ..Selection::default()
     };
     match result {
-        Ok(_) => {
+        Ok(take_id) => {
             if tenant.commit().await.is_err() {
                 return unavailable();
+            }
+            if headers
+                .get("x-medtracker-dashboard-dose")
+                .is_some_and(|value| value == "1")
+            {
+                let recorded = take_id.map_or_else(|| "recorded".to_owned(), |id| id.to_string());
+                return (
+                    StatusCode::NO_CONTENT,
+                    [
+                        ("cache-control", "no-store".to_owned()),
+                        ("x-medtracker-dose-recorded", recorded),
+                    ],
+                )
+                    .into_response();
             }
             let person = query
                 .dashboard_person_id

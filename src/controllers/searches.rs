@@ -114,23 +114,19 @@ async fn json_results(
         Err(_) => return unavailable(),
     };
     let query = input.q.unwrap_or_default();
-    let results = if query.trim().is_empty() {
-        Vec::new()
-    } else {
-        match global_search::query(
-            &tenant,
-            &slug,
-            &query,
-            &labels,
-            Utc::now()
-                .with_timezone(&principal.time_zone())
-                .date_naive(),
-        )
-        .await
-        {
-            Ok(value) => value,
-            Err(error) => return operation_error(error),
-        }
+    let results = match global_search::query(
+        &tenant,
+        &slug,
+        &query,
+        &labels,
+        Utc::now()
+            .with_timezone(&principal.time_zone())
+            .date_naive(),
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(error) => return operation_error(error),
     };
     if tenant.commit().await.is_err() {
         return unavailable();

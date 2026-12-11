@@ -1,7 +1,7 @@
 use crate::harness::{self, named};
-use playwright_rs::expect;
 use playwright_rs::protocol::{Animations, ScreenshotOptions, Viewport};
 use playwright_rs::protocol::{AriaRole, BrowserContextOptions};
+use playwright_rs::{expect, expect_page};
 use sea_orm::{ActiveModelTrait, ConnectionTrait, EntityTrait, IntoActiveModel, Set};
 
 #[tokio::test]
@@ -813,4 +813,133 @@ async fn shared_layout_search_handles_rapid_escape_and_queued_dialog_close() {
         page.keyboard().press("Escape",None).await.unwrap();
         expect(page.locator(".app-sidebar [data-household-trigger]")).to_be_focused().await.unwrap();
     })).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn shared_layout_search_suggests_commands_on_a_blank_query() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let original_url = page.url();
+                let trigger = page.locator("[data-sidebar-search]");
+                let input = page.locator("#global_search_query");
+                let results = page.locator("[data-global-search-result]");
+                let active = page.locator("[data-global-search-active='true']");
+                let inventory = page.locator("[data-global-search-result][href$='/medications']");
+                trigger.focus().await.unwrap();
+                page.keyboard().press("Control+k", None).await.unwrap();
+
+                expect(inventory.clone()).to_be_visible().await.unwrap();
+                expect(input.clone()).to_be_focused().await.unwrap();
+                expect(page.locator("#global_search_keyboard_hint"))
+                    .to_have_text("↑/↓ to select, Enter to open, Esc to close")
+                    .await
+                    .unwrap();
+                let suggested = results.count().await.unwrap();
+                assert!(suggested > 1);
+
+                page.keyboard().press("Enter", None).await.unwrap();
+                expect(input.clone()).to_be_focused().await.unwrap();
+                assert_eq!(page.url(), original_url);
+                assert_eq!(active.count().await.unwrap(), 0);
+
+                let ime_key_untouched: bool = page
+                    .evaluate(
+                        r#"() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+                            key: 'ArrowDown', bubbles: true, cancelable: true, isComposing: true
+                        }))"#,
+                        None::<&()>,
+                    )
+                    .await
+                    .unwrap();
+                assert!(ime_key_untouched);
+                assert_eq!(active.count().await.unwrap(), 0);
+
+                page.keyboard().press("ArrowUp", None).await.unwrap();
+                let last = results.last();
+                assert_eq!(
+                    active.get_attribute("href").await.unwrap(),
+                    last.get_attribute("href").await.unwrap()
+                );
+                expect(input.clone()).to_be_focused().await.unwrap();
+
+                input.fill("Inventory", None).await.unwrap();
+                expect(inventory.clone()).to_be_visible().await.unwrap();
+                assert!(results.count().await.unwrap() < suggested);
+                input.fill("", None).await.unwrap();
+                expect(results.clone())
+                    .to_have_count(suggested)
+                    .await
+                    .unwrap();
+                assert_eq!(active.count().await.unwrap(), 0);
+                page.evaluate::<(), ()>(
+                    r#"() => {
+                            document.querySelector('[data-global-search-result]')
+                                .dispatchEvent(new MouseEvent('mouseenter'));
+                        }"#,
+                    None::<&()>,
+                )
+                .await
+                .unwrap();
+                assert_eq!(active.count().await.unwrap(), 1);
+                page.keyboard().press("Enter", None).await.unwrap();
+                expect(input.clone()).to_be_focused().await.unwrap();
+                assert_eq!(page.url(), original_url);
+                capture(page, "search-suggestions-desktop").await;
+                page.set_viewport_size(Viewport {
+                    width: 320,
+                    height: 844,
+                })
+                .await
+                .unwrap();
+                capture(page, "search-suggestions-narrow").await;
+
+                page.set_viewport_size(Viewport {
+                    width: 1440,
+                    height: 1000,
+                })
+                .await
+                .unwrap();
+                page.keyboard().press("Escape", None).await.unwrap();
+                expect(trigger).to_be_focused().await.unwrap();
+                page.keyboard().press("Control+k", None).await.unwrap();
+                expect(inventory.clone()).to_be_visible().await.unwrap();
+                page.keyboard().press("ArrowUp", None).await.unwrap();
+                let selected = active.get_attribute("href").await.unwrap().unwrap();
+                page.keyboard().press("Enter", None).await.unwrap();
+                expect(page.locator("#global_search_panel"))
+                    .to_be_hidden()
+                    .await
+                    .unwrap();
+                expect_page(page)
+                    .to_have_url(&format!("{}{selected}", journey.origin))
+                    .await
+                    .unwrap();
+
+                page.goto(&original_url, None).await.unwrap();
+                page.keyboard().press("Control+k", None).await.unwrap();
+                input.fill("Reports", None).await.unwrap();
+                expect(page.locator("[data-global-search-result][href$='/reports']"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.keyboard().press("Enter", None).await.unwrap();
+                expect_page(page)
+                    .to_have_url(&format!(
+                        "{}/households/persistence-fixture/reports",
+                        journey.origin
+                    ))
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
 }

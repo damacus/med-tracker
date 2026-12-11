@@ -152,6 +152,7 @@ en:
     open: Open global search
     open_short: Search
     shortcut_hint: Ctrl K
+    keyboard_hint: ↑/↓ to select, Enter to open, Esc to close
     input_label: Search MedTracker
     placeholder: Search people, medications, locations...
     close: Close search
@@ -2986,6 +2987,7 @@ en:
           maximum_daily_doses: Maximum daily doses
           add_dose_option: Add dose option
           pack_warning: Review the pack instructions before saving this medication.
+          save_failed: The medication could not be saved. Check the details and try again.
         progress_label: Medication setup progress
         continue: Continue
         steps:
@@ -3074,6 +3076,10 @@ en:
     subtitle: Your family's medication schedule for today.
     todays_schedule: Today's Schedule
     timeline:
+      dose_recorded: "Dose recorded."
+      dose_refresh_required: "Dose recorded. Refresh Today to update the timeline."
+      dose_unconfirmed: "We couldn’t confirm whether the dose was recorded. Refresh Today and check before trying again."
+      refresh_today: "Refresh Today"
       title: "Today's activity"
       taken_at: "Taken at"
       details: "More details"

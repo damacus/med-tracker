@@ -3,8 +3,10 @@ use chrono::Timelike;
 use med_tracker::models::_entities::{accounts, medication_takes, medications, schedules};
 use med_tracker::models::entities::dose_occurrence;
 use playwright_rs::{
-    expect,
-    protocol::{Animations, AriaRole, ScreenshotOptions, Viewport},
+    expect, expect_page,
+    protocol::{
+        Animations, AriaRole, EmulateMediaOptions, ForcedColors, ScreenshotOptions, Viewport,
+    },
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter,
@@ -104,7 +106,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 .filter(schedules::Column::PersonId.eq(73001))
                 .exec(&journey.admin).await.unwrap();
             seed_medication(journey, 80011, "Synthetic next action medicine with a long readable formulation and strength").await;
-            for _ in 0..2 {
+            for _ in 0..3 {
                 seed_schedule(journey, 80011, 73001, &["00:00".into()]).await;
             }
             harness::sign_in(journey).await;
@@ -175,28 +177,45 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 assert!(controls_clear, "the enlarged tray actions must remain unobscured: {reflow}");
                 page.evaluate::<(), ()>("async () => { document.documentElement.style.fontSize = ''; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }", None).await.unwrap();
             }
-            page.set_viewport_size(Viewport { width: 390, height: 844 }).await.unwrap();
+            page.set_viewport_size(Viewport { width: 390, height: 654 }).await.unwrap();
             page.goto(&path, None).await.unwrap();
-            for remaining in [1, 0] {
+            for remaining in [2, 1, 0] {
                 let tray = page.locator("[data-dashboard-next-action]");
                 expect(tray.clone()).to_be_visible().await.unwrap();
                 let action = tray.locator("a[href*='record_occurrence_key=']");
-                if remaining == 0 {
+                if remaining < 2 {
                     let key: String = action.evaluate("a => new URL(a.href).searchParams.get('record_occurrence_key')", None::<&()>).await.unwrap();
                     assert_ne!(key, first_key, "recording must advance to the next due occurrence");
+                }
+                if remaining == 1 {
+                    page.emulate_media(EmulateMediaOptions::builder().forced_colors(ForcedColors::Active).build()).await.unwrap();
                 }
                 action.press("Enter", None).await.unwrap();
                 let form = page.locator("#record-dose-dialog form[data-dose-form]");
                 expect(form.clone()).to_be_visible().await.unwrap();
+                page.evaluate::<(), ()>("() => { window.doseMobileShell = document.querySelector('.dock'); window.scrollTo(0, 40); window.doseScrollY = scrollY; document.querySelector('.dashboard-as-needed').open = false; }", None).await.unwrap();
                 form.locator("[name=actual_dose_amount]").fill("2", None).await.unwrap();
                 form.locator("button[type=submit]").press("Enter", None).await.unwrap();
-                expect(page.locator("#dashboard")).to_be_visible().await.unwrap();
+                let notice = page.locator("[data-dashboard-dose-notice]");
+                expect(notice.clone()).to_have_text("Dose recorded.").await.unwrap();
+                expect(notice.clone()).to_be_focused().await.unwrap();
+                let accessible: bool = notice.evaluate("notice => { const rect = notice.getBoundingClientRect(); const overlay = Array.from(document.querySelectorAll('.dashboard-next-action-backdrop, [data-dashboard-next-action], .dock')).map(el => el.getBoundingClientRect()).filter(rect => rect.height); const header = document.querySelector('.shell-header'); return window.doseMobileShell === document.querySelector('.dock') && scrollY === window.doseScrollY && !document.querySelector('.dashboard-as-needed').open && rect.top >= header.getBoundingClientRect().bottom && overlay.every(region => rect.bottom <= region.top); }", None::<&()>).await.unwrap();
+                assert!(accessible, "mobile confirmation keeps the viewport, shell and disclosure state, and clears the overlay");
+                if remaining == 2 {
+                    let (file, options) = screenshot("recorded-in-place-mobile.png");
+                    page.screenshot_to_file(&file, options).await.unwrap();
+                }
+                if remaining == 1 {
+                    expect(page.locator(".dashboard-next-action-backdrop")).to_be_hidden().await.unwrap();
+                    expect(tray).to_be_visible().await.unwrap();
+                    page.emulate_media(EmulateMediaOptions::builder().forced_colors(ForcedColors::None_).build()).await.unwrap();
+                }
             }
             expect(page.locator("[data-dashboard-next-action]")).to_be_hidden().await.unwrap();
             let medicine = medications::Entity::find_by_id(80011).one(&journey.admin).await.unwrap().unwrap();
-            assert_eq!(medicine.current_supply, Some(Decimal::new(6, 0)), "two dose submissions deduct stock exactly once each");
+            assert_eq!(medicine.current_supply, Some(Decimal::new(4, 0)), "three dose submissions deduct stock exactly once each");
             let count = medication_takes::Entity::find().filter(medication_takes::Column::TakenFromMedicationId.eq(80011)).all(&journey.admin).await.unwrap().len();
-            assert_eq!(count, 2, "cancelling must not create doses");
+            assert_eq!(count, 3, "cancelling must not create doses");
         })
     }).await;
 }
@@ -409,7 +428,7 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 let page = &journey.page;
                 page.goto(
                     &format!(
-                        "{}/households/persistence-fixture/dashboard",
+                        "{}/households/persistence-fixture/dashboard?dashboard_person_id=73001&dashboard_grouping=time",
                         journey.origin
                     ),
                     None,
@@ -435,18 +454,28 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 assert_eq!(stock.locator("option").count().await.unwrap(), 1);
                 let (path, options) = screenshot("record-dialog.png");
                 page.screenshot_to_file(&path, options).await.unwrap();
+                let key = form.locator("[name=record_occurrence_key]").get_attribute("value").await.unwrap().unwrap();
+                page.evaluate::<(), ()>("() => { window.doseShell = document.querySelector('.app-sidebar'); const url = new URL(location.href); url.searchParams.append('tag', 'keep'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None).await.unwrap();
                 form.locator("[name=actual_dose_amount]")
                     .fill("3", None)
                     .await
                     .unwrap();
                 form.locator("button[type=submit]")
-                    .click(None)
+                    .press("Enter", None)
                     .await
                     .unwrap();
                 expect(page.locator("#dashboard"))
                     .to_be_visible()
                     .await
                     .unwrap();
+
+                let recorded_row = page.locator(format!(".dashboard-timeline-row[data-occurrence-key='{key}']"));
+                let notice = recorded_row.locator("[data-dashboard-dose-notice]");
+                expect(notice.clone()).to_have_text("Dose recorded.").await.unwrap();
+                expect(notice).to_be_focused().await.unwrap();
+                let shell_preserved: bool = page.evaluate("() => window.doseShell === document.querySelector('.app-sidebar') && history.state.retained === true && location.hash === '#routine'", None::<&()>).await.unwrap();
+                assert!(shell_preserved, "the existing document shell and history survive the save");
+                assert_eq!(page.url(), format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73001&dashboard_grouping=time&tag=keep#routine", journey.origin));
 
                 let takes = medication_takes::Entity::find()
                     .filter(medication_takes::Column::ScheduleId.eq(scheduled.id))
@@ -464,6 +493,13 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                     "the actual amount given is preserved"
                 );
                 assert!(!takes[0].historical_entry);
+                let occurrence = dose_occurrence::Entity::find().filter(dose_occurrence::Column::MedicationTakeId.eq(takes[0].id))
+                    .one(&journey.admin).await.unwrap().unwrap();
+                assert_eq!(occurrence.schedule_id, Some(scheduled.id));
+                assert_eq!(occurrence.position, 1);
+                assert_eq!(occurrence.outcome, "taken");
+                expect(recorded_row).to_have_attribute("data-medication-take-id", &takes[0].id.to_string()).await.unwrap();
+                expect(page.locator(".dashboard-stock a[href$='/80004'] + span")).to_have_text("7 units").await.unwrap();
                 let medication = medications::Entity::find_by_id(80004)
                     .one(&journey.admin)
                     .await
@@ -493,7 +529,7 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                     due_before_now(&times) - 1,
                     "only the still-open due occurrences keep record actions"
                 );
-                let (path, options) = screenshot("recorded.png");
+                let (path, options) = screenshot("recorded-in-place-desktop.png");
                 page.screenshot_to_file(&path, options).await.unwrap();
             })
         },
@@ -726,8 +762,130 @@ async fn dashboard_timeline_as_needed_dialog_selects_source_and_stock_without_an
                 );
                 let (path, options) = screenshot("as-needed-dialog-mobile.png");
                 page.screenshot_to_file(&path, options).await.unwrap();
+                form.locator("button[type=submit]")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                let notice = page.locator("[data-dashboard-dose-notice]");
+                expect(notice.clone())
+                    .to_have_text("Dose recorded.")
+                    .await
+                    .unwrap();
+                expect(notice).to_be_focused().await.unwrap();
+                let stock = medications::Entity::find_by_id(80005)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(stock.current_supply, Some(Decimal::new(8, 0)));
+                let takes = medication_takes::Entity::find()
+                    .filter(medication_takes::Column::ScheduleId.eq(source.id))
+                    .all(&journey.admin)
+                    .await
+                    .unwrap();
+                assert_eq!(takes.len(), 1);
+                assert_eq!(takes[0].taken_from_medication_id, Some(80005));
             })
         },
     )
     .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_dose_network_recovery_distinguishes_confirmed_and_unknown_saves() {
+    harness::journey(Viewport { width: 1280, height: 900 }, |journey| {
+        Box::pin(async move {
+            seed_medication(journey, 80004, "Synthetic network recovery medicine").await;
+            let scheduled = seed_schedule(journey, 80004, 73001, &["00:00".into()]).await;
+            harness::sign_in(journey).await;
+            let page = &journey.page;
+            let url = format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73001&dashboard_grouping=time", journey.origin);
+            page.goto(&url, None).await.unwrap();
+            let opener = page.locator("#dashboard a[href*='record_occurrence_key=']:visible").first();
+            let dialog = page.locator("#record-dose-dialog");
+            let form = dialog.locator("form[data-dose-form]");
+            let amount = form.locator("[name=actual_dose_amount]");
+            let submit = form.locator("button[type=submit]");
+            opener.press("Enter", None).await.unwrap();
+            expect(form.clone()).to_be_visible().await.unwrap();
+            amount.fill("3", None).await.unwrap();
+
+            // An actual server rejection preserves the draft and focuses the error summary.
+            let key = form.locator("[name=record_occurrence_key]");
+            let original = key.get_attribute("value").await.unwrap().unwrap();
+            key.evaluate::<(), _>("key => { key.value = 'invalid'; }", None::<&()>).await.unwrap();
+            page.evaluate::<(), ()>("() => { const original = window.fetch; window.fetch = (url, options) => { if (options?.method !== 'POST') return original(url, options); return new Promise(resolve => { window.releaseDose = () => { window.fetch = original; resolve(original(url, options)); }; }); }; }", None).await.unwrap();
+            submit.press("Enter", None).await.unwrap();
+            expect(dialog.locator("[data-dashboard-dose-saving]")).to_contain_text("Saving").await.unwrap();
+            page.keyboard().press("Escape", None).await.unwrap();
+            expect(dialog.clone()).to_be_visible().await.unwrap();
+            let cancel_disabled: bool = dialog.locator("[data-dialog-close]").evaluate("button => button.disabled", None::<&()>).await.unwrap();
+            assert!(cancel_disabled, "the submitted draft stays available until the save outcome is known");
+            page.evaluate::<(), ()>("() => { window.releaseDose(); }", None).await.unwrap();
+            expect(dialog.locator("[data-dialog-error-focus]")).to_be_focused().await.unwrap();
+            expect(amount.clone()).to_have_value("3").await.unwrap();
+            let cancel_disabled: bool = dialog.locator("[data-dialog-close]").evaluate("button => button.disabled", None::<&()>).await.unwrap();
+            assert!(!cancel_disabled, "a definitive rejection restores ordinary cancellation");
+            key.evaluate::<(), _>("(key, original) => { key.value = original; }", Some(&original)).await.unwrap();
+
+            // Losing the POST response gives neither a success claim nor a retry action.
+            page.evaluate::<(), ()>("() => { window.dosePosts = 0; const fetchOriginal = window.fetch; window.fetch = (url, options) => { if (options?.method === 'POST' && new Headers(options.headers).has('X-MedTracker-Dashboard-Dose')) { window.dosePosts++; return Promise.reject(new TypeError('connection lost')); } return fetchOriginal(url, options); }; }", None).await.unwrap();
+            submit.press("Enter", None).await.unwrap();
+            let unknown = dialog.locator("[data-dashboard-dose-notice][role=alert]");
+            expect(unknown.clone()).to_be_focused().await.unwrap();
+            expect(unknown.clone()).to_contain_text("confirm whether the dose was recorded").await.unwrap();
+            expect(amount.clone()).to_have_value("3").await.unwrap();
+            expect(submit.clone()).to_be_hidden().await.unwrap();
+            assert!(form.get_attribute("aria-busy").await.unwrap().is_none());
+            form.evaluate::<(), _>("form => { form.requestSubmit(); }", None::<&()>).await.unwrap();
+            let posts: i32 = page.evaluate("() => window.dosePosts", None::<&()>).await.unwrap();
+            assert_eq!(posts, 1);
+            let take_count = || medication_takes::Entity::find().filter(medication_takes::Column::ScheduleId.eq(scheduled.id)).all(&journey.admin);
+            assert!(take_count().await.unwrap().is_empty());
+            unknown.locator("a").press("Enter", None).await.unwrap();
+            assert_eq!(page.url(), url);
+
+            // A successful POST followed by a lost GET gives a confirmed save and a safe refresh.
+            opener.press("Enter", None).await.unwrap();
+            expect(form.clone()).to_be_visible().await.unwrap();
+            amount.fill("3", None).await.unwrap();
+            page.evaluate::<(), ()>("() => { const fetchOriginal = window.fetch; window.fetch = (url, options) => { if (options?.cache === 'no-store' && new URL(url, location).pathname.endsWith('/dashboard')) return Promise.reject(new TypeError('connection lost')); return fetchOriginal(url, options); }; }", None).await.unwrap();
+            submit.press("Enter", None).await.unwrap();
+            let confirmed = page.locator("[data-dashboard-dose-fallback] [data-dashboard-dose-notice]");
+            expect(confirmed.clone()).to_be_focused().await.unwrap();
+            expect(confirmed.clone()).to_contain_text("Dose recorded. Refresh Today to update the timeline.").await.unwrap();
+            expect(dialog).to_be_hidden().await.unwrap();
+            assert_eq!(page.locator("a[data-dashboard-action][href]").count().await.unwrap(), 0);
+            assert_eq!(take_count().await.unwrap().len(), 1);
+            expect(page.locator(".dashboard-timeline-row[data-status=taken]")).to_be_hidden().await.unwrap();
+            confirmed.locator("a").press("Enter", None).await.unwrap();
+            assert_eq!(page.url(), url);
+            expect(page.locator(".dashboard-timeline-row[data-status=taken]")).to_be_visible().await.unwrap();
+            assert_eq!(take_count().await.unwrap().len(), 1);
+
+            seed_medication(journey, 80005, "Synthetic native fallback medicine").await;
+            let next = seed_schedule(journey, 80005, 73001, &["00:00".into()]).await;
+            let next_opener = page.locator(format!("#dashboard a[href*='record_source_id={}&'][href*='record_occurrence_key=']:visible", next.id));
+            page.goto(&url, None).await.unwrap();
+            next_opener.press("Enter", None).await.unwrap();
+            expect(form.clone()).to_be_visible().await.unwrap();
+            page.context().unwrap().clear_cookies(None).await.unwrap();
+            submit.press("Enter", None).await.unwrap();
+            expect_page(page).to_have_url(&format!("{}/login", journey.origin)).await.unwrap();
+            expect(page.locator("#dashboard")).to_be_hidden().await.unwrap();
+
+            // If the dashboard enhancement fails to load, its ordinary form still saves and redirects.
+            harness::sign_in(journey).await;
+            page.route("**/static/js/dashboard.js?*", |route| async move { route.abort(None).await }).await.unwrap();
+            page.goto(&url, None).await.unwrap();
+            next_opener.press("Enter", None).await.unwrap();
+            expect(form).to_be_visible().await.unwrap();
+            submit.press("Enter", None).await.unwrap();
+            expect_page(page).to_have_url(&url).await.unwrap();
+            expect(page.locator("[data-dashboard-dose-notice]")).to_be_hidden().await.unwrap();
+            let next_takes = medication_takes::Entity::find().filter(medication_takes::Column::ScheduleId.eq(next.id)).all(&journey.admin).await.unwrap();
+            assert_eq!(next_takes.len(), 1);
+        })
+    }).await;
 }

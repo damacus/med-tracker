@@ -1,7 +1,7 @@
 {% extends "layouts/dashboard.html" %}
 {% block content %}
 {% set next_action = dashboard.next_action | default(value=false) %}
-<div id="dashboard" class="dashboard-page mx-auto" data-testid="dashboard-timeline"{% if next_action %} data-dashboard-has-tray="true"{% endif %}>
+<div id="dashboard" class="dashboard-page mx-auto" data-testid="dashboard-timeline" data-dose-recorded="{{ labels.dashboard.timeline.dose_recorded }}" data-dose-refresh-required="{{ labels.dashboard.timeline.dose_refresh_required }}" data-dose-unconfirmed="{{ labels.dashboard.timeline.dose_unconfirmed }}" data-refresh-today="{{ labels.dashboard.timeline.refresh_today }}" data-dose-saving="{{ labels.forms.medications.saving }}"{% if next_action %} data-dashboard-has-tray="true"{% endif %}>
   {% set tray = false %}
   <header class="dashboard-heading">
     <div><h1 class="text-3xl font-extrabold tracking-tight">{{ labels.dashboard.stats.due_today }}</h1><p class="mt-1 text-sm text-base-content/70">{{ dashboard.date }}</p></div>
@@ -16,6 +16,9 @@
       </ul>
     </details>
   </nav>
+  <p class="sr-only" role="status" data-dashboard-dose-announcement></p>
+  <div class="dashboard-dose-fallback" data-dashboard-dose-fallback></div>
+  <div data-dashboard-dose-content>
   <div class="dashboard-content-grid">
     <div class="dashboard-main">
       <section aria-labelledby="dashboard-activity-title">
@@ -31,17 +34,18 @@
         </ol>
         {% else %}<p class="card card-sm card-border bg-base-100 p-4 text-sm text-base-content/70">{{ labels.dashboard.empty_state }}</p>{% endif %}
       </section>
-      <details class="dashboard-as-needed collapse collapse-arrow card card-sm card-border bg-base-100 mt-4" open>
+      <details data-dashboard-disclosure="as-needed" class="dashboard-as-needed collapse collapse-arrow card card-sm card-border bg-base-100 mt-4" open>
         <summary class="collapse-title min-h-11 text-base font-bold"><h2 class="inline">{{ labels.dashboard.as_needed.title }}</h2></summary>
         <div class="dashboard-as-needed-choices collapse-content grid gap-3">{% for row in dashboard.as_needed_rows %}{% include "dashboard/task.html" %}{% else %}<p class="text-sm text-base-content/70">{{ labels.dashboard.timeline.as_needed_empty }}</p>{% endfor %}</div>
       </details>
     </div>
     <aside class="dashboard-sidebar">
       {% include "dashboard/stock.html" %}
-      {% if insights_unavailable | default(value=false) %}<p>{{ labels.smart_insights.capacity_unavailable }}</p>{% elif insights.insights | length > 0 %}<details class="dashboard-responsive-panel collapse collapse-arrow card card-sm card-border bg-base-100" data-dashboard-responsive-panel open><summary class="collapse-title min-h-11 text-base font-bold lg:hidden"><h2 class="inline">{{ labels.dashboard.insights.title }}</h2></summary><div class="collapse-content"><h2 id="dashboard-insights-title" class="hidden pt-4 text-xl font-bold lg:block">{{ labels.dashboard.insights.title }}</h2>{% include "dashboard/insights.html" %}</div></details>{% endif %}
+      {% if insights_unavailable | default(value=false) %}<p>{{ labels.smart_insights.capacity_unavailable }}</p>{% elif insights.insights | length > 0 %}<details class="dashboard-responsive-panel collapse collapse-arrow card card-sm card-border bg-base-100" data-dashboard-disclosure="insights" data-dashboard-responsive-panel open><summary class="collapse-title min-h-11 text-base font-bold lg:hidden"><h2 class="inline">{{ labels.dashboard.insights.title }}</h2></summary><div class="collapse-content"><h2 id="dashboard-insights-title" class="hidden pt-4 text-xl font-bold lg:block">{{ labels.dashboard.insights.title }}</h2>{% include "dashboard/insights.html" %}</div></details>{% endif %}
     </aside>
   </div>
   {% include "dashboard/next-action.html" %}
+  </div>
   {% if dose %}{% include "medications/record-dose-dialog.html" %}{% endif %}
   <script src="/static/js/dashboard.js?v={{ asset_version }}" defer></script>
   <footer class="mt-8 border-t border-base-300 pt-4 text-center text-xs text-base-content/70">v{{ version }}</footer>

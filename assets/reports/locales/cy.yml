@@ -254,6 +254,7 @@ cy:
     open: Agor chwilio byd-eang
     open_short: Chwilio
     shortcut_hint: Ctrl K
+    keyboard_hint: ↑/↓ i ddewis, Enter i agor, Esc i gau
     input_label: Chwilio MedTracker
     placeholder: Chwilio pobl, meddyginiaethau, lleoliadau...
     close: Cau chwilio
@@ -2630,6 +2631,7 @@ cy:
           maximum_daily_doses: Uchafswm dosau dyddiol
           add_dose_option: Ychwanegu opsiwn dos
           pack_warning: Adolygwch gyfarwyddiadau'r pecyn cyn cadw'r feddyginiaeth hon.
+          save_failed: Ni fu modd cadw’r feddyginiaeth. Gwiriwch y manylion a rhowch gynnig arall arni.
         progress_label: Cynnydd gosod meddyginiaeth
         continue: Parhau
         steps:
@@ -2719,6 +2721,10 @@ cy:
     subtitle: Amserlen meddyginiaeth eich teulu am heddiw.
     todays_schedule: Amserlen Heddiw
     timeline:
+      dose_recorded: "Cofnodwyd y dos."
+      dose_refresh_required: "Cofnodwyd y dos. Adnewyddwch Heddiw i ddiweddaru’r llinell amser."
+      dose_unconfirmed: "Ni allem gadarnhau a gofnodwyd y dos. Adnewyddwch Heddiw a gwiriwch cyn rhoi cynnig arall arni."
+      refresh_today: "Adnewyddu Heddiw"
       title: "Gweithgarwch heddiw"
       taken_at: "Cymerwyd am"
       details: "Rhagor o fanylion"
