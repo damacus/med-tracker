@@ -27,7 +27,9 @@ import io.damacus.medtracker.data.model.RecordStockRemovalPayload
 import io.damacus.medtracker.data.model.ScheduleDto
 import io.damacus.medtracker.data.model.SessionPayload
 import io.damacus.medtracker.data.model.UserDto
+import io.damacus.medtracker.data.offline.OfflineMutation
 import io.damacus.medtracker.data.offline.OfflineQueueRepository
+import io.damacus.medtracker.data.offline.OfflineQueueStore
 import io.damacus.medtracker.ui.MainViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -466,6 +468,65 @@ class DashboardSessionTest {
         assertTrue(model.uiState.value.upcomingDoseOccurrences.isEmpty())
     }
 
+    @Test fun `offline save failure clears the busy state and allows another dose action`() = runTest(dispatcher) {
+        val queue = OfflineQueueRepository(object : OfflineQueueStore {
+            override fun load() = emptyList<OfflineMutation>()
+            override fun save(mutations: List<OfflineMutation>) {
+                throw java.io.IOException("Disk full")
+            }
+        })
+        signIn(1)
+        val model = DashboardViewModel(sessions, api, offlineQueueRepository = queue).also { store.put("dashboard", it) }
+        runCurrent()
+        val schedule = model.uiState.value.dashboardData.schedules.single()
+        api.failDoseWithNetworkError = true
+        model.recordDose(schedule)
+        runCurrent()
+
+        assertNull(model.uiState.value.takingScheduleId)
+        assertEquals("Could not save this dose offline. Check its status when you reconnect.", model.uiState.value.errorMessage)
+        assertNull(model.uiState.value.actionSuccessMessage)
+        assertEquals(0, queue.pendingCount())
+
+        api.failDoseWithNetworkError = false
+        model.recordDose(schedule)
+        runCurrent()
+        assertNull(model.uiState.value.errorMessage)
+        assertNotNull(model.uiState.value.actionSuccessMessage)
+    }
+
+    @Test fun `overlapping reconnects replay each queued dose once with its original ID`() = runTest(dispatcher) {
+        val queue = OfflineQueueRepository()
+        signIn(1)
+        val model = DashboardViewModel(sessions, api, offlineQueueRepository = queue).also { store.put("dashboard", it) }
+        runCurrent()
+        val schedule = model.uiState.value.dashboardData.schedules.single()
+        api.failDoseWithNetworkError = true
+        model.recordDose(schedule)
+        runCurrent()
+        val firstId = queue.pendingMutations.value.single().id
+
+        api.failDoseWithNetworkError = false
+        api.delayDose = true
+        model.flushOfflineQueue()
+        runCurrent()
+        val firstReplay = checkNotNull(api.doseContinuation)
+        api.delayDose = false
+        model.flushOfflineQueue()
+        runCurrent()
+
+        api.failDoseWithNetworkError = true
+        model.recordDose(schedule)
+        runCurrent()
+        val secondId = queue.pendingMutations.value.last().id
+        api.failDoseWithNetworkError = false
+        firstReplay.resume(ApiResult.Success(MedicationTakeDto(id = 99)))
+        runCurrent()
+
+        assertEquals(listOf(firstId, firstId, secondId, secondId), api.doseRequestIds)
+        assertEquals(0, queue.pendingCount())
+    }
+
     @Test fun `offline dose replays only for its original server account and household`() = runTest(dispatcher) {
         val queue = OfflineQueueRepository()
         signIn(1)
@@ -554,7 +615,8 @@ class DashboardSessionTest {
         var logoutContinuation: Continuation<ApiResult<Unit>>? = null
         var oldPeopleReturned = false
         var oldDoseReturned = false
-        var doseRequests = 0
+        val doseRequestIds = mutableListOf<String>()
+        val doseRequests get() = doseRequestIds.size
         var aiSuggestionRequests = 0
         var aiSuggestionResponse: AiSuggestionDto? = null
         var failDoseWithNetworkError = false
@@ -661,7 +723,7 @@ class DashboardSessionTest {
         override suspend fun getMedicationTakes(baseUrl: String, accessToken: String, householdId: Long) =
             ApiResult.Success(listOf(MedicationTakeDto(id = accessToken.substringAfter("token-").toLongOrNull() ?: 1L)))
         override suspend fun recordDose(baseUrl: String, accessToken: String, householdId: Long, request: RecordDosePayload): ApiResult<MedicationTakeDto> {
-            doseRequests += 1
+            doseRequestIds.add(request.clientUuid)
             if (failDoseWithNetworkError) return ApiResult.NetworkError(java.io.IOException("Offline"))
             if (delayDose) {
                 doseJob = currentCoroutineContext()[Job]
