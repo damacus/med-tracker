@@ -323,7 +323,16 @@ class DashboardViewModel(
     ) {
         val queue = offlineQueueRepository
         val owner = session.owner
-        if (queue != null && owner != null) {
+        if (queue == null || owner == null) {
+            updateForSession(session, work) {
+                it.copy(
+                    takingScheduleId = null,
+                    errorMessage = "Network error: ${cause.localizedMessage ?: "Unable to record dose"}"
+                )
+            }
+            return
+        }
+        try {
             queue.enqueue(
                 OfflineMutation(
                     id = queued.clientUuid,
@@ -333,19 +342,23 @@ class DashboardViewModel(
                     payloadJson = offlineJson.encodeToString(queued)
                 )
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             updateForSession(session, work) {
                 it.copy(
                     takingScheduleId = null,
-                    actionSuccessMessage = "Saved dose offline; will sync when reconnected"
+                    actionSuccessMessage = null,
+                    errorMessage = "Could not save this dose offline. Check its status when you reconnect."
                 )
             }
-        } else {
-            updateForSession(session, work) {
-                it.copy(
-                    takingScheduleId = null,
-                    errorMessage = "Network error: ${cause.localizedMessage ?: "Unable to record dose"}"
-                )
-            }
+            return
+        }
+        updateForSession(session, work) {
+            it.copy(
+                takingScheduleId = null,
+                actionSuccessMessage = "Saved dose offline; will sync when reconnected"
+            )
         }
     }
 
