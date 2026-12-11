@@ -13,6 +13,13 @@
         {% set date = record.occurred_at | split(pat="T") | first %}
         <time datetime="{{ date }}">{{ date }}</time>
         {% if record.ended_on %}<span> – <time datetime="{{ record.ended_on }}">{{ record.ended_on }}</time></span>{% endif %}
+      {% elif record.kind == "dose_outcome" %}
+        {% if record.scheduled_at %}
+          <p>{{ labels.dose_records.scheduled }} <time datetime="{{ record.scheduled_at }}Z">{{ record.scheduled_at | replace(from="T", to=" ") }} UTC</time></p>
+        {% elif record.window_starts_on %}
+          <p>{{ labels.dose_records.scheduled }} <time datetime="{{ record.window_starts_on }}">{{ record.window_starts_on }}</time>{% if record.window_ends_on and record.window_ends_on != record.window_starts_on %} – <time datetime="{{ record.window_ends_on }}">{{ record.window_ends_on }}</time>{% endif %}</p>
+        {% endif %}
+        <p>{{ labels.dose_records.recorded }} <time datetime="{{ record.occurred_at }}Z">{{ record.occurred_at | replace(from="T", to=" ") }} UTC</time></p>
       {% else %}
         <time datetime="{{ record.occurred_at }}Z">{{ record.occurred_at | replace(from="T", to=" ") }} UTC</time>
       {% endif %}

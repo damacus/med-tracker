@@ -1144,6 +1144,10 @@ cy:
       taken_at: 'Cymerwyd am'
       stock_remaining: "Stoc sy'n weddill"
       invalid_time: 'Mae’r amser cymryd yn annilys.'
+      repeated_time: 'Mae’r amser hwn yn digwydd ddwywaith'
+      choose_offset: 'Dewiswch y gwrthbwysiad UTC'
+      first_occurrence: 'Y tro cyntaf'
+      second_occurrence: 'Yr ail dro'
       foreign_source: 'Nid yw’r ffynhonnell hon yn perthyn i’r feddyginiaeth hon.'
       forbidden: 'Ni allwch gofnodi’r dos hwn.'
       conflict: 'Mae’r cais dos hwn yn gwrthdaro â chofnod blaenorol.'

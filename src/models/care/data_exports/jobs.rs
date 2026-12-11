@@ -13,7 +13,7 @@ use loco_rs::{app::AppContext, bgworker::BackgroundWorker};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
     QuerySelect, Set,
-    sea_query::{Alias, Expr, Func, Query},
+    sea_query::{Alias, Expr, ExprTrait, Func, Query, extension::postgres::PgExpr},
 };
 use serde::Serialize;
 
@@ -143,6 +143,7 @@ pub(crate) async fn read(
         .filter(exports::Column::HouseholdId.eq(tenant.scope().household_id))
         .filter(exports::Column::RequestedByAccountId.eq(tenant.scope().actor.account_id));
     if !download {
+        record_queue_failure(tenant, id).await?;
         let (status, expires_at) = query
             .select_only()
             .columns([exports::Column::Status, exports::Column::ExpiresAt])
@@ -175,6 +176,39 @@ pub(crate) async fn read(
         .cloned()
         .map(ExportRead::Artifact)
         .ok_or(OperationError::Unavailable)
+}
+
+async fn record_queue_failure(tenant: &TenantTransaction, id: i64) -> Result<(), OperationError> {
+    let job = ExportJob {
+        id,
+        household_id: tenant.scope().household_id,
+        account_id: tenant.scope().actor.account_id,
+    };
+    let terminal = Query::select()
+        .expr(Expr::val(1))
+        .from("pg_loco_queue")
+        .and_where(Expr::col("name").eq(ExportWorker::class_name()))
+        .and_where(Expr::col("status").eq("failed"))
+        .and_where(PgExpr::contains(
+            Expr::col("task_data"),
+            serde_json::to_value(&job).map_err(|_| OperationError::Unavailable)?,
+        ))
+        .to_owned();
+    let now = Utc::now().naive_utc();
+    exports::Entity::update_many()
+        .col_expr(exports::Column::Status, Expr::val("failed"))
+        .col_expr(exports::Column::FailedAt, Expr::val(now))
+        .col_expr(exports::Column::UpdatedAt, Expr::val(now))
+        .col_expr(exports::Column::FailureCode, Expr::val("export_failed"))
+        .col_expr(exports::Column::Manifest, Expr::val(json!({})))
+        .filter(exports::Column::Id.eq(id))
+        .filter(exports::Column::HouseholdId.eq(job.household_id))
+        .filter(exports::Column::RequestedByAccountId.eq(job.account_id))
+        .filter(exports::Column::Status.eq("requested"))
+        .filter(Expr::exists(terminal))
+        .exec(tenant.transaction())
+        .await?;
+    Ok(())
 }
 
 async fn export_scope(tenant: &TenantTransaction) -> Result<Value, OperationError> {

@@ -97,11 +97,55 @@ fn timing_sources(
     })
 }
 
+fn time_range(start: NaiveDateTime, end: NaiveDateTime) -> Condition {
+    let time = medication_take::Column::TakenAt;
+    Condition::all()
+        .add_option((start != NaiveDateTime::MIN).then(|| time.gte(start)))
+        .add_option((end != NaiveDateTime::MAX).then(|| time.lte(end)))
+}
+
 fn history_scope(
     applicable: &[Source],
     other_schedules: &[Source],
     taken_at: NaiveDateTime,
-) -> Condition {
+    zone: chrono_tz::Tz,
+) -> Result<Option<Condition>, ApiError> {
+    let mut has_cycle_limit = false;
+    let mut earliest = taken_at;
+    let mut latest = taken_at;
+    let mut cooldown = None;
+    for mut source in applicable.iter().cloned() {
+        let source_zone = source.zone.unwrap_or(zone);
+        effective_source(&mut source, local_date_in_zone(taken_at, source_zone));
+        if source.max_daily_doses.is_some() {
+            has_cycle_limit = true;
+            let (start, end) = cycle_bounds(taken_at, source.dose_cycle, source_zone)?;
+            earliest = earliest.min(start);
+            latest = latest.max(end);
+        }
+        if let Some(hours) = source
+            .min_hours_between_doses
+            .filter(|hours| *hours > Decimal::ZERO)
+        {
+            let duration = hours
+                .checked_mul(Decimal::from(3600))
+                .and_then(|seconds| i64::try_from(seconds.ceil()).ok())
+                .and_then(Duration::try_seconds);
+            let start = duration
+                .and_then(|duration| taken_at.checked_sub_signed(duration))
+                .unwrap_or(NaiveDateTime::MIN);
+            let end = duration
+                .and_then(|duration| taken_at.checked_add_signed(duration))
+                .unwrap_or(NaiveDateTime::MAX);
+            let (first, last) = cooldown.unwrap_or((taken_at, taken_at));
+            cooldown = Some((first.min(start), last.max(end)));
+            earliest = earliest.min(start);
+            latest = latest.max(end);
+        }
+    }
+    if !has_cycle_limit && cooldown.is_none() {
+        return Ok(None);
+    }
     let schedule_ids = applicable
         .iter()
         .filter(|source| source.kind == "schedule")
@@ -110,17 +154,19 @@ fn history_scope(
         .iter()
         .filter(|source| source.kind == "person_medication")
         .map(|source| source.id);
-    Condition::any()
+    let applicable_ids = Condition::any()
         .add(medication_take::Column::ScheduleId.is_in(schedule_ids))
-        .add(medication_take::Column::PersonMedicationId.is_in(assignment_ids))
-        .add(
-            Condition::all()
-                .add(
+        .add(medication_take::Column::PersonMedicationId.is_in(assignment_ids));
+    Ok(Some(
+        Condition::any()
+            .add(time_range(earliest, latest).add(applicable_ids))
+            .add_option(cooldown.map(|(start, end)| {
+                time_range(start, end).add(
                     medication_take::Column::ScheduleId
                         .is_in(other_schedules.iter().map(|source| source.id)),
                 )
-                .add(medication_take::Column::TakenAt.gt(taken_at)),
-        )
+            })),
+    ))
 }
 
 pub(super) async fn timing_allowed(
@@ -153,12 +199,13 @@ pub(super) async fn timing_allowed(
         proposed.taken_at,
         proposed.zone,
     );
-    if related.is_empty() {
+    let Some(scope) = history_scope(&related, &other_schedules, proposed.taken_at, proposed.zone)?
+    else {
         return Ok(true);
-    }
+    };
     let takes = medication_take::Entity::find()
         .in_tenant(proposed.selected.household_id)
-        .filter(history_scope(&related, &other_schedules, proposed.taken_at))
+        .filter(scope)
         .all(db)
         .await
         .map_err(OperationError::from)?;
@@ -216,21 +263,6 @@ fn timing_block(
     Ok(None)
 }
 
-fn requires_timing_history(
-    sources: &[Source],
-    now: NaiveDateTime,
-    viewer_zone: chrono_tz::Tz,
-) -> bool {
-    sources.iter().cloned().any(|mut source| {
-        let date = local_date_in_zone(now, source.zone.unwrap_or(viewer_zone));
-        effective_source(&mut source, date);
-        source.max_daily_doses.is_some()
-            || source
-                .min_hours_between_doses
-                .is_some_and(|hours| hours > Decimal::ZERO)
-    })
-}
-
 pub(crate) async fn dashboard_timing(
     tenant: &TenantTransaction,
     schedules: &[schedule::Model],
@@ -246,47 +278,14 @@ pub(crate) async fn dashboard_timing(
         .chain(schedules.iter().cloned().map(source_from_schedule))
         .filter(|source| source.active && !source.retired);
     let (sources, other_schedules) = timing_sources(active, now_utc, zone);
-    if !requires_timing_history(&sources, now_utc, zone) {
+    let Some(scope) = history_scope(&sources, &other_schedules, now_utc, zone)? else {
         return Ok(HashMap::new());
-    }
-    let mut earliest = now_utc;
-    let mut latest = now_utc;
-    for mut source in sources.iter().cloned() {
-        let source_zone = source.zone.unwrap_or(zone);
-        effective_source(&mut source, local_date_in_zone(now_utc, source_zone));
-        if source.max_daily_doses.is_some() {
-            let (start, end) = cycle_bounds(now_utc, source.dose_cycle, source_zone)?;
-            earliest = earliest.min(start);
-            latest = latest.max(end);
-        }
-        if let Some(hours) = source
-            .min_hours_between_doses
-            .filter(|hours| *hours > Decimal::ZERO)
-        {
-            let duration = hours
-                .checked_mul(Decimal::from(3600))
-                .and_then(|seconds| i64::try_from(seconds.ceil()).ok())
-                .and_then(Duration::try_seconds);
-            let start = duration
-                .and_then(|duration| now_utc.checked_sub_signed(duration))
-                .unwrap_or(NaiveDateTime::MIN);
-            let end = duration
-                .and_then(|duration| now_utc.checked_add_signed(duration))
-                .unwrap_or(NaiveDateTime::MAX);
-            earliest = earliest.min(start);
-            latest = latest.max(end);
-        }
-    }
-    let history = medication_take::Entity::find()
-        .filter(medication_take::Column::HouseholdId.eq(tenant.scope().household_id))
-        .filter(medication_take::Column::TakenAt.lte(latest))
-        .filter(history_scope(&sources, &other_schedules, now_utc));
-    let history = if earliest == NaiveDateTime::MIN {
-        history
-    } else {
-        history.filter(medication_take::Column::TakenAt.gte(earliest))
     };
-    let takes = history.all(tenant.transaction()).await?;
+    let takes = medication_take::Entity::find()
+        .filter(medication_take::Column::HouseholdId.eq(tenant.scope().household_id))
+        .filter(scope)
+        .all(tenant.transaction())
+        .await?;
     let mut groups = HashMap::<_, Vec<Source>>::new();
     for source in sources {
         groups
@@ -324,6 +323,14 @@ pub(crate) async fn dashboard_timing(
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    fn requires_timing_history(
+        sources: &[Source],
+        now: NaiveDateTime,
+        zone: chrono_tz::Tz,
+    ) -> bool {
+        history_scope(sources, &[], now, zone).unwrap().is_some()
+    }
 
     fn test_source() -> Source {
         Source {
