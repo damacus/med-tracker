@@ -3,5 +3,5 @@ source "https://rubygems.org"
 ruby "4.0.10"
 
 gem "bridgetown", "2.2.2"
-gem "puma", "8.1.4"
+gem "puma", "8.2.0"
 gem "willamette", "0.10.5"
