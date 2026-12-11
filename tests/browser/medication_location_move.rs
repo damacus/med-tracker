@@ -12,9 +12,9 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, prel
 async fn assert_no_horizontal_overflow(page: &Page) {
     assert!(
         !page
-            .evaluate::<(), bool>(
+            .evaluate::<bool>(
                 "() => document.documentElement.scrollWidth > innerWidth",
-                None,
+                None::<()>,
             )
             .await
             .unwrap()

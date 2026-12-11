@@ -16,14 +16,14 @@ async fn administration_tabs_system_controls_and_read_recovery() {
         let page = &journey.page;
         page.goto(&format!("{}/households/persistence-fixture/admin", journey.origin), None).await.unwrap();
         expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
-        page.evaluate::<(), bool>("() => { window.adminDocument = document; window.realFetch = fetch; window.failAdminRead = true; window.fetch = (...args) => window.failAdminRead ? Promise.reject(Error('offline')) : window.realFetch(...args); return true; }", None).await.unwrap();
+        page.evaluate::<bool>("() => { window.adminDocument = document; window.realFetch = fetch; window.failAdminRead = true; window.fetch = (...args) => window.failAdminRead ? Promise.reject(Error('offline')) : window.realFetch(...args); return true; }", None::<()>).await.unwrap();
         page.locator(".admin-navigation a[href='/administration/settings']").click(None).await.unwrap();
         expect(page.get_by_role(AriaRole::Button, named("Retry"))).to_be_visible().await.unwrap();
         expect(page.locator(".admin-overview")).to_be_visible().await.unwrap();
-        page.evaluate::<(), bool>("() => { window.failAdminRead = false; return true; }", None).await.unwrap();
+        page.evaluate::<bool>("() => { window.failAdminRead = false; return true; }", None::<()>).await.unwrap();
         page.get_by_role(AriaRole::Button, named("Retry")).click(None).await.unwrap();
         expect(page.locator("[data-lookup-priority]")).to_be_visible().await.unwrap();
-        assert!(page.evaluate::<(), bool>("() => window.adminDocument === document && document.querySelector('[data-lookup-priority]').children.length === 5", None).await.unwrap());
+        assert!(page.evaluate::<bool>("() => window.adminDocument === document && document.querySelector('[data-lookup-priority]').children.length === 5", None::<()>).await.unwrap());
         page.locator(".admin-navigation a[href='/administration/nhs-dmd']").click(None).await.unwrap();
         expect(page.locator(".admin-navigation a[aria-current=page]")).to_contain_text("NHS dm+d").await.unwrap();
         page.locator(".admin-navigation a[href='/administration/settings']").click(None).await.unwrap();
@@ -32,7 +32,7 @@ async fn administration_tabs_system_controls_and_read_recovery() {
         expect(page.locator("#medicine-lookup-source-priority")).to_have_value("imported_catalog,local_nhs_dmd,curated_catalog,cached_open_products_facts,open_food_facts").await.unwrap();
         page.locator(".admin-navigation a[href='/administration/support']").click(None).await.unwrap();
         expect(page.locator(".admin-navigation a[aria-current=page]")).to_contain_text("Support access").await.unwrap();
-        assert!(page.evaluate::<(), bool>("() => window.adminDocument === document", None).await.unwrap());
+        assert!(page.evaluate::<bool>("() => window.adminDocument === document", None::<()>).await.unwrap());
         page.set_viewport_size(Viewport { width: 390, height: 844 }).await.unwrap();
         page.locator(".admin-mobile-navigation summary").click(None).await.unwrap();
         assert_eq!(page.locator(".admin-mobile-navigation a").count().await.unwrap(), 8);
@@ -50,12 +50,12 @@ async fn administration_tabs_retain_document_and_history() {
         harness::sign_in(journey).await;
         let page = &journey.page;
         page.goto(&format!("{}/households/persistence-fixture/admin", journey.origin), None).await.unwrap();
-        page.evaluate::<(), bool>("() => { window.adminDocument = document; window.adminSidebar = document.querySelector('.app-sidebar'); return true; }", None).await.unwrap();
+        page.evaluate::<bool>("() => { window.adminDocument = document; window.adminSidebar = document.querySelector('.app-sidebar'); return true; }", None::<()>).await.unwrap();
         page.locator(".admin-mobile-navigation summary").click(None).await.unwrap();
         capture(page, "mobile-section-menu-open").await;
         page.locator(".admin-mobile-navigation a[href*='/admin/users']").click(None).await.unwrap();
         expect(page.locator("#member-search")).to_be_visible().await.unwrap();
-        assert!(page.evaluate::<(), bool>("() => window.adminDocument === document && window.adminSidebar === document.querySelector('.app-sidebar')", None).await.unwrap());
+        assert!(page.evaluate::<bool>("() => window.adminDocument === document && window.adminSidebar === document.querySelector('.app-sidebar')", None::<()>).await.unwrap());
         expect(page.locator(".admin-mobile-navigation summary")).to_contain_text("Users").await.unwrap();
         page.locator(".admin-mobile-navigation summary").click(None).await.unwrap();
         page.keyboard().press("Escape", None).await.unwrap();
@@ -64,24 +64,24 @@ async fn administration_tabs_retain_document_and_history() {
         page.locator(".admin-mobile-navigation a[href*='/admin/audit_logs']").click(None).await.unwrap();
         expect(page.locator("#audit-filter-form")).to_be_visible().await.unwrap();
         page.route("**/admin/users", |route| async move { route.abort(None).await }).await.unwrap();
-        page.evaluate::<(), bool>("() => { history.back(); return true; }", None).await.unwrap();
+        page.evaluate::<bool>("() => { history.back(); return true; }", None::<()>).await.unwrap();
         let retry = page.get_by_role(AriaRole::Button, named("Retry"));
         expect(retry.clone()).to_be_visible().await.unwrap();
         expect(page.locator("#audit-filter-form")).to_be_visible().await.unwrap();
-        assert!(page.evaluate::<(), bool>("() => location.pathname.endsWith('/admin/users')", None).await.unwrap());
+        assert!(page.evaluate::<bool>("() => location.pathname.endsWith('/admin/users')", None::<()>).await.unwrap());
         page.unroute("**/admin/users").await.unwrap();
         retry.click(None).await.unwrap();
         expect(page.locator("#member-search")).to_be_visible().await.unwrap();
-        assert!(page.evaluate::<(), bool>("() => window.adminDocument === document", None).await.unwrap());
+        assert!(page.evaluate::<bool>("() => window.adminDocument === document", None::<()>).await.unwrap());
         page.route("**/admin/audit_logs", |route| async move { route.abort(None).await }).await.unwrap();
-        page.evaluate::<(), bool>("() => { history.forward(); return true; }", None).await.unwrap();
+        page.evaluate::<bool>("() => { history.forward(); return true; }", None::<()>).await.unwrap();
         expect(retry.clone()).to_be_visible().await.unwrap();
         expect(page.locator("#member-search")).to_be_visible().await.unwrap();
-        assert!(page.evaluate::<(), bool>("() => location.pathname.endsWith('/admin/audit_logs')", None).await.unwrap());
+        assert!(page.evaluate::<bool>("() => location.pathname.endsWith('/admin/audit_logs')", None::<()>).await.unwrap());
         page.unroute("**/admin/audit_logs").await.unwrap();
         retry.click(None).await.unwrap();
         expect(page.locator("#audit-filter-form")).to_be_visible().await.unwrap();
-        assert!(page.evaluate::<(), bool>("() => window.adminDocument === document", None).await.unwrap());
+        assert!(page.evaluate::<bool>("() => window.adminDocument === document", None::<()>).await.unwrap());
         capture(page, "tabs-no-reload-mobile").await;
         page.set_viewport_size(Viewport { width: 1440, height: 1000 }).await.unwrap();
         capture(page, "tabs-no-reload-desktop").await;
@@ -95,18 +95,18 @@ async fn capture(page: &Page, name: &str) {
             .await
             .unwrap();
     }
-    let overflowing = page.evaluate::<(), serde_json::Value>("() => [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth).map(e => ({tag:e.tagName,classes:e.className,text:e.textContent.slice(0,80),right:e.getBoundingClientRect().right}))",None).await.unwrap();
+    let overflowing = page.evaluate::<serde_json::Value>("() => [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth).map(e => ({tag:e.tagName,classes:e.className,text:e.textContent.slice(0,80),right:e.getBoundingClientRect().right}))",None::<()>).await.unwrap();
     assert!(
         !page
-            .evaluate::<(), bool>(
+            .evaluate::<bool>(
                 "() => document.documentElement.scrollWidth > innerWidth",
-                None
+                None::<()>
             )
             .await
             .unwrap(),
         "overflow: {name}: {overflowing}"
     );
-    assert!(page.evaluate::<(), bool>("() => { const ids = [...document.querySelectorAll('[id]')].map(e=>e.id); return ids.length === new Set(ids).size; }", None).await.unwrap(), "duplicate ids: {name}");
+    assert!(page.evaluate::<bool>("() => { const ids = [...document.querySelectorAll('[id]')].map(e=>e.id); return ids.length === new Set(ids).size; }", None::<()>).await.unwrap(), "duplicate ids: {name}");
     let directory = std::path::Path::new("docs/screenshots/shared-layout");
     std::fs::create_dir_all(directory).unwrap();
     page.screenshot_to_file(
@@ -166,8 +166,8 @@ async fn administration_polish_overview_and_forms() {
         let detail = page.locator("main table tbody tr:first-child a");
         detail.click(None).await.unwrap();
         expect(page.locator("dialog[open]")).to_be_visible().await.unwrap();
-        assert!(!page.evaluate::<(), bool>("() => [...document.querySelectorAll('dialog[open] dt')].some(term => term.textContent.trim() === 'Event type')", None).await.unwrap());
-        assert!(!page.evaluate::<(), bool>("() => [...document.querySelectorAll('dialog[open] dt')].some(term => ['When (UTC)', 'Actor'].includes(term.textContent.trim()))", None).await.unwrap());
+        assert!(!page.evaluate::<bool>("() => [...document.querySelectorAll('dialog[open] dt')].some(term => term.textContent.trim() === 'Event type')", None::<()>).await.unwrap());
+        assert!(!page.evaluate::<bool>("() => [...document.querySelectorAll('dialog[open] dt')].some(term => ['When (UTC)', 'Actor'].includes(term.textContent.trim()))", None::<()>).await.unwrap());
         assert!(page.url().ends_with("/admin/audit_logs"));
         for width in [1440,390,320] {
             page.set_viewport_size(Viewport {width,height:if width==1440 {1000}else{844}}).await.unwrap();
@@ -188,7 +188,7 @@ async fn administration_polish_overview_and_forms() {
         page.goto(&format!("{}/households/persistence-fixture/admin/audit_logs?event_type=nonexistent",journey.origin),None).await.unwrap();
         expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
         expect(page.locator("[aria-label='Audit events'] li")).to_contain_text("No events match these filters.").await.unwrap();
-        page.evaluate::<(),bool>("() => { document.querySelector('[aria-label=\"Audit events\"] li').scrollIntoView({block:'center'}); return true; }",None).await.unwrap();
+        page.evaluate::<bool>("() => { document.querySelector('[aria-label=\"Audit events\"] li').scrollIntoView({block:'center'}); return true; }",None::<()>).await.unwrap();
         capture(page,"audit-empty-320").await;
     })).await;
 }

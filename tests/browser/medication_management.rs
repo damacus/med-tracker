@@ -125,11 +125,11 @@ async fn capture(page: &Page, name: &str, size: &str) {
     let directory = std::path::Path::new("docs/screenshots/medication-management");
     std::fs::create_dir_all(directory).unwrap();
     let full_page = page
-        .evaluate::<(), bool>("() => !document.querySelector('dialog[open]')", None)
+        .evaluate::<bool>("() => !document.querySelector('dialog[open]')", None::<()>)
         .await
         .unwrap();
     if full_page {
-        page.evaluate::<(), bool>("() => { window.scrollTo(0, 0); return true; }", None)
+        page.evaluate::<bool>("() => { window.scrollTo(0, 0); return true; }", None::<()>)
             .await
             .unwrap();
     }
@@ -144,9 +144,9 @@ async fn capture(page: &Page, name: &str, size: &str) {
     .unwrap();
     assert!(
         !page
-            .evaluate::<(), bool>(
+            .evaluate::<bool>(
                 "() => document.documentElement.scrollWidth > innerWidth",
-                None
+                None::<()>
             )
             .await
             .unwrap()
@@ -290,8 +290,8 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_be_visible()
                 .await
                 .unwrap();
-            assert!(page.evaluate::<(), bool>("() => { const card = document.querySelector('[data-dose-options-card]'); return card.querySelectorAll('h2').length === 1 && card.querySelector('[data-dose-options-summary]').hidden && card.querySelector('[data-medication-panel=options]').hidden && !card.querySelector('details'); }", None).await.unwrap());
-            assert!(page.evaluate::<(), bool>("() => document.querySelector('[data-medication-options] a').tabIndex === 0", None).await.unwrap());
+            assert!(page.evaluate::<bool>("() => { const card = document.querySelector('[data-dose-options-card]'); return card.querySelectorAll('h2').length === 1 && card.querySelector('[data-dose-options-summary]').hidden && card.querySelector('[data-medication-panel=options]').hidden && !card.querySelector('details'); }", None::<()>).await.unwrap());
+            assert!(page.evaluate::<bool>("() => document.querySelector('[data-medication-options] a').tabIndex === 0", None::<()>).await.unwrap());
             capture(page, "dose-options", size).await;
             page.locator("[data-medication-options]")
                 .get_by_role(AriaRole::Link, named("Add dose option"))
@@ -487,7 +487,7 @@ async fn medication_management_member_sections() {
         membership.update(&journey.admin).await.unwrap();
         let page = &journey.page;
         page.goto(&format!("{}/households/persistence-fixture/medications/80001", journey.origin), None).await.unwrap();
-        assert!(page.evaluate::<(), bool>("() => !document.querySelector('[data-medication-inline], [data-medication-options], [data-stock-dialog], #delete-medication-dialog, [data-medication-move-dialog]')", None).await.unwrap());
+        assert!(page.evaluate::<bool>("() => !document.querySelector('[data-medication-inline], [data-medication-options], [data-stock-dialog], #delete-medication-dialog, [data-medication-move-dialog]')", None::<()>).await.unwrap());
         expect(page.locator("[data-testid='current-supply']")).to_be_visible().await.unwrap();
         capture(page, "member", "mobile").await;
     })).await;

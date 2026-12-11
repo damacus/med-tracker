@@ -106,13 +106,13 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                     page.locator("#account-display-name").fill(name, None).await.unwrap();
                     page.locator("#profile-identity-form button[type=submit]").click(None).await.unwrap();
                     expect(page.locator("#profile-identity-form:not([data-submitting]) button[type=submit]")).to_be_focused().await.unwrap();
-                    assert_eq!(page.evaluate::<(), String>("() => document.querySelector('#account-display-name').value", None).await.unwrap(), name);
+                    assert_eq!(page.evaluate::<String>("() => document.querySelector('#account-display-name').value", None::<()>).await.unwrap(), name);
                 }
                 for name in ["Synthetic clinical first", "Synthetic clinical final"] {
                     page.locator("#clinical-name").fill(name, None).await.unwrap();
                     page.locator("#profile-identity-form button[type=submit]").click(None).await.unwrap();
                     expect(page.locator("#profile-identity-form:not([data-submitting]) button[type=submit]")).to_be_focused().await.unwrap();
-                    assert_eq!(page.evaluate::<(), String>("() => document.querySelector('#clinical-name').value", None).await.unwrap(), name);
+                    assert_eq!(page.evaluate::<String>("() => document.querySelector('#clinical-name').value", None::<()>).await.unwrap(), name);
                 }
                 page.locator("#use-display-name").uncheck(None).await.unwrap();
                 expect(page.locator("#account-display-name")).not().to_be_visible().await.unwrap();
@@ -121,14 +121,14 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                 let identity = accounts::Entity::find_by_id(account.id).one(&journey.admin).await.unwrap().unwrap();
                 assert_eq!(identity.name.as_deref(), Some("Synthetic clinical final"));
                 page.locator("#use-display-name").check(None).await.unwrap();
-                assert_eq!(page.evaluate::<(), String>("() => document.querySelector('#account-display-name').value", None).await.unwrap(), "Synthetic account final");
+                assert_eq!(page.evaluate::<String>("() => document.querySelector('#account-display-name').value", None::<()>).await.unwrap(), "Synthetic account final");
                 page.locator("#use-display-name").uncheck(None).await.unwrap();
                 page.locator("#profile-avatar > summary").click(None).await.unwrap();
                 let bytes = base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEX/AAAZ4gk3AAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==").unwrap();
                 page.locator("#profile-avatar-file").set_input_files_payload(FilePayload::new("synthetic.png", "image/png", bytes), None).await.unwrap();
                 page.locator("form[action='/profile/avatar'] button[type=submit]").click(None).await.unwrap();
                 expect(page.locator("form[action='/profile/avatar/remove']")).to_be_visible().await.unwrap();
-                assert!(page.evaluate::<(), bool>("async () => { const image = document.querySelector('[data-profile-avatar] img'); await image.decode(); return image.naturalWidth > 0 && new URL(image.src).pathname === '/profile/avatar'; }", None).await.unwrap());
+                assert!(page.evaluate::<bool>("async () => { const image = document.querySelector('[data-profile-avatar] img'); await image.decode(); return image.naturalWidth > 0 && new URL(image.src).pathname === '/profile/avatar'; }", None::<()>).await.unwrap());
                 page.locator("form[action='/profile/avatar/remove'] button").click(None).await.unwrap();
                 expect(page.locator("form[action='/profile/avatar/remove']")).to_have_count(0).await.unwrap();
                 page.locator("#profile-avatar > summary").click(None).await.unwrap();
@@ -137,7 +137,7 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                     .click(None)
                     .await
                     .unwrap();
-                page.evaluate::<(), bool>("() => { document.querySelector('#profile-timezone-select').add(new Option('Invalid/Zone', 'Invalid/Zone')); return true; }", None).await.unwrap();
+                page.evaluate::<bool>("() => { document.querySelector('#profile-timezone-select').add(new Option('Invalid/Zone', 'Invalid/Zone')); return true; }", None::<()>).await.unwrap();
                 page.locator("#profile-timezone-select").select_option("Invalid/Zone", None).await.unwrap();
                 page.locator("#profile-timezone-form button[type=submit]").click(None).await.unwrap();
                 expect(page.locator("#profile-timezone-form [role=alert]")).to_be_visible().await.unwrap();
@@ -165,7 +165,7 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                         .await
                         .unwrap();
                     for theme in ["default-light", "default-dark"] {
-                        page.evaluate::<_, ()>(
+                        page.evaluate::<()>(
                             "theme => document.documentElement.setAttribute('data-theme', theme)",
                             Some(&theme),
                         )
@@ -173,9 +173,9 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                         .unwrap();
                         assert!(
                             !page
-                                .evaluate::<(), bool>(
+                                .evaluate::<bool>(
                                     "() => document.documentElement.scrollWidth > innerWidth",
-                                    None
+                                    None::<()>
                                 )
                                 .await
                                 .unwrap()
@@ -203,7 +203,7 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                 expect(page.get_by_role(AriaRole::Heading, named("Synthetic tablets"))).to_be_visible().await.unwrap();
                 for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
                     page.set_viewport_size(Viewport { width, height }).await.unwrap();
-                    assert!(!page.evaluate::<(), bool>("() => document.documentElement.scrollWidth > innerWidth", None).await.unwrap());
+                    assert!(!page.evaluate::<bool>("() => document.documentElement.scrollWidth > innerWidth", None::<()>).await.unwrap());
                     page.screenshot_to_file(
                         &directory.join(format!("history-{size}.png")),
                         ScreenshotOptions::builder().full_page(true).build(),
@@ -218,7 +218,7 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                 std::fs::create_dir_all(directory).unwrap();
                 for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
                     page.set_viewport_size(Viewport { width, height }).await.unwrap();
-                    assert!(!page.evaluate::<(), bool>("() => document.documentElement.scrollWidth > innerWidth", None).await.unwrap());
+                    assert!(!page.evaluate::<bool>("() => document.documentElement.scrollWidth > innerWidth", None::<()>).await.unwrap());
                     page.screenshot_to_file(
                         &directory.join(format!("{size}.png")),
                         ScreenshotOptions::builder().full_page(true).build(),

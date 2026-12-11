@@ -407,7 +407,7 @@ async fn seeded_care_full_boot_gate_and_replay() {
             .await
             .unwrap();
         assert_eq!(
-            page.evaluate::<(), String>("() => document.activeElement.id", None)
+            page.evaluate::<String>("() => document.activeElement.id", None::<()>)
                 .await
                 .unwrap(),
             "main"

@@ -23,9 +23,9 @@ async fn household_ai_consent_is_explicit_accessible_and_withdrawable() {
                 expect(control.clone()).to_be_visible().await.unwrap();
                 assert!(
                     !page
-                        .evaluate::<(), bool>(
+                        .evaluate::<bool>(
                             "() => document.querySelector('input[name=ai_suggestions_enabled]').checked",
-                            None
+                            None::<()>
                         )
                         .await
                         .unwrap()
@@ -34,7 +34,7 @@ async fn household_ai_consent_is_explicit_accessible_and_withdrawable() {
                     .to_contain_text("configured external AI provider")
                     .await
                     .unwrap();
-                let rejected = page.evaluate::<(), u16>("async () => (await fetch(document.querySelector('input[name=settings_scope][value=ai]').form.action, {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'settings_scope=ai&ai_suggestions_enabled=true'})).status", None).await.unwrap();
+                let rejected = page.evaluate::<u16>("async () => (await fetch(document.querySelector('input[name=settings_scope][value=ai]').form.action, {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'settings_scope=ai&ai_suggestions_enabled=true'})).status", None::<()>).await.unwrap();
                 assert_eq!(rejected, 403);
                 let rename = page.locator("details:has(> summary[aria-label='Rename household: Synthetic household'])");
                 rename.locator("summary").click(None).await.unwrap();
@@ -48,7 +48,7 @@ async fn household_ai_consent_is_explicit_accessible_and_withdrawable() {
                     .await
                     .unwrap();
                 disclosure.locator("summary").click(None).await.unwrap();
-                assert!(!page.evaluate::<(), bool>("() => document.querySelector('input[name=ai_suggestions_enabled]').checked", None).await.unwrap());
+                assert!(!page.evaluate::<bool>("() => document.querySelector('input[name=ai_suggestions_enabled]').checked", None::<()>).await.unwrap());
                 control.focus().await.unwrap();
                 page.keyboard().press("Space", None).await.unwrap();
                 expect(control).to_be_checked().await.unwrap();
@@ -72,9 +72,9 @@ async fn household_ai_consent_is_explicit_accessible_and_withdrawable() {
                     .unwrap();
                     assert!(
                         !page
-                            .evaluate::<(), bool>(
+                            .evaluate::<bool>(
                                 "() => document.documentElement.scrollWidth > innerWidth",
-                                None
+                                None::<()>
                             )
                             .await
                             .unwrap()

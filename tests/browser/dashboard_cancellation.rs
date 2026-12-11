@@ -68,8 +68,8 @@ async fn dashboard_cancellation_restores_focus_and_survives_refresh() {
                     let dialog = page.locator("#record-dose-dialog");
                     expect(dialog.clone()).to_be_visible().await.unwrap();
                     expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
-                    page.evaluate::<(), ()>("async () => { await document.fonts.ready; }", None).await.unwrap();
-                    page.evaluate::<(), ()>("() => { const url = new URL(location.href); url.searchParams.append('tag', 'one'); url.searchParams.append('tag', 'two'); url.hash = 'routine'; history.replaceState({ retained: true }, '', url); }", None).await.unwrap();
+                    page.evaluate::<()>("async () => { await document.fonts.ready; }", None::<()>).await.unwrap();
+                    page.evaluate::<()>("() => { const url = new URL(location.href); url.searchParams.append('tag', 'one'); url.searchParams.append('tag', 'two'); url.hash = 'routine'; history.replaceState({ retained: true }, '', url); }", None::<()>).await.unwrap();
                     page.screenshot_to_file(&directory.join(format!("{size}-{cancel}-open.png")), ScreenshotOptions::builder().animations(Animations::Disabled).build()).await.unwrap();
                     if cancel == "escape" {
                         page.keyboard().press("Escape", None).await.unwrap();

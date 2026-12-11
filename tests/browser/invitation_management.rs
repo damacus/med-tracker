@@ -9,16 +9,16 @@ async fn capture(page: &Page, name: &str) {
         .unwrap();
     assert!(
         !page
-            .evaluate::<(), bool>(
+            .evaluate::<bool>(
                 "() => document.documentElement.scrollWidth > innerWidth",
-                None
+                None::<()>
             )
             .await
             .unwrap(),
         "overflow: {name}"
     );
     let detail = name.starts_with("failure") || name.starts_with("empty");
-    page.evaluate::<bool,bool>("detail => { if (detail) document.querySelector('.admin-invitations').scrollIntoView({block:'center'}); else window.scrollTo(0,0); return true; }",Some(&detail)).await.unwrap();
+    page.evaluate::<bool>("detail => { if (detail) document.querySelector('.admin-invitations').scrollIntoView({block:'center'}); else window.scrollTo(0,0); return true; }",Some(&detail)).await.unwrap();
     let directory = std::path::Path::new("docs/screenshots/invitation-management");
     std::fs::create_dir_all(directory).unwrap();
     page.screenshot_to_file(
@@ -47,7 +47,7 @@ async fn invitation_management_search_delivery_and_keyboard_actions() {
         expect(page.locator(".admin-invitations")).to_contain_text("This attempt will not be sent again.").await.unwrap();
         for width in [1440,390,320] {
             page.set_viewport_size(Viewport{width,height:if width==1440{1000}else{844}}).await.unwrap();
-            assert!(page.evaluate::<(),bool>("() => [...document.querySelectorAll('.admin-invitations .card-body')].every(card => { const a=card.querySelector('.invitation-actions')?.getBoundingClientRect(); const b=card.querySelector('.invitation-delivery')?.getBoundingClientRect(); return !a || !b || a.top >= b.bottom || b.top >= a.bottom || a.left >= b.right || b.left >= a.right; })",None).await.unwrap(),"delivery/actions overlap at {width}");
+            assert!(page.evaluate::<bool>("() => [...document.querySelectorAll('.admin-invitations .card-body')].every(card => { const a=card.querySelector('.invitation-actions')?.getBoundingClientRect(); const b=card.querySelector('.invitation-delivery')?.getBoundingClientRect(); return !a || !b || a.top >= b.bottom || b.top >= a.bottom || a.left >= b.right || b.left >= a.right; })",None::<()>).await.unwrap(),"delivery/actions overlap at {width}");
             capture(page,&format!("management-{width}")).await;
         }
         page.set_viewport_size(Viewport{width:1440,height:1000}).await.unwrap();
