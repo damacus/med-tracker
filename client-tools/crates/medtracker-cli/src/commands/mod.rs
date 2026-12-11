@@ -9,24 +9,34 @@ use crate::args::{
     SyncCommand,
 };
 use crate::config::{ProfileConfig, load_profile, save_profile};
-use crate::output::{format_api_error, print_value};
+use crate::output::{format_api_error, print_sync_changes, print_value};
 use crate::secrets::{SavedCredential, delete_access_token, load_access_token, store_access_token};
 
 pub async fn run(cli: Cli) -> Result<()> {
     let saved = profile_for_command(&cli, || load_profile(&cli.profile))?;
-    let token = if matches!(
+    let token = select_credential(&cli, std::env::var("MEDTRACKER_TOKEN").ok(), || {
+        load_access_token(&cli.profile)
+    })?;
+    run_with_profile(cli, saved, token, delete_access_token).await
+}
+
+fn select_credential(
+    cli: &Cli,
+    explicit_token: Option<String>,
+    load_saved: impl FnOnce() -> Result<Option<SavedCredential>>,
+) -> Result<Option<Credential>> {
+    if matches!(
         cli.command,
         Command::Auth {
             command: AuthCommand::Login(_)
         }
     ) {
-        None
-    } else if let Ok(token) = std::env::var("MEDTRACKER_TOKEN") {
-        Some(Credential::Explicit(token))
+        Ok(None)
+    } else if let Some(token) = explicit_token {
+        Ok(Some(Credential::Explicit(token)))
     } else {
-        load_access_token(&cli.profile)?.map(Credential::Saved)
-    };
-    run_with_profile(cli, saved, token).await
+        Ok(load_saved()?.map(Credential::Saved))
+    }
 }
 
 fn profile_for_command(
@@ -55,12 +65,14 @@ async fn run_with_profile(
     cli: Cli,
     saved: Option<ProfileConfig>,
     token: Option<Credential>,
+    delete_saved: impl FnOnce(&str) -> Result<()>,
 ) -> Result<()> {
     let base_url = cli
         .base_url
         .as_deref()
         .or_else(|| saved.as_ref().map(|config| config.base_url.as_str()))
         .unwrap_or("http://localhost:3000");
+    let clear_saved = matches!(token, Some(Credential::Saved(_))).then_some(delete_saved);
     let token = match token {
         Some(Credential::Saved(credential)) => {
             anyhow::ensure!(
@@ -87,7 +99,15 @@ async fn run_with_profile(
             print_value(&value, output)?;
         }
         Command::Auth { command } => {
-            run_auth(command, &profile, &base_url, &client, has_token).await?;
+            run_auth(
+                command,
+                &profile,
+                &base_url,
+                &client,
+                has_token,
+                clear_saved,
+            )
+            .await?;
         }
         Command::Households { command } => match command {
             HouseholdsCommand::List => {
@@ -140,6 +160,7 @@ async fn run_auth(
     base_url: &str,
     client: &ApiClient,
     has_token: bool,
+    clear_saved: Option<impl FnOnce(&str) -> Result<()>>,
 ) -> Result<()> {
     match command {
         AuthCommand::Login(args) => {
@@ -153,7 +174,9 @@ async fn run_auth(
         }
         AuthCommand::Logout => {
             client.logout().await.map_err(format_api_error)?;
-            delete_access_token(profile)?;
+            if let Some(clear) = clear_saved {
+                clear(profile)?;
+            }
             println!("logged out profile={profile}");
         }
         AuthCommand::Status => {
@@ -249,7 +272,7 @@ async fn run_sync(
                 .sync_changes(&args.household_id, args.since.as_deref())
                 .await
                 .map_err(format_api_error)?;
-            print_value(&value, format)?;
+            print_sync_changes(&value, format)?;
         }
         SyncCommand::Batch(args) => {
             let data = read_json_file(&args.file)?;
@@ -296,6 +319,55 @@ mod tests {
     use wiremock::matchers::{header, method};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
+    #[tokio::test]
+    async fn logout_only_clears_a_saved_token_after_revoking_it() -> Result<()> {
+        use crate::secrets::{
+            delete_access_token_from_store, load_access_token_from_store,
+            store_access_token_in_store,
+        };
+        use keyring_core::mock::Store;
+        use wiremock::matchers::path;
+
+        let server = MockServer::start().await;
+        let store = Store::new()?;
+        let profile = "logout-test";
+        let saved = SavedCredential::new(&server.uri(), "saved-synthetic")?;
+        store_access_token_in_store(store.as_ref(), profile, &saved)?;
+        for (explicit, token, status, keep_saved) in [
+            (Some("explicit-synthetic"), "explicit-synthetic", 204, true),
+            (None, "saved-synthetic", 503, true),
+            (None, "saved-synthetic", 204, false),
+        ] {
+            let _request = Mock::given(method("DELETE"))
+                .and(path("/api/v1/auth/logout"))
+                .and(header("authorization", format!("Bearer {token}")))
+                .respond_with(ResponseTemplate::new(status))
+                .expect(1)
+                .mount_as_scoped(&server)
+                .await;
+            let cli = Cli::try_parse_from([
+                "medtracker",
+                "--base-url",
+                &server.uri(),
+                "--profile",
+                profile,
+                "auth",
+                "logout",
+            ])?;
+            let credential = select_credential(&cli, explicit.map(str::to_owned), || {
+                load_access_token_from_store(store.as_ref(), profile)
+            })?;
+            let result = run_with_profile(cli, None, credential, |name| {
+                delete_access_token_from_store(store.as_ref(), name)
+            })
+            .await;
+            assert_eq!(result.is_ok(), status == 204);
+            let remaining = load_access_token_from_store(store.as_ref(), profile)?;
+            assert!(remaining.as_ref() == keep_saved.then_some(&saved));
+        }
+        Ok(())
+    }
+
     #[test]
     fn explicit_login_bypasses_corrupt_or_missing_config() -> Result<()> {
         let cli = Cli::try_parse_from([
@@ -325,6 +397,7 @@ mod tests {
                 base_url: destination.uri(),
             }),
             Some(Credential::Saved(credential)),
+            delete_access_token,
         )
         .await;
         let error = result.err().context("mismatched credential was accepted")?;
@@ -358,6 +431,7 @@ mod tests {
                 &server.uri(),
                 "synthetic-token",
             )?)),
+            delete_access_token,
         )
         .await?;
         Ok(())
@@ -382,6 +456,7 @@ mod tests {
                 &server.uri(),
                 "synthetic-token",
             )?)),
+            delete_access_token,
         )
         .await?;
         Ok(())
@@ -406,6 +481,7 @@ mod tests {
                     "https://trusted.example",
                     "synthetic-token",
                 )?)),
+                delete_access_token,
             )
             .await
             .err()

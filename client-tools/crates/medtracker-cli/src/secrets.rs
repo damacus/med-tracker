@@ -44,7 +44,7 @@ pub fn load_access_token(profile: &str) -> Result<Option<SavedCredential>> {
     load_access_token_from_store(store.as_ref(), profile)
 }
 
-fn load_access_token_from_store(
+pub(super) fn load_access_token_from_store(
     store: &CredentialStore,
     profile: &str,
 ) -> Result<Option<SavedCredential>> {
@@ -61,7 +61,7 @@ pub fn store_access_token(profile: &str, credential: &SavedCredential) -> Result
     store_access_token_in_store(store.as_ref(), profile, credential)
 }
 
-fn store_access_token_in_store(
+pub(super) fn store_access_token_in_store(
     store: &CredentialStore,
     profile: &str,
     credential: &SavedCredential,
@@ -77,7 +77,7 @@ pub fn delete_access_token(profile: &str) -> Result<()> {
     delete_access_token_from_store(store.as_ref(), profile)
 }
 
-fn delete_access_token_from_store(store: &CredentialStore, profile: &str) -> Result<()> {
+pub(super) fn delete_access_token_from_store(store: &CredentialStore, profile: &str) -> Result<()> {
     let entry = entry(store, profile)?;
 
     match entry.delete_credential() {

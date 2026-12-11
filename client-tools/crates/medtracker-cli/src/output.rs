@@ -16,6 +16,35 @@ pub fn print_value(value: &Value, format: OutputFormat) -> Result<()> {
     Ok(())
 }
 
+pub fn print_sync_changes(value: &Value, format: OutputFormat) -> Result<()> {
+    if format == OutputFormat::Json {
+        return print_value(value, format);
+    }
+
+    println!("cursor: {}", display_field(value, "cursor"));
+    for collection in ["changes", "tombstones"] {
+        let rows = value
+            .get(collection)
+            .and_then(Value::as_array)
+            .ok_or_else(|| anyhow::anyhow!("sync response is missing the {collection} array"))?;
+        println!("\n{collection} ({})", rows.len());
+        if !rows.is_empty() {
+            let fields: std::collections::BTreeSet<_> = rows
+                .iter()
+                .filter_map(Value::as_object)
+                .flat_map(serde_json::Map::keys)
+                .collect();
+            let mut table = Table::new();
+            table.load_style(UTF8_FULL).set_header(&fields);
+            for row in rows {
+                table.add_row(fields.iter().map(|field| display_field(row, field)));
+            }
+            println!("{table}");
+        }
+    }
+    Ok(())
+}
+
 pub fn format_api_error(error: ApiError) -> anyhow::Error {
     match error {
         ApiError::Server {
