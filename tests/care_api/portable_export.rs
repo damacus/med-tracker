@@ -6,6 +6,134 @@ use sea_orm::{ActiveModelTrait, Set};
 
 const PASSPHRASE: &str = "synthetic portable secret";
 
+#[tokio::test]
+async fn exhausted_export_retries_are_reported_at_the_original_status_url() {
+    use med_tracker::models::_entities::household_exports as exports;
+    use sea_orm::sea_query::{Expr, ExprTrait, Query};
+    use std::time::Duration;
+
+    let app = Application::new().await;
+    let token = app.token().await;
+    let submitted = app
+        .client
+        .post(export_url(&app, "?version=3"))
+        .bearer_auth(&token)
+        .header("x-medtracker-portable-passphrase", PASSPHRASE)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(submitted.status().as_u16(), 202);
+    let status_url = format!(
+        "{}{}",
+        app.origin,
+        submitted.headers()["location"].to_str().unwrap()
+    );
+    let body: Value = submitted.json().await.unwrap();
+    let id: i64 = body["data"]["id"].as_str().unwrap().parse().unwrap();
+    let args = json!({"id":id, "household_id":app.fixture.household.id, "account_id":app.fixture.account.id});
+    let tag = format!("export-regression-{id}");
+    app.fixture
+        .admin
+        .execute(
+            &Query::update()
+                .table("pg_loco_queue")
+                .value("tags", json!([tag]))
+                .and_where(Expr::col("task_data").eq(args))
+                .to_owned(),
+        )
+        .await
+        .unwrap();
+    let mut worker_context = app.context.clone();
+    worker_context.config.settings.as_mut().unwrap()["portable_export_wrapping_key"] =
+        json!("ec".repeat(32));
+    let queue = app.context.queue_provider.as_ref().unwrap().clone();
+    med_tracker::app::App::connect_workers(&worker_context, &queue)
+        .await
+        .unwrap();
+    let running = queue.clone();
+    let worker_tag = tag.clone();
+    let worker = tokio::spawn(async move { running.run(vec![worker_tag]).await });
+    let poll = || async {
+        let response = app
+            .client
+            .get(&status_url)
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        Application::assert_status(response, 200).await
+    };
+    tokio::time::timeout(Duration::from_secs(90), async {
+        let mut retries_seen = 0;
+        loop {
+            let row = app
+                .fixture
+                .admin
+                .query_one(
+                    &Query::select()
+                        .columns(["status", "attempts"])
+                        .from("pg_loco_queue")
+                        .and_where(Expr::col("tags").eq(json!([tag])))
+                        .to_owned(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            let status: String = row.try_get("", "status").unwrap();
+            let attempts: i32 = row.try_get("", "attempts").unwrap();
+            if status == "failed" {
+                assert_eq!(attempts, 4);
+                assert_eq!(retries_seen, 3);
+                break;
+            }
+            if status == "queued" && attempts > retries_seen {
+                assert_eq!(poll().await["data"]["status"], "requested");
+                retries_seen = attempts;
+                app.fixture
+                    .admin
+                    .execute(
+                        &Query::update()
+                            .table("pg_loco_queue")
+                            .value("run_at", chrono::Utc::now())
+                            .and_where(Expr::col("tags").eq(json!([tag])))
+                            .to_owned(),
+                    )
+                    .await
+                    .unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    queue.shutdown().unwrap();
+    worker.await.unwrap().unwrap();
+    assert_eq!(
+        poll().await["data"],
+        json!({"id":id.to_string(),"status":"failed"})
+    );
+    let saved = exports::Entity::find_by_id(id)
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.status, "failed");
+    assert!(saved.failed_at.is_some());
+    assert_eq!(saved.manifest, json!({}));
+    assert_eq!(
+        app.client
+            .get(format!("{status_url}/download"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        404
+    );
+    app.close().await;
+}
+
 pub(super) async fn complete_export(
     app: &Application,
     token: &str,

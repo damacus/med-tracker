@@ -9,6 +9,118 @@ use playwright_rs::{
 };
 use sea_orm::{ActiveModelTrait, EntityTrait, Set};
 
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn repeated_hour_dose_records_both_named_zone_offsets() {
+    use med_tracker::models::_entities::{accounts, medication_takes};
+    use sea_orm::{ColumnTrait, QueryFilter};
+
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                accounts::ActiveModel {
+                    id: Set(71001),
+                    preferences: Set(serde_json::json!({"time_zone":"Europe/London"})),
+                    ..Default::default()
+                }
+                .update(&journey.admin)
+                .await
+                .unwrap();
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let clock: chrono::DateTime<chrono::Utc> = "2025-10-26T03:00:00Z".parse().unwrap();
+                page.clock()
+                    .unwrap()
+                    .set_fixed_time(clock.timestamp_millis().try_into().unwrap())
+                    .await
+                    .unwrap();
+                for (size, width, offset, utc) in [
+                    ("desktop", 1440, "+01:00", "2025-10-26T00:30:00"),
+                    ("mobile", 390, "+00:00", "2025-10-26T01:30:00"),
+                ] {
+                    page.set_viewport_size(Viewport { width, height: 844 })
+                        .await
+                        .unwrap();
+                    page.goto(
+                        &format!(
+                            "{}/households/persistence-fixture/medications/80001",
+                            journey.origin
+                        ),
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                    page.locator("[data-dialog-open='record-dose-dialog']")
+                        .click(None)
+                        .await
+                        .unwrap();
+                    let form = page.locator("form[data-dose-form]").first();
+                    let time = form.locator("[name=taken_at]");
+                    time.fill("2025-10-26T01:30", None).await.unwrap();
+                    time.press("Tab", None).await.unwrap();
+                    let choice = form.locator("select[name=taken_at_offset]");
+                    expect(choice.clone()).to_be_visible().await.unwrap();
+                    expect(form.locator("[type=submit]"))
+                        .to_be_disabled()
+                        .await
+                        .unwrap();
+                    expect(choice.locator("option").nth(1))
+                        .to_have_text("First occurrence (UTC+01:00)")
+                        .await
+                        .unwrap();
+                    expect(choice.locator("option").nth(2))
+                        .to_have_text("Second occurrence (UTC+00:00)")
+                        .await
+                        .unwrap();
+                    if size == "desktop" {
+                        let fallback: serde_json::Value = page.evaluate(r#"async () => {
+                            const form = document.querySelector('form[data-dose-form]');
+                            const body = new URLSearchParams(new FormData(form));
+                            body.delete('taken_at_offset');
+                            const response = await fetch(form.action, {method: 'POST', body});
+                            const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+                            const choice = doc.querySelector('select[name=taken_at_offset][data-dialog-error-focus]');
+                            return [response.status, ...Array.from(choice.options, option => option.text)];
+                        }"#, None::<&()>).await.unwrap();
+                        assert_eq!(fallback, serde_json::json!([422, "Choose the UTC offset",
+                            "First occurrence (UTC+01:00)", "Second occurrence (UTC+00:00)"]));
+                    }
+                    choice.select_option(offset, None).await.unwrap();
+                    expect(form.locator("[type=submit]"))
+                        .to_be_enabled()
+                        .await
+                        .unwrap();
+                    form.locator("[name=record_mode]")
+                        .check(None)
+                        .await
+                        .unwrap();
+                    capture(page, "repeated-hour", size).await;
+                    form.locator("[type=submit]").click(None).await.unwrap();
+                    expect(page.locator("#record-dose-dialog"))
+                        .to_be_hidden()
+                        .await
+                        .unwrap();
+                    let saved = medication_takes::Entity::find()
+                        .filter(
+                            medication_takes::Column::TakenAt
+                                .eq(utc.parse::<chrono::NaiveDateTime>().unwrap()),
+                        )
+                        .filter(medication_takes::Column::HouseholdId.eq(72001))
+                        .one(&journey.admin)
+                        .await
+                        .unwrap();
+                    assert!(saved.is_some(), "{offset} dose must be stored at {utc} UTC");
+                }
+            })
+        },
+    )
+    .await;
+}
+
 async fn capture(page: &Page, name: &str, size: &str) {
     let directory = std::path::Path::new("docs/screenshots/medication-management");
     std::fs::create_dir_all(directory).unwrap();

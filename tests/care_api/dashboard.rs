@@ -839,6 +839,40 @@ async fn dashboard_future_assignment_take_blocks_cooldown_without_a_dose_cap() {
     assert_eq!(row["can_record"], false);
 }
 
+#[tokio::test]
+async fn dashboard_earlier_take_from_previous_schedule_blocks_assignment() {
+    let app = Application::new().await;
+    let mut assignment = app.fixture.assignment.clone().into_active_model();
+    assignment.max_daily_doses = Set(None);
+    assignment.min_hours_between_doses = Set(Some(48));
+    let assignment = assignment.update(&app.fixture.admin).await.unwrap();
+    let yesterday = (chrono::Utc::now() - chrono::Duration::days(1)).naive_utc();
+    let mut previous = schedule(&app, 0, json!({"times": ["09:00"]}));
+    previous.person_id = Set(assignment.person_id);
+    previous.medication_id = Set(assignment.medication_id);
+    previous.start_date = Set(Some(yesterday.date()));
+    previous.end_date = Set(Some(yesterday.date()));
+    let previous = previous.insert(&app.fixture.admin).await.unwrap();
+    take(&app, None, Some(previous.id), 1, yesterday)
+        .insert(&app.fixture.admin)
+        .await
+        .unwrap();
+    let data = snapshot(&app).await;
+    let row = data["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| {
+            row["source_type"] == "person_medication"
+                && row["source_id"] == assignment.id
+                && row["outcome"] == "open"
+        })
+        .unwrap();
+    assert_eq!(row["status"], "cooldown");
+    assert_eq!(row["can_record"], false);
+    app.close().await;
+}
+
 async fn snapshot_in_zone(app: &Application, zone: chrono_tz::Tz) -> serde_json::Value {
     let tenant = access::begin(
         &app.context.db,
@@ -982,13 +1016,16 @@ async fn dashboard_taper_dose_matches_preview_and_preserves_recorded_doses() {
     )
     .await
     .unwrap();
+    let midnight = today
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc()
+        .with_timezone(&chrono_tz::UTC);
     let preview = med_tracker::models::care::doses::browser_preview(
         &tenant,
         app.fixture.medication.id,
         "schedule",
         &taper.id.to_string(),
-        &format!("{today}T00:00"),
-        chrono_tz::UTC,
+        midnight,
     )
     .await
     .unwrap();
@@ -1003,8 +1040,7 @@ async fn dashboard_taper_dose_matches_preview_and_preserves_recorded_doses() {
             app.fixture.medication.id,
             "schedule",
             "../invalid",
-            &format!("{today}T00:00"),
-            chrono_tz::UTC,
+            midnight,
         )
         .await,
         Err(med_tracker::models::errors::OperationError::NotFound)
@@ -1342,8 +1378,7 @@ async fn dashboard_weekday_strings_agree_with_preview_and_recording() {
         app.fixture.medication.id,
         "schedule",
         &weekday_schedule.id.to_string(),
-        &now.format("%Y-%m-%dT%H:%M").to_string(),
-        chrono_tz::UTC,
+        now.with_timezone(&chrono_tz::UTC),
     )
     .await
     .unwrap();

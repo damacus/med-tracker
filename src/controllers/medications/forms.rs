@@ -2,15 +2,71 @@ use crate::models::{
     access::TenantTransaction,
     care::{
         browser_query::{Assignment, Detail},
-        doses::{TakeAttempt, TakeInput},
+        doses::{self, BrowserDosePreview, TakeAttempt, TakeInput},
     },
     errors::OperationError,
 };
 use axum::http::StatusCode;
-use chrono::{LocalResult, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, LocalResult, NaiveDateTime, Offset, TimeZone, Utc};
+use chrono_tz::Tz;
 use std::collections::HashMap;
 
 pub const INVALID_TAKEN_AT: &str = "Taken at is invalid.";
+
+pub(super) struct LocalDoseTime(LocalResult<DateTime<Tz>>);
+
+impl LocalDoseTime {
+    pub(super) fn parse(local: &str, zone: Tz) -> Self {
+        Self(
+            NaiveDateTime::parse_from_str(local, "%Y-%m-%dT%H:%M")
+                .map_or(LocalResult::None, |time| zone.from_local_datetime(&time)),
+        )
+    }
+
+    pub(super) fn offsets(&self) -> Option<[String; 2]> {
+        match self.0 {
+            LocalResult::Ambiguous(first, second) => {
+                Some([first, second].map(|time| time.offset().fix().to_string()))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn resolve(&self, offset: &str) -> Result<DateTime<Tz>, OperationError> {
+        let time = match self.0 {
+            LocalResult::Single(time)
+                if offset.is_empty() || time.offset().fix().to_string() == offset =>
+            {
+                Some(time)
+            }
+            LocalResult::Ambiguous(first, second) => [first, second]
+                .into_iter()
+                .find(|time| time.offset().fix().to_string() == offset),
+            _ => None,
+        };
+        time.ok_or_else(|| OperationError::Validation {
+            details: serde_json::json!({"error":INVALID_TAKEN_AT}),
+        })
+    }
+}
+
+pub(crate) async fn draft_preview(
+    tenant: &TenantTransaction,
+    medication_id: i64,
+    draft: &HashMap<String, String>,
+    zone: Tz,
+) -> Result<BrowserDosePreview, OperationError> {
+    let time = LocalDoseTime::parse(field(draft, "taken_at"), zone)
+        .resolve(field(draft, "taken_at_offset"))?;
+    doses::browser_preview(
+        tenant,
+        medication_id,
+        field(draft, "source_type"),
+        field(draft, "source_id"),
+        time,
+    )
+    .await
+}
 
 pub fn field<'a>(draft: &'a HashMap<String, String>, key: &str) -> &'a str {
     draft.get(key).map(String::as_str).unwrap_or_default()
@@ -63,14 +119,8 @@ pub fn take(
     }) {
         return Err(OperationError::Forbidden);
     }
-    let invalid = || OperationError::Validation {
-        details: serde_json::json!({"error":INVALID_TAKEN_AT}),
-    };
-    let local = NaiveDateTime::parse_from_str(field(draft, "taken_at"), "%Y-%m-%dT%H:%M")
-        .map_err(|_| invalid())?;
-    let LocalResult::Single(time) = zone.from_local_datetime(&local) else {
-        return Err(invalid());
-    };
+    let time = LocalDoseTime::parse(field(draft, "taken_at"), zone)
+        .resolve(field(draft, "taken_at_offset"))?;
     let stock_id = field(draft, "taken_from_medication_id")
         .parse()
         .map_err(|_| OperationError::NotFound)?;
@@ -146,5 +196,31 @@ pub fn message(error: &OperationError) -> String {
                 .unwrap_or_else(|| error.to_string())
         }
         _ => error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_dose_time_rejects_a_gap_or_an_offset_outside_the_named_zone() {
+        let zone = chrono_tz::Europe::London;
+        let spring = LocalDoseTime::parse("2025-03-30T01:30", zone);
+        for offset in ["", "+00:00", "+01:00"] {
+            assert!(spring.resolve(offset).is_err());
+        }
+        let autumn = LocalDoseTime::parse("2025-10-26T01:30", zone);
+        for offset in ["", "-01:00", "+02:00"] {
+            assert!(autumn.resolve(offset).is_err());
+        }
+        let winter = LocalDoseTime::parse("2025-12-10T01:30", zone);
+        assert!(winter.resolve("").is_ok());
+        assert!(winter.resolve("+01:00").is_err());
+        let half_hour = LocalDoseTime::parse("2025-04-06T01:45", chrono_tz::Australia::Lord_Howe);
+        assert_eq!(
+            half_hour.offsets(),
+            Some(["+11:00".into(), "+10:30".into()])
+        );
     }
 }

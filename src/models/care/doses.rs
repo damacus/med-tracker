@@ -378,14 +378,9 @@ pub async fn browser_preview(
     medication_id: i64,
     kind: &str,
     id: &str,
-    local_time: &str,
-    zone: chrono_tz::Tz,
+    taken_at: DateTime<chrono_tz::Tz>,
 ) -> Result<BrowserDosePreview, OperationError> {
-    let local = NaiveDateTime::parse_from_str(local_time, "%Y-%m-%dT%H:%M")
-        .map_err(|_| error(ErrorKind::Validation, "taken_at is invalid"))?;
-    let chrono::LocalResult::Single(taken_at) = zone.from_local_datetime(&local) else {
-        return Err(error(ErrorKind::Validation, "taken_at is invalid"));
-    };
+    let zone = taken_at.timezone();
     access::recheck(tenant).await?;
     let context = DoseContext {
         tenant,

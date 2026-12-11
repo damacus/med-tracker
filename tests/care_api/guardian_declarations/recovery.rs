@@ -1766,11 +1766,37 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         .insert(&app.fixture.admin)
         .await?;
         let refused_at = taken_at + chrono::Duration::days(13);
+        let due_at = refused_at - chrono::Duration::days(1);
+        let window_start = due_at.date() - chrono::Duration::days(3);
+        let window_end = due_at.date() - chrono::Duration::days(1);
+        let outcome_cards_have_dates = |html: &str| {
+            let page = scraper::Html::parse_document(html);
+            let cards = scraper::Selector::parse("li.card").unwrap();
+            let has_dates = |note: &str, due: &str, end: Option<&str>| {
+                page.select(&cards).any(|card| {
+                    let text = card.text().collect::<String>();
+                    text.contains(note)
+                        && text.contains(&format!("Scheduled for {due}"))
+                        && end.is_none_or(|end| text.contains(end))
+                        && text.contains(&format!("Recorded at {refused_at} UTC"))
+                })
+            };
+            has_dates(
+                "Refusal recorded by the previous carer.",
+                &format!("{due_at} UTC"),
+                None,
+            ) && has_dates(
+                "Untimed care window.",
+                &window_start.to_string(),
+                Some(&window_end.to_string()),
+            )
+        };
         let refusal = medication_dose_occurrences::ActiveModel {
             household_id: Set(previous_home),
             schedule_id: Set(Some(schedule.id)),
-            window_starts_on: Set(refused_at.date()),
-            window_ends_on: Set(Some(refused_at.date())),
+            scheduled_at: Set(Some(due_at)),
+            window_starts_on: Set(due_at.date()),
+            window_ends_on: Set(Some(due_at.date())),
             position: Set(1),
             outcome: Set("not_taken".into()),
             reason: Set(Some("refused".into())),
@@ -1780,9 +1806,16 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             created_at: Set(refused_at),
             updated_at: Set(refused_at),
             ..Default::default()
-        }
-        .insert(&app.fixture.admin)
-        .await?;
+        };
+        let untimed = medication_dose_occurrences::ActiveModel {
+            scheduled_at: Set(None),
+            window_starts_on: Set(window_start),
+            window_ends_on: Set(Some(window_end)),
+            note: Set(Some("Untimed care window.".into())),
+            ..refusal.clone()
+        };
+        let refusal = refusal.insert(&app.fixture.admin).await?;
+        let untimed = untimed.insert(&app.fixture.admin).await?;
 
         app.fixture
             .admin
@@ -1977,8 +2010,8 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             "Current guardian can read the historical medicine, amount and time",
         )?;
         require(
-            history_body.contains("Refusal recorded by the previous carer."),
-            "Current guardian can distinguish a refusal and read the accompanying note",
+            outcome_cards_have_dates(&history_body),
+            "Each dose outcome shows its due time or window alongside its recorded time",
         )?;
         let remaining = medications::Entity::find_by_id(supply.id)
             .one(&app.fixture.admin)
@@ -2060,7 +2093,8 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         health_events::Entity::delete_by_id(previous_note.id)
             .exec(&purge)
             .await?;
-        medication_dose_occurrences::Entity::delete_by_id(refusal.id)
+        medication_dose_occurrences::Entity::delete_many()
+            .filter(medication_dose_occurrences::Column::Id.is_in([refusal.id, untimed.id]))
             .exec(&purge)
             .await?;
         purge.commit().await?;
@@ -2098,7 +2132,7 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         require(
             retained_history.as_str().is_some_and(|html| {
                 html.contains(note)
-                    && html.contains("Refusal recorded by the previous carer.")
+                    && outcome_cards_have_dates(html)
                     && html.contains(&format!(
                         "Recorded by membership {}",
                         previous.membership.id

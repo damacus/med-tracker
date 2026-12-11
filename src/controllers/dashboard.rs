@@ -257,12 +257,10 @@ async fn show(
                 && dashboard::SourceKey::parse(source.source_type, source.id) == selected_source
         });
         if failure.is_some()
-            && let Ok(preview) = doses::browser_preview(
+            && let Ok(preview) = super::medications::forms::draft_preview(
                 &tenant,
                 medication_id,
-                super::medications::forms::field(&draft, "source_type"),
-                super::medications::forms::field(&draft, "source_id"),
-                super::medications::forms::field(&draft, "taken_at"),
+                &draft,
                 principal.time_zone(),
             )
             .await

@@ -20,6 +20,9 @@ pub(crate) mod record {
         #[sea_orm(primary_key, auto_increment = false)]
         pub kind: Kind,
         pub occurred_at: DateTime,
+        pub scheduled_at: Option<DateTime>,
+        pub window_starts_on: Option<Date>,
+        pub window_ends_on: Option<Date>,
         pub title: Option<String>,
         pub dose_amount: Option<Decimal>,
         pub dose_unit: Option<String>,

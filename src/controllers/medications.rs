@@ -34,6 +34,8 @@ struct PreviewRequest {
     source_type: String,
     source_id: String,
     taken_at: String,
+    #[serde(default)]
+    taken_at_offset: String,
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -115,13 +117,29 @@ async fn dose_preview(
         Ok(value) => value,
         Err(error) => return operation_error(error),
     };
+    let local = forms::LocalDoseTime::parse(&input.taken_at, principal.time_zone());
+    let taken_at = match local.resolve(&input.taken_at_offset) {
+        Ok(value) => value,
+        Err(error) => {
+            let Some(offsets) = local.offsets() else {
+                return operation_error(error);
+            };
+            if tenant.commit().await.is_err() {
+                return unavailable();
+            }
+            return (
+                [(header::CACHE_CONTROL, "no-store")],
+                axum::Json(serde_json::json!({"available": false, "offsets": offsets})),
+            )
+                .into_response();
+        }
+    };
     let preview = match doses::browser_preview(
         &tenant,
         snapshot.medication.id,
         &input.source_type,
         &input.source_id,
-        &input.taken_at,
-        principal.time_zone(),
+        taken_at,
     )
     .await
     {
@@ -488,12 +506,10 @@ async fn take(
                 Ok(value) => value,
                 Err(error) => return operation_error(error),
             };
-            if let Ok(preview) = doses::browser_preview(
+            if let Ok(preview) = forms::draft_preview(
                 &tenant,
                 detail.stock.medication.id,
-                forms::field(&draft, "source_type"),
-                forms::field(&draft, "source_id"),
-                forms::field(&draft, "taken_at"),
+                &draft,
                 principal.time_zone(),
             )
             .await

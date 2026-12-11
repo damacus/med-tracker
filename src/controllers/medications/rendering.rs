@@ -633,6 +633,7 @@ pub(crate) fn dose_context(
     data["dose_lang"] = json!(language);
     data["dose_i18n"] = labels["medications"]["dose_dialog"].clone();
     data["dose_cancel"] = labels["dose_outcomes"]["cancel"].clone();
+    data["dose_zone"] = json!(zone.name());
     data["dose_open"] = json!(dose_open);
     if dose_error.is_some() {
         data["error"] = Value::Null;
@@ -661,6 +662,9 @@ pub(crate) fn dose_context(
     data["assignments"] = json!(detail.assignments.iter().map(|source| {
         let submitted = selected == Some(source.id) && selected_type == source.source_type;
         let source_draft = if submitted { dose_draft.clone() } else { super::forms::dose_for(source, detail.stock.medication.id, zone) };
+        let local = super::forms::LocalDoseTime::parse(super::forms::field(&source_draft, "taken_at"), zone);
+        let offset = super::forms::field(&source_draft, "taken_at_offset");
+        let offsets = local.offsets();
         let time_error = submitted && dose_error.is_some_and(|error| super::forms::message(error) == super::forms::INVALID_TAKEN_AT);
         let source_error = submitted && dose_error.is_some() && !time_error;
         let dose_changed = submitted && matches!(dose_error, Some(OperationError::Conflict { code, .. }) if code == "dose_changed");
@@ -669,6 +673,7 @@ pub(crate) fn dose_context(
         json!({ "id":source.id, "source_type":source.source_type, "person_name":source.person_name, "can_record":source.can_record, "available":source.available,
             "amount":source.amount, "unit":source.unit,
             "dose_label":dose_label, "draft":source_draft, "time_error":time_error,
+            "offsets": offsets, "offset":offset,
             "autofocus": first_recordable == Some((source.source_type, source.id)),
             "dose_changed":dose_changed,
             "source_error":source_error_label.as_ref().map(|(message, _)| message),

@@ -44,9 +44,16 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('change', async event => {
-  const input = event.target.closest('form[data-dose-form] input[name="taken_at"]');
+  const input = event.target.closest('form[data-dose-form] :is(input[name="taken_at"], select[name="taken_at_offset"])');
   if (!input) return;
   const form = input.form;
+  const choice = form.querySelector('[data-dose-offset-choice]');
+  const offset = choice.querySelector('select');
+  if (input.name === 'taken_at') {
+    offset.value = '';
+    offset.disabled = true;
+    choice.hidden = true;
+  }
   const status = form.querySelector('[data-dose-availability]');
   const submit = form.querySelector('[type="submit"]');
   const updatedDose = form.querySelector('[data-dose-confirm-current]');
@@ -60,13 +67,23 @@ document.addEventListener('change', async event => {
   const params = new URLSearchParams({
     source_type: form.querySelector('[name="source_type"]').value,
     source_id: form.querySelector('[name="source_id"]').value,
-    taken_at: input.value
+    taken_at: form.querySelector('[name="taken_at"]').value,
+    taken_at_offset: offset.value
   });
   try {
     const response = await fetch(`${form.dataset.dosePreviewUrl}?${params}`, { headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error('Dose preview unavailable');
     const preview = await response.json();
     if (form.dataset.dosePreviewSequence !== String(sequence)) return;
+    if (preview.offsets) {
+      const labels = [offset.dataset.firstLabel, offset.dataset.secondLabel];
+      const options = preview.offsets.map((value, index) => new Option(`${labels[index]} (UTC${value})`, value));
+      offset.replaceChildren(offset.options[0], ...options);
+      choice.hidden = false;
+      offset.disabled = false;
+      status.textContent = offset.options[0].textContent;
+      return;
+    }
     if (!preview.available || !preview.amount || !preview.unit || !preview.label) {
       form.dataset.doseCurrentAvailable = 'false';
       updatedDose?.remove();

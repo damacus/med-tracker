@@ -177,7 +177,7 @@ jobs:
   loco_integration:
     needs: changes
     if: needs.changes.outputs.application == 'true'
-    name: API, security and database integration tests (PostgreSQL 18)
+    name: API, security and database integration tests (PostgreSQL)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     services:
@@ -257,7 +257,7 @@ jobs:
   loco_browser:
     needs: changes
     if: needs.changes.outputs.application == 'true'
-    name: Browser journeys (PostgreSQL 18)
+    name: Browser journeys (PostgreSQL)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     services:
