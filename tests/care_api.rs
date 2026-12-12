@@ -47,6 +47,8 @@ mod contract_tests;
 mod crud;
 #[path = "care_api/dashboard.rs"]
 mod dashboard;
+#[path = "care_api/dashboard_benchmark.rs"]
+mod dashboard_benchmark;
 #[path = "care_api/data_exports.rs"]
 mod data_exports;
 #[path = "care_api/dosages.rs"]
