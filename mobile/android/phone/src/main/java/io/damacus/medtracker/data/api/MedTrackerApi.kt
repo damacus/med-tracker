@@ -1,6 +1,7 @@
 package io.damacus.medtracker.data.api
 
 import com.squareup.moshi.JsonDataException
+import com.squareup.moshi.JsonWriter
 import io.damacus.medtracker.data.model.AiSuggestionDto
 import io.damacus.medtracker.data.model.CapabilitiesDto
 import io.damacus.medtracker.data.model.CreateMedicationPayload
@@ -31,6 +32,7 @@ import io.medtracker.client.apis.InvitationsApi
 import io.medtracker.client.apis.LocationsApi
 import io.medtracker.client.apis.MedicationLookupApi
 import io.medtracker.client.apis.MedicationSuggestionsApi
+import io.medtracker.client.apis.MedicationReviewsApi
 import io.medtracker.client.apis.MedicationTakesApi
 import io.medtracker.client.apis.MedicationsApi
 import io.medtracker.client.apis.NotificationPreferencesApi
@@ -74,6 +76,8 @@ import io.medtracker.client.models.MedicationCreateRequest
 import io.medtracker.client.models.MedicationInventoryAdjustmentRequest
 import io.medtracker.client.models.MedicationInventoryAdjustmentRequestAdjustment
 import io.medtracker.client.models.MedicationLookupResult
+import io.medtracker.client.models.MedicationReviewPromptUpdateRequest
+import io.medtracker.client.models.MedicationReviewPromptUpdateRequestMedicationReviewPrompt
 import io.medtracker.client.models.MedicationTake
 import io.medtracker.client.models.MedicationTakeCreateRequest
 import io.medtracker.client.models.MedicationTakeCreateRequestMedicationTake
@@ -96,6 +100,10 @@ import io.medtracker.client.models.StockRemovalRequestStockRemoval
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.Buffer
 import java.io.IOException
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -244,6 +252,68 @@ class GeneratedMedTrackerApi(
         }.let { result ->
             if (result is ApiResult.Error && result.statusCode == 401) ApiResult.Success(Unit) else result
         }
+
+    suspend fun acquireMedicationReviewPromptLease(baseUrl: String, accessToken: String, householdId: Int, reviewId: String) =
+        authenticated(accessToken) { requestCalls ->
+            MedicationReviewsApi(apiBaseUrl(baseUrl), requestCalls).acquireMedicationReviewPromptLease(householdId, reviewId).data
+        }
+
+    suspend fun renewMedicationReviewPromptLease(
+        baseUrl: String, accessToken: String, householdId: Int, reviewId: String, leaseToken: UUID
+    ) = authenticated(accessToken) { requestCalls ->
+        MedicationReviewsApi(apiBaseUrl(baseUrl), requestCalls).renewMedicationReviewPromptLease(householdId, reviewId, leaseToken).data
+    }
+
+    suspend fun releaseMedicationReviewPromptLease(
+        baseUrl: String, accessToken: String, householdId: Int, reviewId: String, leaseToken: UUID? = null
+    ) = authenticated(accessToken) { requestCalls ->
+        MedicationReviewsApi(apiBaseUrl(baseUrl), requestCalls).releaseMedicationReviewPromptLease(householdId, reviewId, leaseToken).data
+    }
+
+    suspend fun updateMedicationReviewPrompt(
+        baseUrl: String,
+        accessToken: String,
+        householdId: Int,
+        reviewId: String,
+        revision: String,
+        leaseToken: UUID,
+        update: MedicationReviewPromptUpdateRequest,
+        clearReviewedOn: Boolean = false,
+        usePut: Boolean = false
+    ) = authenticated(accessToken) { requestCalls ->
+        val reviewCalls = if (clearReviewedOn) {
+            val body = reviewUpdateClearingDate(update.medicationReviewPrompt)
+            Call.Factory { request -> requestCalls.newCall(request.newBuilder().method(request.method, body).build()) }
+        } else {
+            requestCalls
+        }
+        val reviews = MedicationReviewsApi(apiBaseUrl(baseUrl), reviewCalls)
+        val response = if (usePut) {
+            reviews.updateMedicationReviewPromptWithPut(householdId, reviewId, revision, leaseToken, update)
+        } else {
+            reviews.updateMedicationReviewPrompt(householdId, reviewId, revision, leaseToken, update)
+        }
+        response.data
+    }
+
+    private fun reviewUpdateClearingDate(fields: MedicationReviewPromptUpdateRequestMedicationReviewPrompt): RequestBody {
+        require(fields.reviewedOn == null) { "A review date cannot be both set and cleared." }
+
+        val buffer = Buffer()
+        val adapter = Serializer.moshi.adapter(MedicationReviewPromptUpdateRequestMedicationReviewPrompt::class.java)
+        JsonWriter.of(buffer).use { writer ->
+            writer.beginObject()
+            writer.name("medication_review_prompt").beginObject()
+            val flattenToken = writer.beginFlatten()
+            adapter.toJson(writer, fields)
+            writer.endFlatten(flattenToken)
+            writer.serializeNulls = true
+            writer.name("reviewed_on").nullValue()
+            writer.endObject()
+            writer.endObject()
+        }
+        return buffer.readByteString().toRequestBody("application/json".toMediaType())
+    }
 
     override suspend fun getPeople(baseUrl: String, accessToken: String, householdId: Long) = authenticated(accessToken) { requestCalls ->
         val peopleApi = PeopleApi(apiBaseUrl(baseUrl), requestCalls)

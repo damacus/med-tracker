@@ -3,24 +3,32 @@ package io.damacus.medtracker.data.api
 import io.damacus.medtracker.data.model.HouseholdSelection
 import io.damacus.medtracker.data.model.RecordDosePayload
 import io.medtracker.client.apis.AccountApi
+import io.medtracker.client.apis.HouseholdApi
+import io.medtracker.client.apis.MedicationReviewsApi
 import io.medtracker.client.infrastructure.ClientException
 import io.medtracker.client.infrastructure.Serializer
+import io.medtracker.client.models.MedicationReviewPromptUpdateRequest
+import io.medtracker.client.models.MedicationReviewPromptUpdateRequestMedicationReviewPrompt
 import io.medtracker.client.models.PersonalScheduleAttributes
 import io.medtracker.client.models.UpdatePersonalScheduleRequest
+import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 class MedTrackerApiContractTest {
     private lateinit var server: MockWebServer
-    private lateinit var api: MedTrackerApi
+    private lateinit var api: GeneratedMedTrackerApi
 
     @Before fun setUp() {
         server = MockWebServer()
@@ -29,6 +37,195 @@ class MedTrackerApiContractTest {
     }
 
     @After fun tearDown() = server.shutdown()
+
+    @Test fun androidReviewLeaseLifecycleUsesTheAcquiredToken() = runBlocking {
+        val baseUrl = server.url("/").toString()
+        val initialExpiry = "2026-12-12T10:05:00Z"
+        val renewedExpiry = "2026-12-12T10:09:00Z"
+        enqueueReviewResponse(201, """{"data":{"token":"$leaseToken","etag":"\"review-version\"","expires_at":"$initialExpiry"}}""")
+        enqueueReviewResponse(200, """{"data":{"expires_at":"$renewedExpiry"}}""")
+        enqueueReviewResponse(200, """{"data":{"released":true}}""")
+        enqueueReviewResponse(200, """{"data":{"released":true}}""")
+
+        val acquired = api.acquireMedicationReviewPromptLease(baseUrl, "access-token", reviewHouseholdId, reviewId)
+        val lease = (acquired as ApiResult.Success).data
+        assertEquals(leaseToken, lease.token)
+        assertEquals(reviewVersion, lease.etag)
+        assertEquals(OffsetDateTime.parse(initialExpiry), lease.expiresAt)
+        val renewed = api.renewMedicationReviewPromptLease(baseUrl, "access-token", reviewHouseholdId, reviewId, lease.token)
+        assertEquals(OffsetDateTime.parse(renewedExpiry), (renewed as ApiResult.Success).data.expiresAt)
+        val released = api.releaseMedicationReviewPromptLease(baseUrl, "access-token", reviewHouseholdId, reviewId, lease.token)
+        assertTrue((released as ApiResult.Success).data.released)
+        val abandoned = api.releaseMedicationReviewPromptLease(baseUrl, "access-token", reviewHouseholdId, reviewId)
+        assertTrue((abandoned as ApiResult.Success).data.released)
+
+        val acquireRequest = assertReviewRequest("POST", "$reviewPath/lease")
+        assertEquals("Bearer access-token", acquireRequest.getHeader("Authorization"))
+        assertReviewRequest("POST", "$reviewPath/lease/renew", lease.token)
+        assertReviewRequest("DELETE", "$reviewPath/lease", lease.token)
+        assertReviewRequest("DELETE", "$reviewPath/lease")
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test fun generatedReviewWritesSendVersionAndLeaseAndDecodeReviewDates() {
+        val http = OkHttpClient()
+        val baseUrl = server.url("/api/v1").toString()
+        val reviews = MedicationReviewsApi(baseUrl, http)
+        val household = HouseholdApi(baseUrl, http)
+        val reviewDate = LocalDate.parse("2026-12-12")
+        val dated = MedicationReviewPromptUpdateRequest(
+            MedicationReviewPromptUpdateRequestMedicationReviewPrompt(reviewedOn = reviewDate)
+        )
+        val undated = MedicationReviewPromptUpdateRequest(
+            MedicationReviewPromptUpdateRequestMedicationReviewPrompt(reviewNote = "Needs follow-up")
+        )
+        for ((method, write) in listOf(
+            "PATCH" to reviews::updateMedicationReviewPrompt,
+            "PUT" to reviews::updateMedicationReviewPromptWithPut,
+            "PATCH" to household::updateMedicationReviewPrompt,
+            "PUT" to household::updateMedicationReviewPromptWithPut
+        )) {
+            enqueueReviewDocument("\"$reviewDate\"")
+            assertEquals(reviewDate, write(reviewHouseholdId, reviewId, reviewVersion, leaseToken, dated).data.reviewedOn)
+            assertEquals(
+                """{"medication_review_prompt":{"reviewed_on":"$reviewDate"}}""",
+                assertReviewRequest(method, reviewPath, leaseToken, reviewVersion).body.readUtf8()
+            )
+
+            enqueueReviewDocument("\"$reviewDate\"")
+            assertEquals(reviewDate, write(reviewHouseholdId, reviewId, reviewVersion, leaseToken, undated).data.reviewedOn)
+            assertEquals(
+                """{"medication_review_prompt":{"review_note":"Needs follow-up"}}""",
+                assertReviewRequest(method, reviewPath, leaseToken, reviewVersion).body.readUtf8()
+            )
+        }
+        assertEquals(8, server.requestCount)
+    }
+
+    @Test fun androidReviewUpdateDistinguishesSettingPreservingAndClearingTheDate() = runBlocking {
+        val baseUrl = server.url("/").toString()
+        val date = LocalDate.parse("2026-12-12")
+        val dated = MedicationReviewPromptUpdateRequest(
+            MedicationReviewPromptUpdateRequestMedicationReviewPrompt(reviewedOn = date)
+        )
+        val undated = MedicationReviewPromptUpdateRequest(
+            MedicationReviewPromptUpdateRequestMedicationReviewPrompt(reviewNote = "Needs follow-up")
+        )
+
+        for (usePut in listOf(false, true)) {
+            val method = if (usePut) "PUT" else "PATCH"
+            enqueueReviewDocument("\"$date\"")
+            val set = api.updateMedicationReviewPrompt(
+                baseUrl, "access-token", reviewHouseholdId, reviewId, reviewVersion, leaseToken, dated, usePut = usePut
+            )
+            assertEquals(date, (set as ApiResult.Success).data.reviewedOn)
+            val setRequest = assertReviewRequest(method, reviewPath, leaseToken, reviewVersion)
+            assertEquals("Bearer access-token", setRequest.getHeader("Authorization"))
+            assertEquals("""{"medication_review_prompt":{"reviewed_on":"$date"}}""", setRequest.body.readUtf8())
+
+            enqueueReviewDocument("\"$date\"")
+            val preserve = api.updateMedicationReviewPrompt(
+                baseUrl, "access-token", reviewHouseholdId, reviewId, reviewVersion, leaseToken, undated, usePut = usePut
+            )
+            assertEquals(date, (preserve as ApiResult.Success).data.reviewedOn)
+            val preserveRequest = assertReviewRequest(method, reviewPath, leaseToken, reviewVersion)
+            assertEquals("""{"medication_review_prompt":{"review_note":"Needs follow-up"}}""", preserveRequest.body.readUtf8())
+
+            enqueueReviewDocument("null")
+            val clear = api.updateMedicationReviewPrompt(
+                baseUrl, "access-token", reviewHouseholdId, reviewId, reviewVersion, leaseToken, undated,
+                clearReviewedOn = true, usePut = usePut
+            )
+            assertNull((clear as ApiResult.Success).data.reviewedOn)
+            val clearRequest = assertReviewRequest(method, reviewPath, leaseToken, reviewVersion)
+            assertEquals("Bearer access-token", clearRequest.getHeader("Authorization"))
+            assertEquals(
+                """{"medication_review_prompt":{"review_note":"Needs follow-up","reviewed_on":null}}""",
+                clearRequest.body.readUtf8()
+            )
+        }
+        assertEquals(6, server.requestCount)
+    }
+
+    @Test fun androidReviewUpdateRejectsSettingAndClearingTheDateTogether() = runBlocking {
+        val update = MedicationReviewPromptUpdateRequest(
+            MedicationReviewPromptUpdateRequestMedicationReviewPrompt(reviewedOn = LocalDate.parse("2026-12-12"))
+        )
+        val failure = runCatching {
+            api.updateMedicationReviewPrompt(
+                server.url("/").toString(), "access-token", reviewHouseholdId, reviewId, reviewVersion, leaseToken,
+                update, clearReviewedOn = true
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is IllegalArgumentException)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun generatedReviewLeaseConflictsRetainTheServerCodeAndMessage() = runBlocking {
+        val baseUrl = server.url("/").toString()
+        val locked = "This review is being edited by someone else"
+        enqueueReviewResponse(409, """{"error":{"code":"review_locked","message":"$locked","request_id":"request-1"}}""")
+        assertEquals(
+            ApiResult.Error("review_locked", locked, 409, requestId = "request-1"),
+            api.acquireMedicationReviewPromptLease(baseUrl, "access-token", reviewHouseholdId, reviewId)
+        )
+        assertReviewRequest("POST", "$reviewPath/lease")
+
+        val expired = "The editing time has expired"
+        enqueueReviewResponse(409, """{"error":{"code":"review_lease_expired","message":"$expired","request_id":"request-2"}}""")
+        assertEquals(
+            ApiResult.Error("review_lease_expired", expired, 409, requestId = "request-2"),
+            api.renewMedicationReviewPromptLease(baseUrl, "access-token", reviewHouseholdId, reviewId, leaseToken)
+        )
+        assertReviewRequest("POST", "$reviewPath/lease/renew", leaseToken)
+
+        val restart = "Start editing this review again"
+        enqueueReviewResponse(409, """{"error":{"code":"review_lease_required","message":"$restart","request_id":"request-3"}}""")
+        val update = MedicationReviewPromptUpdateRequest(
+            MedicationReviewPromptUpdateRequestMedicationReviewPrompt(reviewNote = "Needs follow-up")
+        )
+        assertEquals(
+            ApiResult.Error("review_lease_required", restart, 409, requestId = "request-3"),
+            api.updateMedicationReviewPrompt(baseUrl, "access-token", reviewHouseholdId, reviewId, reviewVersion, leaseToken, update)
+        )
+        assertReviewRequest("PATCH", reviewPath, leaseToken, reviewVersion)
+        assertEquals(3, server.requestCount)
+    }
+
+    private val reviewHouseholdId = 42
+    private val reviewId = "7"
+    private val reviewPath = "/api/v1/households/$reviewHouseholdId/medication_review_prompts/$reviewId"
+    private val reviewVersion = "\"review-version\""
+    private val leaseToken = UUID.fromString("00000000-0000-4000-8000-000000000001")
+
+    private fun assertReviewRequest(method: String, path: String, token: UUID? = null, version: String? = null) =
+        checkNotNull(server.takeRequest(1, TimeUnit.SECONDS)).also { request ->
+            assertEquals(method, request.method)
+            assertEquals(path, request.path)
+            assertEquals(listOfNotNull(token?.toString()), request.headers.values("X-Review-Lease"))
+            assertEquals(listOfNotNull(version), request.headers.values("If-Match"))
+        }
+
+    private fun enqueueReviewResponse(status: Int, body: String) {
+        server.enqueue(MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody(body))
+    }
+
+    private fun enqueueReviewDocument(reviewedOn: String) {
+        enqueueReviewResponse(200, """
+            {"data":{
+                "id":"7","person_id":"8","primary_medication_id":"11","interacting_medication_id":"12",
+                "evidence_record_id":"13","primary_medication_name":"Medication A","interacting_medication_name":"Medication B",
+                "evidence_source_name":"Evidence source","evidence_source_url":"https://example.com","evidence_source_version":"1",
+                "matched_term":"Medication B","match_type":"exact","source_instruction":"Review",
+                "match_reason":"Matching medication","evidence_text":"Review combination","etag":"review-updated",
+                "evidence_source_checked_on":"2026-12-10","evidence_source_effective_on":"2026-12-01",
+                "risk_level":"moderate","match_confidence":"high","status":"needs_review",
+                "practitioner_name":null,"practitioner_role":null,"review_note":null,
+                "reviewed_on":$reviewedOn,"reviewed_by_membership_id":null,"updated_at":"2026-12-12T10:04:00Z"
+            }}
+        """.trimIndent())
+    }
 
     @Test fun generatedPersonalPlanEditEmitsOnlySchedule() {
         assertPersonalPlanWire(
