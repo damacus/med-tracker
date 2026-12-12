@@ -150,10 +150,10 @@ async fn invitation_smtp_capture_and_delivery_failure() {
             assert_eq!(message.from.address, "invitations@medtracker.test");
             assert_eq!(message.to.len(), 1);
             assert_eq!(message.to[0].address, recipient);
-            assert_eq!(message.subject, "MedTracker household invitation");
+            assert_eq!(message.subject, concat!(env!("MEDTRACKER_WORDMARK"), " household invitation"));
             let link = message.text.split_whitespace().find(|word| word.starts_with("http://")).unwrap();
             let link = url::Url::parse(link).unwrap();
-            assert_eq!(message.text.trim(), format!("You have been invited to a MedTracker household. Accept your invitation: {link}"));
+            assert_eq!(message.text.trim(), format!("You have been invited to a {} household. Accept your invitation: {link}", med_tracker::WORDMARK));
             assert_eq!(link.origin().ascii_serialization(), journey.origin);
             assert_eq!(link.path(), "/invitations/accept");
             assert!(link.query_pairs().any(|(key, value)| key == "token" && !value.is_empty()));

@@ -260,7 +260,9 @@ mod locale_tests {
             ("pt", include_str!("../../../assets/reports/locales/pt.yml")),
             ("es", include_str!("../../../assets/reports/locales/es.yml")),
         ] {
-            let expected: Value = serde_yaml_ng::from_str(source).unwrap();
+            let expected: Value =
+                serde_yaml_ng::from_str(&source.replace("PRODUCT_WORDMARK", crate::WORDMARK))
+                    .unwrap();
             let mut labels = translations(language).unwrap();
             assert_eq!(labels, expected[language]);
             labels["reports"] = Value::Null;
@@ -333,7 +335,9 @@ pub(crate) fn translations(locale: &str) -> Result<Value, RenderError> {
         ),
     };
     let all = cache
-        .get_or_init(|| serde_yaml_ng::from_str(source).ok())
+        .get_or_init(|| {
+            serde_yaml_ng::from_str(&source.replace("PRODUCT_WORDMARK", crate::WORDMARK)).ok()
+        })
         .as_ref()
         .ok_or(RenderError::Locale)?;
     Ok(all.get(locale).cloned().unwrap_or(Value::Null))
@@ -573,7 +577,7 @@ pub fn render(
         "--title".to_owned(),
         title,
         "--author".to_owned(),
-        "MedTracker".to_owned(),
+        crate::WORDMARK.to_owned(),
         "--subject".to_owned(),
         subject,
         "--gothic-font".to_owned(),

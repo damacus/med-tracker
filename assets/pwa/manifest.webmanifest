@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "MedTracker",
-  "short_name": "MedTracker",
+  "name": "PRODUCT_WORDMARK",
+  "short_name": "PRODUCT_WORDMARK",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

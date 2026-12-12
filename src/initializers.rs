@@ -24,6 +24,7 @@ impl Initializer for ViewEngineInitializer {
             reason = "Loco fixes this infallible callback to its framework error type"
         )]
         let view = TeraView::build_with_post_process(move |tera| {
+            tera.global_context().insert("wordmark", crate::WORDMARK);
             tera.global_context()
                 .insert("canary_enabled", &canary_enabled);
             tera.global_context()

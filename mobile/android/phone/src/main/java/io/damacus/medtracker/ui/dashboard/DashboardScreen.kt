@@ -1,5 +1,6 @@
 package io.damacus.medtracker.ui.dashboard
 
+import io.damacus.medtracker.BuildConfig
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -317,7 +318,7 @@ internal fun SidebarNavigation(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = "M",
+                                text = BuildConfig.WORDMARK.take(1).uppercase(),
                                 color = Color.White,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 18.sp
@@ -326,7 +327,7 @@ internal fun SidebarNavigation(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "MedTracker",
+                        text = BuildConfig.WORDMARK,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface

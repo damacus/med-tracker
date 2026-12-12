@@ -458,7 +458,7 @@ async fn shared_layout_server_navigation_and_rail_persist_across_household_pages
             let destination = if path == "profile" { "/profile".to_owned() } else { format!("/households/persistence-fixture/{path}") };
             page.goto(&format!("{}{destination}", journey.origin), None).await.unwrap();
             assert!(page.evaluate::<bool>("() => { const toggle = document.querySelector('[data-sidebar-expanded]'); return !toggle.checked && !toggle.hasAttribute('checked') && document.querySelector('.app-sidebar').getBoundingClientRect().width === 80 && !performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname.match(/^\\/profile\\/households\\/[^/]+\\/navigation$/)); }", None::<()>).await.unwrap(), "{path}");
-            expect(page.get_by_role(AriaRole::Link, named("MedTracker"))).to_be_visible().await.unwrap();
+            expect(page.get_by_role(AriaRole::Link, named(med_tracker::WORDMARK))).to_be_visible().await.unwrap();
             assert!(page.evaluate::<bool>("() => getComputedStyle(document.querySelector('.app-sidebar-search kbd')).display === 'none'", None::<()>).await.unwrap(), "shortcut hint visible in {path} icon rail");
             expect(page.locator("[data-account-section=profile]")).to_have_attribute("href", "/profile").await.unwrap();
             page.locator(".app-sidebar [data-household-trigger]").click(None).await.unwrap();

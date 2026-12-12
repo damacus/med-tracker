@@ -259,7 +259,7 @@ es:
       action_taken: Medida adoptada
       medical_help_sought: Se solicitó ayuda médica
   app:
-    name: MedTracker
+    name: "PRODUCT_WORDMARK"
   global_search:
     error: La búsqueda no está disponible. Inténtalo de nuevo.
     retry: Reintentar búsqueda
@@ -268,13 +268,13 @@ es:
     open_short: Buscar
     shortcut_hint: Ctrl K
     keyboard_hint: ↑/↓ para seleccionar, Intro para abrir, Esc para cerrar
-    input_label: Buscar en MedTracker
+    input_label: Buscar en PRODUCT_WORDMARK
     placeholder: Buscar personas, medicamentos, ubicaciones...
     close: Cerrar búsqueda
     loading: Buscando...
     no_results: Sin resultados
     page_title: Buscar
-    page_subtitle: Encuentra registros y accesos directos de MedTracker.
+    page_subtitle: Encuentra registros y accesos directos de PRODUCT_WORDMARK.
     page_submit: Buscar
     schedule_for: Programar para %{person}
     results:
@@ -320,36 +320,36 @@ es:
         subtitle: Crear un horario de medicación
   rodauth:
     verify_account:
-      subject: Verifica tu cuenta de MedTracker
+      subject: Verifica tu cuenta de PRODUCT_WORDMARK
       title: Verifica tu dirección de correo electrónico
-      instruction: Gracias por crear tu cuenta de MedTracker. Haz clic en el botón
+      instruction: Gracias por crear tu cuenta de PRODUCT_WORDMARK. Haz clic en el botón
         de abajo para verificar tu dirección de correo electrónico y completar tu
         registro.
       button: Verificar mi cuenta
       notice: Este enlace caducará. Si no creaste una cuenta, puedes ignorar este
         correo de forma segura.
     reset_password:
-      subject: Restablecer tu contraseña de MedTracker
+      subject: Restablecer tu contraseña de PRODUCT_WORDMARK
       title: Restablecer tu contraseña
       instruction: Recibimos una solicitud para restablecer la contraseña de tu cuenta
-        de MedTracker. Haz clic en el botón de abajo para elegir una nueva contraseña.
+        de PRODUCT_WORDMARK. Haz clic en el botón de abajo para elegir una nueva contraseña.
       button: Restablecer mi contraseña
       notice: Este enlace caducará. Si no solicitaste un restablecimiento de contraseña,
         puedes ignorar este correo de forma segura; tu contraseña no se cambiará.
     unlock_account:
-      subject: Desbloquea tu cuenta de MedTracker
+      subject: Desbloquea tu cuenta de PRODUCT_WORDMARK
       title: Tu cuenta ha sido bloqueada
-      instruction: Tu cuenta de MedTracker ha sido bloqueada temporalmente debido
+      instruction: Tu cuenta de PRODUCT_WORDMARK ha sido bloqueada temporalmente debido
         a múltiples intentos fallidos de inicio de sesión. Haz clic en el botón de
         abajo para desbloquear tu cuenta y recuperar el acceso.
       button: Desbloquear mi cuenta
       notice: Si no intentaste iniciar sesión, contáctanos de inmediato; alguien puede
         estar intentando acceder a tu cuenta.
     verify_login_change:
-      subject: Confirma tu nuevo inicio de sesión de MedTracker
+      subject: Confirma tu nuevo inicio de sesión de PRODUCT_WORDMARK
       title: Confirma tu nueva dirección de correo electrónico
       instruction: Recientemente solicitaste cambiar la dirección de correo electrónico
-        de tu cuenta de MedTracker. Haz clic en el botón de abajo para confirmar tu
+        de tu cuenta de PRODUCT_WORDMARK. Haz clic en el botón de abajo para confirmar tu
         nueva dirección de correo electrónico.
       button: Confirmar nueva dirección de correo electrónico
       notice: Este enlace caducará. Si no solicitaste este cambio, contáctanos de
@@ -591,7 +591,7 @@ es:
         una invitación pendiente para este correo electrónico.
       index:
         title: Invitaciones
-        subtitle: Invita a nuevos usuarios a unirse a MedTracker.
+        subtitle: Invita a nuevos usuarios a unirse a PRODUCT_WORDMARK.
         created: "Creada:"
         filters:
           heading: "Buscar invitaciones"
@@ -788,7 +788,7 @@ es:
     audit_logs:
       index:
         title: Registro de Auditoría
-        subtitle: Historial completo de todos los cambios realizados en MedTracker.
+        subtitle: Historial completo de todos los cambios realizados en PRODUCT_WORDMARK.
         filter:
           record_type: Tipo de Registro
           all_types: Todos los Tipos
@@ -1038,11 +1038,11 @@ es:
     two_factor_required: Para mayor seguridad, configure la autenticación de dos factores
       para su cuenta.
   invitation_mailer:
-    subject: Invitación para unirse a MedTracker
+    subject: Invitación para unirse a PRODUCT_WORDMARK
     invite:
-      title: Has sido invitado a MedTracker
-      invited_as: Has sido invitado a unirte a MedTracker como %{role}.
-      invited_as_html: Has sido invitado a unirte a MedTracker como %{role}.
+      title: Has sido invitado a PRODUCT_WORDMARK
+      invited_as: Has sido invitado a unirte a PRODUCT_WORDMARK como %{role}.
+      invited_as_html: Has sido invitado a unirte a PRODUCT_WORDMARK como %{role}.
       accept_invitation: Aceptar invitación
       accept_invitation_label: Acepta tu invitación
       expiry_notice: Este enlace de invitación caducará después de su uso.
@@ -2122,7 +2122,7 @@ es:
       key_copy_hint: "Copia esta clave en tu integración ahora. No volverá a mostrarse."
       key_copy_short: "Copia esta clave ahora. No volverá a mostrarse."
       passkey_hint: "Pon un nombre a esta clave de acceso y usa tu dispositivo para verificar tu identidad."
-      provider_hint: "Vuelve a iniciar sesión con %{provider} usando tu correo verificado de MedTracker. Tus métodos de inicio de sesión locales seguirán disponibles."
+      provider_hint: "Vuelve a iniciar sesión con %{provider} usando tu correo verificado de PRODUCT_WORDMARK. Tus métodos de inicio de sesión locales seguirán disponibles."
       provider_error_hint: "El proveedor no pudo verificar este inicio de sesión. Inténtalo de nuevo o usa tu contraseña, clave de acceso o código de recuperación local."
       password_length: "La contraseña debe tener entre 15 y 1024 caracteres."
       password_blocked: "Elige una contraseña que no sea común ni se haya filtrado."
@@ -2208,7 +2208,7 @@ es:
       failed: "La solicitud de notificación falló. Inténtalo de nuevo."
       expired: "Esta suscripción ha caducado. Activa las notificaciones de nuevo."
     exports:
-      warning: "MedTracker no puede restaurar datos desde este ZIP. No está cifrado. Guárdalo en un lugar privado."
+      warning: "PRODUCT_WORDMARK no puede restaurar datos desde este ZIP. No está cifrado. Guárdalo en un lugar privado."
       json: "Datos de salud JSON"
       zip: "Archivo ZIP sin cifrar"
     mobile_shortcuts:
@@ -2265,7 +2265,7 @@ es:
     appearance:
       title: Apariencia
       close: Cerrar
-      description: Elige cómo se ve MedTracker en pantallas autenticadas y públicas.
+      description: Elige cómo se ve PRODUCT_WORDMARK en pantallas autenticadas y públicas.
       mode_label: Modo
       modes:
         light: Claro
@@ -2404,9 +2404,9 @@ es:
         con nosotros.
     navigation:
       skip_to_content: Saltar al contenido
-      home_link: Inicio de MedTracker
+      home_link: Inicio de PRODUCT_WORDMARK
       care_tagline: Cuidado, juntos.
-      brand: MedTracker
+      brand: "PRODUCT_WORDMARK"
       login: Iniciar sesión
     desktop_nav:
       medications: Medicamentos
@@ -2423,7 +2423,7 @@ es:
       households: Hogares
       switch_to: Cambiar a
     mobile_menu:
-      brand: MedTracker
+      brand: "PRODUCT_WORDMARK"
       open_menu: Abrir menú
       close_menu: Cerrar menú
       medications: Medicamentos
@@ -2500,7 +2500,7 @@ es:
     evidence_excerpt: Evidencia pública de la etiqueta
     checked_on: Evidencia consultada el %{date}
     confidence: Confianza de coincidencia %{value}
-    match_explanation: Por qué MedTracker incluyó esto
+    match_explanation: Por qué PRODUCT_WORDMARK incluyó esto
     matched_term: "Término coincidente: %{term} (coincidencia de %{type})"
     source_instruction: "Categoría de instrucción de la fuente: %{value}"
     label_version: Versión de etiqueta %{version}, efectiva %{date}
@@ -2849,7 +2849,7 @@ es:
       add: Añadir dosis
       update: Actualizar dosis
   home:
-    title: MedTracker
+    title: "PRODUCT_WORDMARK"
     description: Bienvenido a tu aplicación personal de seguimiento de medicamentos.
     cards:
       medications:
@@ -2953,7 +2953,7 @@ es:
         unexplained_missed: Omisiones sin explicación
         reason: Razón
       person_required: Selecciona una persona para descargar un historial de salud para el médico de cabecera.
-      title: Informe del historial de salud de MedTracker
+      title: Informe del historial de salud de PRODUCT_WORDMARK
       people: "Personas: %{people}"
       no_people: No hay personas autorizadas
       date_range: "Intervalo de fechas: %{start_date} a %{end_date}"
@@ -3018,11 +3018,11 @@ es:
         summary: Se registraron %{count} episodios de "%{title}" entre %{first} y %{last}. El intervalo medio entre los inicios de los episodios fue de %{interval} días.
       disclaimer:
         title: Aviso
-        entered_information: Este informe refleja la información introducida en MedTracker.
+        entered_information: Este informe refleja la información introducida en PRODUCT_WORDMARK.
         causation: Los vínculos con posibles efectos secundarios no demuestran causalidad.
         medical_advice: Este informe no es un diagnóstico ni sustituye el asesoramiento médico profesional.
     medication_review:
-      title: Registro de revisión de medicamentos de MedTracker
+      title: Registro de revisión de medicamentos de PRODUCT_WORDMARK
       context: Alcance visible predeterminado de la revisión de medicamentos
       generated_at: "Preparado %{timestamp}"
       date_format: "%{day} de %{month} de %{year}"
@@ -3074,7 +3074,7 @@ es:
         not_relevant: No relevante
         hidden_low_signal: Elemento filtrado de menor confianza
       evidence_title: Evidencia pública de la etiqueta
-      match_explanation_title: Por qué MedTracker incluyó esto
+      match_explanation_title: Por qué PRODUCT_WORDMARK incluyó esto
       matched_term_name: "Término coincidente: %{term}"
       matched_term_type: "coincidencia de %{type}"
       source_instruction: "Categoría de instrucción de la fuente: %{value}"
@@ -3150,7 +3150,7 @@ es:
       other: "%{days} días revisados con %{events} eventos de medicación"
     learning:
       title: Aprendiendo tu rutina
-      summary: Sigue registrando dosis para que MedTracker pueda detectar patrones
+      summary: Sigue registrando dosis para que PRODUCT_WORDMARK pueda detectar patrones
         reales.
       detail: Smart Insights espera a tener suficiente evidencia antes de llamar patrón
         a algo.

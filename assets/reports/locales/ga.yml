@@ -259,7 +259,7 @@ ga:
       action_taken: Gníomh a rinneadh
       medical_help_sought: Lorgaíodh cabhair leighis
   app:
-    name: MedTracker
+    name: "PRODUCT_WORDMARK"
   global_search:
     error: Níl an cuardach ar fáil. Bain triail eile as.
     retry: Bain triail eile as an gcuardach
@@ -268,13 +268,13 @@ ga:
     open_short: Cuardaigh
     shortcut_hint: Ctrl K
     keyboard_hint: ↑/↓ le roghnú, Enter le hoscailt, Esc le dúnadh
-    input_label: Cuardaigh MedTracker
+    input_label: Cuardaigh PRODUCT_WORDMARK
     placeholder: Cuardaigh daoine, cógais, suíomhanna...
     close: Dún cuardach
     loading: Ag cuardach...
     no_results: Gan torthaí
     page_title: Cuardaigh
-    page_subtitle: Aimsigh taifid agus aicearraí MedTracker.
+    page_subtitle: Aimsigh taifid agus aicearraí PRODUCT_WORDMARK.
     page_submit: Cuardaigh
     schedule_for: Sceideal do %{person}
     results:
@@ -369,7 +369,7 @@ ga:
         cuireadh ar feitheamh don ríomhphost seo ann cheana féin.
       index:
         title: Cuirí
-        subtitle: Tabhair cuireadh d'úsáideoirí nua páirt a ghlacadh i MedTracker.
+        subtitle: Tabhair cuireadh d'úsáideoirí nua páirt a ghlacadh i PRODUCT_WORDMARK.
         created: "Cruthaithe:"
         filters:
           heading: "Cuardaigh cuirí"
@@ -565,7 +565,7 @@ ga:
     audit_logs:
       index:
         title: Conair Fhíoraithe
-        subtitle: Stair iomlán de gach athrú a rinneadh i MedTracker.
+        subtitle: Stair iomlán de gach athrú a rinneadh i PRODUCT_WORDMARK.
         filter:
           record_type: Cineál Taifid
           all_types: Gach Cineál
@@ -814,11 +814,11 @@ ga:
     two_factor_required: Le haghaidh slándála fheabhsaithe, socraigh fíorú dhá fhachtar
       do chuntas.
   invitation_mailer:
-    subject: Cuirí le bheith páirteach i MedTracker
+    subject: Cuirí le bheith páirteach i PRODUCT_WORDMARK
     invite:
-      title: Tugadh cuireadh duit chuig MedTracker
-      invited_as: Tugadh cuireadh duit bheith páirteach i MedTracker mar %{role}.
-      invited_as_html: Tugadh cuireadh duit bheith páirteach i MedTracker mar %{role}.
+      title: Tugadh cuireadh duit chuig PRODUCT_WORDMARK
+      invited_as: Tugadh cuireadh duit bheith páirteach i PRODUCT_WORDMARK mar %{role}.
+      invited_as_html: Tugadh cuireadh duit bheith páirteach i PRODUCT_WORDMARK mar %{role}.
       accept_invitation: Glac leis an gcuireadh
       accept_invitation_label: Glac le do chuireadh
       expiry_notice: Imeoidh an nasc cuiridh seo as feidhm tar éis é a úsáid.
@@ -876,35 +876,35 @@ ga:
       failure: Theip ar bhall a bhaint
   rodauth:
     verify_account:
-      subject: Fíoraigh do chuntas MedTracker
+      subject: Fíoraigh do chuntas PRODUCT_WORDMARK
       title: Fíoraigh do sheoladh ríomhphoist
-      instruction: Go raibh maith agat as do chuntas MedTracker a chruthú. Cliceáil
+      instruction: Go raibh maith agat as do chuntas PRODUCT_WORDMARK a chruthú. Cliceáil
         an cnaipe thíos chun do sheoladh ríomhphoist a fhíorú agus do chlárú a chríochnú.
       button: Fíoraigh mo chuntas
       notice: Rachaidh an nasc seo as feidhm. Mura chruthaigh tú cuntas, is féidir
         leat neamhaird a dhéanamh den ríomhphost seo go sábháilte.
     reset_password:
-      subject: Athshocraigh do phasfhocal MedTracker
+      subject: Athshocraigh do phasfhocal PRODUCT_WORDMARK
       title: Athshocraigh do phasfhocal
-      instruction: Fuaireamar iarratas chun pasfhocal do chuntais MedTracker a athshocrú.
+      instruction: Fuaireamar iarratas chun pasfhocal do chuntais PRODUCT_WORDMARK a athshocrú.
         Cliceáil an cnaipe thíos chun pasfhocal nua a roghnú.
       button: Athshocraigh mo phasfhocal
       notice: Rachaidh an nasc seo as feidhm. Mura ndearna tú iarratas ar athshocrú
         pasfhocail, is féidir leat neamhaird a dhéanamh den ríomhphost seo go sábháilte
         - ní athrófar do phasfhocal.
     unlock_account:
-      subject: Díghlasáil do chuntas MedTracker
+      subject: Díghlasáil do chuntas PRODUCT_WORDMARK
       title: Cuireadh do chuntas faoi ghlas
-      instruction: Cuireadh do chuntas MedTracker faoi ghlas go sealadach mar gheall
+      instruction: Cuireadh do chuntas PRODUCT_WORDMARK faoi ghlas go sealadach mar gheall
         ar iarrachtaí logála isteach theipthe arís agus arís eile. Cliceáil an cnaipe
         thíos chun do chuntas a dhíghlasáil agus rochtain a fháil arís.
       button: Díghlasáil mo chuntas
       notice: Mura ndearna tú iarracht logáil isteach, déan teagmháil linn láithreach
         - d'fhéadfadh duine a bheith ag iarraidh rochtain a fháil ar do chuntas.
     verify_login_change:
-      subject: Deimhnigh do logáil isteach MedTracker nua
+      subject: Deimhnigh do logáil isteach PRODUCT_WORDMARK nua
       title: Deimhnigh do sheoladh ríomhphoist nua
-      instruction: D'iarr tú le déanaí seoladh ríomhphoist do chuntais MedTracker
+      instruction: D'iarr tú le déanaí seoladh ríomhphoist do chuntais PRODUCT_WORDMARK
         a athrú. Cliceáil an cnaipe thíos chun do sheoladh ríomhphoist nua a dheimhniú.
       button: Deimhnigh an seoladh ríomhphoist nua
       notice: Rachaidh an nasc seo as feidhm. Mura ndearna tú an t-athrú seo a iarraidh,
@@ -2123,7 +2123,7 @@ ga:
       key_copy_hint: "Cóipeáil an eochair seo chuig do chomhtháthú anois. Ní thaispeánfar arís í."
       key_copy_short: "Cóipeáil an eochair seo anois. Ní thaispeánfar arís í."
       passkey_hint: "Tabhair ainm don phaseochair seo, ansin úsáid do ghléas chun d’aitheantas a dheimhniú."
-      provider_hint: "Sínigh isteach arís le %{provider} ag úsáid do sheoladh ríomhphoist fíoraithe MedTracker. Fanfaidh do mhodhanna áitiúla sínithe isteach ar fáil."
+      provider_hint: "Sínigh isteach arís le %{provider} ag úsáid do sheoladh ríomhphoist fíoraithe PRODUCT_WORDMARK. Fanfaidh do mhodhanna áitiúla sínithe isteach ar fáil."
       provider_error_hint: "Níorbh fhéidir leis an soláthraí an síniú isteach seo a fhíorú. Bain triail eile as nó úsáid do phasfhocal áitiúil, paseochair nó cód athshlánaithe."
       password_length: "Caithfidh idir 15 agus 1024 carachtar a bheith sa phasfhocal."
       password_blocked: "Roghnaigh pasfhocal nach bhfuil coitianta ná sceite."
@@ -2209,7 +2209,7 @@ ga:
       failed: "Theip ar an iarratas fógra. Bain triail eile as."
       expired: "Tá an síntiús seo imithe in éag. Cumasaigh fógraí arís."
     exports:
-      warning: "Ní féidir le MedTracker sonraí a athbhunú ón gcomhad ZIP seo. Níl sé criptithe. Coinnigh in áit phríobháideach é."
+      warning: "Ní féidir le PRODUCT_WORDMARK sonraí a athbhunú ón gcomhad ZIP seo. Níl sé criptithe. Coinnigh in áit phríobháideach é."
       json: "Sonraí sláinte JSON"
       zip: "Cartlann ZIP neamhchriptithe"
     mobile_shortcuts:
@@ -2266,7 +2266,7 @@ ga:
     appearance:
       title: Cuma
       close: Dún
-      description: Roghnaigh conas a fheictear MedTracker ar scáileáin shínithe isteach
+      description: Roghnaigh conas a fheictear PRODUCT_WORDMARK ar scáileáin shínithe isteach
         agus phoiblí.
       mode_label: Mód
       modes:
@@ -2403,9 +2403,9 @@ ga:
       footer_notice: Seoladh an ríomhphost seo toisc go bhfuil cuntas agat linn.
     navigation:
       skip_to_content: Léim go dtí an t-ábhar
-      home_link: Baile MedTracker
+      home_link: Baile PRODUCT_WORDMARK
       care_tagline: Cúram, le chéile.
-      brand: MedTracker
+      brand: "PRODUCT_WORDMARK"
       login: Logáil isteach
     desktop_nav:
       medications: Leigheasanna
@@ -2422,7 +2422,7 @@ ga:
       households: Teaghlaigh
       switch_to: Athraigh go
     mobile_menu:
-      brand: MedTracker
+      brand: "PRODUCT_WORDMARK"
       open_menu: Oscail roghchlár
       close_menu: Dún roghchlár
       medications: Leigheasanna
@@ -2499,7 +2499,7 @@ ga:
     evidence_excerpt: Fianaise phoiblí lipéid
     checked_on: Fianaise seiceáilte ar %{date}
     confidence: Muinín mheaitseála %{value}
-    match_explanation: An fáth ar chuir MedTracker é seo san áireamh
+    match_explanation: An fáth ar chuir PRODUCT_WORDMARK é seo san áireamh
     matched_term: "Téarma comhoiriúnaithe: %{term} (comhoiriúnú %{type})"
     source_instruction: "Catagóir treorach na foinse: %{value}"
     label_version: Leagan lipéid %{version}, éifeachtach %{date}
@@ -2605,7 +2605,7 @@ ga:
         unexplained_missed: Dáileoga caillte gan mhíniú
         reason: Cúis
       person_required: Roghnaigh duine amháin chun stair sláinte don dochtúir teaghlaigh a íoslódáil.
-      title: Tuarascáil staire sláinte MedTracker
+      title: Tuarascáil staire sláinte PRODUCT_WORDMARK
       people: "Daoine: %{people}"
       no_people: Níl aon daoine údaraithe
       date_range: "Raon dátaí: %{start_date} go %{end_date}"
@@ -2670,11 +2670,11 @@ ga:
         summary: Taifeadadh %{count} eachtra de "%{title}" idir %{first} agus %{last}. Ba é %{interval} lá an meán-eatramh idir tús na n-eachtraí.
       disclaimer:
         title: Séanadh
-        entered_information: Léiríonn an tuarascáil seo faisnéis a cuireadh isteach in MedTracker.
+        entered_information: Léiríonn an tuarascáil seo faisnéis a cuireadh isteach in PRODUCT_WORDMARK.
         causation: Ní chruthaíonn naisc le fo-iarmhairtí amhrasta cúisíocht.
         medical_advice: Ní diagnóis í an tuarascáil seo agus ní ghlacann sí áit comhairle leighis ghairmiúil.
     medication_review:
-      title: Taifead athbhreithnithe cógas MedTracker
+      title: Taifead athbhreithnithe cógas PRODUCT_WORDMARK
       context: Raon feidhme réamhshocraithe infheicthe an athbhreithnithe cógas
       generated_at: "Ullmhaithe %{timestamp}"
       date_format: "%{day} %{month} %{year}"
@@ -2726,7 +2726,7 @@ ga:
         not_relevant: Neamhábhartha
         hidden_low_signal: Mír mhuiníne níos ísle scagtha
       evidence_title: Fianaise phoiblí lipéid
-      match_explanation_title: An fáth ar chuir MedTracker é seo san áireamh
+      match_explanation_title: An fáth ar chuir PRODUCT_WORDMARK é seo san áireamh
       matched_term_name: "Téarma comhoiriúnaithe: %{term}"
       matched_term_type: "comhoiriúnú %{type}"
       source_instruction: "Catagóir treorach na foinse: %{value}"
@@ -2802,7 +2802,7 @@ ga:
       other: "%{days} lá athbhreithnithe le %{events} imeacht leighis"
     learning:
       title: Ag foghlaim do ghnáthaimh
-      summary: Lean ort ag logáil dáileoga ionas gur féidir le MedTracker patrúin
+      summary: Lean ort ag logáil dáileoga ionas gur féidir le PRODUCT_WORDMARK patrúin
         fhíora a aimsiú.
       detail: Fanann Smart Insights le dóthain fianaise sula nglaonn sé patrún ar
         rud.

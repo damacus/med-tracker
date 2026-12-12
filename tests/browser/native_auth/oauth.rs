@@ -58,7 +58,7 @@ async fn native_passkey_sign_in_resumes_account_bound_mobile_oauth() {
             assert!(!text.contains("Person:"));
             assert!(native_session(page).await["session"].is_object());
             capture_sizes(page, "passkey-mobile-oauth-consent").await;
-            page.get_by_label("MedTracker data", true).check(None).await.unwrap();
+            page.get_by_label(concat!(env!("MEDTRACKER_WORDMARK"), " data"), true).check(None).await.unwrap();
             page.get_by_role(AriaRole::Button, named("Allow access")).click(None).await.unwrap();
             page.wait_for_function("() => Boolean(window.nativeOAuthHandoff)", None).await.unwrap();
             expect(page.get_by_role(AriaRole::Heading, named("Return to application")))

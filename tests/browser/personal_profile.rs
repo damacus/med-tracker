@@ -289,7 +289,7 @@ async fn profile_zip_explains_archive_limits_before_download() {
                     page.set_viewport_size(Viewport { width, height })
                         .await
                         .unwrap();
-                    let warning = page.get_by_text("MedTracker cannot restore data from this ZIP", false);
+                    let warning = page.get_by_text(concat!(env!("MEDTRACKER_WORDMARK"), " cannot restore data from this ZIP"), false);
                     expect(warning).to_be_visible().await.unwrap();
                     let archive =
                         page.get_by_role(AriaRole::Button, named("Unencrypted ZIP archive"));

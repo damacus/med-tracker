@@ -78,7 +78,7 @@ async fn consent(
     };
     let scopes = prepared.pending.pre_grant().scope.to_string().split_whitespace().map(|value| {
         let (label, description) = match value {
-            "medtracker" => ("MedTracker data", "View and manage your medication records."),
+            "medtracker" => (concat!(env!("MEDTRACKER_WORDMARK"), " data"), "View and manage your medication records."),
             "offline_access" => ("Stay signed in", "Allow this application to renew access until you revoke it."),
             "launch/patient" => ("Patient context", "Share the selected person's identity with this application."),
             _ => ("Read patient records", "Read the selected person's health records."),

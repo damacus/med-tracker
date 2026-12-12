@@ -2,7 +2,7 @@
 {% block content %}
 <div class="max-w-3xl">
   <p class="text-sm font-semibold uppercase tracking-widest shell-muted">Care, kept together</p>
-  <h1 class="text-4xl font-semibold mt-3">MedTracker</h1>
+  <h1 class="text-4xl font-semibold mt-3">{{ wordmark }}</h1>
   {% if auth_notice is defined and auth_notice %}<p role="status" class="mt-4">{{ auth_notice }}</p>{% endif %}
   <nav class="mt-6" aria-label="Account">
     <a class="btn btn-ghost" href="/profile">Profile</a>

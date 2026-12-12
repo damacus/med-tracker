@@ -9,10 +9,21 @@ fn git(arguments: &[&str]) -> Option<String> {
 }
 
 fn main() {
+    let wordmark = include_str!("assets/wordmark.txt").trim();
+    assert!(
+        wordmark.starts_with(char::is_alphanumeric)
+            && wordmark
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-')),
+        "assets/wordmark.txt must start with a letter or number and contain only letters, numbers, spaces and hyphens"
+    );
+
+    println!("cargo:rustc-env=MEDTRACKER_WORDMARK={wordmark}");
     println!("cargo:rerun-if-env-changed=MEDTRACKER_VERSION");
     println!("cargo:rerun-if-env-changed=MEDTRACKER_COMMIT");
     let worktree = git(&["rev-parse", "--show-toplevel"]);
     if worktree.is_none() {
+        println!("cargo:rerun-if-changed=assets/wordmark.txt");
         println!("cargo:rerun-if-changed=build.rs");
     }
     let worktree = worktree.unwrap_or_else(|| "unknown".into());

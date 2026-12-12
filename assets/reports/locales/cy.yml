@@ -259,7 +259,7 @@ cy:
       action_taken: Camau a gymerwyd
       medical_help_sought: Ceisiwyd cymorth meddygol
   app:
-    name: MedTracker
+    name: "PRODUCT_WORDMARK"
   global_search:
     error: Nid yw chwilio ar gael. Rhowch gynnig arall arni.
     retry: Rhoi cynnig arall ar y chwiliad
@@ -268,13 +268,13 @@ cy:
     open_short: Chwilio
     shortcut_hint: Ctrl K
     keyboard_hint: ↑/↓ i ddewis, Enter i agor, Esc i gau
-    input_label: Chwilio MedTracker
+    input_label: Chwilio PRODUCT_WORDMARK
     placeholder: Chwilio pobl, meddyginiaethau, lleoliadau...
     close: Cau chwilio
     loading: Yn chwilio...
     no_results: Dim canlyniadau
     page_title: Chwilio
-    page_subtitle: Dod o hyd i gofnodion a llwybrau byr MedTracker.
+    page_subtitle: Dod o hyd i gofnodion a llwybrau byr PRODUCT_WORDMARK.
     page_submit: Chwilio
     schedule_for: Amserlennu ar gyfer %{person}
     results:
@@ -320,36 +320,36 @@ cy:
         subtitle: Creu amserlen meddyginiaeth
   rodauth:
     verify_account:
-      subject: Dilyswch eich cyfrif MedTracker
+      subject: Dilyswch eich cyfrif PRODUCT_WORDMARK
       title: Dilyswch eich cyfeiriad e-bost
-      instruction: Diolch am greu eich cyfrif MedTracker. Cliciwch y botwm isod i
+      instruction: Diolch am greu eich cyfrif PRODUCT_WORDMARK. Cliciwch y botwm isod i
         ddilysu eich cyfeiriad e-bost a chwblhau eich cofrestriad.
       button: Dilysu fy nghyfrif
       notice: Bydd y ddolen hon yn dod i ben. Os na wnaethoch greu cyfrif, gallwch
         anwybyddu'r e-bost hwn yn ddiogel.
     reset_password:
-      subject: Ailosod eich cyfrinair MedTracker
+      subject: Ailosod eich cyfrinair PRODUCT_WORDMARK
       title: Ailosod eich cyfrinair
-      instruction: Cawsom gais i ailosod y cyfrinair ar gyfer eich cyfrif MedTracker.
+      instruction: Cawsom gais i ailosod y cyfrinair ar gyfer eich cyfrif PRODUCT_WORDMARK.
         Cliciwch y botwm isod i ddewis cyfrinair newydd.
       button: Ailosod fy nghyfrinair
       notice: Bydd y ddolen hon yn dod i ben. Os na wnaethoch ofyn am ailosod cyfrinair,
         gallwch anwybyddu'r e-bost hwn yn ddiogel — ni fydd eich cyfrinair yn cael
         ei newid.
     unlock_account:
-      subject: Datgloi eich cyfrif MedTracker
+      subject: Datgloi eich cyfrif PRODUCT_WORDMARK
       title: Mae eich cyfrif wedi'i gloi
-      instruction: Mae eich cyfrif MedTracker wedi'i gloi dros dro oherwydd sawl ymgais
+      instruction: Mae eich cyfrif PRODUCT_WORDMARK wedi'i gloi dros dro oherwydd sawl ymgais
         aflwyddiannus i fewngofnodi. Cliciwch y botwm isod i ddatgloi eich cyfrif
         ac adennill mynediad.
       button: Datgloi fy nghyfrif
       notice: Os na wnaethoch geisio mewngofnodi, cysylltwch â ni ar unwaith — efallai
         bod rhywun yn ceisio cyrchu eich cyfrif.
     verify_login_change:
-      subject: Cadarnhewch eich mewngofnod MedTracker newydd
+      subject: Cadarnhewch eich mewngofnod PRODUCT_WORDMARK newydd
       title: Cadarnhewch eich cyfeiriad e-bost newydd
       instruction: Yn ddiweddar gwnaethoch gais i newid y cyfeiriad e-bost ar gyfer
-        eich cyfrif MedTracker. Cliciwch y botwm isod i gadarnhau eich cyfeiriad e-bost
+        eich cyfrif PRODUCT_WORDMARK. Cliciwch y botwm isod i gadarnhau eich cyfeiriad e-bost
         newydd.
       button: Cadarnhau cyfeiriad e-bost newydd
       notice: Bydd y ddolen hon yn dod i ben. Os na wnaethoch ofyn am y newid hwn,
@@ -586,7 +586,7 @@ cy:
         sy'n aros am yr e-bost hwn eisoes yn bodoli.
       index:
         title: Gwahoddiadau
-        subtitle: Gwahoddwch ddefnyddwyr newydd i ymuno â MedTracker.
+        subtitle: Gwahoddwch ddefnyddwyr newydd i ymuno â PRODUCT_WORDMARK.
         created: "Crëwyd:"
         filters:
           heading: "Chwilio gwahoddiadau"
@@ -782,7 +782,7 @@ cy:
     audit_logs:
       index:
         title: Llwybr Archwilio
-        subtitle: Hanes cyflawn o bob newid a wnaed yn MedTracker.
+        subtitle: Hanes cyflawn o bob newid a wnaed yn PRODUCT_WORDMARK.
         filter:
           record_type: Math o Gofnod
           all_types: Pob Math
@@ -1032,11 +1032,11 @@ cy:
     two_factor_required: Er mwy o ddiogelwch, gosodwch ddilysu dau ffactor ar gyfer
       eich cyfrif.
   invitation_mailer:
-    subject: Gwahoddiad i ymuno â MedTracker
+    subject: Gwahoddiad i ymuno â PRODUCT_WORDMARK
     invite:
-      title: Fe'ch gwahoddwyd i MedTracker
-      invited_as: Fe'ch gwahoddwyd i ymuno â MedTracker fel %{role}.
-      invited_as_html: Fe'ch gwahoddwyd i ymuno â MedTracker fel %{role}.
+      title: Fe'ch gwahoddwyd i PRODUCT_WORDMARK
+      invited_as: Fe'ch gwahoddwyd i ymuno â PRODUCT_WORDMARK fel %{role}.
+      invited_as_html: Fe'ch gwahoddwyd i ymuno â PRODUCT_WORDMARK fel %{role}.
       accept_invitation: Derbyn gwahoddiad
       accept_invitation_label: Derbyniwch eich gwahoddiad
       expiry_notice: Bydd y ddolen wahodd hon yn dod i ben ar ôl ei defnyddio.
@@ -2150,7 +2150,7 @@ cy:
       key_copy_hint: "Copïwch yr allwedd hon i’ch integreiddiad nawr. Ni chaiff ei dangos eto."
       key_copy_short: "Copïwch yr allwedd hon nawr. Ni chaiff ei dangos eto."
       passkey_hint: "Rhowch enw i’r allwedd basio hon, yna defnyddiwch eich dyfais i gadarnhau eich hunaniaeth."
-      provider_hint: "Mewngofnodwch eto gyda %{provider} gan ddefnyddio eich cyfeiriad e-bost MedTracker wedi’i ddilysu. Bydd eich dulliau mewngofnodi lleol yn aros ar gael."
+      provider_hint: "Mewngofnodwch eto gyda %{provider} gan ddefnyddio eich cyfeiriad e-bost PRODUCT_WORDMARK wedi’i ddilysu. Bydd eich dulliau mewngofnodi lleol yn aros ar gael."
       provider_error_hint: "Ni allai’r darparwr ddilysu’r mewngofnodi hwn. Ceisiwch eto neu defnyddiwch eich cyfrinair lleol, allwedd basio neu god adfer."
       password_length: "Rhaid i’r cyfrinair gynnwys rhwng 15 a 1024 nod."
       password_blocked: "Dewiswch gyfrinair nad yw’n gyffredin nac wedi’i ddatgelu."
@@ -2236,7 +2236,7 @@ cy:
       failed: "Methodd y cais hysbysiad. Rhowch gynnig arall arni."
       expired: "Mae’r tanysgrifiad hwn wedi dod i ben. Galluogwch hysbysiadau eto."
     exports:
-      warning: "Ni all MedTracker adfer data o’r ffeil ZIP hon. Nid yw wedi’i hamgryptio. Cadwch hi mewn man preifat."
+      warning: "Ni all PRODUCT_WORDMARK adfer data o’r ffeil ZIP hon. Nid yw wedi’i hamgryptio. Cadwch hi mewn man preifat."
       json: "Data iechyd JSON"
       zip: "Archif ZIP heb ei hamgryptio"
     mobile_shortcuts:
@@ -2293,7 +2293,7 @@ cy:
     appearance:
       title: Ymddangosiad
       close: Cau
-      description: Dewiswch sut mae MedTracker yn edrych ar draws sgriniau wedi'u
+      description: Dewiswch sut mae PRODUCT_WORDMARK yn edrych ar draws sgriniau wedi'u
         mewngofnodi ac allgofnodedig.
       mode_label: Modd
       modes:
@@ -2429,9 +2429,9 @@ cy:
       footer_notice: Anfonwyd yr e-bost hwn oherwydd bod gennych gyfrif gyda ni.
     navigation:
       skip_to_content: Neidio i'r cynnwys
-      home_link: Cartref MedTracker
+      home_link: Cartref PRODUCT_WORDMARK
       care_tagline: Gofal, gyda'n gilydd.
-      brand: MedTracker
+      brand: "PRODUCT_WORDMARK"
       login: Mewngofnodi
     desktop_nav:
       medications: Meddyginiaethau
@@ -2448,7 +2448,7 @@ cy:
       households: Aelwydydd
       switch_to: Newid i
     mobile_menu:
-      brand: MedTracker
+      brand: "PRODUCT_WORDMARK"
       open_menu: Agor y ddewislen
       close_menu: Cau y ddewislen
       medications: Meddyginiaethau
@@ -2525,7 +2525,7 @@ cy:
     evidence_excerpt: Tystiolaeth gyhoeddus y label
     checked_on: Gwiriwyd y dystiolaeth ar %{date}
     confidence: Hyder cyfateb %{value}
-    match_explanation: Pam y cynhwysodd MedTracker hyn
+    match_explanation: Pam y cynhwysodd PRODUCT_WORDMARK hyn
     matched_term: "Term cyfatebol: %{term} (cyfatebiad %{type})"
     source_instruction: "Categori cyfarwyddyd y ffynhonnell: %{value}"
     label_version: Fersiwn label %{version}, yn effeithiol %{date}
@@ -2891,7 +2891,7 @@ cy:
         unexplained_missed: Dosau a gollwyd heb esboniad
         reason: Rheswm
       person_required: Dewiswch un person i lawrlwytho hanes iechyd ar gyfer meddyg teulu.
-      title: Adroddiad hanes iechyd MedTracker
+      title: Adroddiad hanes iechyd PRODUCT_WORDMARK
       people: "Pobl: %{people}"
       no_people: Dim pobl awdurdodedig
       date_range: "Ystod dyddiadau: %{start_date} i %{end_date}"
@@ -2956,11 +2956,11 @@ cy:
         summary: Cofnodwyd %{count} achos o "%{title}" rhwng %{first} a %{last}. Yr egwyl gyfartalog rhwng dechrau achosion oedd %{interval} diwrnod.
       disclaimer:
         title: Ymwadiad
-        entered_information: Mae'r adroddiad hwn yn adlewyrchu gwybodaeth a gofnodwyd yn MedTracker.
+        entered_information: Mae'r adroddiad hwn yn adlewyrchu gwybodaeth a gofnodwyd yn PRODUCT_WORDMARK.
         causation: Nid yw cysylltiadau â sgil-effeithiau a amheuir yn profi achosiaeth.
         medical_advice: Nid diagnosis yw'r adroddiad hwn ac nid yw'n disodli cyngor meddygol proffesiynol.
     medication_review:
-      title: Cofnod adolygiad meddyginiaeth MedTracker
+      title: Cofnod adolygiad meddyginiaeth PRODUCT_WORDMARK
       context: Cwmpas diofyn adolygiad meddyginiaeth gweladwy
       generated_at: "Paratowyd %{timestamp}"
       date_format: "%{day} %{month} %{year}"
@@ -3012,7 +3012,7 @@ cy:
         not_relevant: Ddim yn berthnasol
         hidden_low_signal: Eitem llai hyderus wedi'i hidlo
       evidence_title: Tystiolaeth gyhoeddus y label
-      match_explanation_title: Pam y cynhwysodd MedTracker hyn
+      match_explanation_title: Pam y cynhwysodd PRODUCT_WORDMARK hyn
       matched_term_name: "Term cyfatebol: %{term}"
       matched_term_type: "cyfatebiad %{type}"
       source_instruction: "Categori cyfarwyddyd y ffynhonnell: %{value}"
@@ -3088,7 +3088,7 @@ cy:
       other: "%{days} diwrnod wedi'u hadolygu gyda %{events} digwyddiad meddyginiaeth"
     learning:
       title: Dysgu eich trefn
-      summary: Parhewch i gofnodi dosau fel y gall MedTracker weld patrymau go iawn.
+      summary: Parhewch i gofnodi dosau fel y gall PRODUCT_WORDMARK weld patrymau go iawn.
       detail: Mae Smart Insights yn aros am ddigon o dystiolaeth cyn galw rhywbeth
         yn batrwm.
     no_action:

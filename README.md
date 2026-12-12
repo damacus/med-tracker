@@ -30,6 +30,20 @@ together without handing control of it to a hosted service.
 - Keep an attributable record of who did what and when
 - Run MedTracker on infrastructure you control
 
+## Change the display name
+
+Edit [assets/wordmark.txt](assets/wordmark.txt) and rebuild the server, Android
+phone and Wear OS apps from the same checkout. For example, put `The Medicine Tin`
+on one line. Start with a letter or number. Use letters, numbers, spaces and
+hyphens. Check the longest name on a small screen before releasing it.
+
+The file supplies the web wordmark, translated labels, report branding,
+installable web app, notifications, invitation text and native app labels.
+Installed web apps may retain the previous name until the browser refreshes
+their manifest. The name does not change artwork, configured mail senders,
+existing client registrations, app IDs, API headers, OAuth scopes or user data.
+A separately distributed fork needs its own release identity and credentials.
+
 ## Migration checkout
 
 This branch makes Loco 1.3 the root Rust application. The Rails application and

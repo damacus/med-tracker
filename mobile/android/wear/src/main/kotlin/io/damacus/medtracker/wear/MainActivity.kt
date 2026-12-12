@@ -34,14 +34,15 @@ class MainActivity : Activity() {
         super.onStart()
         observation = CoroutineScope(Dispatchers.Main).launch {
             WearDataLayer(applicationContext).observe { state ->
-                statusText.setText(when (state) {
+                val message = when (state) {
                     ConnectionState.PHONE_APP_MISSING -> R.string.phone_app_missing
                     ConnectionState.DISCONNECTED -> R.string.disconnected
                     ConnectionState.WAITING_FOR_STATUS -> R.string.waiting_for_status
                     ConnectionState.INCOMPATIBLE -> R.string.incompatible
                     ConnectionState.SIGNED_OUT -> R.string.signed_out
                     ConnectionState.READY -> R.string.ready
-                })
+                }
+                statusText.text = getString(message, BuildConfig.WORDMARK)
             }
         }
     }
