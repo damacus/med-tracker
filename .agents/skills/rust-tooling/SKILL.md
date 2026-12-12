@@ -27,6 +27,25 @@ These are accepted direction, not evidence that pending application work passes.
   intra-household person grants are replaced by whole-household member access);
   schedules across DST/timezone boundaries.
 
+## Worktree verification
+
+If parallel checkouts share Cargo build intermediates, run the following
+from the repository root in Fish. Local variables keep the overrides inside
+the block. Use the same directories for focused Task runs in this checkout.
+
+```fish
+begin
+    set -lx CARGO_BUILD_BUILD_DIR "$PWD/target/ci-intermediates"
+    set -lx CARGO_TARGET_DIR "$PWD/target/ci-isolated"
+    rtk task ci
+end
+```
+
+If a failing test appears unfamiliar, search this checkout for its name
+and compare the compiler paths and test list with the selected revision.
+If they disagree, rerun the affected Task with isolated directories before
+diagnosing an application regression. Leave shared caches intact.
+
 Use Fish/RTK and Task entry points. Apply TDD to executable changes.
 No broad lint suppressions, including tests or generated entities.
 Rails is archived in git history; no legacy data/credential import, parity or reverse migration.

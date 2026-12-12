@@ -46,6 +46,12 @@ another scripting framework to replace them.
 
 ## Local Rust verification
 
+Preserve other worktrees and unrelated changes. When checkouts share a Cargo
+build directory, isolate both build intermediates and targets per worktree
+as shown in [.agents/skills/rust-tooling/SKILL.md](.agents/skills/rust-tooling/SKILL.md).
+If failing test names are absent from this checkout, verify which sources
+produced the binaries before changing application code.
+
 Run the repository Task entries directly from your checkout:
 
 ```fish
@@ -100,9 +106,32 @@ security code; document an exact limitation and interoperability/negative tests
 if custom work is unavoidable. Better Auth is not proved faulty. Keep live
 permission checks, RLS, replay protection, atomic stock deduction and mail outbox.
 
+## Web UI design and review
+
+- Inspect the signed-in view before proposing changes. Check what is already
+  visible on desktop and mobile before adding labels or controls.
+- Read [the glossary](docs/glossary.md) before introducing domain terms.
+  Prefer DaisyUI components and shared semantic theme tokens.
+- Give each card at most one prominent primary action. Make status labels
+  visually distinct from controls. Use text alongside colour and show
+  proportions only when the scale is meaningful.
+- Check where each action leads. Prefer direct links to single-item menus
+  and remove redundant controls before restyling them. Check fixed trays
+  for duplicate actions.
+- Test keyboard use and distinguish repeated controls by accessible name.
+  Review desktop and mobile screenshots in light and dark themes for
+  hierarchy, consistency, alignment, spacing, clipping and repetition.
+  Keep relevant evidence and exclude unrelated generated captures.
+- For substantial UI changes, have an independent reviewer inspect the
+  screenshots and behaviour before requesting human review. Check whether
+  each control is needed, the primary action is obvious, equivalent controls
+  behave consistently and the interface is accessible and ready to publish.
+
 Verify visible UI through the browser at desktop/mobile sizes with screenshots
 under `docs/screenshots/`. Keep keyboard access, labels, errors, focus, contrast
 and dialog handling accessible. Never put queries in template loops.
+
+## Delivery
 
 Use Conventional Commits. Before every commit verify author, committer and signing
 identity. If 1Password cannot sign, disable signing for that commit only. Preserve

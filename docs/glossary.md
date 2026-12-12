@@ -6,7 +6,7 @@ copy, documentation, and business rules stay consistent.
 UI components and presenters use these terms and consume server-side domain
 objects rather than inventing parallel terminology. The
 [bounded-context map](adrs/0009-bounded-context-map.md) defines which context
-owns each concept when Rails persistence records are shared.
+owns each concept.
 
 Prefer these names in new code, UI copy, documentation, and tests.
 Avoid introducing new patient, individual, plan, routine, stock, or dose-record
@@ -130,7 +130,7 @@ The inventory quantity for a medication.
 
 ### Remaining Supply (`medications.current_supply`)
 
-The number of dispensable units left **right now**.
+The quantity left now, expressed in the inventory item’s own units.
 
 - Decrements when a dose is recorded against that selected, tracked inventory
   source. A valid dose against untracked inventory does not change a quantity.
@@ -143,16 +143,27 @@ The number of dispensable units left **right now**.
 
 The value of `current_supply` immediately after the most recent restock.
 
-- Set by `Medication#restock!`.
-- Used as the denominator for progress bars so the bar drains proportionally
-  from 100% to 0%.
-- Falls back to `reorder_threshold` when absent on older data.
+Show a progress bar only when this reference quantity is positive and
+remaining supply is known and between zero and the reference quantity,
+inclusive. Divide remaining supply by the reference quantity. Otherwise omit
+the bar and keep any known quantity and unit visible. Never substitute the
+reorder threshold for a missing reference quantity.
 
 ### Reorder Threshold (`medications.reorder_threshold`)
 
-The level at or below which a medication is considered low stock.
+The quantity at or below which replenishment is due.
 
-- `low_stock?` is true when remaining supply is at or below the threshold.
+### Supply status
+
+Show the status in words alongside any known quantity and unit.
+
+- **Untracked supply** means the remaining quantity is unknown. Never display
+  it as zero.
+- **Out of stock** means no supply remains. At zero this takes precedence
+  over the low stock label.
+- **Low stock** means a positive quantity remains at or below the reorder
+  threshold.
+- **In stock** means the remaining quantity exceeds the reorder threshold.
 
 ## Medication Catalogue Terms
 
@@ -206,6 +217,18 @@ on Monday.
 ### Recorded dose
 
 A dose recorded as taken, with the amount and time of administration.
+
+### Dashboard language
+
+- **Everyone** combines people in the current view. Identify the recipient
+  on each card and in the next dose tray even when people share initials.
+- **Take** records a dose for yourself. **Give** records one for someone else.
+- **Now** and **Wait** are status labels. Now means the dose is available
+  to record. Wait includes the full remaining duration when known.
+- **Taken** marks a completed dose. Show the time it was recorded as taken.
+- **Skip** opens the relevant scheduled dose in history so the user can
+  record an intentional omission. Following the link alone records nothing.
+  Show it only when the user can record an outcome for that dose.
 
 ### Reminder
 
