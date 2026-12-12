@@ -58,6 +58,7 @@ en:
     not_due: "This dose is not due yet."
     empty: "No doses occur in this date range."
     amount: "Dose amount"
+    unsaved_amount: "Unsaved dose amount"
     prescribed: "Prescribed dose"
     record: "Record dose"
     confirm: "Confirm dose"

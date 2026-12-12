@@ -58,6 +58,7 @@ pt:
     not_due: "Ainda não está na hora desta dose."
     empty: "Não há doses neste intervalo de datas."
     amount: "Quantidade da dose"
+    unsaved_amount: "Quantidade da dose não guardada"
     prescribed: "Dose prescrita"
     record: "Registar dose"
     confirm: "Confirmar dose"
