@@ -126,11 +126,11 @@ async fn medication_onboarding_saves_daily_slot_dates_and_reminders() {
                             const labelBounds = label.getBoundingClientRect();
                             return [Math.round(bounds.x), Math.round(bounds.y + scrollY), Math.round(bounds.height), Math.round(labelBounds.y + labelBounds.height / 2 - bounds.y - bounds.height / 2), Number(time.disabled)];
                         })"#;
-                        let rows: Vec<[i32; 5]> = page.evaluate::<()>(layout, None::<()>).await.unwrap();
+                        let rows: Vec<[i32; 5]> = page.evaluate::<Vec<[i32; 5]>>(layout, None::<()>).await.unwrap();
                         assert!(rows.iter().all(|row| row[0] == rows[0][0] && row[2] == rows[0][2] && row[3] == 0));
                         assert_eq!(rows.iter().map(|row| row[4]).collect::<Vec<_>>(), [0, 1, 1, 0]);
                         slots.get_by_text("Lunch", true).click(None).await.unwrap();
-                        let updated: Vec<[i32; 5]> = page.evaluate::<()>(layout, None::<()>).await.unwrap();
+                        let updated: Vec<[i32; 5]> = page.evaluate::<Vec<[i32; 5]>>(layout, None::<()>).await.unwrap();
                         assert_eq!(updated[1][4], 0);
                         assert!(rows.iter().zip(updated).all(|(before, after)| before[..4] == after[..4]));
                         slots.get_by_text("Lunch", true).click(None).await.unwrap();
