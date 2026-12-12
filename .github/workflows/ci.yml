@@ -44,6 +44,7 @@ jobs:
               - 'Taskfile.yml'
               - '.github/actions/**'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/client-tools-release.yml'
             android:
               - 'assets/wordmark.txt'
               - 'mobile/android/**'
