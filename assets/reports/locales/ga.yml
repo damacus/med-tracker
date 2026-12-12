@@ -2209,9 +2209,9 @@ ga:
       failed: "Theip ar an iarratas fógra. Bain triail eile as."
       expired: "Tá an síntiús seo imithe in éag. Cumasaigh fógraí arís."
     exports:
-      warning: "Níl easpórtálacha ZIP neamhchriptithe cosanta le pasfhocal. Coinnigh in áit phríobháideach iad."
+      warning: "Ní féidir le MedTracker sonraí a athbhunú ón gcomhad ZIP seo. Níl sé criptithe. Coinnigh in áit phríobháideach é."
       json: "Sonraí sláinte JSON"
-      zip: "ZIP neamhchriptithe"
+      zip: "Cartlann ZIP neamhchriptithe"
     mobile_shortcuts:
       title: "Aicearraí an bharra íochtair"
       description: "Roghnaigh idir aicearra amháin agus trí aicearra san ord is mian leat."
@@ -2241,7 +2241,7 @@ ga:
         title: Casta
         tokens: "%{count} comhartha API gníomhach"
         exports: Easpórtáil sonraí ar fáil
-        data_backup: Cúltaca sonraí
+        data_backup: Easpórtálacha sonraí
         data_backup_description: Íoslódáil cóip de do thaifid chógais agus sláinte.
         experiments: Turgnaimh
         experiments_description: Bain triail as roghanna comhéadain nua sula scaoiltear iad.

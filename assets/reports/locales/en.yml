@@ -2555,9 +2555,9 @@ en:
       failed: "The notification request failed. Try again."
       expired: "This subscription has expired. Enable notifications again."
     exports:
-      warning: "Unencrypted ZIP exports are not password protected. Store them somewhere private."
+      warning: "MedTracker cannot restore data from this ZIP. It is unencrypted. Keep it somewhere private."
       json: "Health data JSON"
-      zip: "Unencrypted ZIP"
+      zip: "Unencrypted ZIP archive"
     mobile_shortcuts:
       title: "Bottom bar shortcuts"
       description: "Choose one to three shortcuts in the order you want them to appear."
@@ -2588,7 +2588,7 @@ en:
         title: Advanced
         tokens: "%{count} active API tokens"
         exports: Data export available
-        data_backup: Data backup
+        data_backup: Data exports
         data_backup_description: Download a copy of your medication and health records.
         experiments: Experiments
         experiments_description: Try new interface options before they ship.

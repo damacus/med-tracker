@@ -2236,9 +2236,9 @@ cy:
       failed: "Methodd y cais hysbysiad. Rhowch gynnig arall arni."
       expired: "Mae’r tanysgrifiad hwn wedi dod i ben. Galluogwch hysbysiadau eto."
     exports:
-      warning: "Nid yw allforion ZIP heb eu hamgryptio wedi’u diogelu gan gyfrinair. Cadwch nhw mewn man preifat."
+      warning: "Ni all MedTracker adfer data o’r ffeil ZIP hon. Nid yw wedi’i hamgryptio. Cadwch hi mewn man preifat."
       json: "Data iechyd JSON"
-      zip: "ZIP heb ei amgryptio"
+      zip: "Archif ZIP heb ei hamgryptio"
     mobile_shortcuts:
       title: "Llwybrau byr y bar gwaelod"
       description: "Dewiswch un i dri llwybr byr yn y drefn rydych am iddynt ymddangos."
@@ -2268,7 +2268,7 @@ cy:
         title: Uwch
         tokens: "%{count} tocyn API gweithredol"
         exports: Allforio data ar gael
-        data_backup: Copi wrth gefn o ddata
+        data_backup: Allforion data
         data_backup_description: Lawrlwythwch gopi o'ch cofnodion meddyginiaeth ac iechyd.
         experiments: Arbrofion
         experiments_description: Rhowch gynnig ar opsiynau rhyngwyneb newydd cyn iddynt gael eu rhyddhau.
