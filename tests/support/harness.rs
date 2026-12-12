@@ -429,3 +429,54 @@ pub async fn capture(page: &Page, name: &str) {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn failed_journey_preserves_assertion_and_safe_receipt() {
+    const PROBE: &str = "MEDTRACKER_FAILURE_PROBE";
+    const MARKER: &str = "synthetic failure after opening inventory";
+    if std::env::var_os(PROBE).is_some() {
+        journey(
+            Viewport {
+                width: 800,
+                height: 600,
+            },
+            |journey| {
+                Box::pin(async move {
+                    sign_in(journey).await;
+                    panic!("{MARKER}");
+                })
+            },
+        )
+        .await;
+        return;
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let result = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "harness::failed_journey_preserves_assertion_and_safe_receipt",
+        ])
+        .env(PROBE, "1")
+        .env("MEDTRACKER_BROWSER_FAILURE_DIR", directory.path())
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stdout).contains(MARKER)
+            || String::from_utf8_lossy(&result.stderr).contains(MARKER)
+    );
+    let receipt = std::fs::read_dir(directory.path())
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .expect("missing browser failure receipt");
+    let data: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&receipt).unwrap()).unwrap();
+    assert_eq!(data["outcome"], "panic");
+    assert_eq!(data["screenshot"], true);
+    assert!(!data.to_string().contains("persistence@example.test"));
+    let image = std::fs::read(receipt.with_extension("png")).unwrap();
+    assert!(image.starts_with(b"\x89PNG\r\n\x1a\n"));
+}
