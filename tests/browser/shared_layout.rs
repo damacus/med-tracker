@@ -31,7 +31,7 @@ async fn shared_layout_favicon_loads_on_login_and_dashboard() {
                         page.goto(&format!("{}{path}", journey.origin), None)
                             .await
                             .unwrap();
-                        let icon = page.evaluate::<(), serde_json::Value>(r#"async () => {
+                        let icon = page.evaluate::<serde_json::Value>(r#"async () => {
                         const link = document.querySelector('link[rel="icon"]');
                         if (!link) return null;
                         const response = await fetch(link.href);
@@ -41,7 +41,7 @@ async fn shared_layout_favicon_loads_on_login_and_dashboard() {
                         return {href: new URL(link.href).pathname, type: link.type,
                             status: response.status, contentType: response.headers.get('content-type'),
                             width: image.naturalWidth, height: image.naturalHeight};
-                    }"#, None).await.unwrap();
+                    }"#, None::<()>).await.unwrap();
                         assert_eq!(icon, serde_json::json!({
                         "href": "/favicon.ico", "type": "image/png", "status": 200,
                         "contentType": "image/png", "width": 512, "height": 512
@@ -204,7 +204,7 @@ async fn shared_layout_account_menu_signs_out_from_desktop_and_mobile() {
                     .to_be_visible()
                     .await
                     .unwrap();
-                assert!(page.evaluate::<(), bool>("() => { const menu = document.querySelector('.app-account-options'); const rect = menu.getBoundingClientRect(); return getComputedStyle(menu).position === 'absolute' && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight && document.querySelector('.shell-header').getBoundingClientRect().height < 100; }", None).await.unwrap());
+                assert!(page.evaluate::<bool>("() => { const menu = document.querySelector('.app-account-options'); const rect = menu.getBoundingClientRect(); return getComputedStyle(menu).position === 'absolute' && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight && document.querySelector('.shell-header').getBoundingClientRect().height < 100; }", None::<()>).await.unwrap());
                 capture(page, &format!("account-menu-{name}")).await;
                 if scripts {
                     page.keyboard().press("Escape", None).await.unwrap();
@@ -311,8 +311,8 @@ async fn shared_layout_mobile_drawer_and_narrow_pages() {
                         .unwrap();
                         page.keyboard().press("Escape", None).await.unwrap();
                         expect(page.locator("[data-app-drawer]")).to_be_focused().await.unwrap();
-                    let overflowing = page.evaluate::<(), serde_json::Value>("() => [...document.querySelectorAll(\"main *\")].filter(e => e.getBoundingClientRect().right > innerWidth).filter(e => !e.closest(\".overflow-x-auto\")).map(e => ({tag:e.tagName,classes:e.className,text:e.textContent.slice(0,80),right:e.getBoundingClientRect().right}))", None).await.unwrap();
-                    assert!(!page.evaluate::<(),bool>("() => document.documentElement.scrollWidth > innerWidth",None).await.unwrap(), "{path} at {width}: {overflowing}");
+                    let overflowing = page.evaluate::<serde_json::Value>("() => [...document.querySelectorAll(\"main *\")].filter(e => e.getBoundingClientRect().right > innerWidth).filter(e => !e.closest(\".overflow-x-auto\")).map(e => ({tag:e.tagName,classes:e.className,text:e.textContent.slice(0,80),right:e.getBoundingClientRect().right}))", None::<()>).await.unwrap();
+                    assert!(!page.evaluate::<bool>("() => document.documentElement.scrollWidth > innerWidth",None::<()>).await.unwrap(), "{path} at {width}: {overflowing}");
                     assert_eq!(
                             page.locator(".dashboard-mobile-rail")
                                 .count()
@@ -417,9 +417,9 @@ async fn shared_layout_server_navigation_and_rail_persist_across_household_pages
         for path in ["dashboard", "medications", "people", "locations", "reports", "profile", "admin"] {
             let destination = if path == "profile" { "/profile".to_owned() } else { format!("/households/persistence-fixture/{path}") };
             page.goto(&format!("{}{destination}", journey.origin), None).await.unwrap();
-            assert!(page.evaluate::<(), bool>("() => { const toggle = document.querySelector('[data-sidebar-expanded]'); return !toggle.checked && !toggle.hasAttribute('checked') && document.querySelector('.app-sidebar').getBoundingClientRect().width === 80 && !performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname.match(/^\\/profile\\/households\\/[^/]+\\/navigation$/)); }", None).await.unwrap(), "{path}");
+            assert!(page.evaluate::<bool>("() => { const toggle = document.querySelector('[data-sidebar-expanded]'); return !toggle.checked && !toggle.hasAttribute('checked') && document.querySelector('.app-sidebar').getBoundingClientRect().width === 80 && !performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname.match(/^\\/profile\\/households\\/[^/]+\\/navigation$/)); }", None::<()>).await.unwrap(), "{path}");
             expect(page.get_by_role(AriaRole::Link, named("MedTracker"))).to_be_visible().await.unwrap();
-            assert!(page.evaluate::<(), bool>("() => getComputedStyle(document.querySelector('.app-sidebar-search kbd')).display === 'none'", None).await.unwrap(), "shortcut hint visible in {path} icon rail");
+            assert!(page.evaluate::<bool>("() => getComputedStyle(document.querySelector('.app-sidebar-search kbd')).display === 'none'", None::<()>).await.unwrap(), "shortcut hint visible in {path} icon rail");
             expect(page.locator("[data-account-section=profile]")).to_have_attribute("href", "/profile").await.unwrap();
             page.locator(".app-sidebar [data-household-trigger]").click(None).await.unwrap();
             expect(page.locator("#sidebar-households button[aria-current=true]")).to_be_visible().await.unwrap();
@@ -548,9 +548,9 @@ async fn shared_layout_system_administration_and_profile_work_without_a_househol
                     .unwrap();
                 assert_eq!(administration.count().await.unwrap(), 1);
                 if let Err(error) = administration.click(None).await {
-                    let hit = page.evaluate::<(), serde_json::Value>(
+                    let hit = page.evaluate::<serde_json::Value>(
                         "() => { const link = document.querySelector('.app-sidebar [data-section=administration]'); if (!link) return { missing: true }; const bounds = link.getBoundingClientRect(); const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2); return { withinLink: link.contains(hit), hitTag: hit?.tagName, hitClass: hit?.getAttribute('class'), openDialogs: [...document.querySelectorAll('dialog[open]')].map(dialog => dialog.id) }; }",
-                        None,
+                        None::<()>,
                     ).await;
                     panic!("Administration click failed: {error}; hit test: {hit:?}");
                 }
@@ -613,9 +613,9 @@ async fn shared_layout_system_administration_and_profile_work_without_a_househol
                 .unwrap();
                 assert!(
                     !page
-                        .evaluate::<(), bool>(
+                        .evaluate::<bool>(
                             "() => document.documentElement.scrollWidth > innerWidth",
-                            None
+                            None::<()>
                         )
                         .await
                         .unwrap()
@@ -781,7 +781,7 @@ async fn shared_layout_search_handles_rapid_escape_and_queued_dialog_close() {
         let page=&journey.page;
         harness::sign_in(journey).await;
         expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
-        let observed=page.evaluate::<(),serde_json::Value>(r#"async () => {
+        let observed=page.evaluate::<serde_json::Value>(r#"async () => {
             const panel=document.querySelector('[data-global-search]');
             const input=panel.querySelector('#global_search_query');
             const search=document.querySelector('[data-sidebar-search]');
@@ -804,7 +804,7 @@ async fn shared_layout_search_handles_rapid_escape_and_queued_dialog_close() {
             await queuedSearchClose;
             const queued={closed:!panel.open,inputFocused:document.activeElement===input,dialogClosed:!dialog.closest('details').open};
             return {rapid,queued,focus};
-        }"#,None).await.unwrap();
+        }"#,None::<()>).await.unwrap();
         assert_eq!(observed["rapid"]["closed"],true,"{observed}");
         assert_eq!(observed["rapid"]["restored"],true,"{observed}");
         assert_eq!(observed["queued"]["closed"],false,"{observed}");
@@ -879,7 +879,7 @@ async fn shared_layout_search_suggests_commands_on_a_blank_query() {
                     .await
                     .unwrap();
                 assert_eq!(active.count().await.unwrap(), 0);
-                page.evaluate::<(), ()>(
+                page.evaluate::<()>(
                     r#"() => {
                             document.querySelector('[data-global-search-result]')
                                 .dispatchEvent(new MouseEvent('mouseenter'));

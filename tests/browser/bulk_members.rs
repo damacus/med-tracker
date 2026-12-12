@@ -70,14 +70,14 @@ async fn capture(page: &Page, name: &str) {
     }
     assert!(
         !page
-            .evaluate::<(), bool>(
+            .evaluate::<bool>(
                 "() => document.documentElement.scrollWidth > innerWidth",
-                None
+                None::<()>
             )
             .await
             .unwrap()
     );
-    page.evaluate::<(), bool>("() => {scrollTo(0,0);return true}", None)
+    page.evaluate::<bool>("() => {scrollTo(0,0);return true}", None::<()>)
         .await
         .unwrap();
     let directory = std::path::Path::new("docs/screenshots/bulk-member-access");
@@ -106,23 +106,23 @@ async fn bulk_member_selection_confirmation_partial_retry_and_responsive_journey
         for width in [1440,390,320] {
             page.set_viewport_size(Viewport{width,height:if width==1440{1000}else{844}}).await.unwrap();
             capture(page,&format!("selection-{width}")).await;
-            assert!(page.evaluate::<(),bool>("() => getComputedStyle(document.querySelector('thead')).display !== 'none' && [...document.querySelectorAll('thead th')].every(th=>th.scope==='col') && document.querySelector('td[headers]').getAttribute('headers').includes('member-row-')",None).await.unwrap());
+            assert!(page.evaluate::<bool>("() => getComputedStyle(document.querySelector('thead')).display !== 'none' && [...document.querySelectorAll('thead th')].every(th=>th.scope==='col') && document.querySelector('td[headers]').getAttribute('headers').includes('member-row-')",None::<()>).await.unwrap());
         }
         add_members(&journey.admin, 4..=27).await;
         page.goto(&listing,None).await.unwrap();
         expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
         page.get_by_label("Select everyone on this page",true).press("Space",None).await.unwrap();
-        assert_eq!(page.evaluate::<(),i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None).await.unwrap(),25);
+        assert_eq!(page.evaluate::<i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None::<()>).await.unwrap(),25);
         page.get_by_role(AriaRole::Link,named("Next page")).press("Enter",None).await.unwrap();
         expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
-        assert_eq!(page.evaluate::<(),i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None).await.unwrap(),0);
+        assert_eq!(page.evaluate::<i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None::<()>).await.unwrap(),0);
         page.goto(&listing,None).await.unwrap();
         expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
         page.get_by_label("Select Bulk Alpha",true).press("Space",None).await.unwrap();
         page.get_by_label("Name or email",true).fill("Bulk Beta",None).await.unwrap();
         page.locator("#administration-form").get_by_role(AriaRole::Button,named("Apply filters")).press("Enter",None).await.unwrap();
         expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
-        assert_eq!(page.evaluate::<(),i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None).await.unwrap(),0);
+        assert_eq!(page.evaluate::<i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None::<()>).await.unwrap(),0);
         page.goto(&listing,None).await.unwrap();
         expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
         page.get_by_label("Select Bulk Alpha",true).press("Space",None).await.unwrap();
@@ -135,7 +135,7 @@ async fn bulk_member_selection_confirmation_partial_retry_and_responsive_journey
         for context in ["q=Bulk","role=all","status=all","sort=name","direction=asc","page=1","lang=en"] {
             assert!(page.url().contains(context),"missing returned context {context}: {}",page.url());
         }
-        assert_eq!(page.evaluate::<(),i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None).await.unwrap(),0);
+        assert_eq!(page.evaluate::<i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None::<()>).await.unwrap(),0);
         let after_cancel = cancellation_state(&journey.admin).await;
         assert_eq!(after_cancel,before_cancel,"cancelling preview must not change member state or target audit");
         page.get_by_label("Select Bulk Alpha",true).press("Space",None).await.unwrap();
@@ -149,11 +149,11 @@ async fn bulk_member_selection_confirmation_partial_retry_and_responsive_journey
         page.get_by_role(AriaRole::Button,named("Confirm Suspend")).press("Enter",None).await.unwrap();
         expect(page.locator("main")).to_contain_text("Household access changed.").await.unwrap();
         expect(page.locator("main")).to_contain_text("Membership state changed").await.unwrap();
-        assert_eq!(page.evaluate::<(),i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None).await.unwrap(),1);
+        assert_eq!(page.evaluate::<i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None::<()>).await.unwrap(),1);
         capture(page,"results-320").await;
         page.get_by_role(AriaRole::Button,named("Review selected failures again")).press("Enter",None).await.unwrap();
         expect(page.locator("main")).to_contain_text("Bulk Beta").await.unwrap();
-        assert!(!page.evaluate::<(),bool>("() => document.querySelector('main').textContent.includes('Bulk Alpha')",None).await.unwrap());
+        assert!(!page.evaluate::<bool>("() => document.querySelector('main').textContent.includes('Bulk Alpha')",None::<()>).await.unwrap());
         page.goto(&format!("{}/households/persistence-fixture/admin/users?q=Bulk%20Beta&lang=en",journey.origin),None).await.unwrap();
         page.set_viewport_size(Viewport{width:1440,height:1000}).await.unwrap();
         expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();

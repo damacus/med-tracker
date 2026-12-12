@@ -117,7 +117,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 page.set_viewport_size(Viewport { width, height }).await.unwrap();
                 page.goto(&path, None).await.unwrap();
                 expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
-                page.evaluate::<(), ()>("async () => { await document.fonts.ready; }", None).await.unwrap();
+                page.evaluate::<()>("async () => { await document.fonts.ready; }", None::<()>).await.unwrap();
                 let tray = page.locator("[data-dashboard-next-action]");
                 if size == "desktop" {
                     expect(tray).to_be_hidden().await.unwrap();
@@ -150,7 +150,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     page.screenshot_to_file(&file, options).await.unwrap();
                     page.set_viewport_size(Viewport { width, height }).await.unwrap();
                 }
-                page.evaluate::<(), ()>("() => { window.scrollTo(0, document.documentElement.scrollHeight); }", None).await.unwrap();
+                page.evaluate::<()>("() => { window.scrollTo(0, document.documentElement.scrollHeight); }", None::<()>).await.unwrap();
                 let clear: bool = tray.evaluate("tray => { const r = tray.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); return r.top >= 60 && r.bottom <= dock.top && r.left >= 0 && r.right <= innerWidth && r.height > 0; }", None::<&()>).await.unwrap();
                 assert!(clear, "tray must remain visible above the dock at the page end ({width}px)");
                 let (file, options) = screenshot(&format!("mobile-next-action-{size}.png"));
@@ -160,7 +160,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     opener.press("Enter", None).await.unwrap();
                     let dialog = page.locator("#record-dose-dialog");
                     expect(dialog.clone()).to_be_visible().await.unwrap();
-                    page.evaluate::<(), ()>("() => { const url = new URL(location.href); url.searchParams.append('tag', 'one'); url.searchParams.append('tag', 'two'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None).await.unwrap();
+                    page.evaluate::<()>("() => { const url = new URL(location.href); url.searchParams.append('tag', 'one'); url.searchParams.append('tag', 'two'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None::<()>).await.unwrap();
                     if cancel == "escape" { page.keyboard().press("Escape", None).await.unwrap(); }
                     else { dialog.locator("[data-dialog-close]").press("Enter", None).await.unwrap(); }
                     expect(dialog).to_be_hidden().await.unwrap();
@@ -168,14 +168,14 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     let restored: bool = opener.evaluate("a => { const r = a.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); const url = new URL(location.href); return r.top >= 60 && r.bottom <= dock.top && url.searchParams.getAll('tag').join(',') === 'one,two' && url.hash === '#routine' && !url.searchParams.has('record_occurrence_key') && !url.searchParams.has('record_occurrence_etag') && history.state.retained === true; }", None::<&()>).await.unwrap();
                     assert!(restored, "cancel must preserve navigation state and focus the visible tray opener");
                 }
-                page.evaluate::<(), ()>("async () => { document.documentElement.style.fontSize = '200%'; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }", None).await.unwrap();
+                page.evaluate::<()>("async () => { document.documentElement.style.fontSize = '200%'; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }", None::<()>).await.unwrap();
                 let reflow: serde_json::Value = tray.evaluate("tray => { const r = tray.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); const props = getComputedStyle(document.querySelector('#dashboard')); return { fits: document.documentElement.scrollWidth <= innerWidth && r.top >= 0 && r.bottom <= dock.top, viewport: {width: innerWidth, height: innerHeight}, docWidth: document.documentElement.scrollWidth, trayRect: r.toJSON(), dockRect: dock.toJSON(), scrollHeight: document.documentElement.scrollHeight, clientHeight: document.documentElement.clientHeight, props: {trayHeight: props.getPropertyValue('--dashboard-tray-height'), dockHeight: props.getPropertyValue('--dashboard-dock-height')} }; }", None::<&()>).await.unwrap();
                 let controls_clear: bool = tray.evaluate("tray => { const dock = document.querySelector('.dock').getBoundingClientRect(); return [...tray.querySelectorAll('a[data-dashboard-action], .dashboard-row-menu > summary')].every(control => { const r = control.getBoundingClientRect(); return r.top >= 0 && r.bottom <= dock.top && r.left >= 0 && r.right <= innerWidth && control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }); }", None::<&()>).await.unwrap();
                 let (file, options) = screenshot(&format!("mobile-next-action-{size}-200-percent.png"));
                 page.screenshot_to_file(&file, options).await.unwrap();
                 assert_eq!(reflow["fits"], true, "long next action must reflow at 200% text without dock overlap: {reflow}");
                 assert!(controls_clear, "the enlarged tray actions must remain unobscured: {reflow}");
-                page.evaluate::<(), ()>("async () => { document.documentElement.style.fontSize = ''; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }", None).await.unwrap();
+                page.evaluate::<()>("async () => { document.documentElement.style.fontSize = ''; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }", None::<()>).await.unwrap();
             }
             page.set_viewport_size(Viewport { width: 390, height: 654 }).await.unwrap();
             page.goto(&path, None).await.unwrap();
@@ -193,7 +193,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 action.press("Enter", None).await.unwrap();
                 let form = page.locator("#record-dose-dialog form[data-dose-form]");
                 expect(form.clone()).to_be_visible().await.unwrap();
-                page.evaluate::<(), ()>("() => { window.doseMobileShell = document.querySelector('.dock'); window.scrollTo(0, 40); window.doseScrollY = scrollY; document.querySelector('.dashboard-as-needed').open = false; }", None).await.unwrap();
+                page.evaluate::<()>("() => { window.doseMobileShell = document.querySelector('.dock'); window.scrollTo(0, 40); window.doseScrollY = scrollY; document.querySelector('.dashboard-as-needed').open = false; }", None::<()>).await.unwrap();
                 form.locator("[name=actual_dose_amount]").fill("2", None).await.unwrap();
                 form.locator("button[type=submit]").press("Enter", None).await.unwrap();
                 let notice = page.locator("[data-dashboard-dose-notice]");
@@ -251,7 +251,7 @@ async fn dashboard_compact_cards_keep_identity_and_keyboard_secondary_actions() 
                 page.set_viewport_size(Viewport { width, height }).await.unwrap();
                 page.goto(&format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=all", journey.origin), None).await.unwrap();
                 expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
-                page.evaluate::<(), ()>("async () => { await document.fonts.ready; }", None).await.unwrap();
+                page.evaluate::<()>("async () => { await document.fonts.ready; }", None::<()>).await.unwrap();
                 let compact = page.locator(".dashboard-timeline-row:has(h3:text-is('Synthetic compact medicine'))");
                 assert_eq!(compact.count().await.unwrap(), 3);
                 let geometry: serde_json::Value = page.evaluate("() => { const rows = [...document.querySelectorAll('.dashboard-timeline-row')].filter(row => row.querySelector('h3')?.textContent === 'Synthetic compact medicine'); return { heights: rows.map(row => row.getBoundingClientRect().height), fits: document.documentElement.scrollWidth <= innerWidth, patientLinks: [...document.querySelectorAll('.dashboard-timeline-card a[href], .dashboard-prn-card a[href]')].filter(link => /[/]people[/][0-9]+$/.test(new URL(link.href).pathname)).length, addPerson: document.querySelectorAll('#dashboard a[href$=\"/people/new\"]').length }; }", None::<&()>).await.unwrap();
@@ -283,7 +283,7 @@ async fn dashboard_compact_cards_keep_identity_and_keyboard_secondary_actions() 
                 expect(menu.get_by_role(AriaRole::Link, Some(playwright_rs::protocol::GetByRoleOptions::default().name("More details").exact(false)))).to_be_visible().await.unwrap();
                 let skip = menu.get_by_role(AriaRole::Link, Some(playwright_rs::protocol::GetByRoleOptions::default().name("Skip").exact(false)));
                 expect(skip.clone()).to_be_visible().await.unwrap();
-                menu.evaluate::<(), ()>("async node => { await Promise.all(node.getAnimations({subtree: true}).map(animation => animation.finished.catch(() => {}))); }", None).await.unwrap();
+                menu.evaluate::<()>("async node => { await Promise.all(node.getAnimations({subtree: true}).map(animation => animation.finished.catch(() => {}))); }", None::<()>).await.unwrap();
                 let opacity: String = menu.locator(".dropdown-content").evaluate("node => getComputedStyle(node).opacity", None::<&()>).await.unwrap();
                 assert_eq!(opacity, "1", "open menu must finish its appearance animation before contrast auditing");
                 page.add_script_tag(Some(playwright_rs::protocol::AddScriptTagOptions::builder().content(std::fs::read_to_string("node_modules/axe-core/axe.min.js").unwrap()).build())).await.unwrap();
@@ -455,7 +455,7 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 let (path, options) = screenshot("record-dialog.png");
                 page.screenshot_to_file(&path, options).await.unwrap();
                 let key = form.locator("[name=record_occurrence_key]").get_attribute("value").await.unwrap().unwrap();
-                page.evaluate::<(), ()>("() => { window.doseShell = document.querySelector('.app-sidebar'); const url = new URL(location.href); url.searchParams.append('tag', 'keep'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None).await.unwrap();
+                page.evaluate::<()>("() => { window.doseShell = document.querySelector('.app-sidebar'); const url = new URL(location.href); url.searchParams.append('tag', 'keep'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None::<()>).await.unwrap();
                 form.locator("[name=actual_dose_amount]")
                     .fill("3", None)
                     .await
@@ -814,23 +814,23 @@ async fn dashboard_dose_network_recovery_distinguishes_confirmed_and_unknown_sav
             // An actual server rejection preserves the draft and focuses the error summary.
             let key = form.locator("[name=record_occurrence_key]");
             let original = key.get_attribute("value").await.unwrap().unwrap();
-            key.evaluate::<(), _>("key => { key.value = 'invalid'; }", None::<&()>).await.unwrap();
-            page.evaluate::<(), ()>("() => { const original = window.fetch; window.fetch = (url, options) => { if (options?.method !== 'POST') return original(url, options); return new Promise(resolve => { window.releaseDose = () => { window.fetch = original; resolve(original(url, options)); }; }); }; }", None).await.unwrap();
+            key.evaluate::<()>("key => { key.value = 'invalid'; }", None::<&()>).await.unwrap();
+            page.evaluate::<()>("() => { const original = window.fetch; window.fetch = (url, options) => { if (options?.method !== 'POST') return original(url, options); return new Promise(resolve => { window.releaseDose = () => { window.fetch = original; resolve(original(url, options)); }; }); }; }", None::<()>).await.unwrap();
             submit.press("Enter", None).await.unwrap();
             expect(dialog.locator("[data-dashboard-dose-saving]")).to_contain_text("Saving").await.unwrap();
             page.keyboard().press("Escape", None).await.unwrap();
             expect(dialog.clone()).to_be_visible().await.unwrap();
             let cancel_disabled: bool = dialog.locator("[data-dialog-close]").evaluate("button => button.disabled", None::<&()>).await.unwrap();
             assert!(cancel_disabled, "the submitted draft stays available until the save outcome is known");
-            page.evaluate::<(), ()>("() => { window.releaseDose(); }", None).await.unwrap();
+            page.evaluate::<()>("() => { window.releaseDose(); }", None::<()>).await.unwrap();
             expect(dialog.locator("[data-dialog-error-focus]")).to_be_focused().await.unwrap();
             expect(amount.clone()).to_have_value("3").await.unwrap();
             let cancel_disabled: bool = dialog.locator("[data-dialog-close]").evaluate("button => button.disabled", None::<&()>).await.unwrap();
             assert!(!cancel_disabled, "a definitive rejection restores ordinary cancellation");
-            key.evaluate::<(), _>("(key, original) => { key.value = original; }", Some(&original)).await.unwrap();
+            key.evaluate::<()>("(key, original) => { key.value = original; }", Some(&original)).await.unwrap();
 
             // Losing the POST response gives neither a success claim nor a retry action.
-            page.evaluate::<(), ()>("() => { window.dosePosts = 0; const fetchOriginal = window.fetch; window.fetch = (url, options) => { if (options?.method === 'POST' && new Headers(options.headers).has('X-MedTracker-Dashboard-Dose')) { window.dosePosts++; return Promise.reject(new TypeError('connection lost')); } return fetchOriginal(url, options); }; }", None).await.unwrap();
+            page.evaluate::<()>("() => { window.dosePosts = 0; const fetchOriginal = window.fetch; window.fetch = (url, options) => { if (options?.method === 'POST' && new Headers(options.headers).has('X-MedTracker-Dashboard-Dose')) { window.dosePosts++; return Promise.reject(new TypeError('connection lost')); } return fetchOriginal(url, options); }; }", None::<()>).await.unwrap();
             submit.press("Enter", None).await.unwrap();
             let unknown = dialog.locator("[data-dashboard-dose-notice][role=alert]");
             expect(unknown.clone()).to_be_focused().await.unwrap();
@@ -838,7 +838,7 @@ async fn dashboard_dose_network_recovery_distinguishes_confirmed_and_unknown_sav
             expect(amount.clone()).to_have_value("3").await.unwrap();
             expect(submit.clone()).to_be_hidden().await.unwrap();
             assert!(form.get_attribute("aria-busy").await.unwrap().is_none());
-            form.evaluate::<(), _>("form => { form.requestSubmit(); }", None::<&()>).await.unwrap();
+            form.evaluate::<()>("form => { form.requestSubmit(); }", None::<&()>).await.unwrap();
             let posts: i32 = page.evaluate("() => window.dosePosts", None::<&()>).await.unwrap();
             assert_eq!(posts, 1);
             let take_count = || medication_takes::Entity::find().filter(medication_takes::Column::ScheduleId.eq(scheduled.id)).all(&journey.admin);
@@ -850,7 +850,7 @@ async fn dashboard_dose_network_recovery_distinguishes_confirmed_and_unknown_sav
             opener.press("Enter", None).await.unwrap();
             expect(form.clone()).to_be_visible().await.unwrap();
             amount.fill("3", None).await.unwrap();
-            page.evaluate::<(), ()>("() => { const fetchOriginal = window.fetch; window.fetch = (url, options) => { if (options?.cache === 'no-store' && new URL(url, location).pathname.endsWith('/dashboard')) return Promise.reject(new TypeError('connection lost')); return fetchOriginal(url, options); }; }", None).await.unwrap();
+            page.evaluate::<()>("() => { const fetchOriginal = window.fetch; window.fetch = (url, options) => { if (options?.cache === 'no-store' && new URL(url, location).pathname.endsWith('/dashboard')) return Promise.reject(new TypeError('connection lost')); return fetchOriginal(url, options); }; }", None::<()>).await.unwrap();
             submit.press("Enter", None).await.unwrap();
             let confirmed = page.locator("[data-dashboard-dose-fallback] [data-dashboard-dose-notice]");
             expect(confirmed.clone()).to_be_focused().await.unwrap();

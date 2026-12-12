@@ -23,7 +23,7 @@ async fn oidc_signin_error_remains_on_accessible_login_at_desktop_and_mobile_siz
                 expect(page.locator("[role=alert]")).to_have_text("Your sign-in session expired or could not be verified. Please start sign-in again.").await.unwrap();
                 expect(page.locator("form[action='/login']")).to_be_visible().await.unwrap();
                 page.get_by_label("Email address", true).focus().await.unwrap();
-                assert!(page.evaluate::<(), bool>("() => document.activeElement.id === 'email' && document.documentElement.scrollWidth <= innerWidth", None).await.unwrap());
+                assert!(page.evaluate::<bool>("() => document.activeElement.id === 'email' && document.documentElement.scrollWidth <= innerWidth", None::<()>).await.unwrap());
                 harness::capture(page, &format!("zitadel-signin-error-{width}")).await;
                 let report = audit(page, &format!("zitadel-signin-error-{width}")).await;
                 assert_no_violations(&[report]);
@@ -44,7 +44,7 @@ async fn login_images_follow_viewport_and_selected_appearance() {
             let page = &journey.page;
             page.goto(&format!("{}/login", journey.origin), None).await.unwrap();
             harness::device_appearance(page, "light").await;
-            page.evaluate::<(), ()>("() => localStorage.setItem('med-tracker-appearance', 'dark')", None).await.unwrap();
+            page.evaluate::<()>("() => localStorage.setItem('med-tracker-appearance', 'dark')", None::<()>).await.unwrap();
             page.reload(None).await.unwrap();
             let saved_source: String = page.evaluate(r#"async () => {
                 const image = document.querySelector('[data-login-illustration] img');
@@ -96,7 +96,7 @@ async fn login_images_follow_viewport_and_selected_appearance() {
                     observations.push((width, appearance, size, observation));
                     audits.push(audit(page, &format!("login-layout-{width}-{appearance}")).await);
                     if width == 1440 || width == 375 {
-                        page.evaluate::<(), ()>("async () => { await document.fonts.ready; window.scrollTo(0, 0); }", None).await.unwrap();
+                        page.evaluate::<()>("async () => { await document.fonts.ready; window.scrollTo(0, 0); }", None::<()>).await.unwrap();
                         page.screenshot_to_file(
                             &directory.join(format!("{size}-{appearance}.png")),
                             ScreenshotOptions::builder().animations(Animations::Disabled).full_page(true).build(),

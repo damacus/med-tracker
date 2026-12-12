@@ -30,7 +30,7 @@ async fn report_export_controls_have_separate_readable_rows() {
                     };
                 }"#, None::<&()>).await.unwrap();
                 assert_eq!(layout, json!({"separateRow":true,"readableOption":true,"contained":true}), "{size}");
-                page.evaluate::<(), bool>("() => { document.getElementById('gp-title').scrollIntoView({block:'start'}); return true; }", None).await.unwrap();
+                page.evaluate::<bool>("() => { document.getElementById('gp-title').scrollIntoView({block:'start'}); return true; }", None::<()>).await.unwrap();
                 harness::capture(page, &format!("report-export-{size}")).await;
             }
         })
@@ -91,12 +91,12 @@ async fn report_clarity_distinguishes_empty_days_from_completed_days() {
                 for (size, width, height) in [("desktop",1440,1000),("mobile",390,844)] {
                     page.set_viewport_size(Viewport { width, height }).await.unwrap();
                     if appearance == "light" {
-                        page.evaluate::<(), bool>("() => { document.querySelector('section[aria-label=\"Report summary\"]').scrollIntoView({block:'center'}); return true; }", None).await.unwrap();
+                        page.evaluate::<bool>("() => { document.querySelector('section[aria-label=\"Report summary\"]').scrollIntoView({block:'center'}); return true; }", None::<()>).await.unwrap();
                         harness::capture(page, &format!("report-period-summary-{size}")).await;
                     }
-                    page.evaluate::<(), bool>("() => { document.getElementById('timeline-title').scrollIntoView({block:'center'}); return true; }", None).await.unwrap();
+                    page.evaluate::<bool>("() => { document.getElementById('timeline-title').scrollIntoView({block:'center'}); return true; }", None::<()>).await.unwrap();
                     harness::capture(page, &format!("report-empty-day-{appearance}-{size}")).await;
-                    assert!(!page.evaluate::<(), bool>("() => document.documentElement.scrollWidth > innerWidth", None).await.unwrap());
+                    assert!(!page.evaluate::<bool>("() => document.documentElement.scrollWidth > innerWidth", None::<()>).await.unwrap());
                 }
             }
         })

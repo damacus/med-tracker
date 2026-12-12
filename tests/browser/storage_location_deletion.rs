@@ -36,7 +36,7 @@ async fn storage_location_deletion(viewport: Viewport, size: &'static str) {
         assert_eq!(medication::Entity::find_by_id(80001).one(&journey.admin).await.unwrap(), medication_before);
         assert_eq!(person_medication::Entity::find().all(&journey.admin).await.unwrap(), assignments_before);
         assert_eq!(schedule::Entity::find().all(&journey.admin).await.unwrap(), schedules_before);
-        assert!(!page.evaluate::<(),bool>("() => document.documentElement.scrollWidth > innerWidth",None).await.unwrap());
+        assert!(!page.evaluate::<bool>("() => document.documentElement.scrollWidth > innerWidth",None::<()>).await.unwrap());
         page.screenshot_to_file(&directory.join(format!("rejected-{size}.png")), ScreenshotOptions::builder().animations(Animations::Disabled).full_page(true).build()).await.unwrap();
         page.goto(&format!("{}/households/persistence-fixture/locations/79991", journey.origin), None).await.unwrap();
         page.get_by_role(AriaRole::Button, named("Delete Location")).click(None).await.unwrap();

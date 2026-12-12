@@ -10,14 +10,14 @@ async fn capture(page: &Page, name: &str) {
         .unwrap();
     assert!(
         !page
-            .evaluate::<(), bool>(
+            .evaluate::<bool>(
                 "() => document.documentElement.scrollWidth > innerWidth",
-                None
+                None::<()>
             )
             .await
             .unwrap()
     );
-    page.evaluate::<(), bool>("() => { window.scrollTo(0,0); return true; }", None)
+    page.evaluate::<bool>("() => { window.scrollTo(0,0); return true; }", None::<()>)
         .await
         .unwrap();
     let directory = std::path::Path::new("docs/screenshots/member-details");

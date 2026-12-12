@@ -58,7 +58,7 @@ async fn navigation(viewport: Viewport, size: &'static str) {
         harness::sign_in(journey).await;
         let page = &journey.page;
         let report = audit(page, &format!("navigation-{size}")).await;
-        assert!(page.evaluate::<(), bool>("() => [...document.querySelectorAll('[data-global-search-trigger]')].every(trigger => trigger.getAttribute('aria-label').startsWith('Open global search — Search ') && ['Meta+K', 'Control+K'].includes(trigger.getAttribute('aria-keyshortcuts')) && trigger.querySelector('kbd[aria-hidden=\"true\"]'))", None).await.unwrap());
+        assert!(page.evaluate::<bool>("() => [...document.querySelectorAll('[data-global-search-trigger]')].every(trigger => trigger.getAttribute('aria-label').startsWith('Open global search — Search ') && ['Meta+K', 'Control+K'].includes(trigger.getAttribute('aria-keyshortcuts')) && trigger.querySelector('kbd[aria-hidden=\"true\"]'))", None::<()>).await.unwrap());
         let profile = page.locator("[data-account-menu] > summary");
         expect(profile.clone()).to_be_visible().await.unwrap();
         expect(profile.clone()).to_contain_text("Synthetic adult").await.unwrap();
@@ -84,7 +84,7 @@ async fn navigation(viewport: Viewport, size: &'static str) {
         expect(page.locator(if desktop { "#sidebar-households[open]" } else { "#drawer-households[open]" })).to_be_visible().await.unwrap();
         expect(trigger.clone()).to_have_attribute("aria-expanded", "true").await.unwrap();
         page.keyboard().press("ArrowDown", None).await.unwrap();
-        assert!(page.evaluate::<(), bool>("() => document.activeElement.matches('[data-household-options] button')", None).await.unwrap());
+        assert!(page.evaluate::<bool>("() => document.activeElement.matches('[data-household-options] button')", None::<()>).await.unwrap());
         let open_report = audit(page, &format!("navigation-account-open-{size}")).await;
         page.keyboard().press("Escape", None).await.unwrap();
         expect(account).to_be_hidden().await.unwrap();
@@ -92,7 +92,7 @@ async fn navigation(viewport: Viewport, size: &'static str) {
         expect(trigger).to_be_focused().await.unwrap();
         if !desktop { page.keyboard().press("Escape", None).await.unwrap(); }
         assert_no_violations(&[report, profile_report, open_report]);
-        page.evaluate::<(), bool>("() => { const button = document.createElement('button'); button.id = 'a11y-negative-control'; button.textContent = 'Visible audit label'; button.setAttribute('aria-label', 'Different accessible name'); document.querySelector('main').append(button); return true; }", None).await.unwrap();
+        page.evaluate::<bool>("() => { const button = document.createElement('button'); button.id = 'a11y-negative-control'; button.textContent = 'Visible audit label'; button.setAttribute('aria-label', 'Different accessible name'); document.querySelector('main').append(button); return true; }", None::<()>).await.unwrap();
         let negative = audit(page, &format!("negative-control-{size}")).await;
         assert!(negative["violations"].as_array().unwrap().iter().any(|violation| violation["id"] == "label-content-name-mismatch"), "audit failed to detect a visible-label mismatch");
     })).await;

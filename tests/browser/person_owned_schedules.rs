@@ -35,14 +35,14 @@ async fn person_owned_schedule_browser_adoption_retains_application_zone() {
         std::fs::create_dir_all(artifacts).unwrap();
         for (name, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
             page.set_viewport_size(Viewport {width, height}).await.unwrap();
-            assert!(!page.evaluate::<(), bool>("() => document.documentElement.scrollWidth > innerWidth", None).await.unwrap());
+            assert!(!page.evaluate::<bool>("() => document.documentElement.scrollWidth > innerWidth", None::<()>).await.unwrap());
             page.locator("#origin-time-zone").focus().await.unwrap();
             let scroll = if name == "mobile" {
                 "() => { const field = document.querySelector('#origin-time-zone'); window.scrollTo(0, field.getBoundingClientRect().top + window.scrollY - 150); }"
             } else {
                 "() => { window.scrollTo(0, 0); }"
             };
-            page.evaluate::<(), ()>(scroll, None).await.unwrap();
+            page.evaluate::<()>(scroll, None::<()>).await.unwrap();
             page.screenshot_to_file(&artifacts.join(format!("browser-adoption-{name}.png")), ScreenshotOptions::builder().full_page(name == "desktop").build()).await.unwrap();
         }
         page.get_by_role(AriaRole::Button, named("Edit schedule")).click(None).await.unwrap();
@@ -54,7 +54,7 @@ async fn person_owned_schedule_browser_adoption_retains_application_zone() {
         assert_eq!(plan.origin_time_zone, "UTC");
         assert_eq!(plan.timezone_provenance, "adopted_application_zone");
         page.goto(&format!("{}/households/persistence-fixture/people/73001/treatments/schedules/new", journey.origin), None).await.unwrap();
-        assert_eq!(page.evaluate::<(), String>("() => document.querySelector('#origin-time-zone').value", None).await.unwrap(), "Asia/Tokyo");
+        assert_eq!(page.evaluate::<String>("() => document.querySelector('#origin-time-zone').value", None::<()>).await.unwrap(), "Asia/Tokyo");
     })).await;
 }
 
@@ -161,9 +161,9 @@ async fn person_owned_schedule_remains_editable_after_last_departure() {
                 .unwrap();
                 page.reload(None).await.unwrap();
                 assert_eq!(
-                    page.evaluate::<(), String>(
+                    page.evaluate::<String>(
                         "() => document.querySelector('[name=dose_amount]').value",
-                        None
+                        None::<()>
                     )
                     .await
                     .unwrap(),
@@ -216,9 +216,9 @@ async fn person_owned_schedule_remains_editable_after_last_departure() {
                         .unwrap();
                     assert!(
                         !page
-                            .evaluate::<(), bool>(
+                            .evaluate::<bool>(
                                 "() => document.documentElement.scrollWidth > innerWidth",
-                                None
+                                None::<()>
                             )
                             .await
                             .unwrap()

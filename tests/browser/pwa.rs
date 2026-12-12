@@ -40,7 +40,7 @@ async fn pwa_shell_keeps_private_pages_network_only() {
                 let offline: String = page.evaluate("() => document.body.innerText", None::<&()>).await.unwrap();
                 assert!(offline.contains("Connect to the internet to use MedTracker."), "{name}: {offline}");
                 assert!(!offline.contains("Synthetic household"), "{name}: {offline}");
-                assert!(!page.evaluate::<(), bool>("() => document.documentElement.scrollWidth > innerWidth", None).await.unwrap(), "{name}: horizontal overflow");
+                assert!(!page.evaluate::<bool>("() => document.documentElement.scrollWidth > innerWidth", None::<()>).await.unwrap(), "{name}: horizontal overflow");
                 page.screenshot_to_file(&directory.join(format!("{name}.png")), ScreenshotOptions::builder().full_page(true).build()).await.unwrap();
             }
             context.set_offline(false).await.unwrap();

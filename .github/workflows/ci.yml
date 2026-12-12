@@ -125,11 +125,11 @@ jobs:
         with:
           shared-key: loco-tests-v1
       - name: Install Rust verification tools
-        uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
         with:
           tool: |
-            cargo-machete@0.9.2
-            cargo-deny@0.20.2
+            cargo-machete@0.10.1
+            cargo-deny@0.22.3
           fallback: none
       - run: task fmt lint
 
@@ -157,13 +157,13 @@ jobs:
       - name: Install nextest
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
           fallback: cargo-binstall
         env:
           BINSTALL_STRATEGIES: crate-meta-data
           CARGO_BUILD_TARGET: x86_64-unknown-linux-gnu
       - name: Verify nextest checksum
-        run: echo "7f557542ea0d9d7218c2d564987a2cebf367de1d0f9eca45f93f270932a3d9ff  $(command -v cargo-nextest)" | sha256sum --check --strict
+        run: echo "eae075c1f810a15aa3ffa31d774d2a9e3dbbbab3d0a1b8c3abad4f2cdb64c2b3  $(command -v cargo-nextest)" | sha256sum --check --strict
       - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52
         with:
           version: 3.52.0
@@ -229,13 +229,13 @@ jobs:
       - name: Install nextest
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
           fallback: cargo-binstall
         env:
           BINSTALL_STRATEGIES: crate-meta-data
           CARGO_BUILD_TARGET: x86_64-unknown-linux-gnu
       - name: Verify nextest checksum
-        run: echo "7f557542ea0d9d7218c2d564987a2cebf367de1d0f9eca45f93f270932a3d9ff  $(command -v cargo-nextest)" | sha256sum --check --strict
+        run: echo "eae075c1f810a15aa3ffa31d774d2a9e3dbbbab3d0a1b8c3abad4f2cdb64c2b3  $(command -v cargo-nextest)" | sha256sum --check --strict
       - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52
         with:
           version: 3.52.0
@@ -299,13 +299,13 @@ jobs:
       - name: Install nextest
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
           fallback: cargo-binstall
         env:
           BINSTALL_STRATEGIES: crate-meta-data
           CARGO_BUILD_TARGET: x86_64-unknown-linux-gnu
       - name: Verify nextest checksum
-        run: echo "7f557542ea0d9d7218c2d564987a2cebf367de1d0f9eca45f93f270932a3d9ff  $(command -v cargo-nextest)" | sha256sum --check --strict
+        run: echo "eae075c1f810a15aa3ffa31d774d2a9e3dbbbab3d0a1b8c3abad4f2cdb64c2b3  $(command -v cargo-nextest)" | sha256sum --check --strict
       - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52
         with:
           version: 3.52.0
@@ -372,19 +372,19 @@ jobs:
       - name: Install nextest
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
         with:
-          tool: cargo-nextest@0.9.149
+          tool: cargo-nextest@0.9.152
           fallback: cargo-binstall
         env:
           BINSTALL_STRATEGIES: crate-meta-data
           CARGO_BUILD_TARGET: x86_64-unknown-linux-gnu
       - name: Verify nextest checksum
-        run: echo "7f557542ea0d9d7218c2d564987a2cebf367de1d0f9eca45f93f270932a3d9ff  $(command -v cargo-nextest)" | sha256sum --check --strict
+        run: echo "eae075c1f810a15aa3ffa31d774d2a9e3dbbbab3d0a1b8c3abad4f2cdb64c2b3  $(command -v cargo-nextest)" | sha256sum --check --strict
       - name: Install Rust client verification tools
-        uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
         with:
           tool: |
-            cargo-machete@0.9.2
-            cargo-deny@0.20.2
+            cargo-machete@0.10.1
+            cargo-deny@0.22.3
           fallback: none
       - name: Check client tools
         run: task client-tools:ci

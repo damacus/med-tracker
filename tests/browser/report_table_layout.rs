@@ -39,7 +39,7 @@ async fn report_outcomes_keep_dates_readable_and_scroll_by_keyboard() {
                     return style.outlineStyle === 'none' && style.boxShadow !== 'none';
                 }"#, None::<&()>).await.unwrap();
                 assert!(restrained_focus, "keyboard focus must remain visible without framing the whole table at {size}");
-                page.evaluate::<(), bool>("() => { document.querySelector('[aria-labelledby=\"daily-title\"] [role=\"region\"]').scrollLeft = 0; document.getElementById('daily-title').scrollIntoView({block:'center'}); return true; }", None).await.unwrap();
+                page.evaluate::<bool>("() => { document.querySelector('[aria-labelledby=\"daily-title\"] [role=\"region\"]').scrollLeft = 0; document.getElementById('daily-title').scrollIntoView({block:'center'}); return true; }", None::<()>).await.unwrap();
                 harness::capture(page, &format!("report-outcomes-{size}")).await;
             }
 
@@ -83,9 +83,9 @@ async fn report_outcomes_keep_dates_readable_and_scroll_by_keyboard() {
             harness::capture(page, "report-cycles-keyboard-narrow").await;
 
             page.set_viewport_size(Viewport { width: 1440, height: 1000 }).await.unwrap();
-            page.evaluate::<(), bool>(
+            page.evaluate::<bool>(
                 "() => { document.getElementById('cycles-title').scrollIntoView({ block: 'center' }); return true; }",
-                None,
+                None::<()>,
             ).await.unwrap();
             harness::capture(page, "report-cycles-keyboard-desktop").await;
         })

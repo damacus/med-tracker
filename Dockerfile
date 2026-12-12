@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend-dependencies
+FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS frontend-dependencies
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,id=loco-npm,target=/root/.npm,sharing=locked \
@@ -32,7 +32,7 @@ RUN apt-get update && apt-get install --yes --no-install-recommends \
     libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=frontend-dependencies /usr/local/ /usr/local/
-RUN cargo install --locked cargo-nextest --version 0.9.150 \
+RUN cargo install --locked cargo-nextest --version 0.9.152 \
     && cargo install --locked cargo-watch --version 8.5.3
 RUN rustup component add clippy rustfmt
 RUN apt-get update && apt-get install --yes --no-install-recommends \
