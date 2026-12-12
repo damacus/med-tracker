@@ -610,6 +610,93 @@ async fn dashboard_reads_timing_history_only_when_effective_rules_need_it() {
 }
 
 #[tokio::test]
+async fn dashboard_timing_keeps_unrelated_history_windows_separate() {
+    use chrono::Duration;
+    use std::sync::{Arc, Mutex};
+
+    let mut app = Application::new().await;
+    let now = chrono::Utc::now().naive_utc();
+    let mut assignment = app.fixture.assignment.clone().into_active_model();
+    assignment.dose_cycle = Set(Some(2));
+    assignment.max_daily_doses = Set(Some(5));
+    assignment.min_hours_between_doses = Set(Some(168));
+    assignment.update(&app.fixture.admin).await.unwrap();
+
+    let medicine = app
+        .fixture
+        .medication("Narrow timing window", Decimal::TEN)
+        .await;
+    let mut narrow = schedule(&app, 0, json!({}));
+    narrow.medication_id = Set(medicine.id);
+    narrow.origin_time_zone = Set(Some("America/New_York".into()));
+    narrow.max_daily_doses = Set(Some(1));
+    let narrow = narrow.insert(&app.fixture.admin).await.unwrap();
+
+    let old = now - Duration::days(3);
+    take(&app, Some(app.fixture.assignment.id), None, 1, old)
+        .insert(&app.fixture.admin)
+        .await
+        .unwrap();
+    take(&app, None, Some(narrow.id), 1, old)
+        .insert(&app.fixture.admin)
+        .await
+        .unwrap();
+
+    let queries = Arc::new(Mutex::new(Vec::new()));
+    let observed = Arc::clone(&queries);
+    app.context.db.set_metric_callback(move |info| {
+        let sql = &info.statement.sql;
+        if sql.starts_with("SELECT ")
+            && sql.contains("FROM \"medication_takes\"")
+            && sql.contains("\"taken_at\" >=")
+            && !sql.contains("ORDER BY")
+        {
+            observed.lock().unwrap().push(info.statement.clone());
+        }
+    });
+    let data = snapshot_in_zone(&app, chrono_tz::Europe::London).await;
+    let rows = data["rows"].as_array().unwrap();
+    assert!(rows.iter().any(|row| {
+        row["source_type"] == "person_medication"
+            && row["source_id"] == app.fixture.assignment.id
+            && row["status"] == "cooldown"
+    }));
+    assert!(rows.iter().any(|row| {
+        row["source_type"] == "schedule"
+            && row["source_id"] == narrow.id
+            && row["can_record"] == true
+    }));
+    assert!(data["completed"].as_array().unwrap().is_empty());
+    let queries = queries.lock().unwrap().clone();
+    assert_eq!(
+        queries.len(),
+        2,
+        "display read and one batched timing read: {queries:?}"
+    );
+    let parameters = &queries[1].values.as_ref().unwrap().0;
+    let zone = chrono_tz::America::New_York;
+    assert!(
+        [now.and_utc(), chrono::Utc::now()]
+            .into_iter()
+            .any(|instant| {
+                let date = instant.with_timezone(&zone).date_naive();
+                [date, date.succ_opt().unwrap()].into_iter().all(|date| {
+                    let midnight = date
+                        .and_hms_opt(0, 0, 0)
+                        .unwrap()
+                        .and_local_timezone(zone)
+                        .unwrap()
+                        .naive_utc();
+                    parameters.contains(&sea_orm::Value::from(midnight))
+                })
+            }),
+        "the daily source must retain its origin-zone bounds alongside the wide rules: {:?}",
+        queries[1],
+    );
+    app.close().await;
+}
+
+#[tokio::test]
 async fn dashboard_respects_taper_limit_in_the_schedule_origin_zone() {
     let app = Application::new().await;
     let now = chrono::Utc::now();

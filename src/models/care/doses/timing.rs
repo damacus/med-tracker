@@ -1,7 +1,8 @@
 use super::*;
+use crate::models::care::dose_occurrences::SourceKey;
 use crate::models::care::taper::{covering_step, parse_date};
 use loco_rs::model::TenantQueryExt;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(super) fn applies_on(source: &Source, date: NaiveDate) -> bool {
     let Some(kind) = source.schedule_type else {
@@ -107,13 +108,19 @@ fn time_range(start: NaiveDateTime, end: NaiveDateTime) -> Condition {
         .add_option((end != NaiveDateTime::MAX).then(|| time.lte(end)))
 }
 
-fn history_scope(
+type HistoryWindow = (NaiveDateTime, NaiveDateTime);
+
+struct HistoryWindows {
+    applicable: Option<HistoryWindow>,
+    cooldown: Option<HistoryWindow>,
+}
+
+fn history_windows(
     applicable: &[Source],
-    other_schedules: &[Source],
     taken_at: NaiveDateTime,
     zone: chrono_tz::Tz,
     purpose: TimingPurpose,
-) -> Result<Option<Condition>, ApiError> {
+) -> Result<HistoryWindows, ApiError> {
     let mut has_cycle_limit = false;
     let mut earliest = taken_at;
     let mut latest = taken_at;
@@ -121,7 +128,10 @@ fn history_scope(
     for mut source in applicable.iter().cloned() {
         let source_zone = source.zone.unwrap_or(zone);
         effective_source(&mut source, local_date_in_zone(taken_at, source_zone));
-        if source.max_daily_doses.is_some() {
+        if source
+            .max_daily_doses
+            .is_some_and(|limit| purpose == TimingPurpose::Record || limit > 0)
+        {
             has_cycle_limit = true;
             let (start, end) = cycle_bounds(taken_at, source.dose_cycle, source_zone)?;
             earliest = earliest.min(start);
@@ -151,9 +161,23 @@ fn history_scope(
             latest = latest.max(end);
         }
     }
-    if !has_cycle_limit && cooldown.is_none() {
+    Ok(HistoryWindows {
+        applicable: (has_cycle_limit || cooldown.is_some()).then_some((earliest, latest)),
+        cooldown,
+    })
+}
+
+fn history_scope(
+    applicable: &[Source],
+    other_schedules: &[Source],
+    taken_at: NaiveDateTime,
+    zone: chrono_tz::Tz,
+    purpose: TimingPurpose,
+) -> Result<Option<Condition>, ApiError> {
+    let windows = history_windows(applicable, taken_at, zone, purpose)?;
+    let Some((earliest, latest)) = windows.applicable else {
         return Ok(None);
-    }
+    };
     let schedule_ids = applicable
         .iter()
         .filter(|source| source.kind == "schedule")
@@ -168,13 +192,40 @@ fn history_scope(
     Ok(Some(
         Condition::any()
             .add(time_range(earliest, latest).add(applicable_ids))
-            .add_option(cooldown.map(|(start, end)| {
+            .add_option(windows.cooldown.map(|(start, end)| {
                 time_range(start, end).add(
                     medication_take::Column::ScheduleId
                         .is_in(other_schedules.iter().map(|source| source.id)),
                 )
             })),
     ))
+}
+
+#[derive(Default)]
+struct HistorySourceIds {
+    schedules: Vec<i64>,
+    assignments: Vec<i64>,
+}
+
+impl HistorySourceIds {
+    fn include(&mut self, source: SourceKey) {
+        match source {
+            SourceKey::Schedule(id) => self.schedules.push(id),
+            SourceKey::Assignment(id) => self.assignments.push(id),
+        }
+    }
+
+    fn condition(self) -> Condition {
+        Condition::any()
+            .add_option(
+                (!self.schedules.is_empty())
+                    .then(|| medication_take::Column::ScheduleId.is_in(self.schedules)),
+            )
+            .add_option(
+                (!self.assignments.is_empty())
+                    .then(|| medication_take::Column::PersonMedicationId.is_in(self.assignments)),
+            )
+    }
 }
 
 pub(super) async fn timing_allowed(
@@ -340,50 +391,75 @@ pub(crate) async fn dashboard_timing(
         .chain(schedules.iter().cloned().map(source_from_schedule))
         .filter(|source| source.active && !source.retired);
     let (sources, other_schedules) = timing_sources(active, now_utc, zone);
-    let Some(scope) = history_scope(
-        &sources,
-        &other_schedules,
-        now_utc,
-        zone,
-        TimingPurpose::Dashboard,
-    )?
-    else {
-        return Ok(HashMap::new());
-    };
-    let takes = medication_take::Entity::find()
-        .filter(medication_take::Column::HouseholdId.eq(tenant.scope().household_id))
-        .filter(scope)
-        .all(tenant.transaction())
-        .await?;
-    let mut groups = HashMap::<_, Vec<Source>>::new();
+    let source_groups: HashMap<_, _> = sources
+        .iter()
+        .chain(&other_schedules)
+        .filter_map(|source| {
+            SourceKey::parse(source.kind, source.id)
+                .map(|key| (key, (source.person_id, source.medication_id)))
+        })
+        .collect();
+    let mut groups = BTreeMap::<_, Vec<Source>>::new();
     for source in sources {
         groups
             .entry((source.person_id, source.medication_id))
             .or_default()
             .push(source);
     }
-    let other_schedule_groups: HashMap<_, _> = other_schedules
-        .into_iter()
-        .map(|source| (source.id, (source.person_id, source.medication_id)))
-        .collect();
+    let mut off_day_ids = HashMap::<_, Vec<i64>>::new();
+    for source in other_schedules {
+        off_day_ids
+            .entry((source.person_id, source.medication_id))
+            .or_default()
+            .push(source.id);
+    }
+    let mut window_sources = BTreeMap::<HistoryWindow, HistorySourceIds>::new();
+    for (group, related) in &groups {
+        let windows = history_windows(related, now_utc, zone, TimingPurpose::Dashboard)?;
+        if let Some(window) = windows.applicable {
+            let ids = window_sources.entry(window).or_default();
+            for source in related {
+                if let Some(key) = SourceKey::parse(source.kind, source.id) {
+                    ids.include(key);
+                }
+            }
+        }
+        if let (Some(window), Some(ids)) = (windows.cooldown, off_day_ids.remove(group)) {
+            window_sources
+                .entry(window)
+                .or_default()
+                .schedules
+                .extend(ids);
+        }
+    }
+    let mut takes_by_group = HashMap::<_, Vec<medication_take::Model>>::new();
+    if !window_sources.is_empty() {
+        let scope =
+            window_sources
+                .into_iter()
+                .fold(Condition::any(), |scope, ((start, end), sources)| {
+                    scope.add(time_range(start, end).add(sources.condition()))
+                });
+        let takes = medication_take::Entity::find()
+            .in_tenant(tenant.scope().household_id)
+            .filter(scope)
+            .all(tenant.transaction())
+            .await?;
+        for take in takes {
+            let source = take
+                .schedule_id
+                .map(SourceKey::Schedule)
+                .or_else(|| take.person_medication_id.map(SourceKey::Assignment));
+            if let Some(group) = source.and_then(|source| source_groups.get(&source)) {
+                takes_by_group.entry(*group).or_default().push(take);
+            }
+        }
+    }
     let mut result = HashMap::new();
     for (key, related) in groups {
-        let related_takes: Vec<_> = takes
-            .iter()
-            .filter(|take| {
-                related.iter().any(|source| match source.kind {
-                    "schedule" => take.schedule_id == Some(source.id),
-                    _ => take.person_medication_id == Some(source.id),
-                }) || take
-                    .schedule_id
-                    .and_then(|id| other_schedule_groups.get(&id))
-                    == Some(&key)
-            })
-            .cloned()
-            .collect();
         if let Some(reason) = timing_block(
             &related,
-            &related_takes,
+            takes_by_group.get(&key).map_or(&[], Vec::as_slice),
             now_utc,
             zone,
             TimingPurpose::Dashboard,
