@@ -149,6 +149,7 @@ async fn medication_onboarding_saves_daily_slot_dates_and_reminders() {
                             .unwrap();
                     }
                     if cadence == "daily" {
+                        // Simulate a stale dose-slot revision on the rendered wizard payload.
                         page.evaluate::<()>(
                             "() => { document.querySelector('[data-person-slots=\"73001\"] [name=\"slot_revision\"]').value = '-1'; }",
                             None::<()>,

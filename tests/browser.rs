@@ -97,3 +97,6 @@ mod report_table_layout;
 
 #[path = "browser/medication_management.rs"]
 mod medication_management;
+
+#[path = "browser/medication_forms.rs"]
+mod medication_forms;
