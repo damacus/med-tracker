@@ -6,3 +6,5 @@ would make the test fail.
 
 The current test commands, environments, coverage limits, and mutation-testing
 workflow are documented in the [testing guide](docs/testing.md).
+
+<!-- Documentation-only CI verification. -->
