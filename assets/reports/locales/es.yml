@@ -2240,8 +2240,8 @@ es:
         title: Avanzado
         tokens: "%{count} tokens API activos"
         exports: Exportación de datos disponible
-        data_backup: Exportación de datos
-        data_backup_description: Descarga una copia de tus registros de medicación y salud.
+        data_exports: Exportación de datos
+        data_exports_description: Descarga una copia de tus registros de medicación y salud.
         experiments: Experimentos
         experiments_description: Prueba nuevas opciones de interfaz antes de su lanzamiento.
     updated: Perfil actualizado correctamente.

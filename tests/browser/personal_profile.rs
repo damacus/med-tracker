@@ -251,20 +251,15 @@ async fn profile_zip_explains_archive_limits_before_download() {
                 )
                 .await
                 .unwrap();
-                let exports = page.locator("#advanced details:has(button[value=backup_zip])");
-                exports.locator("summary").click(None).await.unwrap();
+                page.get_by_text("Data exports", true).click(None).await.unwrap();
                 let directory = std::path::Path::new("docs/screenshots/personal-profile");
                 std::fs::create_dir_all(directory).unwrap();
                 for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
                     page.set_viewport_size(Viewport { width, height })
                         .await
                         .unwrap();
-                    let warning = exports.locator("#profile-zip-warning");
-                    expect(warning.clone()).to_be_visible().await.unwrap();
-                    expect(warning)
-                        .to_contain_text("MedTracker cannot restore data from this ZIP")
-                        .await
-                        .unwrap();
+                    let warning = page.get_by_text("MedTracker cannot restore data from this ZIP", false);
+                    expect(warning).to_be_visible().await.unwrap();
                     let archive =
                         page.get_by_role(AriaRole::Button, named("Unencrypted ZIP archive"));
                     expect(archive.clone())

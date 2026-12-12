@@ -2241,8 +2241,8 @@ ga:
         title: Casta
         tokens: "%{count} comhartha API gníomhach"
         exports: Easpórtáil sonraí ar fáil
-        data_backup: Easpórtálacha sonraí
-        data_backup_description: Íoslódáil cóip de do thaifid chógais agus sláinte.
+        data_exports: Easpórtálacha sonraí
+        data_exports_description: Íoslódáil cóip de do thaifid chógais agus sláinte.
         experiments: Turgnaimh
         experiments_description: Bain triail as roghanna comhéadain nua sula scaoiltear iad.
     updated: Nuashonraíodh an phróifíl go rathúil.

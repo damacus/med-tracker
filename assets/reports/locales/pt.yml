@@ -2579,8 +2579,8 @@ pt:
         title: Avançado
         tokens: "%{count} tokens de API ativos"
         exports: Exportação de dados disponível
-        data_backup: Exportação de dados
-        data_backup_description: Transfira uma cópia dos seus registos de medicação e saúde.
+        data_exports: Exportação de dados
+        data_exports_description: Transfira uma cópia dos seus registos de medicação e saúde.
         experiments: Experiências
         experiments_description: Experimente novas opções da interface antes do lançamento.
     updated: Perfil atualizado com sucesso.
