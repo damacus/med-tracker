@@ -58,6 +58,7 @@ es:
     not_due: "Aún no corresponde tomar esta dosis."
     empty: "No hay dosis en este intervalo de fechas."
     amount: "Cantidad de la dosis"
+    unsaved_amount: "Cantidad de la dosis sin guardar"
     prescribed: "Dosis prescrita"
     record: "Registrar dosis"
     confirm: "Confirmar dosis"

@@ -58,6 +58,7 @@ ga:
     not_due: "Níl sé in am an dáileog seo a thógáil fós."
     empty: "Níl aon dáileoga sa raon dátaí seo."
     amount: "Méid na dáileoige"
+    unsaved_amount: "Méid na dáileoige nár sábháladh"
     prescribed: "Dáileog ordaithe"
     record: "Taifead dáileog"
     confirm: "Deimhnigh dáileog"

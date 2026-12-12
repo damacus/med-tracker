@@ -108,6 +108,14 @@ pub(super) fn index(
                     browser_forms::field(draft, "key") == row["key"].as_str().unwrap_or_default()
                 });
                 if matches && let Some(draft) = draft {
+                    if row["outcome"] == "taken"
+                        && browser_forms::field(draft, "intent") == "take"
+                        && let Some(amount) = draft
+                            .get("dose_amount")
+                            .filter(|amount| !amount.trim().is_empty())
+                    {
+                        row["unsaved_amount"] = json!(amount);
+                    }
                     fields.extend(draft.clone());
                     fields.insert("key".into(), row["key"].as_str().unwrap_or_default().into());
                     fields.insert(

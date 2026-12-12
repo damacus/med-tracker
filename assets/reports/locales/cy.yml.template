@@ -58,6 +58,7 @@ cy:
     not_due: "Nid yw’n bryd cymryd y dos hwn eto."
     empty: "Nid oes dosau yn yr ystod dyddiadau hon."
     amount: "Swm y dos"
+    unsaved_amount: "Swm y dos heb ei gadw"
     prescribed: "Dos rhagnodedig"
     record: "Cofnodi dos"
     confirm: "Cadarnhau dos"
