@@ -1,5 +1,7 @@
 use super::*;
-use med_tracker::models::_entities::{medication_takes, medications, person_medications, versions};
+use med_tracker::models::_entities::{
+    medication_takes, medications, person_medications, person_schedules, versions,
+};
 
 #[tokio::test]
 async fn dashboard_and_dose_write_use_the_saved_prescription_for_replacement_stock() {
@@ -142,6 +144,167 @@ async fn dashboard_and_dose_write_use_the_saved_prescription_for_replacement_sto
             .contains("Stock no longer matches the prescribed medicine")
     );
     other.close().await;
+    app.close().await;
+}
+
+#[tokio::test]
+async fn replacement_stock_uses_saved_default_below_exact_query_range() {
+    assert_replacement_stock_for_saved_default(Some("0.005"), "0.006").await;
+}
+
+#[tokio::test]
+async fn replacement_stock_uses_known_null_saved_default() {
+    assert_replacement_stock_for_saved_default(None, "3").await;
+}
+
+async fn assert_replacement_stock_for_saved_default(
+    saved_default: Option<&str>,
+    wrong_default: &str,
+) {
+    use sea_orm::prelude::Decimal;
+
+    let app = Application::new().await;
+    let household = &app.fixture.household;
+    let person_id = app.fixture.account.person_id;
+    let token = app.token().await;
+    let base = format!("{}/api/v1/households/{}", app.origin, household.id);
+    let create_stock = |name: &str, default: Option<&str>| {
+        app.client
+            .post(format!("{base}/medications"))
+            .bearer_auth(&token)
+            .json(&json!({"medication": {
+                "name": name,
+                "location_id": app.fixture.location.id,
+                "dmd_system": "https://dmd.nhs.uk",
+                "dmd_concept_class": "VMP",
+                "dmd_code": "123456",
+                "dose_unit": "tablet",
+                "dose_amount": default,
+                "current_supply": "12",
+                "reorder_threshold": "2",
+            }}))
+            .send()
+    };
+    let mut stock_ids = Vec::new();
+    for (name, default) in [
+        ("Original stock", saved_default),
+        ("Matching replacement stock", saved_default),
+        ("Stock with different default", Some(wrong_default)),
+    ] {
+        let stock =
+            Application::assert_status(create_stock(name, default).await.unwrap(), 201).await;
+        stock_ids.push(stock["data"]["id"].as_i64().unwrap());
+    }
+    let [original, replacement, wrong]: [i64; 3] = stock_ids.try_into().unwrap();
+    let now = chrono::Utc::now();
+    let schedule = app
+        .client
+        .post(format!("{base}/schedules"))
+        .bearer_auth(&token)
+        .json(&json!({"schedule": {
+            "person_id": person_id.to_string(),
+            "medication_id": original.to_string(),
+            "dose_amount": "2",
+            "dose_unit": "tablet",
+            "start_date": (now - chrono::Duration::days(2)).date_naive(),
+            "end_date": (now + chrono::Duration::days(2)).date_naive(),
+            "schedule_type": "prn",
+            "schedule_config": {},
+            "dose_cycle": "daily",
+        }}))
+        .send()
+        .await
+        .unwrap();
+    let schedule = Application::assert_status(schedule, 201).await;
+    let schedule_id = schedule["data"]["id"].as_i64().unwrap();
+    if saved_default.is_some() {
+        let edited = app
+            .client
+            .patch(format!("{base}/medications/{original}"))
+            .bearer_auth(&token)
+            .json(&json!({"medication": {"dose_amount": wrong_default}}))
+            .send()
+            .await
+            .unwrap();
+        Application::assert_status(edited, 200).await;
+    }
+    let db = &app.fixture.admin;
+    let prescription = person_schedules::Entity::find()
+        .filter(person_schedules::Column::OriginHouseholdId.eq(household.id))
+        .filter(person_schedules::Column::OriginScheduleId.eq(schedule_id))
+        .one(db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(prescription.stock_default_known);
+    assert_eq!(
+        prescription.stock_dose_default,
+        saved_default.map(|amount| Decimal::from_str_exact(amount).unwrap())
+    );
+
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let opener = format!(
+        "/households/{}/dashboard?record_medication_id={original}&record_source_type=schedule&record_source_id={schedule_id}&record_person_id={person_id}",
+        household.slug,
+    );
+    let (_, html) = platform::form_page(&app, &cookie, &opener).await;
+    let (_, picker) = html
+        .split_once("name=\"taken_from_medication_id\"")
+        .unwrap();
+    let (options, _) = picker.split_once("</select>").unwrap();
+    for id in [original, replacement] {
+        assert!(options.contains(&format!("option value=\"{id}\"")));
+    }
+    assert!(!options.contains(&format!("option value=\"{wrong}\"")));
+
+    let submit = |inventory_id| {
+        app.client
+            .post(format!("{base}/medication_takes"))
+            .bearer_auth(&token)
+            .json(&json!({"medication_take": {
+                "source_type": "schedule",
+                "source_id": schedule_id.to_string(),
+                "taken_at": chrono::Utc::now().to_rfc3339(),
+                "client_uuid": uuid::Uuid::new_v4(),
+                "taken_from_medication_id": inventory_id,
+            }}))
+            .send()
+    };
+    let takes = || {
+        medication_takes::Entity::find()
+            .filter(medication_takes::Column::HouseholdId.eq(household.id))
+            .filter(medication_takes::Column::ScheduleId.eq(schedule_id))
+    };
+    let assert_supply = |id, expected| async move {
+        let stock = medications::Entity::find_by_id(id)
+            .filter(medications::Column::HouseholdId.eq(household.id))
+            .one(db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stock.current_supply, Some(Decimal::from(expected)));
+    };
+    let denied = Application::assert_status(submit(wrong).await.unwrap(), 422).await;
+    assert!(
+        denied
+            .to_string()
+            .contains("Selected location is unavailable for this medication.")
+    );
+    assert_eq!(takes().count(db).await.unwrap(), 0);
+    for id in [original, replacement, wrong] {
+        assert_supply(id, 12).await;
+    }
+
+    Application::assert_status(submit(replacement).await.unwrap(), 201).await;
+    let recorded = takes().all(db).await.unwrap();
+    let [take] = recorded.as_slice() else {
+        panic!("Expected one dose recorded against the schedule");
+    };
+    assert_eq!(take.dose_amount, Some(Decimal::from(2)));
+    assert_eq!(take.taken_from_medication_id, Some(replacement));
+    for (id, supply) in [(original, 12), (replacement, 10), (wrong, 12)] {
+        assert_supply(id, supply).await;
+    }
     app.close().await;
 }
 
