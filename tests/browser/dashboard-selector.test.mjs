@@ -123,8 +123,18 @@ function trayLayout(observed = true) {
   const media = { matches: false, addEventListener(_, callback) { changed = callback; } };
   const tray = { getBoundingClientRect() { return { height: trayHeight }; } };
   const dock = { getBoundingClientRect() { return { height: 64 }; } };
+  const jump = { addEventListener(name, callback) { listeners[`jump:${name}`] = callback; } };
+  const dose = {
+    getClientRects() { return [{}]; },
+    focus(options) { values.preventScroll = options.preventScroll; },
+  };
   const root = {
-    querySelector(selector) { return selector === '[data-dashboard-next-action]' ? tray : null; },
+    querySelector(selector) {
+      if (selector === '[data-dashboard-next-action]') return tray;
+      if (selector === '[data-dashboard-next-dose-jump]') return jump;
+      if (selector === '#dashboard-next-dose') return dose;
+      return null;
+    },
     querySelectorAll() { return [panel]; },
     style: { setProperty(name, value) { values[name] = value; } },
   };
@@ -144,6 +154,17 @@ function trayLayout(observed = true) {
   listeners.DOMContentLoaded?.();
   return { values, panel, media, listeners, grow() { trayHeight = 248; resized?.(); }, change() { changed?.(); }, focusPanel() { focusedInside = true; document.activeElement = {}; } };
 }
+
+test('the next dose jump transfers focus without scrolling or changing the URL', () => {
+  const { listeners, values } = trayLayout();
+  let prevented = false;
+  listeners['jump:click']?.({
+    button: 0,
+    preventDefault() { prevented = true; },
+  });
+  assert.equal(values.preventScroll, true);
+  assert.equal(prevented, true);
+});
 
 test('tray clearance follows wrapped content while preserving a manually opened disclosure', () => {
   const layout = trayLayout();

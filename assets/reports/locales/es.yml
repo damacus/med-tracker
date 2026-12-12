@@ -2775,6 +2775,7 @@ es:
       active_schedules: Prescripciones Activas
       no_upcoming_doses: Ninguna hoy
       next_dose: Próxima dosis
+      jump_to_next_dose: Ir a la próxima dosis
       due_today: Hoy
     statuses:
       taken: Tomado

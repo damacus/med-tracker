@@ -112,6 +112,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
             harness::sign_in(journey).await;
             let page = &journey.page;
             let path = format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73001&tag=one&tag=two#routine", journey.origin);
+            let jump = page.locator(r##"a[href="#dashboard-next-dose"]"##);
             let mut first_key = String::new();
             for (size, width, height) in [("mobile", 390, 844), ("reflow", 320, 700), ("desktop", 1280, 1000)] {
                 page.set_viewport_size(Viewport { width, height }).await.unwrap();
@@ -120,8 +121,9 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 page.evaluate::<()>("async () => { await document.fonts.ready; }", None::<()>).await.unwrap();
                 let tray = page.locator("[data-dashboard-next-action]");
                 if size == "desktop" {
+                    expect(jump.clone()).to_be_hidden().await.unwrap();
                     expect(tray).to_be_hidden().await.unwrap();
-                    let (file, options) = screenshot("desktop-library.png");
+                    let (file, options) = screenshot("desktop-next-dose-jump.png");
                     page.screenshot_to_file(&file, options).await.unwrap();
                     let panel = page.locator("[data-dashboard-responsive-panel]").first();
                     let panel_link = panel.locator("a[href]").first();
@@ -150,6 +152,34 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     page.screenshot_to_file(&file, options).await.unwrap();
                     page.set_viewport_size(Viewport { width, height }).await.unwrap();
                 }
+                page.locator("#main").focus().await.unwrap();
+                page.keyboard().press("Tab", None).await.unwrap();
+                expect(jump.clone()).to_be_focused().await.unwrap();
+                expect(jump.clone()).to_have_text("Jump to next dose").await.unwrap();
+                let revealed: bool = jump.evaluate("a => { const r = a.getBoundingClientRect(); const title = a.closest('header').querySelector('h1'); const text = document.createRange(); text.selectNodeContents(title); return r.left > text.getBoundingClientRect().right && r.top >= 0 && r.bottom < innerHeight && r.width > 1 && getComputedStyle(a).outlineStyle !== 'none'; }", None::<&()>).await.unwrap();
+                assert!(revealed, "the jump link must reveal its focus indicator beside the Today title");
+                if size == "mobile" {
+                    let (file, options) = screenshot("mobile-next-dose-jump-link.png");
+                    page.screenshot_to_file(&file, options).await.unwrap();
+                }
+                let url = page.url();
+                page.keyboard().press("Enter", None).await.unwrap();
+                let destination = tray.get_by_role(AriaRole::Region, harness::named("Next Dose"));
+                expect(destination.clone()).to_be_focused().await.unwrap();
+                let visible: bool = destination.evaluate("target => { const r = target.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); return r.top >= 0 && r.bottom <= dock.top && getComputedStyle(target).outlineStyle !== 'none'; }", None::<&()>).await.unwrap();
+                assert!(visible, "focused dose context must be visible above the dock");
+                assert_eq!(page.url(), url);
+                expect(page.locator("#record-dose-dialog")).to_be_hidden().await.unwrap();
+                expect(page.locator("[data-dashboard-dose-notice]")).to_have_count(0).await.unwrap();
+                if size == "mobile" {
+                    let (file, options) = screenshot("mobile-next-dose-jump-destination.png");
+                    page.screenshot_to_file(&file, options).await.unwrap();
+                }
+                let take = tray.get_by_role(AriaRole::Link, Some(playwright_rs::protocol::GetByRoleOptions::default().name("Take").exact(false)));
+                page.keyboard().press("Tab", None).await.unwrap();
+                expect(take).to_be_focused().await.unwrap();
+                page.keyboard().press("Shift+Tab", None).await.unwrap();
+                expect(destination).to_be_focused().await.unwrap();
                 page.evaluate::<()>("() => { window.scrollTo(0, document.documentElement.scrollHeight); }", None::<()>).await.unwrap();
                 let clear: bool = tray.evaluate("tray => { const r = tray.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); return r.top >= 60 && r.bottom <= dock.top && r.left >= 0 && r.right <= innerWidth && r.height > 0; }", None::<&()>).await.unwrap();
                 assert!(clear, "tray must remain visible above the dock at the page end ({width}px)");
@@ -186,6 +216,13 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 if remaining < 2 {
                     let key: String = action.evaluate("a => new URL(a.href).searchParams.get('record_occurrence_key')", None::<&()>).await.unwrap();
                     assert_ne!(key, first_key, "recording must advance to the next due occurrence");
+                    page.locator("#main").focus().await.unwrap();
+                    page.keyboard().press("Tab", None).await.unwrap();
+                    expect(jump.clone()).to_be_focused().await.unwrap();
+                    page.keyboard().press("Enter", None).await.unwrap();
+                    expect(tray.get_by_role(AriaRole::Region, harness::named("Next Dose"))).to_be_focused().await.unwrap();
+                    page.keyboard().press("Tab", None).await.unwrap();
+                    expect(action.clone()).to_be_focused().await.unwrap();
                 }
                 if remaining == 1 {
                     page.emulate_media(EmulateMediaOptions::builder().forced_colors(ForcedColors::Active).build()).await.unwrap();
@@ -212,10 +249,40 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 }
             }
             expect(page.locator("[data-dashboard-next-action]")).to_be_hidden().await.unwrap();
+            expect(jump.clone()).to_have_count(0).await.unwrap();
             let medicine = medications::Entity::find_by_id(80011).one(&journey.admin).await.unwrap().unwrap();
             assert_eq!(medicine.current_supply, Some(Decimal::new(4, 0)), "three dose submissions deduct stock exactly once each");
             let count = medication_takes::Entity::find().filter(medication_takes::Column::TakenFromMedicationId.eq(80011)).all(&journey.admin).await.unwrap().len();
             assert_eq!(count, 3, "cancelling must not create doses");
+
+            seed_medication(journey, 80012, "Synthetic upcoming medicine").await;
+            let now = chrono::Utc::now();
+            let (time_zone, local_now) = if now.hour() < 12 {
+                ("UTC", now)
+            } else {
+                ("Etc/GMT+12", now - chrono::TimeDelta::hours(12))
+            };
+            let upcoming = (local_now + chrono::TimeDelta::hours(2)).format("%H:%M").to_string();
+            let scheduled = seed_schedule(journey, 80012, 73001, std::slice::from_ref(&upcoming)).await;
+            let mut scheduled = scheduled.into_active_model();
+            scheduled.origin_time_zone = Set(Some(time_zone.into()));
+            scheduled.update(&journey.admin).await.unwrap();
+            let mut account = accounts::Entity::find_by_id(71001).one(&journey.admin).await.unwrap().unwrap();
+            account.preferences["time_zone"] = serde_json::json!(time_zone);
+            account.into_active_model().update(&journey.admin).await.unwrap();
+            page.goto(&path, None).await.unwrap();
+            page.locator("#main").focus().await.unwrap();
+            page.keyboard().press("Tab", None).await.unwrap();
+            expect(jump).to_be_focused().await.unwrap();
+            page.keyboard().press("Enter", None).await.unwrap();
+            let tray = page.locator("[data-dashboard-next-action]");
+            let destination = tray.get_by_role(AriaRole::Region, harness::named("Next Dose"));
+            expect(destination.clone()).to_be_focused().await.unwrap();
+            expect(destination.locator("h2")).to_contain_text("Synthetic upcoming medicine").await.unwrap();
+            let time = destination.locator("time[datetime]");
+            expect(time.clone()).to_be_visible().await.unwrap();
+            expect(time).to_have_text(&upcoming).await.unwrap();
+            expect(tray.locator("[data-dashboard-action]")).to_have_count(0).await.unwrap();
         })
     }).await;
 }
