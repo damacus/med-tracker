@@ -27,6 +27,8 @@ pub struct Model {
     #[sea_orm(unique_key = "index_notification_preferences_on_household_id_and_portable_id")]
     pub portable_id: String,
     pub private_text_enabled: bool,
+    #[sea_orm(column_type = "JsonBinary")]
+    pub schedule_reminder_overrides: Json,
     pub updated_at: DateTime,
 }
 

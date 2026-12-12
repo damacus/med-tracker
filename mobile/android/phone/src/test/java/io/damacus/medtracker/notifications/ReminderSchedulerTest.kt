@@ -221,6 +221,58 @@ class ReminderSchedulerTest {
     }
 
     @Test
+    fun scheduleDefaultsAndRecipientOverridesReconcileArmedAlarms() {
+        val owner = SessionOwner("https://one.example/", 1, 2)
+        val backend = FakeReminderAlarmBackend()
+        val store = InMemoryReminderOccurrenceStore()
+        val clock = Clock.fixed(Instant.parse("2026-06-15T06:00:00Z"), ZoneOffset.UTC)
+        val scheduler = ReminderScheduler(backend, clock, store)
+        val schedule = ScheduleDto(id = 30, portableId = "schedule-30", usesNamedDoseSlots = true)
+        val occurrence = DoseOccurrenceDto(
+            key = "slot-occurrence",
+            scheduleId = 30,
+            outcome = "open",
+            due = false,
+            windowStartsOn = "2026-06-15",
+            scheduledAt = "2026-06-15T08:00:00Z"
+        )
+
+        fun sync(
+            schedules: List<ScheduleDto>,
+            rows: List<DoseOccurrenceDto>,
+            overrides: Map<String, Boolean> = emptyMap(),
+            failedScheduleIds: Set<Long>? = emptySet()
+        ) = scheduler.syncOccurrences(
+            rows, schedules, emptyList(), emptyList(),
+            owner = owner,
+            failedScheduleIds = failedScheduleIds,
+            scheduleReminderOverrides = overrides
+        )
+
+        assertTrue(sync(listOf(schedule), listOf(occurrence.copy(scheduledAt = null))).isEmpty())
+        assertEquals(1, sync(listOf(schedule), listOf(occurrence)).size)
+        val disabledSchedule = schedule.copy(remindersEnabled = false)
+        assertTrue(sync(listOf(disabledSchedule), emptyList(), failedScheduleIds = setOf(30)).isEmpty())
+        assertEquals(listOf(30L), backend.cancelledIds)
+        assertTrue(store.load().isEmpty())
+
+        val override = mapOf("schedule-30" to true)
+        assertEquals(1, sync(listOf(disabledSchedule), listOf(occurrence), override).size)
+        val moved = occurrence.copy(scheduledAt = "2026-06-15T10:00:00Z")
+        val armed = sync(listOf(disabledSchedule), listOf(moved), override).single()
+        assertEquals(Instant.parse("2026-06-15T10:00:00Z").toEpochMilli(), armed.triggerAtMillis)
+        assertNull(scheduler.reminderForDelivery(
+            owner, 30, occurrence.key, Instant.parse("2026-06-15T08:00:00Z").toEpochMilli()
+        ))
+
+        assertTrue(sync(
+            emptyList(), emptyList(), mapOf("schedule-30" to false), failedScheduleIds = null
+        ).isEmpty())
+        assertTrue(backend.scheduled.isEmpty())
+        assertTrue(store.load().isEmpty())
+    }
+
+    @Test
     fun deliveringAlarm1SchedulesAlarm2FromPersistedStoreWithoutMainActivity() {
         val storeFile = File(tempFolder.root, FileReminderOccurrenceStore.OCCURRENCES_FILE_NAME)
         val backend1 = FakeReminderAlarmBackend()

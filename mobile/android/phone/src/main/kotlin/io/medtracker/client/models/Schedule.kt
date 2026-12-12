@@ -35,7 +35,7 @@ import com.squareup.moshi.JsonClass
  * @param frequency 
  * @param doseCycle 
  * @param startDate 
- * @param endDate 
+ * @param endDate Inclusive final date. Daily and multiple_daily schedules may use null to continue indefinitely.
  * @param active 
  * @param paused 
  * @param pauseStartedAt 
@@ -90,8 +90,9 @@ data class Schedule (
     @Json(name = "start_date")
     val startDate: java.time.LocalDate,
 
+    /* Inclusive final date. Daily and multiple_daily schedules may use null to continue indefinitely. */
     @Json(name = "end_date")
-    val endDate: java.time.LocalDate,
+    val endDate: java.time.LocalDate?,
 
     @Json(name = "active")
     val active: kotlin.Boolean,

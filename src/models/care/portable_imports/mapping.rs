@@ -131,6 +131,7 @@ pub(super) fn mapped_row(
             let mut fields = copy_fields(
                 row,
                 &[
+                    "origin_time_zone",
                     "dose_amount",
                     "dose_unit",
                     "frequency",
@@ -238,6 +239,7 @@ pub(super) fn mapped_row(
                 "afternoon_time",
                 "evening_time",
                 "night_time",
+                "schedule_reminder_overrides",
             ],
         ),
         "medication_pause_periods" => {

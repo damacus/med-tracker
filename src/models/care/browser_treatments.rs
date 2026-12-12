@@ -3,6 +3,7 @@ use crate::models::{
     care::{people, treatments::projection},
     entities::{dosage, medication, pause_period, person, person_medication, schedule},
     errors::OperationError,
+    ids::PersonId,
 };
 use chrono::NaiveDate;
 use loco_rs::model::TenantQueryExt;
@@ -347,7 +348,17 @@ pub async fn index(
     )
 }
 
-pub async fn options(tenant: &TenantTransaction, person_id: &str) -> Result<Value, OperationError> {
+pub(crate) struct SlotSettings {
+    pub(crate) person_id: PersonId,
+    pub(crate) person_name: String,
+    pub(crate) times: super::dose_slots::Times,
+    pub(crate) revision: i64,
+}
+
+pub(crate) async fn slot_settings(
+    tenant: &TenantTransaction,
+    person_id: &str,
+) -> Result<SlotSettings, OperationError> {
     access::recheck(tenant).await?;
     let query = crate::models::access::person_queries::household_people(tenant.scope());
     let query = if let Ok(id) = person_id.parse::<i64>() {
@@ -360,6 +371,17 @@ pub async fn options(tenant: &TenantTransaction, person_id: &str) -> Result<Valu
         .await?
         .ok_or(OperationError::NotFound)?;
     access::require_person_access(tenant, row.id, PersonAccess::Manage).await?;
+    let (times, revision) = super::dose_slots::read(tenant.transaction(), row.id).await?;
+    Ok(SlotSettings {
+        person_id: PersonId::from_database(row.id),
+        person_name: row.name,
+        times,
+        revision,
+    })
+}
+
+pub async fn options(tenant: &TenantTransaction, person_id: &str) -> Result<Value, OperationError> {
+    let slots = slot_settings(tenant, person_id).await?;
     let medications = access::medication_scope(tenant)
         .order_by_asc(medication::Column::Name)
         .all(tenant.transaction())
@@ -372,7 +394,7 @@ pub async fn options(tenant: &TenantTransaction, person_id: &str) -> Result<Valu
         .all(tenant.transaction())
         .await?;
     Ok(
-        json!({"person_id":row.id,"person_name":row.name,"medications":medications.iter().map(|row| json!({"id":row.id,"name":row.friendly_name.as_deref().filter(|name| !name.is_empty()).or(row.name.as_deref()).unwrap_or("Medication")})).collect::<Vec<_>>(),"dosages":dosages.iter().map(|row|json!({"id":row.id,"medication_id":row.medication_id,"amount":row.amount.normalize().to_string(),"unit":row.unit})).collect::<Vec<_>>()}),
+        json!({"person_id":slots.person_id,"person_name":slots.person_name,"dose_slots":slots.times.choices(),"medications":medications.iter().map(|row| json!({"id":row.id,"name":row.friendly_name.as_deref().filter(|name| !name.is_empty()).or(row.name.as_deref()).unwrap_or("Medication")})).collect::<Vec<_>>(),"dosages":dosages.iter().map(|row|json!({"id":row.id,"medication_id":row.medication_id,"amount":row.amount.normalize().to_string(),"unit":row.unit})).collect::<Vec<_>>()}),
     )
 }
 

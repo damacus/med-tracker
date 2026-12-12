@@ -17,6 +17,12 @@
     </fieldset>
     <fieldset class="grid gap-4 border-b border-base-300 pb-6">
       <legend class="text-lg font-semibold mb-3">Timing</legend>
+      {% if is_schedule %}<fieldset class="grid gap-2"><legend class="font-semibold">{{ labels.dose_slots.title }}</legend>
+        <p>{{ labels.dose_slots.choose }}</p>
+        <div class="flex flex-wrap gap-4">{% for slot in slots %}<label class="flex gap-2 items-center"><input class="checkbox" type="checkbox" name="slot_{{ slot.name }}" {% if slot.checked %}checked{% endif %}>{{ labels.dose_slots[slot.name] }} {% if slot.time %}({{ slot.time }}){% else %}({{ labels.dose_slots.needed }}){% endif %}</label>{% endfor %}</div>
+        <a class="link" href="/households/{{ slug }}/people/{{ person_id }}/dose-slots">{{ labels.dose_slots.edit }} · {{ person_name }}</a>
+        {% if errors.dose_slots is defined %}<p role="alert" class="shell-error">{{ errors.dose_slots | join(sep=". ") }}</p>{% endif %}
+      </fieldset>{% endif %}
       {% if is_schedule %}<label class="grid gap-2" for="origin-time-zone">{{ labels.profiles.personal.origin_zone }}<input class="input w-full" id="origin-time-zone" name="origin_time_zone" value="{{ draft.origin_time_zone | default(value='') }}" placeholder="Europe/London" {% if draft.adopting_application_zone is defined %}aria-describedby="adoption-zone-help"{% endif %}></label>{% if draft.adopting_application_zone is defined %}<p class="shell-muted" id="adoption-zone-help">{{ labels.profiles.personal.adoption_zone }}</p>{% endif %}{% endif %}
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {% for field in timing_fields %}{% if field.name == "dates" %}<div class="sm:col-span-2">{% include "treatments/field.html" %}</div>{% else %}{% include "treatments/field.html" %}{% endif %}{% endfor %}
@@ -32,6 +38,9 @@
     </fieldset>
     {% for field in note_fields %}{% include "treatments/field.html" %}{% endfor %}
     {% if is_schedule %}
+    {% set reminder_control_id = "schedule-reminders" %}
+    {% set reminder_control_off = (draft.reminders_enabled | default(value="true") == "false") or (draft.reminder_control_present is defined and draft.reminders_enabled is not defined) %}
+    {% include "treatments/reminder_control.html" %}
     <fieldset class="grid gap-3" {% if errors.schedule_config is defined %}aria-describedby="configuration-error"{% endif %}>
       <legend class="text-lg font-semibold mb-3">Taper plan</legend>
       {% for step in steps %}<fieldset class="card shell-card"><legend class="font-semibold">Taper step {{ step.index + 1 }}</legend><div class="card-body gap-4">{% if step.original_index %}<input type="hidden" name="step_{{ step.index }}_original_index" value="{{ step.original_index }}">{% endif %}<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">{% for field in step.fields %}{% include "treatments/field.html" %}{% endfor %}</div><button class="btn btn-ghost justify-self-start w-fit" type="submit" name="form_action" value="remove_step_{{ step.index }}" formnovalidate>Remove taper step {{ step.index + 1 }}</button></div></fieldset>{% endfor %}

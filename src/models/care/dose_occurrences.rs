@@ -60,6 +60,7 @@ pub struct OccurrenceWritten {
 }
 
 pub(crate) struct ReportOccurrence {
+    pub slot_changed_at: Option<NaiveDateTime>,
     pub expected_scheduled_at: Option<DateTime<Utc>>,
     pub person_id: i64,
     pub medication_id: i64,
@@ -81,6 +82,7 @@ struct RangeOccurrence {
 pub(crate) fn dashboard_capacity(count: usize) -> Result<(), OperationError> {
     projection::check_capacity(count)
 }
+pub(crate) use projection::PROJECTION_FETCH_LIMIT;
 
 pub(crate) fn expected_schedule_doses_for_report(
     source: &schedule::Model,
@@ -235,6 +237,15 @@ async fn projected_for_range(
     }
     projection::check_capacity(sources.len())?;
     let mut projection_context = projection::ProjectionContext::new(tenant.settings(), dashboard);
+    let schedule_sources: Vec<_> = sources
+        .iter()
+        .filter_map(|source| match source {
+            Source::Schedule(row) => Some(row),
+            Source::Assignment(_) => None,
+        })
+        .collect();
+    projection_context.slot_history =
+        super::dose_slots::history::History::load(db, &schedule_sources).await?;
     let scan_start = sources
         .iter()
         .map(|source| {
@@ -405,6 +416,14 @@ async fn projected_for_range(
                 record.map_or("open", |row| row.outcome.as_str())
             };
             let report = ReportOccurrence {
+                slot_changed_at: match &source {
+                    Source::Schedule(row) => projection_context.slot_history.changed_at(
+                        row,
+                        occurrence.window_start,
+                        occurrence.position,
+                    ),
+                    Source::Assignment(_) => None,
+                },
                 person_id: source.person_id(),
                 medication_id,
                 source: source.key(),

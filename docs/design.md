@@ -30,6 +30,7 @@ below is not the current Rust care-authority contract.
 - [SMART deferral and future interoperability uses](adrs/0018-defer-smart-and-record-interoperability-uses.md): SMART implementation deferred until after migration; candidate uses are exploratory
 - [Explicit household permission for AI suggestions](adrs/0021-household-ai-consent.md): default off, manager-controlled and rechecked before each outbound step
 - [Personal care history follows the person](adrs/0023-personal-care-history-and-guardian-access.md). This decision covers history after household deletion and a minor’s guardian’s access across households.
+- [Daily schedules follow the person’s named dose slots](adrs/0024-person-owned-dose-slots.md).
 
 An active minor who has no effective guardian in any household may have an
 eligible open local guardian link restored, or a household owner or administrator
@@ -86,7 +87,7 @@ authorization, or administration rules.
 | `CarerRelationship` | Descriptive care responsibility between two people; not authority by itself |
 | `Medication` | Shared catalogue, administration-default, and inventory persistence record for one medicine/product |
 | `MedicationDosageOption` | Shared selectable dose identity, age-based and regimen administration defaults, and optional dose-specific inventory record |
-| `Schedule` | Date-bounded administration source supporting scheduled types and retained PRN semantics |
+| `Schedule` | Medication schedule supporting planned doses and retained PRN semantics |
 | `PersonMedication` | Direct routine or as-needed administration source without a schedule |
 | `MedicationTake` | Immutable record of one completed administration from exactly one source |
 | `HealthEvent` | Recorded illness or suspected side effect for a person |

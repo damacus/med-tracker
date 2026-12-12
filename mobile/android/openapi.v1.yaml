@@ -4584,6 +4584,7 @@ paths:
         - Household
         - Medication lookup
       summary: Search external medication lookup data.
+      description: Exact barcode searches can resolve dietary supplements from Open Food Facts when enabled. The default lookup order checks local sources first. A 12-digit UPC is returned as its zero-padded GTIN.
       parameters:
         - $ref: "#/components/parameters/household_id"
         - name: q
@@ -6131,6 +6132,11 @@ components:
     Date:
       type: string
       format: date
+    NullableScheduleEndDate:
+      type: string
+      format: date
+      nullable: true
+      description: Inclusive final date. Daily and multiple_daily schedules may use null to continue indefinitely.
     DecimalValue:
       type: string
       pattern: '^-?[0-9]+(?:\.[0-9]+)?$'
@@ -9029,6 +9035,7 @@ components:
         pause_note: {type: string, nullable: true}
     PersonalScheduleAttributes:
       type: object
+      description: Updates merge supplied fields. Omit end_date to keep it or use null to clear it on a daily or multiple_daily schedule.
       additionalProperties: false
       minProperties: 1
       properties:
@@ -9040,7 +9047,7 @@ components:
         start_date:
           $ref: "#/components/schemas/Date"
         end_date:
-          $ref: "#/components/schemas/Date"
+          $ref: "#/components/schemas/NullableScheduleEndDate"
         notes: {type: string}
         max_daily_doses: {type: integer, minimum: 1}
         min_hours_between_doses:
@@ -9122,7 +9129,7 @@ components:
         start_date:
           $ref: "#/components/schemas/Date"
         end_date:
-          $ref: "#/components/schemas/Date"
+          $ref: "#/components/schemas/NullableScheduleEndDate"
         active:
           type: boolean
         paused:
@@ -9345,7 +9352,7 @@ components:
           $ref: "#/components/schemas/PaginationMeta"
     ScheduleCreateRequest:
       type: object
-      description: Dose amounts must fit two decimal places. Minimum hours are decimal strings representing a positive whole number because storage uses integer hours.
+      description: A start date is required. Daily and multiple_daily schedules may omit the end date or set it to null. Other schedule types require an inclusive end date. Dose amounts must fit two decimal places. Minimum hours are decimal strings representing a positive whole number because storage uses integer hours.
       additionalProperties: false
       required:
         - schedule
@@ -9359,7 +9366,6 @@ components:
             - dose_amount
             - dose_unit
             - start_date
-            - end_date
           properties:
             origin_time_zone:
               type: string
@@ -9380,7 +9386,7 @@ components:
             start_date:
               $ref: "#/components/schemas/Date"
             end_date:
-              $ref: "#/components/schemas/Date"
+              $ref: "#/components/schemas/NullableScheduleEndDate"
             notes:
               type: string
             max_daily_doses:
@@ -9416,7 +9422,7 @@ components:
           $ref: "#/components/schemas/ScheduleAttributes"
     ScheduleAttributes:
       type: object
-      description: Updates merge supplied fields. A supplied person_id must identify the current person; a different visible person is rejected. Dose amounts must fit two decimal places. Minimum hours are decimal strings representing a positive whole number because storage uses integer hours.
+      description: Updates merge supplied fields. Omit end_date to keep it or use null to clear it on a daily or multiple_daily schedule. A supplied person_id must identify the current person; a different visible person is rejected. Dose amounts must fit two decimal places. Minimum hours are decimal strings representing a positive whole number because storage uses integer hours.
       additionalProperties: false
       minProperties: 1
       properties:
@@ -9439,7 +9445,7 @@ components:
         start_date:
           $ref: "#/components/schemas/Date"
         end_date:
-          $ref: "#/components/schemas/Date"
+          $ref: "#/components/schemas/NullableScheduleEndDate"
         notes:
           type: string
         max_daily_doses:
@@ -9498,7 +9504,7 @@ components:
           $ref: "#/components/schemas/ScheduleConfig"
     SharedScheduleAttributes:
       type: object
-      description: Only protected clinical fields are writable on a shared plan. Notes, person selection and household stock or dosage-option fields are rejected.
+      description: Only protected clinical fields are writable on a shared plan. Omit end_date to keep it or use null to clear it on a daily or multiple_daily schedule. Notes, person selection and household stock or dosage-option fields are rejected.
       additionalProperties: false
       minProperties: 1
       properties:
@@ -9510,7 +9516,7 @@ components:
         start_date:
           $ref: "#/components/schemas/Date"
         end_date:
-          $ref: "#/components/schemas/Date"
+          $ref: "#/components/schemas/NullableScheduleEndDate"
         max_daily_doses: {type: integer, minimum: 1}
         min_hours_between_doses:
           $ref: "#/components/schemas/NullableDecimalValue"
@@ -9609,6 +9615,19 @@ components:
       type: object
       additionalProperties: false
       properties:
+        reminders_enabled:
+          type: boolean
+          default: true
+          description: Default for due and missed reminders on this schedule. Each eligible recipient may override this setting for themselves.
+        dose_slots:
+          type: array
+          description: Named slots belonging to the person taking the medication. Valid for once-daily and multiple-times-daily schedules.
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items:
+            type: string
+            enum: [breakfast, lunch, tea_time, bedtime]
         times:
           type: array
           items:
@@ -10746,6 +10765,11 @@ components:
           $ref: "#/components/schemas/NotificationPreferenceTime"
         night_time:
           $ref: "#/components/schemas/NotificationPreferenceTime"
+        schedule_reminder_overrides:
+          type: object
+          description: Personal due and missed reminder choices keyed by schedule portable ID. An absent entry uses the schedule setting.
+          additionalProperties:
+            type: boolean
         updated_at:
           $ref: "#/components/schemas/Timestamp"
     NotificationPreferenceResponse:
@@ -10779,6 +10803,12 @@ components:
           $ref: "#/components/schemas/NotificationPreferenceTimeInput"
         night_time:
           $ref: "#/components/schemas/NotificationPreferenceTimeInput"
+        schedule_reminder_overrides:
+          type: object
+          description: Update individual schedule overrides by portable ID. Null removes an override and omitted entries are preserved.
+          additionalProperties:
+            type: boolean
+            nullable: true
     NotificationPreferenceUpdateRequest:
       type: object
       additionalProperties: false

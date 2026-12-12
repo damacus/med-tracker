@@ -139,7 +139,8 @@ data class NotificationPreferencesDto(
     val morningTime: String? = null,
     val afternoonTime: String? = null,
     val eveningTime: String? = null,
-    val nightTime: String? = null
+    val nightTime: String? = null,
+    val scheduleReminderOverrides: Map<String, Boolean> = emptyMap()
 )
 
 data class CreatePersonPayload(
@@ -851,7 +852,27 @@ private fun DoseOccurrence.toDomain() = DoseOccurrenceDto(
 
 private fun Person.toDomain() = PersonDto(id.toLong(), portableId.toString(), name, email, dateOfBirth?.toString(), personType.value, age, hasCapacity)
 private fun Medication.toDomain() = MedicationDto(id.toLong(), portableId.toString(), name, displayName, category, description, doseAmount?.toDoubleOrNull(), doseUnit, currentSupply?.toDoubleOrNull(), reorderThreshold?.toDoubleOrNull(), reorderStatus?.value, lowStock, outOfStock)
-private fun Schedule.toDomain() = ScheduleDto(id.toLong(), portableId.toString(), personId.toLong(), personPortableId.toString(), medicationId.toLong(), medicationPortableId.toString(), doseAmount.toDoubleOrNull(), doseUnit, frequency, doseCycle?.value, startDate.toString(), endDate.toString(), active, paused, notes, maxDailyDoses, minHoursBetweenDoses?.toDoubleOrNull())
+private fun Schedule.toDomain() = ScheduleDto(
+    id = id.toLong(),
+    portableId = portableId.toString(),
+    personId = personId.toLong(),
+    personPortableId = personPortableId.toString(),
+    medicationId = medicationId.toLong(),
+    medicationPortableId = medicationPortableId.toString(),
+    doseAmount = doseAmount.toDoubleOrNull(),
+    doseUnit = doseUnit,
+    frequency = frequency,
+    doseCycle = doseCycle?.value,
+    startDate = startDate.toString(),
+    endDate = endDate?.toString(),
+    active = active,
+    paused = paused,
+    notes = notes,
+    maxDailyDoses = maxDailyDoses,
+    minHoursBetweenDoses = minHoursBetweenDoses?.toDoubleOrNull(),
+    remindersEnabled = scheduleConfig.remindersEnabled ?: true,
+    usesNamedDoseSlots = !scheduleConfig.doseSlots.isNullOrEmpty()
+)
 private fun MedicationTake.toDomain() = MedicationTakeDto(id.toLong(), portableId.toString(), clientUuid?.toString(), scheduleId?.toLong(), personMedicationId?.toLong(), personId?.toLong(), medicationId?.toLong(), doseAmount?.toDoubleOrNull(), doseUnit, takenAt?.toString())
 private fun Location.toDomain() = LocationDto(id = id.toLong(), name = name, description = description)
 private fun HouseholdInvitation.toDomain(): HouseholdInvitationDto {
@@ -904,5 +925,6 @@ private fun NotificationPreference.toDomain() = NotificationPreferencesDto(
     morningTime = morningTime,
     afternoonTime = afternoonTime,
     eveningTime = eveningTime,
-    nightTime = nightTime
+    nightTime = nightTime,
+    scheduleReminderOverrides = scheduleReminderOverrides.orEmpty()
 )

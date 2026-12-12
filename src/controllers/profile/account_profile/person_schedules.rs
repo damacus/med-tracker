@@ -121,6 +121,22 @@ fn edit_input(
 ) -> std::result::Result<treatments::ValidatedScheduleInput, OperationError> {
     let field = |name| draft.get(name).map_or("", String::as_str);
     let mut config = current.schedule_config.clone();
+    if draft.contains_key("select_slots") {
+        let slots = crate::controllers::treatments::forms::slot_selection(
+            draft,
+            current.schedule_config.get("dose_slots"),
+        );
+        if let Some(map) = config.as_object_mut() {
+            if slots.is_empty() {
+                map.remove("dose_slots");
+            } else {
+                map.insert("dose_slots".into(), json!(slots));
+            }
+        }
+    }
+    if let Some(enabled) = crate::controllers::treatments::forms::reminder_selection(draft)? {
+        config["reminders_enabled"] = json!(enabled);
+    }
     if current.schedule_type != crate::models::care::treatment_command::ScheduleType::Tapering {
         config["times"] = json!(
             field("times")
@@ -139,7 +155,11 @@ fn edit_input(
         dose_unit: Some(field("dose_unit").into()),
         notes: Some(field("notes").into()),
         start_date: Some(profile::parse_date(field("start_date"))?),
-        end_date: Some(profile::parse_date(field("end_date"))?),
+        end_date: Some(
+            (!field("end_date").is_empty())
+                .then(|| profile::parse_date(field("end_date")))
+                .transpose()?,
+        ),
         origin_time_zone: Some(
             field("origin_time_zone")
                 .parse()
@@ -221,9 +241,23 @@ async fn render(
                     })
                     .unwrap_or_default();
                 let mut item = json!({"plan":plan,"times":times});
+                let mut chosen = plan
+                    .schedule_config
+                    .get("dose_slots")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>();
                 if let Some((id, fields)) = draft
                     && item["plan"]["id"] == id
                 {
+                    if fields.contains_key("select_slots") {
+                        chosen = crate::controllers::treatments::forms::slot_selection(
+                            fields,
+                            plan.schedule_config.get("dose_slots"),
+                        );
+                    }
                     for name in [
                         "dose_amount",
                         "dose_unit",
@@ -239,7 +273,16 @@ async fn render(
                     if let Some(times) = fields.get("times") {
                         item["times"] = json!(times);
                     }
+                    if let Ok(Some(enabled)) =
+                        crate::controllers::treatments::forms::reminder_selection(fields)
+                    {
+                        item["plan"]["schedule_config"]["reminders_enabled"] = json!(enabled);
+                    }
                 }
+                item["slots"] = json!(
+                    crate::models::care::dose_slots::NAMES
+                        .map(|name| json!({"name":name,"checked":chosen.contains(&name)}))
+                );
                 item
             })
             .collect::<Vec<_>>()

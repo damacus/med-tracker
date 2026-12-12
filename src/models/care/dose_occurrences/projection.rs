@@ -3,7 +3,7 @@ use loco_rs::model::TenantQueryExt;
 use std::collections::BTreeSet;
 
 pub(super) const MAX_PROJECTION_ROWS: usize = 10_000;
-pub(super) const PROJECTION_FETCH_LIMIT: u64 = MAX_PROJECTION_ROWS as u64 + 1;
+pub(crate) const PROJECTION_FETCH_LIMIT: u64 = MAX_PROJECTION_ROWS as u64 + 1;
 
 pub(super) fn capacity_error() -> OperationError {
     OperationError::Validation {
@@ -20,6 +20,7 @@ pub(super) fn check_capacity(count: usize) -> Result<(), OperationError> {
 }
 
 pub(super) struct ProjectionContext<'a> {
+    pub(super) slot_history: crate::models::care::dose_slots::history::History,
     settings: Option<&'a Value>,
     execution: bool,
     remaining_rows: usize,
@@ -30,6 +31,7 @@ pub(super) struct ProjectionContext<'a> {
 impl<'a> ProjectionContext<'a> {
     pub(super) fn new(settings: Option<&'a Value>, execution: bool) -> Self {
         Self {
+            slot_history: Default::default(),
             settings,
             execution,
             remaining_rows: MAX_PROJECTION_ROWS,
@@ -39,13 +41,13 @@ impl<'a> ProjectionContext<'a> {
     }
 
     fn prepare(
-        &mut self,
+        &self,
         slots: &ExpectedSlots<'_>,
         range: (NaiveDate, NaiveDate),
         expected: (NaiveDate, NaiveDate),
         persisted: &[dose_occurrence::Model],
         takes: &[medication_take::Model],
-    ) -> Result<(), OperationError> {
+    ) -> Result<(usize, usize, usize), OperationError> {
         check_capacity(takes.len())?;
         check_capacity(slots.pauses.len())?;
         let (first, last) = expected;
@@ -74,10 +76,11 @@ impl<'a> ProjectionContext<'a> {
                 self.remaining_rows,
             )
         })?;
-        self.remaining_rows -= identities.len();
-        self.remaining_days -= days;
-        self.remaining_work = work;
-        Ok(())
+        Ok((
+            self.remaining_rows - identities.len(),
+            self.remaining_days - days,
+            work,
+        ))
     }
 }
 
@@ -89,6 +92,8 @@ struct ExpectedSlot {
 }
 
 struct ExpectedSlots<'a> {
+    history: &'a crate::models::care::dose_slots::history::History,
+    recorded_at: Option<NaiveDateTime>,
     source: &'a Source,
     pauses: &'a [pause_period::Model],
     settings: Option<&'a Value>,
@@ -129,7 +134,12 @@ impl ExpectedSlots<'_> {
                 } else {
                     &schedule.schedule_config
                 };
-                if let Some(times) = time_config.get("times").and_then(Value::as_array) {
+                if let Some(times) = self
+                    .history
+                    .times(schedule, day, self.recorded_at)
+                    .or_else(|| time_config.get("times"))
+                    .and_then(Value::as_array)
+                {
                     reserve_work(work, times.len())?;
                     let zone = calendar::current_zone(self.settings);
                     let mut times = times
@@ -188,7 +198,10 @@ fn reserve_work(work: &mut usize, count: usize) -> Result<(), OperationError> {
 
 fn expected_range(source: &Source, range: (NaiveDate, NaiveDate)) -> (NaiveDate, NaiveDate) {
     if let Source::Schedule(schedule) = source {
-        match (schedule.start_date, schedule.end_date) {
+        match (
+            schedule.start_date,
+            super::super::treatments::effective_end(schedule.schedule_type, schedule.end_date),
+        ) {
             (Some(start), Some(end)) => (range.0.max(start), range.1.min(end)),
             _ => (NaiveDate::MAX, NaiveDate::MIN),
         }
@@ -360,13 +373,18 @@ async fn projected_in_mode(
         .all(db)
         .await
         .map_err(database_error)?;
+    let mut context = ProjectionContext::new(settings, execution);
+    if let Source::Schedule(row) = source {
+        context.slot_history =
+            crate::models::care::dose_slots::history::History::load(db, &[row]).await?;
+    }
     projected_loaded_in_mode(
         source,
         (scan_start, scan_end),
         &persisted,
         &pauses,
         &takes,
-        &mut ProjectionContext::new(settings, execution),
+        &mut context,
     )
 }
 
@@ -417,6 +435,8 @@ pub(super) fn projected_loaded_in_mode(
     let source_settings = source.calendar_settings(context.settings);
     let settings = source_settings.as_ref();
     let slots = ExpectedSlots {
+        history: &context.slot_history,
+        recorded_at: None,
         source,
         pauses,
         settings,
@@ -424,7 +444,11 @@ pub(super) fn projected_loaded_in_mode(
     };
     let expected = expected_range(source, range);
     let mut work = context.remaining_work;
-    context.prepare(&slots, range, expected, persisted, takes)?;
+    (
+        context.remaining_rows,
+        context.remaining_days,
+        context.remaining_work,
+    ) = context.prepare(&slots, range, expected, persisted, takes)?;
     let mut rows: BTreeMap<(NaiveDate, i32), Occurrence> = BTreeMap::new();
     slots.visit(expected, &mut work, |slot| {
         rows.insert(
@@ -450,14 +474,30 @@ pub(super) fn projected_loaded_in_mode(
         let identity = (record.window_starts_on, record.position);
         let projected = rows.get(&identity);
         let expected = projected.is_some();
-        let expected_scheduled_at = projected.and_then(|row| row.scheduled_at);
+        let expected_scheduled_at = projected.and_then(|row| row.expected_scheduled_at);
+        let slot_changed = matches!(source, Source::Schedule(schedule)
+            if context
+                .slot_history
+                .changed_at(schedule, record.window_starts_on, record.position)
+                .is_some());
+        let open = record.outcome == "open";
+        let scheduled_at = if open && slot_changed {
+            expected_scheduled_at.or(record.scheduled_at)
+        } else {
+            record.scheduled_at
+        };
+        let expected_scheduled_at = if !open && slot_changed {
+            expected_scheduled_at.map(|at| scheduled_at.unwrap_or(at))
+        } else {
+            expected_scheduled_at
+        };
         rows.insert(
             identity,
             Occurrence {
                 window_start: record.window_starts_on,
                 window_end: finish,
                 position: record.position,
-                scheduled_at: record.scheduled_at,
+                scheduled_at,
                 expected_scheduled_at,
                 expected,
                 record: Some(record.clone()),
@@ -475,7 +515,48 @@ pub(super) fn projected_loaded_in_mode(
         } else {
             day
         };
-        if let Some((_, row)) = rows.iter_mut().find(|((date, _), row)| {
+        if let Source::Schedule(schedule) = source
+            && context
+                .slot_history
+                .times(schedule, day, Some(take.created_at))
+                .is_some()
+        {
+            let historical = ExpectedSlots {
+                recorded_at: Some(take.created_at),
+                ..slots
+            };
+            let mut first = None;
+            historical.visit_day(day, &mut context.remaining_work, &mut |slot| {
+                if first.is_none()
+                    && rows.get(&(day, slot.position)).is_none_or(|row| {
+                        row.legacy_take_id.is_none()
+                            && row.record.as_ref().is_none_or(|r| r.outcome == "open")
+                    })
+                {
+                    first = Some(slot);
+                }
+                Ok(())
+            })?;
+            if let Some(slot) = first {
+                let key = (day, slot.position);
+                if !rows.contains_key(&key) {
+                    reserve_work(&mut context.remaining_rows, 1)?;
+                }
+                let row = rows.entry(key).or_insert_with(|| Occurrence {
+                    window_start: day,
+                    window_end: day,
+                    position: slot.position,
+                    scheduled_at: slot.scheduled_at,
+                    expected_scheduled_at: slot.scheduled_at,
+                    expected: true,
+                    record: None,
+                    legacy_take_id: None,
+                });
+                row.scheduled_at = slot.scheduled_at;
+                row.expected_scheduled_at = slot.scheduled_at;
+                row.legacy_take_id = Some(take.id);
+            }
+        } else if let Some((_, row)) = rows.iter_mut().find(|((date, _), row)| {
             *date == window
                 && row.expected
                 && row
@@ -606,6 +687,131 @@ mod tests {
             notes: None,
             created_at: ymd(2024, 1, 1).and_hms_opt(0, 0, 0).unwrap(),
             updated_at: ymd(2024, 1, 1).and_hms_opt(0, 0, 0).unwrap(),
+        }
+    }
+
+    fn timing_change(
+        day: NaiveDate,
+        revision: i64,
+        before: Value,
+        after: Value,
+    ) -> crate::models::care::dose_slots::history::Model {
+        crate::models::care::dose_slots::history::Model {
+            plan_id: "plan".into(),
+            clinical_revision: revision,
+            effective_on: day,
+            changed_at: day.and_hms_opt(13, 0, 0).unwrap(),
+            previous_times: before,
+            next_times: after,
+        }
+    }
+
+    #[test]
+    fn named_dose_slots_rebinding_keeps_intervening_explicit_times() {
+        let day = ymd(2026, 12, 1);
+        let end = day + Duration::days(4);
+        let mut schedule = make_schedule(
+            0,
+            json!({"times":["11:00"],"dose_slots":["breakfast"]}),
+            day,
+            end,
+        );
+        schedule.person_schedule_id = Some("plan".into());
+        schedule.clinical_revision = Some(4);
+        schedule.canonical_origin = true;
+        schedule.origin_time_zone = Some("UTC".into());
+        let mut context = ProjectionContext::new(None, false);
+        context.slot_history = crate::models::care::dose_slots::history::History::from_rows(vec![
+            timing_change(
+                day + Duration::days(1),
+                2,
+                json!(["08:00"]),
+                json!(["09:00"]),
+            ),
+            timing_change(
+                day + Duration::days(2),
+                3,
+                json!(["09:00"]),
+                json!(["10:00"]),
+            ),
+            timing_change(
+                day + Duration::days(3),
+                4,
+                json!(["10:00"]),
+                json!(["11:00"]),
+            ),
+        ]);
+        let rows = projected_loaded_in_mode(
+            &Source::Schedule(schedule),
+            (day, end),
+            &[],
+            &[],
+            &[],
+            &mut context,
+        )
+        .unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|r| r.scheduled_at.unwrap().format("%H:%M").to_string())
+                .collect::<Vec<_>>(),
+            ["08:00", "09:00", "10:00", "11:00", "11:00"]
+        );
+    }
+
+    #[test]
+    fn named_dose_slots_removed_position_keeps_its_recorded_take() {
+        let day = ymd(2026, 12, 1);
+        let mut schedule = make_schedule(
+            0,
+            json!({"times":["09:00"],"dose_slots":["breakfast"]}),
+            day,
+            day,
+        );
+        schedule.person_schedule_id = Some("plan".into());
+        schedule.clinical_revision = Some(2);
+        schedule.canonical_origin = true;
+        schedule.origin_time_zone = Some("UTC".into());
+        let takes = [(1, 8), (2, 12)].map(|(id, hour)| {
+            let at = day.and_hms_opt(hour, 0, 0).unwrap();
+            medication_take::Model {
+                id,
+                client_uuid: None,
+                created_at: at,
+                dose_amount: None,
+                dose_unit: None,
+                historical_entry: false,
+                household_id: 1,
+                person_medication_id: None,
+                portable_id: format!("take-{id}"),
+                schedule_id: Some(schedule.id),
+                taken_at: Some(at),
+                taken_from_location_id: None,
+                taken_from_medication_id: None,
+                updated_at: at,
+            }
+        });
+        let mut context = ProjectionContext::new(None, false);
+        context.slot_history =
+            crate::models::care::dose_slots::history::History::from_rows(vec![timing_change(
+                day,
+                2,
+                json!(["08:00", "12:00"]),
+                json!(["09:00"]),
+            )]);
+        let rows = projected_loaded_in_mode(
+            &Source::Schedule(schedule),
+            (day, day),
+            &[],
+            &[],
+            &takes,
+            &mut context,
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        for (row, take) in rows.iter().zip(&takes) {
+            assert_eq!(row.legacy_take_id, Some(take.id));
+            assert_eq!(row.scheduled_at, take.taken_at);
+            assert_eq!(row.expected_scheduled_at, take.taken_at);
         }
     }
 

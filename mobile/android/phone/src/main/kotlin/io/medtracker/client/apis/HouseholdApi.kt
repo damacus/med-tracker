@@ -7248,7 +7248,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
     /**
      * GET /households/{household_id}/medication_lookup
      * Search external medication lookup data.
-     * 
+     * Exact barcode searches can resolve dietary supplements from Open Food Facts when enabled. The default lookup order checks local sources first. A 12-digit UPC is returned as its zero-padded GTIN.
      * @param householdId 
      * @param q Medicine name, dm+d code, or barcode to search for. (optional)
      * @param form Dosage form used to filter search results. (optional)
@@ -7283,7 +7283,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
     /**
      * GET /households/{household_id}/medication_lookup
      * Search external medication lookup data.
-     * 
+     * Exact barcode searches can resolve dietary supplements from Open Food Facts when enabled. The default lookup order checks local sources first. A 12-digit UPC is returned as its zero-padded GTIN.
      * @param householdId 
      * @param q Medicine name, dm+d code, or barcode to search for. (optional)
      * @param form Dosage form used to filter search results. (optional)

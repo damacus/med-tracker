@@ -31,6 +31,7 @@ import com.squareup.moshi.JsonClass
  * @param afternoonTime 
  * @param eveningTime 
  * @param nightTime 
+ * @param scheduleReminderOverrides Update individual schedule overrides by portable ID. Null removes an override and omitted entries are preserved.
  */
 
 
@@ -61,7 +62,11 @@ data class NotificationPreferenceAttributes (
     val eveningTime: kotlin.String? = null,
 
     @Json(name = "night_time")
-    val nightTime: kotlin.String? = null
+    val nightTime: kotlin.String? = null,
+
+    /* Update individual schedule overrides by portable ID. Null removes an override and omitted entries are preserved. */
+    @Json(name = "schedule_reminder_overrides")
+    val scheduleReminderOverrides: kotlin.collections.Map<kotlin.String, kotlin.Boolean>? = null
 
 ) {
 

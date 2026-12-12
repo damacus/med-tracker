@@ -21,14 +21,14 @@ import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
 /**
- * 
+ * Updates merge supplied fields. Omit end_date to keep it or use null to clear it on a daily or multiple_daily schedule.
  *
  * @param originTimeZone 
  * @param doseAmount 
  * @param doseUnit 
  * @param frequency 
  * @param startDate 
- * @param endDate 
+ * @param endDate Inclusive final date. Daily and multiple_daily schedules may use null to continue indefinitely.
  * @param notes 
  * @param maxDailyDoses 
  * @param minHoursBetweenDoses 
@@ -55,6 +55,7 @@ data class PersonalScheduleAttributes (
     @Json(name = "start_date")
     val startDate: java.time.LocalDate? = null,
 
+    /* Inclusive final date. Daily and multiple_daily schedules may use null to continue indefinitely. */
     @Json(name = "end_date")
     val endDate: java.time.LocalDate? = null,
 

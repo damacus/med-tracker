@@ -44,7 +44,9 @@ data class ScheduleDto(
     val paused: Boolean = false,
     val notes: String? = null,
     val maxDailyDoses: Int? = null,
-    val minHoursBetweenDoses: Double? = null
+    val minHoursBetweenDoses: Double? = null,
+    val remindersEnabled: Boolean = true,
+    val usesNamedDoseSlots: Boolean = false
 )
 
 data class MedicationTakeDto(

@@ -4393,6 +4393,7 @@ name = "migration"
 version = "0.6.14"
 dependencies = [
  "sea-orm-migration",
+ "serde_json",
 ]
 
 [[package]]

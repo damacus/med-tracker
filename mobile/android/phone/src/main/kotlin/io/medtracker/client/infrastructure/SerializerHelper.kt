@@ -290,6 +290,8 @@ object SerializerHelper {
                 .withUnknownFallback(io.medtracker.client.models.ScheduleAttributes.DoseCycle.unknown_default_open_api))
             .add(io.medtracker.client.models.ScheduleAttributes.ScheduleType::class.java, EnumJsonAdapter.create(io.medtracker.client.models.ScheduleAttributes.ScheduleType::class.java)
                 .withUnknownFallback(io.medtracker.client.models.ScheduleAttributes.ScheduleType.unknown_default_open_api))
+            .add(io.medtracker.client.models.ScheduleConfig.DoseSlots::class.java, EnumJsonAdapter.create(io.medtracker.client.models.ScheduleConfig.DoseSlots::class.java)
+                .withUnknownFallback(io.medtracker.client.models.ScheduleConfig.DoseSlots.unknown_default_open_api))
             .add(io.medtracker.client.models.ScheduleCreateRequestSchedule.DoseCycle::class.java, EnumJsonAdapter.create(io.medtracker.client.models.ScheduleCreateRequestSchedule.DoseCycle::class.java)
                 .withUnknownFallback(io.medtracker.client.models.ScheduleCreateRequestSchedule.DoseCycle.unknown_default_open_api))
             .add(io.medtracker.client.models.ScheduleCreateRequestSchedule.ScheduleType::class.java, EnumJsonAdapter.create(io.medtracker.client.models.ScheduleCreateRequestSchedule.ScheduleType::class.java)

@@ -175,7 +175,16 @@ pub(crate) async fn update_personal(
     }
     let mut next = row.clone();
     match action {
-        PersonalAction::Edit(input) => treatments::amend_personal(&mut next, &input)?,
+        PersonalAction::Edit(input) => {
+            treatments::amend_personal(&mut next, &input)?;
+            crate::models::care::dose_slots::resolve_config(
+                db,
+                next.person_id,
+                next.schedule_type,
+                &mut next.schedule_config,
+            )
+            .await?;
+        }
         PersonalAction::Pause => {
             if next.active {
                 next.pause_started_at = Some(Utc::now().naive_utc());
@@ -205,6 +214,16 @@ pub(crate) async fn update_personal(
     let active = next.clone().into_active_model().reset_all();
     let saved = active.update(db).await?;
     super::projection::publish(db, &saved).await?;
+    crate::models::care::dose_slots::history::record(
+        db,
+        &saved.id,
+        saved.clinical_revision,
+        &saved.origin_time_zone,
+        saved.updated_at,
+        &row.schedule_config,
+        &saved.schedule_config,
+    )
+    .await?;
     super::pauses::record_resume(
         db,
         row.pause_instance_id.as_deref(),
@@ -363,6 +382,7 @@ async fn lock_current_execution(
             .one(db)
             .await?
             .ok_or(OperationError::NotFound)?;
+        crate::models::care::dose_slots::locked(db, person.id).await?;
         crate::models::entities::shared_schedule::Entity::find_by_id(id.as_str())
             .lock_exclusive()
             .one(db)
@@ -386,6 +406,7 @@ async fn lock_current_execution(
             context(db, None).await?;
         }
     } else {
+        crate::models::care::dose_slots::locked(db, person.id).await?;
         crate::models::entities::shared_schedule::Entity::find_by_id(id.as_str())
             .lock_exclusive()
             .one(db)

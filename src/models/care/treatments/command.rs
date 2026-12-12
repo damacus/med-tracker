@@ -52,7 +52,7 @@ pub(super) async fn apply_input(
         fields.start_date = Some(start);
     }
     if let Some(end) = input.end_date {
-        fields.end_date = Some(end);
+        fields.end_date = end;
     }
     if let Some(maximum) = input.max_daily_doses {
         fields.max_daily_doses = Some(maximum);
@@ -67,7 +67,16 @@ pub(super) async fn apply_input(
         fields.schedule_type = kind.database();
     }
     if let Some(config) = input.schedule_config.as_ref() {
-        fields.schedule_config = config.clone();
+        super::replace_schedule_config(&mut fields.schedule_config, config);
+    }
+    if let Some(person) = fields.person_id {
+        crate::models::care::dose_slots::resolve_config(
+            db,
+            person,
+            fields.schedule_type,
+            &mut fields.schedule_config,
+        )
+        .await?;
     }
     if let Some(option_id) = fields.source_dosage_option_id {
         let Some(option) = dosage::Entity::find_by_id(option_id).one(db).await? else {

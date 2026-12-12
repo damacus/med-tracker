@@ -28,6 +28,30 @@ use std::str::FromStr;
 use uuid::Uuid;
 type ApiError = OperationError;
 type AuthContext = TenantTransaction;
+
+pub(super) fn effective_end(schedule_type: i32, end: Option<NaiveDate>) -> Option<NaiveDate> {
+    end.or_else(|| {
+        ScheduleType::from_database(schedule_type)
+            .filter(|kind| kind.allows_open_end())
+            .map(|_| NaiveDate::MAX)
+    })
+}
+
+pub(super) fn open_end_condition() -> sea_orm::Condition {
+    sea_orm::Condition::all()
+        .add(schedule::Column::EndDate.is_null())
+        .add(schedule::Column::ScheduleType.is_in([
+            ScheduleType::Daily.database(),
+            ScheduleType::MultipleDaily.database(),
+        ]))
+}
+
+pub(super) fn end_on_or_after(date: NaiveDate) -> sea_orm::Condition {
+    sea_orm::Condition::any()
+        .add(schedule::Column::EndDate.gte(date))
+        .add(open_end_condition())
+}
+
 async fn find_person(
     db: &DatabaseTransaction,
     context: &TenantTransaction,
@@ -427,7 +451,7 @@ pub(crate) struct ScheduleInput {
     pub(crate) dose_unit: Option<String>,
     pub(crate) frequency: Option<String>,
     pub(crate) start_date: Option<NaiveDate>,
-    pub(crate) end_date: Option<NaiveDate>,
+    pub(crate) end_date: Option<Option<NaiveDate>>,
     pub(crate) notes: Option<String>,
     pub(crate) max_daily_doses: Option<i32>,
     pub(crate) min_hours_between_doses: Option<Option<i32>>,
@@ -472,7 +496,7 @@ pub(crate) fn amend_personal(
         row.start_date = Some(value);
     }
     if let Some(value) = input.end_date {
-        row.end_date = Some(value);
+        row.end_date = value;
     }
     if let Some(value) = input.max_daily_doses {
         row.max_daily_doses = Some(value);
@@ -487,7 +511,7 @@ pub(crate) fn amend_personal(
         row.schedule_type = value.database();
     }
     if let Some(value) = input.schedule_config.as_ref() {
-        row.schedule_config = value.clone();
+        replace_schedule_config(&mut row.schedule_config, value);
     }
     if let Some(value) = input.origin_time_zone
         && row.origin_time_zone != value.name()
@@ -544,7 +568,7 @@ pub(crate) fn amend_shared(
         row.start_date = Some(value);
     }
     if let Some(value) = input.end_date {
-        row.end_date = Some(value);
+        row.end_date = value;
     }
     if let Some(value) = input.max_daily_doses {
         row.max_daily_doses = Some(value);
@@ -559,7 +583,7 @@ pub(crate) fn amend_shared(
         row.schedule_type = value.database();
     }
     if let Some(value) = input.schedule_config.as_ref() {
-        row.schedule_config = value.clone();
+        replace_schedule_config(&mut row.schedule_config, value);
     }
     if let Some(value) = input.origin_time_zone {
         row.origin_time_zone = value.name().into();
@@ -653,6 +677,16 @@ impl ValidatedScheduleInput {
     }
 }
 
+fn replace_schedule_config(current: &mut Value, replacement: &Value) {
+    let previous_reminder = current.get("reminders_enabled").and_then(Value::as_bool);
+    current.clone_from(replacement);
+    if let Some(enabled) = previous_reminder
+        && current.get("reminders_enabled").is_none()
+    {
+        current["reminders_enabled"] = json!(enabled);
+    }
+}
+
 #[derive(PartialEq)]
 struct ScheduleFields {
     origin_time_zone: Option<chrono_tz::Tz>,
@@ -714,7 +748,7 @@ impl ScheduleFields {
         if self.start_date.is_none() {
             errors.insert("start_date".to_owned(), json!(["can't be blank"]));
         }
-        if self.end_date.is_none() {
+        if effective_end(self.schedule_type, self.end_date).is_none() {
             errors.insert("end_date".to_owned(), json!(["can't be blank"]));
         }
         if let (Some(start), Some(end)) = (self.start_date, self.end_date)

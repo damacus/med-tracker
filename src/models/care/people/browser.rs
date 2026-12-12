@@ -122,7 +122,9 @@ async fn active_source_counts(
         .filter(schedule::Column::PersonId.is_in(ids.to_vec()))
         .filter(schedule::Column::Active.eq(true))
         .filter(schedule::Column::StartDate.lte(reference_date))
-        .filter(schedule::Column::EndDate.gte(reference_date))
+        .filter(crate::models::care::treatments::end_on_or_after(
+            reference_date,
+        ))
         .filter(schedule::Column::MedicationId.in_subquery(visible_medicines()))
         .group_by(schedule::Column::PersonId)
         .into_model::<PersonSourceCount>()

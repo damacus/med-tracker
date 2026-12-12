@@ -2,6 +2,81 @@ use super::*;
 #[path = "terminal_person_schedule.rs"]
 mod terminal;
 
+#[tokio::test]
+async fn named_dose_slots_round_trip_unused_times_and_local_history() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let source_id = super::super::schedule_lifecycle::create_schedule(&app, &token).await;
+    let source = rows::schedules::Entity::find_by_id(source_id)
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    let export = export_bundle(&app, &token).await;
+    let mut incoming = portable_crypto::decrypt(&export, PASSPHRASE).unwrap();
+    let mut person = incoming["records"]["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["portable_id"] == app.fixture.adult.portable_id)
+        .unwrap()
+        .clone();
+    person["dose_slot_times"] =
+        json!({"breakfast":"09:00","lunch":"13:00","tea_time":null,"bedtime":null});
+    let mut copy = incoming["records"]["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["portable_id"] == source.portable_id)
+        .unwrap()
+        .clone();
+    let id = uuid::Uuid::new_v4().to_string();
+    let now = chrono::Utc::now();
+    let day = now.date_naive().pred_opt().unwrap();
+    let start = day.pred_opt().unwrap();
+    copy["portable_id"] = json!(id);
+    copy["start_date"] = json!(start);
+    copy["end_date"] = Value::Null;
+    copy["schedule_type"] = json!("daily");
+    copy["origin_time_zone"] = json!("UTC");
+    copy["schedule_config"] = json!({"dose_slots":["breakfast"],"times":["09:00"]});
+    copy["slot_timing_history"] = json!([{"effective_on":day,"changed_at":day.and_hms_opt(12,0,0).unwrap().and_utc(),"previous_times":["08:00"],"next_times":["09:00"]}]);
+    incoming["records"] = json!({"people":[person],"schedules":[copy]});
+    for _ in 0..2 {
+        Application::assert_status(import(&app, &token, &incoming, false).await, 201).await;
+    }
+    let export = export_bundle(&app, &token).await;
+    let output = portable_crypto::decrypt(&export, PASSPHRASE).unwrap();
+    let restored = output["records"]["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["portable_id"] == id)
+        .unwrap();
+    assert_eq!(restored["slot_timing_history"], copy["slot_timing_history"]);
+    let profile = output["records"]["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["portable_id"] == app.fixture.adult.portable_id)
+        .unwrap();
+    assert_eq!(profile["dose_slot_times"], person["dose_slot_times"]);
+    let times=app.client.get(format!("{}/api/v1/households/{}/schedules/{id}/dose_occurrences?start_date={start}&end_date={day}",app.origin,app.fixture.household.id)).bearer_auth(&token).send().await.unwrap();
+    let result = Application::assert_status(times, 200).await;
+    assert_eq!(
+        result["data"][0]["scheduled_at"],
+        format!("{start}T08:00:00Z")
+    );
+    assert_eq!(
+        result["data"][1]["scheduled_at"],
+        format!("{day}T09:00:00Z")
+    );
+    incoming["records"]["schedules"][0]["slot_timing_history"][0]["previous_times"] =
+        json!(["07:00"]);
+    Application::assert_status(import(&app, &token, &incoming, false).await, 422).await;
+    app.close().await;
+}
+
 async fn source_bundle(app: &Application, token: &str, source: &rows::schedules::Model) -> Value {
     let bundle = export_bundle(app, token).await;
     let mut payload = portable_crypto::decrypt(&bundle, PASSPHRASE).unwrap();

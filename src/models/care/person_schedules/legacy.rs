@@ -239,7 +239,7 @@ pub(crate) async fn adopt(
         dose_unit: frozen.dose_unit.clone(),
         frequency: frozen.frequency.clone(),
         start_date: frozen.start_date,
-        end_date: frozen.end_date,
+        end_date: Some(frozen.end_date),
         max_daily_doses: frozen.max_daily_doses,
         min_hours_between_doses: Some(frozen.min_hours_between_doses),
         dose_cycle: frozen

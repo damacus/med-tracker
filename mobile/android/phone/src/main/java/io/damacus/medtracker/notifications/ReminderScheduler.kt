@@ -71,7 +71,8 @@ data class ScheduledReminder(
     val triggerAtMillis: Long,
     val requestCode: Int = requestCodeFor(scheduleId),
     val occurrenceKey: String? = null,
-    val owner: SessionOwner? = null
+    val owner: SessionOwner? = null,
+    val schedulePortableId: String? = null
 ) {
     companion object {
         fun requestCodeFor(scheduleId: Long): Int = (scheduleId xor (scheduleId ushr 32)).toInt()
@@ -221,23 +222,26 @@ class ReminderScheduler(
         owner: SessionOwner? = null,
         failedScheduleIds: Set<Long>? = emptySet(),
         privateText: Boolean = false,
-        preferencesConfirmed: Boolean = true
+        preferencesConfirmed: Boolean = true,
+        scheduleReminderOverrides: Map<String, Boolean> = emptyMap()
     ): List<ScheduledReminder> = synchronized(lock) {
         if (!remindersEnabled) {
             cancelAllLocked()
             return@synchronized emptyList()
         }
 
-        val activeScheduleMap = schedules
-            .filter { it.id != null && it.active && !it.paused }
-            .associateBy { it.id!! }
+        val knownSchedules = schedules.filter { it.id != null }.associateBy { it.id!! }
+        val eligibleSchedules = knownSchedules.filterValues { schedule ->
+            val recipientOverride = schedule.portableId?.let(scheduleReminderOverrides::get)
+            schedule.active && !schedule.paused && (recipientOverride ?: schedule.remindersEnabled)
+        }
         val medicationMap = medications.associateBy { it.id }
         val peopleMap = people.associateBy { it.id }
         val nowMillis = clock.millis()
 
         val upcomingReminders = occurrences.mapNotNull { occurrence ->
             if (!occurrence.outcome.equals("open", ignoreCase = true)) return@mapNotNull null
-            val schedule = activeScheduleMap[occurrence.scheduleId] ?: return@mapNotNull null
+            val schedule = eligibleSchedules[occurrence.scheduleId] ?: return@mapNotNull null
             val triggerAtMillis = resolveOccurrenceTriggerMillis(occurrence, schedule, customTimes)
                 ?: return@mapNotNull null
             if (triggerAtMillis <= nowMillis) return@mapNotNull null
@@ -257,20 +261,26 @@ class ReminderScheduler(
                 doseCycle = cycle,
                 triggerAtMillis = triggerAtMillis,
                 occurrenceKey = occurrence.key,
-                owner = owner
+                owner = owner,
+                schedulePortableId = schedule.portableId
             )
         }.sortedBy { it.triggerAtMillis }
 
         val previous = store.load()
-        val retained = previous.filter {
-            it.owner == owner && it.triggerAtMillis > nowMillis &&
-                (failedScheduleIds == null || it.scheduleId in failedScheduleIds)
+        val eligiblePrevious = previous.filter { reminder ->
+            val stillEnabled = if (reminder.scheduleId in knownSchedules) {
+                reminder.scheduleId in eligibleSchedules
+            } else {
+                reminder.schedulePortableId?.let(scheduleReminderOverrides::get) != false
+            }
+            reminder.owner == owner && reminder.triggerAtMillis > nowMillis && stillEnabled
+        }
+        val retained = eligiblePrevious.filter {
+            failedScheduleIds == null || it.scheduleId in failedScheduleIds
         }
         val refreshed = if (preferencesConfirmed) upcomingReminders else {
             val openKeys = occurrences.filter { it.outcome == "open" }.map { it.key }.toSet()
-            previous.filter {
-                it.owner == owner && it.occurrenceKey in openKeys && it.triggerAtMillis > nowMillis
-            }
+            eligiblePrevious.filter { it.occurrenceKey in openKeys }
         }
         val reminders = (retained + refreshed).map { reminder ->
             if (privateText || !preferencesConfirmed) reminder.copy(medicationName = "Medication", personName = null, doseSummary = "", doseCycle = "")
@@ -414,6 +424,7 @@ class ReminderScheduler(
                 .getOrNull()
         }
 
+        if (schedule.usesNamedDoseSlots) return null
         val windowDateRaw = occurrence.windowStartsOn?.trim()?.takeIf { it.isNotBlank() } ?: return null
         val localDate = runCatching { LocalDate.parse(windowDateRaw) }.getOrNull() ?: return null
         val targetTime = customTimes.timeForCycle(schedule.doseCycle)

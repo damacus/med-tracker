@@ -9,7 +9,10 @@ pub(crate) fn schedule_config_on(schedule: &schedule::Model, day: NaiveDate) -> 
 }
 
 pub(super) fn schedule_applies(schedule: &schedule::Model, day: NaiveDate) -> bool {
-    let (Some(start), Some(end)) = (schedule.start_date, schedule.end_date) else {
+    let (Some(start), Some(end)) = (
+        schedule.start_date,
+        super::super::treatments::effective_end(schedule.schedule_type, schedule.end_date),
+    ) else {
         return false;
     };
     if day < start || day > end {
@@ -183,9 +186,20 @@ mod tests {
         assert!(schedule_applies(&scheduled, day(2026, 1, 11)));
         assert!(!schedule_applies(&scheduled, day(2026, 1, 4)));
         assert!(!schedule_applies(&scheduled, day(2026, 1, 12)));
-        let mut open = scheduled.clone();
-        open.end_date = None;
-        assert!(!schedule_applies(&open, day(2026, 1, 6)));
+    }
+
+    #[test]
+    fn schedule_applies_indefinitely_to_open_daily_schedules() {
+        for schedule_type in [0, 1] {
+            let mut scheduled =
+                schedule_model(schedule_type, json!({}), day(2026, 1, 5), day(2026, 1, 11));
+            scheduled.end_date = None;
+            assert!(!schedule_applies(&scheduled, day(2026, 1, 4)));
+            assert!(schedule_applies(&scheduled, day(2026, 1, 5)));
+            assert!(schedule_applies(&scheduled, day(2030, 1, 5)));
+            scheduled.start_date = None;
+            assert!(!schedule_applies(&scheduled, day(2030, 1, 5)));
+        }
     }
 
     #[test]
@@ -200,6 +214,9 @@ mod tests {
         assert!(!schedule_applies(&scheduled, day(2026, 1, 6))); // Tuesday
         assert!(schedule_applies(&scheduled, day(2026, 1, 7))); // Wednesday
         assert!(!schedule_applies(&scheduled, day(2026, 1, 11))); // Sunday
+        let mut open = scheduled;
+        open.end_date = None;
+        assert!(!schedule_applies(&open, day(2026, 1, 5)));
     }
 
     #[test]

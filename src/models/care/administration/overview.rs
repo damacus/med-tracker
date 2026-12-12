@@ -55,7 +55,7 @@ pub async fn read(tenant: &TenantTransaction) -> Result<Overview, OperationError
     let active_schedules = access::schedule_scope(tenant)
         .filter(schedule::Column::Active.eq(true))
         .filter(schedule::Column::StartDate.lte(today))
-        .filter(schedule::Column::EndDate.gte(today))
+        .filter(crate::models::care::treatments::end_on_or_after(today))
         .count(tenant.transaction())
         .await?;
     let recent_memberships = membership::Entity::find()

@@ -3399,6 +3399,100 @@ async fn browser_reminders_use_saved_times_private_content_and_deduplicate_deliv
 }
 
 #[tokio::test]
+async fn browser_reminder_personal_exception_keeps_muted_categories() {
+    let app = Application::new().await;
+    let token = declared_reminder_account(&app).await;
+    let now = Utc::now();
+    let scheduled = (now - chrono::Duration::minutes(42))
+        .with_second(0)
+        .unwrap()
+        .with_nanosecond(0)
+        .unwrap();
+    let schedule_zone = chrono_tz::Pacific::Kiritimati;
+    let recipient_zone: chrono_tz::Tz = "Etc/GMT+12".parse().unwrap();
+    let schedule_time = scheduled.with_timezone(&schedule_zone);
+    assert_ne!(
+        schedule_time.date_naive(),
+        scheduled.with_timezone(&recipient_zone).date_naive()
+    );
+    let mut account = accounts::ActiveModel {
+        id: Set(app.fixture.account.id),
+        ..Default::default()
+    };
+    account.preferences = Set(json!({"time_zone": recipient_zone.name()}));
+    account.update(&app.fixture.admin).await.unwrap();
+    let schedule_id = seed_daily_schedule(
+        &app,
+        app.fixture.adult.id,
+        now,
+        &schedule_time.format("%H:%M").to_string(),
+    )
+    .await;
+    let schedule = schedules::Entity::find_by_id(schedule_id)
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    let portable_id = schedule.portable_id.clone();
+    let mut config = schedule.schedule_config.clone();
+    config["reminders_enabled"] = json!(false);
+    config["dose_slots"] = json!(["breakfast"]);
+    let mut schedule = schedule.into_active_model();
+    schedule.schedule_config = Set(config);
+    schedule.origin_time_zone = Set(Some(schedule_zone.name().to_owned()));
+    schedule.update(&app.fixture.admin).await.unwrap();
+
+    let transport = Arc::new(Reminders(Mutex::new(vec![])));
+    app.context.shared_store.insert(Service {
+        public_key: String::new(),
+        transport: transport.clone(),
+    });
+    let scope = HouseholdScope {
+        actor: Actor {
+            account_id: app.fixture.account.id,
+        },
+        household_id: app.fixture.household.id,
+        request_id: "personal-schedule-reminder".into(),
+    };
+    assert_eq!(
+        browser_push::reminders::deliver_account(&app.context, &scope, now)
+            .await
+            .unwrap(),
+        0
+    );
+    let preferences = format!(
+        "{}/api/v1/households/{}/notification_preference",
+        app.origin, app.fixture.household.id
+    );
+    let response = app
+        .client
+        .patch(preferences)
+        .bearer_auth(token)
+        .json(&json!({
+            "notification_preference": {"schedule_reminder_overrides": {(&portable_id): true}}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    let data: Value = response.json().await.unwrap();
+    assert_eq!(
+        data["data"]["schedule_reminder_overrides"][&portable_id],
+        true
+    );
+    assert_eq!(
+        browser_push::reminders::deliver_account(&app.context, &scope, now)
+            .await
+            .unwrap(),
+        1
+    );
+    let payloads = transport.0.lock().unwrap().clone();
+    assert_eq!(payloads.len(), 1);
+    assert_eq!(payloads[0]["body"], "A dose may have been missed.");
+    app.close().await;
+}
+
+#[tokio::test]
 async fn browser_reminders_accept_retained_rails_timezone_preferences() {
     reminders_use_saved_zone("Eastern Time (US & Canada)", chrono_tz::America::New_York).await;
 }

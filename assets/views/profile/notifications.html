@@ -10,6 +10,23 @@
       {% for field in ['dose_due_enabled', 'missed_dose_enabled', 'low_stock_enabled', 'private_text_enabled'] %}
       <label class="flex items-center justify-between gap-4 py-3" for="profile-notification-{{ field }}"><span><strong id="profile-notification-{{ field }}-label">{{ labels.notification_settings.categories[field].title }}</strong><small class="block text-sm text-base-content/70 mt-1" id="profile-notification-{{ field }}-description">{{ labels.notification_settings.categories[field].description }}</small></span><input class="toggle" id="profile-notification-{{ field }}" aria-labelledby="profile-notification-{{ field }}-label" aria-describedby="profile-notification-{{ field }}-description" type="checkbox" name="{{ field }}" value="true" {% if notifications[field] %}checked{% endif %}></label>
       {% endfor %}
+      {% if notifications.schedule_choices | length > 0 %}
+      <details class="collapse collapse-arrow bg-base-100 border border-base-300" {% if notifications_error %}open{% endif %}>
+        <summary class="collapse-title">{{ labels.profiles.notifications.schedule_reminders.title }}</summary>
+        <div class="collapse-content grid gap-4">
+          {% for choice in notifications.schedule_choices %}
+          <label class="grid gap-2" for="{{ choice.field }}">
+            {{ choice.medicine }}{% if choice.person %} · {{ choice.person }}{% endif %}{% if choice.frequency %} · {{ choice.frequency }}{% endif %}{% if choice.start_date %} · {{ choice.start_date }}{% endif %}
+            <select class="select w-full" id="{{ choice.field }}" name="{{ choice.field }}">
+              <option value="" {% if choice.mode == "" %}selected{% endif %}>{{ labels.profiles.notifications.schedule_reminders.use_schedule }}</option>
+              <option value="true" {% if choice.mode == "true" %}selected{% endif %}>{{ labels.profiles.common.on }}</option>
+              <option value="false" {% if choice.mode == "false" %}selected{% endif %}>{{ labels.profiles.common.off }}</option>
+            </select>
+          </label>
+          {% endfor %}
+        </div>
+      </details>
+      {% endif %}
       {% if notifications.managed_people %}
       <details id="profile-managed-people" name="profile-notifications" class="collapse collapse-arrow bg-base-100 border border-base-300" {% if notifications_error %}open{% endif %}>
         <summary class="collapse-title"><strong>{{ labels.profiles.notifications.managed_people.title }}</strong><span>{{ labels.profiles.notifications.managed_people.description }}</span></summary>

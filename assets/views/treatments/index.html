@@ -5,6 +5,7 @@
   <h1 class="text-3xl font-semibold mt-4">{{ title }}</h1>
   {% if can_manage %}<nav class="flex flex-wrap gap-4 mt-6" aria-label="Add treatment">
     <a class="btn btn-neutral" href="/households/{{ slug }}/people/{{ person_id }}/treatments/schedules/new">Add schedule</a>
+    <a class="btn" href="/households/{{ slug }}/people/{{ person_id }}/dose-slots">{{ labels.dose_slots.edit }}</a>
     <a class="btn btn-neutral" href="/households/{{ slug }}/people/{{ person_id }}/treatments/assignments/new">Assign medication</a>
   </nav>{% endif %}
   {% for group in groups %}
@@ -18,7 +19,7 @@
       <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
         {% if record.schedule_type is defined %}<dt class="font-semibold">Schedule type</dt><dd>{{ record.schedule_type | replace(from="_", to=" ") }}</dd>{% endif %}
         {% if record.administration_kind is defined %}<dt class="font-semibold">Administration</dt><dd>{{ record.administration_kind | replace(from="_", to=" ") }}</dd>{% endif %}
-        {% if record.start_date is defined %}<dt class="font-semibold">Dates</dt><dd>{{ record.start_date }} to {{ record.end_date }}</dd>{% endif %}
+        {% if record.start_date is defined %}<dt class="font-semibold">Dates</dt><dd>{{ record.start_date }}{% if record.end_date %} to {{ record.end_date }}{% endif %}</dd>{% endif %}
         {% if record.frequency is defined and record.frequency %}<dt class="font-semibold">Frequency</dt><dd>{{ record.frequency }}</dd>{% endif %}
         {% if record.dose_cycle %}<dt class="font-semibold">Dose cycle</dt><dd>{{ record.dose_cycle }}</dd>{% endif %}
         {% if record.max_daily_doses %}<dt class="font-semibold">Maximum daily doses</dt><dd>{{ record.max_daily_doses }}</dd>{% endif %}

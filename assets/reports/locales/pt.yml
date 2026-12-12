@@ -1,5 +1,18 @@
 ---
 pt:
+  dose_slots:
+    title: "Horários das doses diárias"
+    choose: "Escolha um horário para uma dose diária ou de dois a quatro para várias doses por dia. Deixe as caixas desmarcadas para indicar horas específicas."
+    breakfast: "Pequeno-almoço"
+    lunch: "Almoço"
+    tea_time: "Lanche"
+    bedtime: "Hora de deitar"
+    time: "Hora"
+    needed: "É necessário indicar a hora"
+    edit: "Editar horários das doses"
+    save: "Guardar horários das doses"
+    unused: "Deixe em branco os horários que não utiliza."
+    effect: "Alterar uma hora move as doses futuras e as que continuam pendentes hoje. Cada plano utiliza o seu próprio fuso horário."
   guardian_declarations:
     title: "Declarações de tutela"
     statement: "Declaro que sou tutor ou tutora desta pessoa."
@@ -2679,6 +2692,9 @@ pt:
       reminder_times_title: Horários dos lembretes
       reminder_times_description: Defina quando quer receber lembretes todos os dias
       categories_description: Escolha que tipos de notificação quer receber
+      schedule_reminders:
+        title: Lembretes do horário
+        use_schedule: Usar a configuração do horário
       managed_people:
         title: Pessoas que gere
         description: Os alertas de doses em falta para crianças e adultos dependentes
@@ -3042,7 +3058,7 @@ pt:
           title: Detalhes do medicamento
           description: Conte-nos sobre este medicamento.
         dose:
-          title: Dose e plano
+          title: Dose e horário
           description: Crie o primeiro plano de medicação escolhendo quem toma, a
             dose e o ritmo.
           person_title: Quem vai tomar isto?
@@ -3092,9 +3108,9 @@ pt:
           start_date: Data de início
           end_date: Data de fim
           review_title: Revisão em linguagem simples
-          review_placeholder: Reveja o plano de medicação antes de continuar.
-          review_button: Rever plano de medicação
-          review_required: Reveja o plano de medicação antes de continuar.
+          review_placeholder: Reveja o horário de medicação antes de continuar.
+          review_button: Rever horário de medicação
+          review_required: Reveja o horário de medicação antes de continuar.
         supply:
           title: Configuração de fornecimento
           description: Controle quanto existe na embalagem e quando deve reordenar.

@@ -2,6 +2,7 @@ use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEn
 pub(crate) mod forms;
 mod page;
 mod rendering;
+mod slots;
 
 use super::medications::{self as browser, forms as browser_forms};
 use crate::models::{
@@ -77,6 +78,10 @@ struct NewTreatmentQuery {
 pub fn routes() -> Routes {
     Routes::new()
         .prefix("/households")
+        .add(
+            "/{slug}/people/{person}/dose-slots",
+            get(slots::edit).post(slots::save),
+        )
         .add("/{slug}/people/{person}/treatments", get(index))
         .add("/{slug}/people/{person}/treatments/{kind}/new", get(new))
         .add("/{slug}/people/{person}/treatments/{kind}", post(create))

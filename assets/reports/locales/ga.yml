@@ -1,5 +1,18 @@
 ---
 ga:
+  dose_slots:
+    title: "Amanna dáileoige laethúla"
+    choose: "Roghnaigh am amháin do dháileog laethúil nó dhá cheann go ceithre cinn do roinnt dáileog sa lá. Fág na boscaí gan tic chun amanna ar leith a úsáid."
+    breakfast: "Bricfeasta"
+    lunch: "Lón"
+    tea_time: "Am tae"
+    bedtime: "Am codlata"
+    time: "Am"
+    needed: "Am de dhíth"
+    edit: "Cuir amanna na ndáileog in eagar"
+    save: "Sábháil amanna na ndáileog"
+    unused: "Fág na hamanna nach n-úsáidtear bán."
+    effect: "Má athraíonn tú am, bogfar dáileoga amach anseo agus dáileoga atá fós oscailte inniu. Úsáideann gach sceideal a chrios ama féin."
   guardian_declarations:
     title: "Dearbhuithe caomhnóireachta"
     statement: "Dearbhaím gur mise caomhnóir an duine seo."
@@ -2343,6 +2356,9 @@ ga:
       reminder_times_description: Socraigh cathain is mian leat meabhrúcháin a fháil
         gach lá
       categories_description: Roghnaigh na cineálacha fógraí is mian leat a fháil
+      schedule_reminders:
+        title: Meabhrúcháin sceidil
+        use_schedule: Úsáid socrú an sceidil
       managed_people:
         title: Daoine a bhainistíonn tú
         description: Cuirtear foláirimh faoi dháileoga caillte do leanaí agus do dhaoine
@@ -2937,7 +2953,7 @@ ga:
           title: Sonraí an chógais
           description: Inis dúinn faoin gcógas seo.
         dose:
-          title: Dáileog agus plean
+          title: Dáileog agus sceideal
           description: Tóg an chéad phlean cógais trí roghnú cé a ghlacann é, an
             dáileog, agus an rithim.
           person_title: Cé a ghlacfaidh é seo?
@@ -2987,10 +3003,10 @@ ga:
           start_date: Dáta tosaithe
           end_date: Dáta deiridh
           review_title: Athbhreithniú i ngnáthchaint
-          review_placeholder: Athbhreithnigh an plean cógais sula leanann tú
+          review_placeholder: Athbhreithnigh an sceideal cógais sula leanann tú
             ar aghaidh.
-          review_button: Athbhreithnigh plean cógais
-          review_required: Athbhreithnigh an plean cógais sula leanann tú ar
+          review_button: Athbhreithnigh an sceideal cógais
+          review_required: Athbhreithnigh an sceideal cógais sula leanann tú ar
             aghaidh.
         supply:
           title: Socrú soláthair

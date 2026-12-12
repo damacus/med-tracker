@@ -147,9 +147,7 @@ pub(super) async fn open(
     draft
         .entry("start_date".into())
         .or_insert(today.to_string());
-    draft
-        .entry("end_date".into())
-        .or_insert((today + chrono::Duration::days(365)).to_string());
+    draft.entry("end_date".into()).or_default();
     draft.entry("location_id".into()).or_insert_with(|| {
         context
             .locations
@@ -161,6 +159,7 @@ pub(super) async fn open(
         return unavailable();
     };
     let mut data = rendering::appearance_context();
+    data["finite_schedule_default_end"] = json!((today + chrono::Duration::days(365)).to_string());
     let locale = crate::models::care::report_pdf::locale(language);
     let labels = match crate::models::care::report_pdf::translations(locale) {
         Ok(value) => value,
@@ -175,6 +174,20 @@ pub(super) async fn open(
     data["draft"] = json!(draft);
     data["duplicate_choices"] = json!(duplicate_choices);
     data["locations"] = json!(context.locations);
+    let profiles = match crate::models::care::dose_slots::wizard_profiles(&tenant).await {
+        Ok(profiles) => profiles,
+        Err(error) => return operation_error(error),
+    };
+    data["slot_profiles"] = json!(people.iter().filter_map(|person| {
+        let (times,revision) = profiles.get(&person.id)?;
+        let choices = times.choices().into_iter().map(|choice|{
+            let checked = forms::field(&draft,"person_id")==person.id.to_string() && draft.contains_key(&format!("slot_{}",choice.name));
+            let entered_time = checked.then(|| forms::optional(&draft, &format!("slot_time_{}", choice.name))).flatten();
+            let display_time = choice.time.as_deref().or(entered_time.as_deref());
+            json!({"name":choice.name,"time":choice.time,"display_time":display_time,"checked":checked})
+        }).collect::<Vec<_>>();
+        Some(json!({"id":person.id,"revision":revision,"choices":choices}))
+    }).collect::<Vec<_>>());
     data["people"] = json!(
         people
             .into_iter()
@@ -395,6 +408,10 @@ async fn save(
     )
     .await?;
     let mut plan = draft.clone();
+    plan.insert(
+        "origin_time_zone".into(),
+        principal.time_zone().name().into(),
+    );
     plan.insert("medication_id".into(), record.id.to_string());
     if !value("dose_amount").is_empty() {
         let current_supply = if value("current_supply").is_empty() {
@@ -415,7 +432,16 @@ async fn save(
                     .parse::<i32>()
                     .unwrap_or(2)
                     .to_string(),
-                min_hours_between_doses: value("min_hours_between_doses").to_owned(),
+                min_hours_between_doses: match value("min_hours_between_doses") {
+                    "" if crate::models::care::dose_slots::NAMES
+                        .iter()
+                        .any(|name| draft.contains_key(&format!("slot_{name}"))) =>
+                    {
+                        "0"
+                    }
+                    value => value,
+                }
+                .to_owned(),
                 dose_cycle: value("dose_cycle").to_owned(),
                 current_supply: Some(current_supply),
                 reorder_threshold: Some(Some(value("reorder_threshold").to_owned())),
@@ -465,6 +491,15 @@ async fn save(
                 if supplement { "routine" } else { "as_needed" }.into(),
             );
         }
+        if !direct
+            && draft.keys().any(|key| {
+                crate::models::care::dose_slots::NAMES
+                    .iter()
+                    .any(|name| key == &format!("slot_{name}"))
+            })
+        {
+            initialise_selected_slots(tenant, draft).await?;
+        }
         let input = crate::controllers::treatments::forms::body(
             if direct {
                 crate::controllers::treatments::Kind::Assignment
@@ -511,6 +546,9 @@ fn schedule_defaults(draft: &HashMap<String, String>) -> Result<Value, Operation
         });
     }
     let mut config = crate::controllers::treatments::forms::configuration(draft, None)?;
+    if let Some(fields) = config.as_object_mut() {
+        fields.remove("dose_slots");
+    }
     for (field, format) in [("times", "%H:%M"), ("dates", "%Y-%m-%d")] {
         if config[field].as_array().is_some_and(|values| {
             values.iter().any(|value| {
@@ -531,4 +569,46 @@ fn schedule_defaults(draft: &HashMap<String, String>) -> Result<Value, Operation
     config["schedule_type"] = json!(schedule_type);
     config["frequency"] = json!(frequency);
     Ok(config)
+}
+
+async fn initialise_selected_slots(
+    tenant: &TenantTransaction,
+    draft: &HashMap<String, String>,
+) -> Result<(), OperationError> {
+    use crate::models::care::dose_slots;
+    let person = forms::field(draft, "person_id")
+        .parse()
+        .map_err(|_| OperationError::NotFound)?;
+    access::require_person_access(tenant, person, access::PersonAccess::Manage).await?;
+    let (mut times, revision) = dose_slots::read(tenant.transaction(), person).await?;
+    let mut changed = false;
+    for (i, name) in dose_slots::NAMES.iter().enumerate() {
+        if draft.contains_key(&format!("slot_{name}")) && times.0[i].is_none() {
+            let time = chrono::NaiveTime::parse_from_str(
+                forms::field(draft, &format!("slot_time_{name}")),
+                "%H:%M",
+            )
+            .map_err(|_| {
+                crate::models::profile::validation(
+                    "dose_slots",
+                    "Set a time for each selected dose slot",
+                )
+            })?;
+            times.0[i] = Some(time);
+            changed = true;
+        }
+    }
+    if changed {
+        let expected = forms::field(draft, "slot_revision").parse().map_err(|_| {
+            crate::models::profile::validation("dose_slots", "Refresh the dose slot times")
+        })?;
+        if revision != expected {
+            return Err(OperationError::Conflict {
+                code: "conflict".into(),
+                details: json!({"error":"Dose slot times changed. Review them before saving."}),
+            });
+        }
+        dose_slots::update(tenant, person, expected, times).await?;
+    }
+    Ok(())
 }

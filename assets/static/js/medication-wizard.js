@@ -16,6 +16,9 @@
   let stage = Math.min(Math.max(Number(value('wizard_step')) || 0, 0), stages.length - 1);
   let reviewed = false;
   let savedEndDate = value('end_date');
+  let defaultedEndDate = false;
+  let previousScheduleType = value('schedule_type');
+  const needsEndDate = kind => !['daily', 'multiple_daily', 'prn'].includes(kind);
   function show(focusTarget = stages[stage].querySelector('h2')) {
     stages.forEach((element, index) => { element.hidden = index !== stage; });
     root.querySelectorAll('.step').forEach((element, index) => {
@@ -37,6 +40,23 @@
   }
   function schedule() {
     const kind = value('schedule_type');
+    const subject = value('person_id');
+    const daily = ['daily', 'multiple_daily'].includes(kind);
+    const personalSchedule = daily && !['vitamin','mineral','supplement'].includes(value('category').toLowerCase());
+    let slots = [];
+    for (const group of root.querySelectorAll('[data-person-slots]')) {
+      const active = personalSchedule && group.dataset.personSlots === subject;
+      group.hidden = group.disabled = !active;
+      if (!active) continue;
+      slots = [...group.querySelectorAll('[data-dose-slot]:checked')];
+      for (const row of group.querySelectorAll('[data-dose-slot-row]')) {
+        const selected = row.querySelector('[data-dose-slot]').checked;
+        const time = row.querySelector('[data-slot-time]');
+        row.dataset.selected = String(selected);
+        time.disabled = !selected;
+        time.required = selected && !time.readOnly;
+      }
+    }
     const count = Math.min(Math.max(Number(plan('count')) || 2, 1), 12);
     const hours = Number(plan('hours')) || 12;
     const first = plan('first');
@@ -49,6 +69,12 @@
       prn: { frequency: 'As needed', max: plan('prn-max'), hours: plan('prn-hours'), cycle: 'daily', times: [] },
       tapering: { frequency: 'Tapering schedule', max: '1', hours: '24', cycle: 'daily', times: [] }
     }[kind];
+    if (slots.length) {
+      timing.max = String(slots.length);
+      timing.hours = '';
+      timing.frequency = kind === 'daily' ? 'Once daily' : slots.length + ' times daily';
+      timing.times = [];
+    }
     field('frequency').value = timing.frequency;
     field('max_daily_doses').value = timing.max;
     field('min_hours_between_doses').value = timing.hours;
@@ -58,11 +84,36 @@
       field('weekday_' + day).checked = kind === 'weekly' && day === plan('weekly-day');
     }
     if (kind !== 'specific_dates') field('dates').value = '';
-    if (kind === 'prn') {
-      if (value('end_date')) savedEndDate = value('end_date');
-      field('end_date').value = '';
-    } else if (!value('end_date')) field('end_date').value = savedEndDate;
-    root.querySelectorAll('[data-schedule-panel]').forEach(panel => { panel.hidden = panel.dataset.schedulePanel !== kind; });
+    const endDate = field('end_date');
+    const supplement = ['vitamin', 'mineral', 'supplement'].includes(value('category').toLowerCase());
+    const createsSchedule = Boolean(value('person_id')) && kind !== 'prn' && !supplement;
+    field('start_date').required = createsSchedule;
+    endDate.required = createsSchedule && needsEndDate(kind);
+    if (kind !== previousScheduleType) {
+      if (kind === 'prn') {
+        savedEndDate = endDate.value;
+        endDate.value = '';
+      } else if (previousScheduleType === 'prn') {
+        endDate.value = savedEndDate;
+      }
+      if (needsEndDate(kind) && !endDate.value) {
+        endDate.value = endDate.dataset.finiteDefault;
+        defaultedEndDate = true;
+      } else if (!needsEndDate(kind) && defaultedEndDate) {
+        endDate.value = '';
+        savedEndDate = '';
+        defaultedEndDate = false;
+      }
+      previousScheduleType = kind;
+    }
+    root.querySelectorAll('[data-schedule-panel]').forEach(panel => { panel.hidden = panel.dataset.schedulePanel !== kind || slots.length > 0; });
+    if (slots.length) {
+      timing.times = slots.map(slot => {
+        const label = slot.labels[0].textContent.trim();
+        const time = slot.closest('[data-dose-slot-row]').querySelector('[data-slot-time]').value;
+        return time ? `${label} (${time})` : label;
+      });
+    }
     return timing;
   }
   function valid() {
@@ -159,6 +210,7 @@
   });
   next.addEventListener('click', () => { if (valid()) { stage++; show(); } });
   back.addEventListener('click', () => { stage--; show(); });
+  field('end_date').addEventListener('input', () => { defaultedEndDate = false; });
   stages[1].addEventListener('input', () => { reviewed = false; schedule(); });
   stages[1].addEventListener('change', () => { reviewed = false; schedule(); });
   root.querySelector('[data-review-plan]').addEventListener('click', () => {

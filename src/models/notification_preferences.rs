@@ -1,6 +1,6 @@
 use crate::models::{
     access::{PersonAccess, TenantTransaction},
-    entities::{api_change_event, household, notification_preference, person, version},
+    entities::{api_change_event, household, notification_preference, person, schedule, version},
     errors::OperationError,
     profile,
 };
@@ -11,6 +11,7 @@ use sea_orm::{
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 pub mod managed;
 
@@ -25,6 +26,7 @@ pub struct Changes {
     pub afternoon_time: Option<Option<NaiveTime>>,
     pub evening_time: Option<Option<NaiveTime>>,
     pub night_time: Option<Option<NaiveTime>>,
+    pub schedule_reminder_overrides: BTreeMap<String, Option<bool>>,
 }
 
 fn invalid() -> OperationError {
@@ -71,6 +73,29 @@ fn time(
     }
 }
 
+fn schedule_reminder_override_changes(
+    fields: &Map<String, Value>,
+) -> Result<BTreeMap<String, Option<bool>>, OperationError> {
+    let Some(value) = fields.get("schedule_reminder_overrides") else {
+        return Ok(BTreeMap::new());
+    };
+    value
+        .as_object()
+        .ok_or_else(invalid)?
+        .iter()
+        .map(|(id, value)| {
+            if !crate::models::care::valid_identifier(id) {
+                return Err(invalid());
+            }
+            match value {
+                Value::Null => Ok((id.clone(), None)),
+                Value::Bool(enabled) => Ok((id.clone(), Some(*enabled))),
+                _ => Err(invalid()),
+            }
+        })
+        .collect()
+}
+
 pub fn parse(body: &Value) -> Result<Changes, OperationError> {
     let outer = body.as_object().ok_or_else(invalid)?;
     let fields = outer
@@ -91,6 +116,7 @@ pub fn parse(body: &Value) -> Result<Changes, OperationError> {
                     | "afternoon_time"
                     | "evening_time"
                     | "night_time"
+                    | "schedule_reminder_overrides"
             )
         })
     {
@@ -106,7 +132,58 @@ pub fn parse(body: &Value) -> Result<Changes, OperationError> {
         afternoon_time: time(fields, "afternoon_time")?,
         evening_time: time(fields, "evening_time")?,
         night_time: time(fields, "night_time")?,
+        schedule_reminder_overrides: schedule_reminder_override_changes(fields)?,
     })
+}
+
+fn reminder_overrides(row: &notification_preference::Model) -> BTreeMap<String, bool> {
+    row.schedule_reminder_overrides
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(id, value)| value.as_bool().map(|enabled| (id.clone(), enabled)))
+        .collect()
+}
+
+pub(crate) fn reminder_override(
+    row: &notification_preference::Model,
+    schedule_portable_id: &str,
+) -> Option<bool> {
+    row.schedule_reminder_overrides
+        .get(schedule_portable_id)
+        .and_then(Value::as_bool)
+}
+
+async fn validate_override_targets(
+    tenant: &TenantTransaction,
+    owner: &person::Model,
+    changes: &BTreeMap<String, Option<bool>>,
+) -> Result<(), OperationError> {
+    let ids = changes
+        .iter()
+        .filter_map(|(id, change)| change.map(|_| id.clone()))
+        .collect::<Vec<_>>();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut subjects = vec![owner.id];
+    subjects.extend(
+        managed::read(tenant)
+            .await?
+            .into_iter()
+            .map(|person| person.id),
+    );
+    let rows = schedule::Entity::find()
+        .filter(schedule::Column::HouseholdId.eq(tenant.scope().household_id))
+        .filter(schedule::Column::PersonId.is_in(subjects))
+        .filter(schedule::Column::PortableId.is_in(ids.clone()))
+        .filter(schedule::Column::ExecutionEndedAt.is_null())
+        .all(tenant.transaction())
+        .await?;
+    if rows.len() != ids.len() {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn matches(changes: &Changes, row: &notification_preference::Model) -> bool {
@@ -135,6 +212,10 @@ fn matches(changes: &Changes, row: &notification_preference::Model) -> bool {
         && changes
             .night_time
             .is_none_or(|value| value == row.night_time)
+        && changes
+            .schedule_reminder_overrides
+            .iter()
+            .all(|(id, change)| reminder_override(row, id) == *change)
 }
 
 fn apply(changes: Changes, active: &mut notification_preference::ActiveModel) {
@@ -187,6 +268,7 @@ pub(crate) fn response_data(
         afternoon_time: formatted(row.afternoon_time),
         evening_time: formatted(row.evening_time),
         night_time: formatted(row.night_time),
+        schedule_reminder_overrides: reminder_overrides(row),
         updated_at: row.updated_at.and_utc().to_rfc3339(),
     }
 }
@@ -235,6 +317,7 @@ pub async fn update(
         .await?
         .ok_or(OperationError::NotFound)?;
     let owner = profile::linked_person(tenant, account_id, PersonAccess::Manage).await?;
+    validate_override_targets(tenant, &owner, &changes.schedule_reminder_overrides).await?;
     let previous = notification_preference::Entity::find()
         .filter(notification_preference::Column::HouseholdId.eq(tenant.scope().household_id))
         .filter(notification_preference::Column::PersonId.eq(owner.id))
@@ -246,6 +329,22 @@ pub async fn update(
         return Ok((row.clone(), owner));
     }
     let now = Utc::now().naive_utc();
+    let updated_overrides = if changes.schedule_reminder_overrides.is_empty() {
+        None
+    } else {
+        let mut overrides = previous
+            .as_ref()
+            .map(reminder_overrides)
+            .unwrap_or_default();
+        for (id, change) in &changes.schedule_reminder_overrides {
+            if let Some(enabled) = change {
+                overrides.insert(id.clone(), *enabled);
+            } else {
+                overrides.remove(id);
+            }
+        }
+        Some(serde_json::to_value(overrides).map_err(|_| OperationError::Unavailable)?)
+    };
     let mut active = if let Some(row) = previous.clone() {
         row.into_active_model()
     } else {
@@ -257,6 +356,9 @@ pub async fn update(
         }
     };
     active.updated_at = Set(now);
+    if let Some(overrides) = updated_overrides {
+        active.schedule_reminder_overrides = Set(overrides);
+    }
     apply(changes, &mut active);
     let row = if previous.is_some() {
         active.update(tenant.transaction()).await?
@@ -322,6 +424,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn notification_preference_parses_personal_schedule_overrides() {
+        let enabled = "00000000-0000-4000-8000-000000000001";
+        let disabled = "00000000-0000-4000-8000-000000000002";
+        let inherit = "00000000-0000-4000-8000-000000000003";
+        let change = parse(
+            &json!({"notification_preference":{"schedule_reminder_overrides":{
+                (enabled): true, (disabled): false, (inherit): null
+            }}}),
+        )
+        .unwrap();
+        assert_eq!(change.schedule_reminder_overrides[enabled], Some(true));
+        assert_eq!(change.schedule_reminder_overrides[disabled], Some(false));
+        assert_eq!(change.schedule_reminder_overrides[inherit], None);
+        assert!(
+            parse(
+                &json!({"notification_preference":{"schedule_reminder_overrides":{
+                    (enabled): "off"
+                }}})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn notification_preference_response_preserves_etag_input() -> Result<(), serde_json::Error> {
         let date = chrono::NaiveDate::from_ymd_opt(2026, 11, 16).unwrap();
         let row = notification_preference::Model {
@@ -338,6 +464,7 @@ mod tests {
             afternoon_time: None,
             evening_time: None,
             night_time: None,
+            schedule_reminder_overrides: json!({}),
             created_at: date.and_hms_opt(0, 0, 0).unwrap(),
             updated_at: date.and_hms_opt(0, 0, 0).unwrap(),
         };

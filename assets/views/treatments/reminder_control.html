@@ -1,0 +1,5 @@
+<input type="hidden" name="reminder_control_present" value="true">
+<label class="inline-flex min-h-11 w-fit cursor-pointer items-center gap-3" for="{{ reminder_control_id }}">
+  <input class="toggle" id="{{ reminder_control_id }}" name="reminders_enabled" type="checkbox" role="switch" value="true" {% if not reminder_control_off %}checked{% endif %}>
+  {{ labels.profiles.notifications.schedule_reminders.title }}
+</label>

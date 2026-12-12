@@ -354,7 +354,7 @@ async fn scoped_payload(
         .map_err(database_error)?;
     let preferences = notification_preference::Entity::find()
         .in_tenant(household_id)
-        .filter(notification_preference::Column::PersonId.is_in(person_ids))
+        .filter(notification_preference::Column::PersonId.is_in(person_ids.iter().copied()))
         .order_by_asc(notification_preference::Column::Id)
         .all(db)
         .await
@@ -467,6 +467,11 @@ async fn scoped_payload(
         .map(|row| (row.id, row.medication_portable_ids.as_slice()))
         .collect();
 
+    let slot_profiles = if format.includes_extended_records() {
+        super::super::dose_slots::portable::profiles(db, &person_ids).await?
+    } else {
+        HashMap::new()
+    };
     let people_values: Vec<Value> = people.iter().map(|row| {
         let mut fields = json!({
         "name": row.name, "email": row.email, "date_of_birth": row.date_of_birth.map(|date| date.to_string()),
@@ -476,6 +481,7 @@ async fn scoped_payload(
         if format.includes_person_locations() {
             fields["location_portable_ids"] = json!([]);
         }
+        if let Some(slots)=slot_profiles.get(&row.id) { fields["dose_slot_times"]=slots.clone(); }
         merge(identity(&row.portable_id, row.updated_at), fields)
     }).collect();
     let location_values: Vec<Value> = locations
@@ -510,7 +516,7 @@ async fn scoped_payload(
         "current_supply": row.current_supply.map(|value| medications::decimal_string(value.to_string())),
         "reorder_threshold": row.reorder_threshold.map(|value| medications::decimal_string(value.to_string())),
     }))).collect();
-    let schedule_values: Vec<Value> = schedules.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
+    let mut schedule_values: Vec<Value> = schedules.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
         "source_dosage_option_portable_id": row.source_dosage_option_id.and_then(|id| dosage_ids_by_id.get(&id)),
         "retired_at": row.retired_at.map(timestamp), "person_portable_id": person_ids_by_id.get(&row.person_id),
         "medication_portable_id": medication_ids_by_id.get(&row.medication_id),
@@ -521,6 +527,28 @@ async fn scoped_payload(
         "start_date": row.start_date.map(|date| date.to_string()), "end_date": row.end_date.map(|date| date.to_string()),
         "active": row.active, "notes": row.notes,
     }))).collect();
+    if format.includes_extended_records() {
+        let timing = super::super::dose_slots::history::History::load(
+            db,
+            &schedules.iter().collect::<Vec<_>>(),
+        )
+        .await?;
+        for (fields, row) in schedule_values.iter_mut().zip(&schedules) {
+            let history = timing.snapshots(row)?;
+            if !history.is_empty() || row.schedule_config.get("dose_slots").is_some() {
+                fields["origin_time_zone"] = json!(
+                    super::super::person_schedules::execution_zone(
+                        row,
+                        super::super::doses::app_zone(tenant.settings())
+                    )
+                    .name()
+                );
+            }
+            if !history.is_empty() {
+                fields["slot_timing_history"] = json!(history);
+            }
+        }
+    }
     let assignment_values: Vec<Value> = assignments.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
         "source_dosage_option_portable_id": row.source_dosage_option_id.and_then(|id| dosage_ids_by_id.get(&id)),
         "retired_at": row.retired_at.map(timestamp), "person_portable_id": person_ids_by_id.get(&row.person_id),
@@ -553,6 +581,7 @@ async fn scoped_payload(
         "afternoon_time": row.afternoon_time.map(|time| time.format("%H:%M:%S").to_string()),
         "evening_time": row.evening_time.map(|time| time.format("%H:%M:%S").to_string()),
         "night_time": row.night_time.map(|time| time.format("%H:%M:%S").to_string()),
+        "schedule_reminder_overrides": row.schedule_reminder_overrides,
     }))).collect();
     let mut records = json!({
         "people": people_values, "locations": location_values, "medications": medication_values,

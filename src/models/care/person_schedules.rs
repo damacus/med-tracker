@@ -95,7 +95,11 @@ pub(crate) fn current_date_condition(fallback: Tz) -> sea_orm::Condition {
             .cast_as(Alias::new("date"));
     sea_orm::Condition::all()
         .add(Expr::col(schedule::Column::StartDate).lte(local_date.clone()))
-        .add(Expr::col(schedule::Column::EndDate).gte(local_date))
+        .add(
+            sea_orm::Condition::any()
+                .add(Expr::col(schedule::Column::EndDate).gte(local_date))
+                .add(super::treatments::open_end_condition()),
+        )
 }
 
 pub(crate) async fn save_execution(
@@ -104,6 +108,17 @@ pub(crate) async fn save_execution(
     new_zone: Option<Tz>,
     configured_zone: Tz,
     provenance: Option<&crate::models::identity::credentials::CredentialProvenance>,
+) -> Result<schedule::Model, OperationError> {
+    save_with_previous_config(tenant, row, new_zone, configured_zone, provenance, None).await
+}
+
+pub(crate) async fn save_with_previous_config(
+    tenant: &TenantTransaction,
+    row: schedule::Model,
+    new_zone: Option<Tz>,
+    configured_zone: Tz,
+    provenance: Option<&crate::models::identity::credentials::CredentialProvenance>,
+    original: Option<&serde_json::Value>,
 ) -> Result<schedule::Model, OperationError> {
     let db = tenant.transaction();
     if row.execution_ended_at.is_some() {
@@ -258,6 +273,29 @@ pub(crate) async fn save_execution(
         plan.insert(db).await?
     };
     projection::publish(db, &plan).await?;
+    if previous.is_none() && super::dose_slots::portable::has_local_history(db, row.id).await? {
+        super::dose_slots::history::insert(
+            db,
+            &plan.id,
+            plan.clinical_revision,
+            &plan.origin_time_zone,
+            plan.updated_at,
+            original.unwrap_or(&row.schedule_config),
+            &plan.schedule_config,
+        )
+        .await?;
+    } else if let Some(before) = previous.as_ref().map(|p| &p.schedule_config).or(original) {
+        super::dose_slots::history::record(
+            db,
+            &plan.id,
+            plan.clinical_revision,
+            &plan.origin_time_zone,
+            plan.updated_at,
+            before,
+            &plan.schedule_config,
+        )
+        .await?;
+    }
     if let Some(before) = shared_before {
         let after = crate::models::entities::shared_schedule::Entity::find_by_id(&plan.id)
             .one(db)

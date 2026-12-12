@@ -89,6 +89,57 @@ async fn schedule_conditional_get_matches_documented_empty_304_and_etag() {
     assert!(response.get("content").is_none());
 }
 
+#[tokio::test]
+async fn daily_schedule_can_omit_and_clear_end_date() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let collection = format!(
+        "{}/api/v1/households/{}/schedules",
+        app.origin, app.fixture.household.id
+    );
+    let response = app
+        .client
+        .post(&collection)
+        .bearer_auth(&token)
+        .json(&json!({"schedule": {
+            "person_id": app.fixture.account.person_id.to_string(),
+            "medication_id": app.fixture.medication.id.to_string(),
+            "dose_amount": "2", "dose_unit": "tablet",
+            "start_date": "2026-01-01", "schedule_type": "daily"
+        }}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 201);
+    let mut etag = response.headers()["etag"].to_str().unwrap().to_owned();
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["data"]["end_date"], Value::Null);
+    let endpoint = format!("{collection}/{}", body["data"]["id"].as_i64().unwrap());
+    for (change, expected) in [
+        (json!({"end_date": "2026-01-02"}), json!("2026-01-02")),
+        (
+            json!({"notes": "Test omitted end date"}),
+            json!("2026-01-02"),
+        ),
+        (json!({"end_date": null}), Value::Null),
+    ] {
+        let response = app
+            .client
+            .patch(&endpoint)
+            .bearer_auth(&token)
+            .header("if-match", &etag)
+            .json(&json!({"schedule": change}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        etag = response.headers()["etag"].to_str().unwrap().to_owned();
+        let body: Value = response.json().await.unwrap();
+        assert_eq!(body["data"]["end_date"], expected);
+        assert_eq!(body["data"]["start_date"], "2026-01-01");
+    }
+}
+
 #[test]
 fn schedule_audited_writes_declare_shared_unavailable_response() {
     for (path, method) in [

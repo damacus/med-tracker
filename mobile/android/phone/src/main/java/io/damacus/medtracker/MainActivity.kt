@@ -359,7 +359,8 @@ fun MedTrackerApp(
                 owner = session.owner,
                 failedScheduleIds = dashboardUiState.failedOccurrenceScheduleIds,
                 privateText = prefs?.privateTextEnabled ?: true,
-                preferencesConfirmed = prefs != null
+                preferencesConfirmed = prefs != null,
+                scheduleReminderOverrides = prefs?.scheduleReminderOverrides.orEmpty()
             )
         }
     }
@@ -485,7 +486,10 @@ fun MedTrackerApp(
                                 }
                                 IconButton(onClick = {
                                     when (currentDestination) {
-                                        AppDestination.Dashboard -> dashboardViewModel.refresh(sessionRevision)
+                                        AppDestination.Dashboard -> {
+                                            profileViewModel.loadNotificationPreferences(session)
+                                            dashboardViewModel.refresh(sessionRevision)
+                                        }
                                         AppDestination.Medications -> medicationViewModel.loadMedications(session)
                                         AppDestination.Schedules -> scheduleViewModel.loadSchedules(session)
                                         AppDestination.Locations, AppDestination.Household -> {
