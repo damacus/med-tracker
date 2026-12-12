@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.6.15](https://github.com/damacus/med-tracker/compare/v0.6.14...v0.6.15) (2026-12-12)
+
+
+### Features
+
+* simplify daily medication schedules ([#3275](https://github.com/damacus/med-tracker/issues/3275)) ([190d4ff](https://github.com/damacus/med-tracker/commit/190d4ff0aa67e9dac1b6e2987dddd618c0ac825b))
+* simplify dose cards and settings navigation ([#3319](https://github.com/damacus/med-tracker/issues/3319)) ([e9348c3](https://github.com/damacus/med-tracker/commit/e9348c3252ddeaea0eef8f3d7dd885944268badc))
+
+
+### Bug Fixes
+
+* **android:** recover and serialise offline doses ([#3303](https://github.com/damacus/med-tracker/issues/3303)) ([88281ef](https://github.com/damacus/med-tracker/commit/88281ef945acb35b1da55c47cff8a64607a2d15a))
+* **ci:** install current Rust verification tools ([#3309](https://github.com/damacus/med-tracker/issues/3309)) ([507bb0a](https://github.com/damacus/med-tracker/commit/507bb0a1c79e5103e7ad6fa8559d7fa98d73768f))
+* **ci:** verify the Nextest 0.9.152 binary ([#3308](https://github.com/damacus/med-tracker/issues/3308)) ([123d9d8](https://github.com/damacus/med-tracker/commit/123d9d84fa71291c6e7858f87060ae330cf5fb35))
+* **clients:** retain request and credential context ([#3304](https://github.com/damacus/med-tracker/issues/3304)) ([be9a915](https://github.com/damacus/med-tracker/commit/be9a915fe1ddcc32e4b5aa660ea6ef61a89c3fd7))
+* **deps:** update dependency [@awesome](https://github.com/awesome).me/webawesome to v3.16.0 ([#3311](https://github.com/damacus/med-tracker/issues/3311)) ([c26b2cb](https://github.com/damacus/med-tracker/commit/c26b2cb58d5e8107e64e027542b8f38bb8f21e8e))
+* **deps:** update dependency androidx.compose:compose-bom to v2026.12.00 ([#3272](https://github.com/damacus/med-tracker/issues/3272)) ([78e7456](https://github.com/damacus/med-tracker/commit/78e7456d168e8b7356c778889d2a68c97a6c14b3))
+* **deps:** update rust crate getrandom to v0.4.4 ([#3289](https://github.com/damacus/med-tracker/issues/3289)) ([3461f39](https://github.com/damacus/med-tracker/commit/3461f39a6f9d636c83024a07f336fa4baa1366d4))
+* **deps:** update rust crate sghtmltopdf to v0.8.1 ([#3286](https://github.com/damacus/med-tracker/issues/3286)) ([cbc3ba9](https://github.com/damacus/med-tracker/commit/cbc3ba9a5f04fb32e97427abde563a8f9e430e70))
+* **dev:** activate Serena for Rust in each MedTracker worktree ([#3293](https://github.com/damacus/med-tracker/issues/3293)) ([d446f7d](https://github.com/damacus/med-tracker/commit/d446f7d9e7e1ad0b4b16581d719da3d3f238df4a))
+* improve keyboard access to medication flows ([e7ec779](https://github.com/damacus/med-tracker/commit/e7ec779f2e3ee27d1726e3bf20f0ee6ae7e4ffb9))
+* preserve dose, history and export state ([#3302](https://github.com/damacus/med-tracker/issues/3302)) ([b75b42b](https://github.com/damacus/med-tracker/commit/b75b42b3603cc760977033db546bbf740f5aebbe))
+* preserve named dose slot behavior across scheduling and backups ([3e7a19f](https://github.com/damacus/med-tracker/commit/3e7a19fb3c4af41da46f6e8efb451e5a29c60848))
+* retain dosage choice for dashboard stock ([#3294](https://github.com/damacus/med-tracker/issues/3294)) ([374adac](https://github.com/damacus/med-tracker/commit/374adac6fe362a3fc27f1de19e356af6dbf246ce))
+* score dose timing against revised schedules ([#3295](https://github.com/damacus/med-tracker/issues/3295)) ([319e4b6](https://github.com/damacus/med-tracker/commit/319e4b6428fb3f707ccad2f0d20f76fe8e5021f3))
+
 ## [0.6.14](https://github.com/damacus/med-tracker/compare/v0.6.13...v0.6.14) (2026-12-04)
 
 
