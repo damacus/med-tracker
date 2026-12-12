@@ -13,7 +13,7 @@ use sea_orm::{
 };
 use std::path::Path;
 
-async fn seed_review(journey: &harness::Journey) -> prompts::Model {
+pub(super) async fn seed_review_pair(journey: &harness::Journey) {
     let now = Utc::now().naive_utc();
     let day = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
     let aspirin = medications::Entity::find_by_id(80001)
@@ -73,6 +73,10 @@ async fn seed_review(journey: &harness::Journey) -> prompts::Model {
     .insert(&journey.admin)
     .await
     .unwrap();
+}
+
+async fn seed_review(journey: &harness::Journey) -> prompts::Model {
+    seed_review_pair(journey).await;
     harness::sign_in(journey).await;
     journey
         .page
