@@ -21,6 +21,20 @@ pub(super) mod restored {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub(in crate::models::care) fn v1_schedule_projection(
+    config: &Value,
+    maximum: &Value,
+) -> Option<(Value, Value)> {
+    let mut fixed = config.as_object()?.clone();
+    fixed.remove("dose_slots")?;
+    let maximum = if maximum.is_null() {
+        json!(super::count(config))
+    } else {
+        maximum.clone()
+    };
+    Some((Value::Object(fixed), maximum))
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Snapshot {

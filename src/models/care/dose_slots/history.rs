@@ -300,7 +300,13 @@ impl History {
                                     .iter()
                                     .enumerate()
                                     .position(|(index, previous)| {
-                                        previous == time && !used.contains(&before[index])
+                                        let position = before[index];
+                                        previous == time
+                                            && !used.contains(&position)
+                                            && (name.is_none()
+                                                || !named_positions
+                                                    .values()
+                                                    .any(|&id| id == position))
                                     })
                                     .or_else(|| {
                                         let previous = previous_times.get(index)?;

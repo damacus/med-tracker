@@ -943,6 +943,34 @@ async fn dashboard_uses_local_date_for_routine_and_as_needed_schedules() {
 }
 
 #[tokio::test]
+async fn named_dose_slots_drive_medication_forecast_without_explicit_limit() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let mut named = schedule(
+        &app,
+        0,
+        json!({"times": ["08:00"], "dose_slots": ["breakfast"]}),
+    );
+    named.max_daily_doses = Set(None);
+    let named = named.insert(&app.fixture.admin).await.unwrap();
+    let before = super::medication_reads::medication_forecast(&app, &token)
+        .await
+        .1;
+    let mut edit = named.into_active_model();
+    edit.schedule_type = Set(1);
+    edit.schedule_config = Set(json!({
+        "times": ["08:00", "12:00"], "dose_slots": ["breakfast", "lunch"]
+    }));
+    edit.update(&app.fixture.admin).await.unwrap();
+    let after = super::medication_reads::medication_forecast(&app, &token)
+        .await
+        .1;
+    app.close().await;
+    assert_eq!(before.as_u64(), Some(5));
+    assert_eq!(after.as_u64(), Some(3));
+}
+
+#[tokio::test]
 async fn taper_gap_has_no_dashboard_dose_but_forecasts_schedule_defaults() {
     let app = Application::new().await;
     let token = app.token().await;

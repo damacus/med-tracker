@@ -550,13 +550,14 @@ async fn scoped_payload(
         }
     } else {
         for fields in &mut schedule_values {
-            if fields["max_daily_doses"].is_null()
-                && let Some(count) = super::super::dose_slots::count(&fields["schedule_config"])
+            if let Some((config, maximum)) =
+                super::super::dose_slots::portable::v1_schedule_projection(
+                    &fields["schedule_config"],
+                    &fields["max_daily_doses"],
+                )
             {
-                fields["max_daily_doses"] = json!(count);
-            }
-            if let Some(config) = fields["schedule_config"].as_object_mut() {
-                config.remove("dose_slots");
+                fields["schedule_config"] = config;
+                fields["max_daily_doses"] = maximum;
             }
         }
     }

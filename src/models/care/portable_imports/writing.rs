@@ -167,7 +167,17 @@ pub(crate) async fn write_records(
             } else {
                 None
             };
-            let fields = mapped_row(kind, row, index, tenant).map_err(import_invalid)?;
+            let mut fields = mapped_row(kind, row, index, tenant).map_err(import_invalid)?;
+            if kind == "schedules"
+                && let Some(before) = &before
+            {
+                super::person_schedules::preserve_v1_slot_binding(
+                    plan.format,
+                    &mut fields,
+                    &before["schedule_config"],
+                    &before["max_daily_doses"],
+                );
+            }
             let field = |name: &str| {
                 fields
                     .get(name)

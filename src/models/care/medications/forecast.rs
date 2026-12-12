@@ -114,7 +114,8 @@ fn schedule_rate(schedule: &schedule::Model, today: NaiveDate) -> Option<Decimal
     let config = effective_config(schedule, today);
     let max = configured_count(config)
         .filter(|count| *count > 0)
-        .or(schedule.max_daily_doses)?;
+        .or(schedule.max_daily_doses)
+        .or_else(|| crate::models::care::dose_slots::count(config))?;
     let amount = config_decimal(config, &["amount", "dose_amount"]).or(schedule.dose_amount);
     let unit = config_string(config, &["unit", "dose_unit"]).or(schedule.dose_unit.as_deref());
     let quantity = stock_quantity(amount, unit)?;

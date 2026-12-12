@@ -819,6 +819,36 @@ mod tests {
     }
 
     #[test]
+    fn review_named_slots_rebind_does_not_reuse_another_named_slots_occurrence() {
+        let day = ymd(2026, 12, 1);
+        let breakfast = ymd_hms(2026, 12, 1, 8, 0, 0);
+        let mut schedule = make_schedule(
+            0,
+            json!({"times":["08:00"],"dose_slots":["lunch"]}),
+            day,
+            day,
+        );
+        schedule.person_schedule_id = Some("plan".into());
+        schedule.clinical_revision = Some(3);
+        schedule.canonical_origin = true;
+        schedule.origin_time_zone = Some("UTC".into());
+
+        let mut unbind = timing_change(day, 2, json!(["08:00"]), json!(["08:00"]));
+        unbind.previous_slots = Some(json!(["breakfast"]));
+        let mut rebind = timing_change(day, 3, json!(["08:00"]), json!(["08:00"]));
+        rebind.changed_at = ymd_hms(2026, 12, 1, 14, 0, 0);
+        rebind.next_slots = Some(json!(["lunch"]));
+        let history =
+            crate::models::care::dose_slots::history::History::from_rows(vec![unbind, rebind]);
+
+        assert_eq!(
+            history.positions(&schedule, day, Some(breakfast)),
+            Some(vec![1])
+        );
+        assert_eq!(history.positions(&schedule, day, None), Some(vec![2]));
+    }
+
+    #[test]
     fn named_dose_slots_rebinding_keeps_intervening_explicit_times() {
         let day = ymd(2026, 12, 1);
         let end = day + Duration::days(4);

@@ -76,6 +76,20 @@ async fn named_dose_slots_restore_expired_schedule_at_its_original_clock_time() 
     app.close().await;
 }
 
+async fn v1_export(app: &Application, token: &str) -> Value {
+    let response = app
+        .client
+        .post(import_url(app, "portable_export?version=1"))
+        .bearer_auth(token)
+        .header(PASSPHRASE_HEADER, PASSPHRASE)
+        .send()
+        .await
+        .unwrap();
+    let response = super::super::portable_export::complete_export(app, token, response).await;
+    let bundle = Application::assert_status(response, 200).await;
+    portable_crypto::decrypt(&bundle["data"], PASSPHRASE).unwrap()
+}
+
 #[tokio::test]
 async fn named_dose_slots_v1_export_uses_fixed_times_without_the_live_binding() {
     let app = Application::new().await;
@@ -83,17 +97,7 @@ async fn named_dose_slots_v1_export_uses_fixed_times_without_the_live_binding() 
     let payload = named_schedule_import(&app, &token).await;
     let id = &payload["records"]["schedules"][0]["portable_id"];
     Application::assert_status(import(&app, &token, &payload, false).await, 201).await;
-    let response = app
-        .client
-        .post(import_url(&app, "portable_export?version=1"))
-        .bearer_auth(&token)
-        .header(PASSPHRASE_HEADER, PASSPHRASE)
-        .send()
-        .await
-        .unwrap();
-    let response = super::super::portable_export::complete_export(&app, &token, response).await;
-    let bundle = Application::assert_status(response, 200).await;
-    let output = portable_crypto::decrypt(&bundle["data"], PASSPHRASE).unwrap();
+    let output = v1_export(&app, &token).await;
     let schedule = output["records"]["schedules"]
         .as_array()
         .unwrap()
@@ -131,6 +135,123 @@ async fn named_dose_slots_v1_export_uses_fixed_times_without_the_live_binding() 
         .unwrap();
     assert_eq!(schedule["schedule_config"]["times"], json!(["09:00"]));
     app.close().await;
+}
+
+#[tokio::test]
+async fn named_dose_slots_v1_replay_preserves_existing_legacy_binding() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let cookie =
+        super::super::platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email)
+            .await;
+    let person = &app.fixture.adult;
+    let change = super::super::person_owned_schedules::edit_dose_slots(
+        &app, &cookie, person.id, "09:00", "",
+    )
+    .await;
+    Application::assert_status(change, 200).await;
+    let medication = rows::medications::Entity::find_by_id(app.fixture.medication.id)
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut payload = json!({
+        "format": "medtracker.portable.v3",
+        "scope": "household",
+        "exported_at": chrono::Utc::now(),
+        "source_instance_id": "synthetic:test",
+        "records": {"schedules": [{
+            "portable_id": id,
+            "person_portable_id": person.portable_id,
+            "medication_portable_id": medication.portable_id,
+            "active": true,
+            "dose_amount": "1",
+            "dose_unit": "tablet",
+            "dose_cycle": "daily",
+            "origin_time_zone": "UTC",
+            "schedule_type": "daily",
+            "schedule_config": {"dose_slots": ["breakfast"], "times": ["09:00"]},
+            "max_daily_doses": null,
+            "start_date": chrono::Utc::now().date_naive()
+        }]}
+    });
+    Application::assert_status(import(&app, &token, &payload, false).await, 201).await;
+    let source = rows::schedules::Entity::find()
+        .filter(rows::schedules::Column::PortableId.eq(id))
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(source.person_schedule_id.is_none());
+    payload["format"] = json!("medtracker.portable.v1");
+    payload["records"]["schedules"][0]["schedule_config"] = json!({"times": ["09:00"]});
+    payload["records"]["schedules"][0]["max_daily_doses"] = json!(1);
+    assert_v1_replay_keeps_binding(&app, &token, &source, &payload).await;
+    app.close().await;
+}
+
+#[tokio::test]
+async fn named_dose_slots_v1_replay_preserves_existing_person_owned_binding() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let cookie =
+        super::super::platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email)
+            .await;
+    let person = app.fixture.adult.id;
+    let change =
+        super::super::person_owned_schedules::edit_dose_slots(&app, &cookie, person, "09:00", "")
+            .await;
+    Application::assert_status(change, 200).await;
+    let response = app.client.post(format!("{}/api/v1/households/{}/schedules", app.origin, app.fixture.household.id))
+        .bearer_auth(&token)
+        .json(&json!({"schedule": {
+            "person_id": person.to_string(), "medication_id": app.fixture.medication.id.to_string(),
+            "dose_amount": "1", "dose_unit": "tablet", "start_date": chrono::Utc::now().date_naive(),
+            "origin_time_zone":"UTC", "schedule_type": "daily", "dose_cycle": "daily",
+            "schedule_config": {"dose_slots": ["breakfast"]}
+        }}))
+        .send().await.unwrap();
+    let created = Application::assert_status(response, 201).await;
+    let source = rows::schedules::Entity::find_by_id(created["data"]["id"].as_i64().unwrap())
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(source.person_schedule_id.is_some());
+    let mut payload = v1_export(&app, &token).await;
+    let fixed = payload["records"]["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["portable_id"] == source.portable_id)
+        .unwrap();
+    assert_eq!(fixed["max_daily_doses"], 1);
+    payload["records"] = json!({"schedules": [fixed]});
+    assert_v1_replay_keeps_binding(&app, &token, &source, &payload).await;
+    payload["records"]["schedules"][0]["schedule_config"]["times"] = json!(["08:00"]);
+    Application::assert_status(import(&app, &token, &payload, false).await, 422).await;
+    app.close().await;
+}
+
+async fn assert_v1_replay_keeps_binding(
+    app: &Application,
+    token: &str,
+    source: &rows::schedules::Model,
+    payload: &Value,
+) {
+    assert!(source.max_daily_doses.is_none());
+    let preflight = Application::assert_status(import(app, token, payload, true).await, 200).await;
+    assert_eq!(preflight["data"]["errors"], json!([]));
+    assert_eq!(preflight["data"]["conflicts"], json!([]));
+    Application::assert_status(import(app, token, payload, false).await, 201).await;
+    let restored = rows::schedules::Entity::find_by_id(source.id)
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored.schedule_config, source.schedule_config);
+    assert_eq!(restored.max_daily_doses, source.max_daily_doses);
 }
 
 #[tokio::test]
