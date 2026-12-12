@@ -149,11 +149,11 @@
     {% if profile_has_household %}<details name="profile-advanced" class="collapse collapse-arrow bg-base-100 border border-base-300">
       <summary class="collapse-title"><strong>{{ labels.profiles.sections.advanced.data_backup }}</strong><span>{{ labels.profiles.sections.advanced.data_backup_description }}</span></summary>
       <div class="collapse-content grid gap-4">
-        <p class="alert alert-warning">{{ labels.profiles.exports.warning }}</p>
+        <p id="profile-zip-warning" class="alert bg-base-200 text-base-content">{{ labels.profiles.exports.warning }}</p>
         <form method="post" action="/profile/households/{{ slug }}/export" class="flex flex-wrap gap-2">
           <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
           <button class="btn" type="submit" name="mode" value="health_data_json">{{ labels.profiles.exports.json }}</button>
-          <button class="btn" type="submit" name="mode" value="backup_zip">{{ labels.profiles.exports.zip }}</button>
+          <button class="btn" type="submit" name="mode" value="backup_zip" aria-describedby="profile-zip-warning">{{ labels.profiles.exports.zip }}</button>
         </form>
       </div>
     </details>

@@ -2547,9 +2547,9 @@ pt:
       failed: "O pedido de notificação falhou. Tente novamente."
       expired: "Esta subscrição expirou. Ative novamente as notificações."
     exports:
-      warning: "As exportações ZIP não encriptadas não estão protegidas por palavra-passe. Guarde-as num local privado."
+      warning: "O MedTracker não pode restaurar dados a partir deste ZIP. O ficheiro não está encriptado. Guarde-o num local privado."
       json: "Dados de saúde JSON"
-      zip: "ZIP não encriptado"
+      zip: "Arquivo ZIP não encriptado"
     mobile_shortcuts:
       title: "Atalhos da barra inferior"
       description: "Escolha entre um e três atalhos pela ordem em que pretende que apareçam."
@@ -2579,7 +2579,7 @@ pt:
         title: Avançado
         tokens: "%{count} tokens de API ativos"
         exports: Exportação de dados disponível
-        data_backup: Cópia de segurança de dados
+        data_backup: Exportação de dados
         data_backup_description: Transfira uma cópia dos seus registos de medicação e saúde.
         experiments: Experiências
         experiments_description: Experimente novas opções da interface antes do lançamento.

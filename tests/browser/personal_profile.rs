@@ -229,3 +229,67 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
     )
     .await;
 }
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn profile_zip_explains_archive_limits_before_download() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/profile?household=persistence-fixture#advanced",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                let exports = page.locator("#advanced details:has(button[value=backup_zip])");
+                exports.locator("summary").click(None).await.unwrap();
+                let directory = std::path::Path::new("docs/screenshots/personal-profile");
+                std::fs::create_dir_all(directory).unwrap();
+                for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    let warning = exports.locator("#profile-zip-warning");
+                    expect(warning.clone()).to_be_visible().await.unwrap();
+                    expect(warning)
+                        .to_contain_text("MedTracker cannot restore data from this ZIP")
+                        .await
+                        .unwrap();
+                    let archive =
+                        page.get_by_role(AriaRole::Button, named("Unencrypted ZIP archive"));
+                    expect(archive.clone())
+                        .to_have_attribute("aria-describedby", "profile-zip-warning")
+                        .await
+                        .unwrap();
+                    expect(archive).to_be_visible().await.unwrap();
+                    page.evaluate::<()>(
+                        "() => { document.querySelector('#profile-zip-warning').scrollIntoView({block: 'center', behavior: 'instant'}); }",
+                        None::<()>,
+                    )
+                        .await
+                        .unwrap();
+                    page.screenshot_to_file(
+                        &directory.join(format!("zip-archive-{size}.png")),
+                        ScreenshotOptions::builder()
+                            .full_page(false)
+                            .animations(Animations::Disabled)
+                            .build(),
+                    )
+                    .await
+                    .unwrap();
+                }
+            })
+        },
+    )
+    .await;
+}
