@@ -1,5 +1,12 @@
 #!/usr/bin/env fish
 
+set -l release_workflow (string collect < ../.github/workflows/client-tools-release.yml)
+set -l release_build (string match -r -- '(?m)^ +run: cargo build --manifest-path client-tools/Cargo\.toml [^#\r\n]*' $release_workflow)
+if not string match -rq -- '\s--locked(\s|$)' $release_build
+    printf 'client tools release build is missing --locked\n'
+    exit 1
+end
+
 set -l output (task --taskfile Taskfile.yml --dry ci 2>&1)
 if test $status -ne 0
     printf '%s\n' $output

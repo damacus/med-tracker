@@ -42,7 +42,7 @@ jobs:
           toolchain: stable
 
       - name: Build client tools
-        run: cargo build --manifest-path client-tools/Cargo.toml --workspace --release
+        run: cargo build --manifest-path client-tools/Cargo.toml --locked --workspace --release
 
       - name: Stage artifacts
         shell: bash
