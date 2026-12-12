@@ -6,7 +6,9 @@
 .dashboard-dose-fallback-inline:empty { margin:0; }
 [data-dashboard-dose-notice].alert-soft { color:var(--color-base-content); }
 [data-dashboard-dose-notice]:focus { outline:2px solid var(--primary); outline-offset:2px; }
-.dashboard-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1.5rem; }
+.dashboard-heading { position:relative; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1.5rem; }
+.dashboard-heading .dashboard-next-dose-jump { top:0; left:auto; inset-inline-end:0; max-width:60%; overflow-wrap:anywhere; }
+.dashboard-next-dose-jump:not(:focus) { clip-path:inset(50%); }
 .dashboard-person-nav { margin-bottom:1.5rem; }
 .dashboard-selector { width:min(100%, 26rem); }
 .dashboard-content-grid { display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 1fr); align-items:start; gap:2rem; }

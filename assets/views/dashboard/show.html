@@ -5,6 +5,7 @@
   {% set tray = false %}
   <header class="dashboard-heading">
     <div><h1 class="text-3xl font-extrabold tracking-tight">{{ labels.dashboard.stats.due_today }}</h1><p class="mt-1 text-sm text-base-content/70">{{ dashboard.date }}</p></div>
+    <div data-dashboard-next-dose-jump class="contents">{% if next_action %}<a class="skip-link dashboard-next-dose-jump lg:hidden" href="#dashboard-next-dose">{{ labels.dashboard.stats.jump_to_next_dose }}</a>{% endif %}</div>
     <div class="dashboard-quick-actions hidden lg:flex">{% if can_add_medication %}<a class="btn rounded-full btn-primary min-h-11" href="/households/{{ slug }}/medications/workflow"><svg aria-hidden="true" width="20" height="20"><use href="/static/dashboard-icons.svg#plus_circle"/></svg>{{ labels.dashboard.quick_actions.add_medication }}</a>{% endif %}</div>
   </header>
   <nav aria-label="{{ labels.dashboard.person_selector.label }}" class="dashboard-person-nav">
