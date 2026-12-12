@@ -51,8 +51,7 @@ async fn manifest() -> impl axum::response::IntoResponse {
             axum::http::header::CONTENT_TYPE,
             "application/manifest+json",
         )],
-        include_str!("../assets/pwa/manifest.webmanifest")
-            .replace("PRODUCT_WORDMARK", crate::WORDMARK),
+        include_str!(concat!(env!("OUT_DIR"), "/pwa/manifest.webmanifest")),
     )
 }
 
@@ -69,8 +68,7 @@ async fn profile_worker() -> impl axum::response::IntoResponse {
             (axum::http::header::CONTENT_TYPE, "application/javascript"),
             (axum::http::header::CACHE_CONTROL, "no-store"),
         ],
-        include_str!("../assets/pwa/profile-push-worker.js")
-            .replace("PRODUCT_WORDMARK", crate::WORDMARK),
+        include_str!(concat!(env!("OUT_DIR"), "/pwa/profile-push-worker.js")),
     )
 }
 

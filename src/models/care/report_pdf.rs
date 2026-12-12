@@ -254,11 +254,26 @@ mod locale_tests {
     #[test]
     fn embedded_translations_match_fresh_parses_and_are_independently_owned() {
         for (language, source) in [
-            ("en", include_str!("../../../assets/reports/locales/en.yml")),
-            ("cy", include_str!("../../../assets/reports/locales/cy.yml")),
-            ("ga", include_str!("../../../assets/reports/locales/ga.yml")),
-            ("pt", include_str!("../../../assets/reports/locales/pt.yml")),
-            ("es", include_str!("../../../assets/reports/locales/es.yml")),
+            (
+                "en",
+                include_str!("../../../assets/reports/locales/en.yml.template"),
+            ),
+            (
+                "cy",
+                include_str!("../../../assets/reports/locales/cy.yml.template"),
+            ),
+            (
+                "ga",
+                include_str!("../../../assets/reports/locales/ga.yml.template"),
+            ),
+            (
+                "pt",
+                include_str!("../../../assets/reports/locales/pt.yml.template"),
+            ),
+            (
+                "es",
+                include_str!("../../../assets/reports/locales/es.yml.template"),
+            ),
         ] {
             let expected: Value =
                 serde_yaml_ng::from_str(&source.replace("PRODUCT_WORDMARK", crate::WORDMARK))
@@ -315,29 +330,27 @@ pub(crate) fn translations(locale: &str) -> Result<Value, RenderError> {
     let (cache, source) = match locale {
         "cy" => (
             &WELSH,
-            include_str!("../../../assets/reports/locales/cy.yml"),
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/cy.yml")),
         ),
         "ga" => (
             &IRISH,
-            include_str!("../../../assets/reports/locales/ga.yml"),
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/ga.yml")),
         ),
         "pt" => (
             &PORTUGUESE,
-            include_str!("../../../assets/reports/locales/pt.yml"),
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/pt.yml")),
         ),
         "es" => (
             &SPANISH,
-            include_str!("../../../assets/reports/locales/es.yml"),
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/es.yml")),
         ),
         _ => (
             &ENGLISH,
-            include_str!("../../../assets/reports/locales/en.yml"),
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/en.yml")),
         ),
     };
     let all = cache
-        .get_or_init(|| {
-            serde_yaml_ng::from_str(&source.replace("PRODUCT_WORDMARK", crate::WORDMARK)).ok()
-        })
+        .get_or_init(|| serde_yaml_ng::from_str(source).ok())
         .as_ref()
         .ok_or(RenderError::Locale)?;
     Ok(all.get(locale).cloned().unwrap_or(Value::Null))

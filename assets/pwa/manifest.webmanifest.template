@@ -1,7 +1,7 @@
 {
   "id": "/",
   "name": "PRODUCT_WORDMARK",
-  "short_name": "PRODUCT_WORDMARK",
+  "short_name": "PRODUCT_SHORT_NAME",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

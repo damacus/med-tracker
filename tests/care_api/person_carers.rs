@@ -8,11 +8,26 @@ use serde_json::json;
 fn person_carer_pages_render_in_every_supported_locale() {
     let view = TeraView::build().unwrap();
     for (locale, source) in [
-        ("en", include_str!("../../assets/reports/locales/en.yml")),
-        ("cy", include_str!("../../assets/reports/locales/cy.yml")),
-        ("ga", include_str!("../../assets/reports/locales/ga.yml")),
-        ("pt", include_str!("../../assets/reports/locales/pt.yml")),
-        ("es", include_str!("../../assets/reports/locales/es.yml")),
+        (
+            "en",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/en.yml")),
+        ),
+        (
+            "cy",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/cy.yml")),
+        ),
+        (
+            "ga",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/ga.yml")),
+        ),
+        (
+            "pt",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/pt.yml")),
+        ),
+        (
+            "es",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/es.yml")),
+        ),
     ] {
         let all: serde_json::Value = serde_yaml_ng::from_str(source).unwrap();
         let labels = &all[locale];

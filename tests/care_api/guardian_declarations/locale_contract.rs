@@ -22,11 +22,11 @@ async fn guardian_creation_form_and_validation_keep_selected_declaration_languag
         let authority=public_url.port().map_or_else(||host.to_owned(),|port|format!("{host}:{port}"));
         let before=effects(&app).await?;
         for (language,source) in [
-            ("en",include_str!("../../../assets/reports/locales/en.yml")),
-            ("es",include_str!("../../../assets/reports/locales/es.yml")),
-            ("pt",include_str!("../../../assets/reports/locales/pt.yml")),
-            ("ga",include_str!("../../../assets/reports/locales/ga.yml")),
-            ("cy",include_str!("../../../assets/reports/locales/cy.yml")),
+            ("en",include_str!(concat!(env!("OUT_DIR"), "/reports/locales/en.yml"))),
+            ("es",include_str!(concat!(env!("OUT_DIR"), "/reports/locales/es.yml"))),
+            ("pt",include_str!(concat!(env!("OUT_DIR"), "/reports/locales/pt.yml"))),
+            ("ga",include_str!(concat!(env!("OUT_DIR"), "/reports/locales/ga.yml"))),
+            ("cy",include_str!(concat!(env!("OUT_DIR"), "/reports/locales/cy.yml"))),
         ] {
             let labels:Value=serde_yaml_ng::from_str(source)
                 .map_err(|_|DbErr::Custom("Maintained declaration translations must parse".into()))?;

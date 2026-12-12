@@ -21,7 +21,8 @@ async fn pwa_shell_keeps_private_pages_network_only() {
                 return {type: response.headers.get('content-type'), manifest};
             }"#, None::<&()>).await.unwrap();
             assert_eq!(login["manifest"]["name"], med_tracker::WORDMARK);
-            assert_eq!(login["manifest"]["short_name"], med_tracker::WORDMARK);
+            let short = include_str!("../../assets/pwa/short-name.txt").trim();
+            assert_eq!(login["manifest"]["short_name"], if short.is_empty() { med_tracker::WORDMARK } else { short });
             assert_eq!(page.locator(".login-brand-name span").inner_text().await.unwrap(), med_tracker::WORDMARK);
             assert_eq!(login["manifest"]["start_url"], "/");
             assert_eq!(login["manifest"]["display"], "standalone");

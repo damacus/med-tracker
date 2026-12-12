@@ -300,11 +300,26 @@ async fn people_polish_render_locales() {
     use loco_rs::{controller::views::ViewRenderer, prelude::TeraView};
     let view = TeraView::build().unwrap();
     for (lang, source) in [
-        ("en", include_str!("../../assets/reports/locales/en.yml")),
-        ("cy", include_str!("../../assets/reports/locales/cy.yml")),
-        ("ga", include_str!("../../assets/reports/locales/ga.yml")),
-        ("es", include_str!("../../assets/reports/locales/es.yml")),
-        ("pt", include_str!("../../assets/reports/locales/pt.yml")),
+        (
+            "en",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/en.yml")),
+        ),
+        (
+            "cy",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/cy.yml")),
+        ),
+        (
+            "ga",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/ga.yml")),
+        ),
+        (
+            "es",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/es.yml")),
+        ),
+        (
+            "pt",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/pt.yml")),
+        ),
     ] {
         let all: serde_json::Value = serde_yaml_ng::from_str(source).unwrap();
         let labels = &all[lang];

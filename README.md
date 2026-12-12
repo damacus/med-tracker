@@ -37,7 +37,13 @@ phone and Wear OS apps from the same checkout. For example, put `The Medicine Ti
 on one line. Start with a letter or number. Use letters, numbers, spaces and
 hyphens. Check the longest name on a small screen before releasing it.
 
-The file supplies the web wordmark, translated labels, report branding,
+For a shorter home-screen label, put a name such as `Med Tin` in
+[assets/pwa/short-name.txt](assets/pwa/short-name.txt). Leave it blank to use
+the full name. The same character rules apply. Rebuild the server after edits.
+The build generates the web manifest, notification worker and translations
+from their `.template` files. The short label only affects the web manifest.
+
+The full name supplies the web wordmark, translated labels, report branding,
 installable web app, notifications, invitation text and native app labels.
 Installed web apps may retain the previous name until the browser refreshes
 their manifest. The name does not change artwork, configured mail senders,
