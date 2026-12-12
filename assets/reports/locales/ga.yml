@@ -3095,6 +3095,7 @@ ga:
       people: Daoine
       active_schedules: Oideas Leigheasanna Gníomhacha
       next_dose: An Chéad Dháileog Eile
+      jump_to_next_dose: Léim go dtí an chéad dáileog eile
       due_today: Inniu
       no_upcoming_doses: Níl ceann ar bith inniu
     statuses:

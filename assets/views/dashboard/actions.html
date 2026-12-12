@@ -1,11 +1,10 @@
 {% set action_button_classes = "btn btn-sm min-h-11 h-auto whitespace-normal" %}
-<div class="dashboard-row-actions {% if not tray and next_action and row.id == next_action.id %}hidden lg:flex{% else %}flex{% endif %} flex-1 flex-wrap items-center justify-end gap-2">
-  {% if row.can_record_outcome %}
-    <a class="link link-hover inline-flex min-h-11 min-w-11 items-center justify-center text-sm font-medium" href="{{ row.history_url }}" aria-label="{{ labels.dashboard.timeline.skip }} · {{ row.medication }} · {{ row.person_name }}{% if row.scheduled_at %} · {{ row.time }}{% endif %}">{{ labels.dashboard.timeline.skip }}</a>
-  {% endif %}
+<div class="dashboard-row-actions {% if not tray and next_action and row.id == next_action.id %}dashboard-tray-duplicate{% endif %} flex flex-1 flex-wrap items-center justify-end gap-2">
+  {% if not tray and row.can_record_outcome %}{% include "dashboard/skip-action.html" %}{% endif %}
   {% if row.outcome == 'taken' %}
     <button type="button" class="{{ action_button_classes }}" data-dashboard-taken disabled>{{ labels.dashboard.statuses.taken }}<span class="sr-only"> · {{ row.medication }} · {{ row.person_name }}{% if row.scheduled_at %} · {{ row.time }}{% endif %}</span></button>
   {% elif row.can_record %}
     <a class="{{ action_button_classes }} btn-primary" data-dashboard-action href="{{ row.record_url }}&amp;dashboard_person_id={% if dashboard.selected %}{{ dashboard.selected }}{% else %}all{% endif %}&amp;dashboard_grouping={{ grouping }}">{{ row.action_label }}<span class="sr-only"> · {{ row.medication }} · {{ row.person_name }}{% if row.scheduled_at %} · {{ row.time }}{% endif %}</span></a>
   {% endif %}
+  {% if tray and row.can_record_outcome %}{% include "dashboard/skip-action.html" %}{% endif %}
 </div>

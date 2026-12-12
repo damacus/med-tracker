@@ -6,7 +6,9 @@
 .dashboard-dose-fallback-inline:empty { margin:0; }
 [data-dashboard-dose-notice].alert-soft { color:var(--color-base-content); }
 [data-dashboard-dose-notice]:focus { outline:2px solid var(--primary); outline-offset:2px; }
-.dashboard-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1.5rem; }
+.dashboard-heading { position:relative; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1.5rem; }
+.dashboard-heading .dashboard-next-dose-jump { top:0; left:auto; inset-inline-end:0; max-width:60%; overflow-wrap:anywhere; }
+.dashboard-next-dose-jump:not(:focus) { clip-path:inset(50%); }
 .dashboard-person-nav { margin-bottom:1.5rem; }
 .dashboard-selector { width:min(100%, 26rem); }
 .dashboard-content-grid { display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 1fr); align-items:start; gap:2rem; }
@@ -39,9 +41,10 @@
 .dashboard-status[data-status="cooldown"], .dashboard-stock .badge-warning { background:var(--warning-container); color:var(--on-warning-container); }
 .dashboard-status[data-status="out_of_stock"], .dashboard-stock .badge-error { background:var(--error-container); color:var(--on-error-container); }
 .dashboard-stock .badge { border:none; border-radius:var(--shape-full); height:auto; min-height:1.75rem; max-width:100%; font-weight:600; }
-.dashboard-next-action { display:none; }
-.dashboard-next-action-backdrop { display:none; }
+.dashboard-next-action, .dashboard-next-action-backdrop, .dashboard-next-dose-jump { display:none; }
 @media (max-width:1023px) {
+  .dashboard-next-dose-jump { display:block; }
+  .dashboard-row-actions.dashboard-tray-duplicate { display:none; }
   .dashboard-timeline-card .dashboard-row-actions .btn { padding-inline:.625rem; }
   .dashboard-timeline-card .dashboard-row-actions :is([data-dashboard-action], [data-dashboard-taken]) { min-width:min(100%, 3.75rem); }
   .dashboard-content-grid { grid-template-columns:minmax(0, 1fr); gap:1.25rem; }
@@ -54,6 +57,7 @@
   }
   .dashboard-next-action > .card-body { max-height:inherit; min-height:0; grid-template-rows:minmax(0, 1fr) auto; }
   .dashboard-next-action .dashboard-row-content { min-height:0; overflow-y:auto; }
+  #dashboard-next-dose:focus-visible { outline-offset:-2px; }
   .dashboard-next-action .dashboard-row-actions { width:100%; }
   .dashboard-next-action [data-dashboard-action] { flex:1; }
 }

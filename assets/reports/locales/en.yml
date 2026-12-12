@@ -3153,6 +3153,7 @@ en:
       people: People
       active_schedules: Active Schedules
       next_dose: Next Dose
+      jump_to_next_dose: Jump to next dose
       due_today: Today
       no_upcoming_doses: None today
     statuses:

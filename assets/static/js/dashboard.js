@@ -103,12 +103,23 @@ async function updatedDashboard(url) {
   if (dashboardAccessChanged(response)) return { navigate: true };
   if (!response.ok) return {};
   const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-  return { content: page.querySelector('#dashboard [data-dashboard-dose-content]') };
+  return {
+    content: page.querySelector('#dashboard [data-dashboard-dose-content]'),
+    jump: page.querySelector('#dashboard [data-dashboard-next-dose-jump] a'),
+  };
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   const dashboard = document.querySelector('#dashboard');
   if (!dashboard) return;
+  const jump = dashboard.querySelector('[data-dashboard-next-dose-jump]');
+  jump?.addEventListener('click', event => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    const dose = dashboard.querySelector('#dashboard-next-dose');
+    if (!dose?.getClientRects().length) return;
+    event.preventDefault();
+    dose.focus({ preventScroll: true });
+  });
   const desktop = window.matchMedia('(min-width: 1024px)');
   const arrangePanels = () => dashboard.querySelectorAll('[data-dashboard-responsive-panel]').forEach(panel => {
     if (!desktop.matches && panel.contains(document.activeElement)) return;
@@ -244,6 +255,8 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
         current.replaceWith(updated);
+        if (jump && !refresh.jump) jump.replaceChildren();
+        else if (jump && !jump.firstElementChild) jump.append(refresh.jump);
         dashboard.toggleAttribute('data-dashboard-has-tray', !!updated.querySelector('[data-dashboard-next-action]'));
         watchTray();
         const row = [...updated.querySelectorAll('[data-medication-take-id]')]

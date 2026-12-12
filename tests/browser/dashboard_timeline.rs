@@ -5,7 +5,8 @@ use med_tracker::models::entities::dose_occurrence;
 use playwright_rs::{
     expect, expect_page,
     protocol::{
-        Animations, AriaRole, EmulateMediaOptions, ForcedColors, ScreenshotOptions, Viewport,
+        Animations, AriaRole, EmulateMediaOptions, ForcedColors, Locator, Page, ScreenshotOptions,
+        Viewport,
     },
 };
 use sea_orm::{
@@ -95,6 +96,55 @@ fn due_before_now(times: &[String]) -> usize {
         .count()
 }
 
+async fn jump_to_next_dose(page: &Page, capture: bool) -> Locator {
+    let jump = page.locator(r##"a[href="#dashboard-next-dose"]"##);
+    page.locator("#main").focus().await.unwrap();
+    page.keyboard().press("Tab", None).await.unwrap();
+    expect(jump.clone()).to_be_focused().await.unwrap();
+    expect(jump.clone())
+        .to_have_text("Jump to next dose")
+        .await
+        .unwrap();
+    let revealed: bool = jump.evaluate("a => { const r = a.getBoundingClientRect(); const title = a.closest('header').querySelector('h1'); const text = document.createRange(); text.selectNodeContents(title); return r.left > text.getBoundingClientRect().right && r.top >= 0 && r.bottom < innerHeight && r.width > 1 && getComputedStyle(a).outlineStyle !== 'none'; }", None::<&()>).await.unwrap();
+    assert!(
+        revealed,
+        "the jump link must reveal its focus indicator beside the Today title"
+    );
+    if capture {
+        let (file, options) = screenshot("mobile-next-dose-jump-link.png");
+        page.screenshot_to_file(&file, options).await.unwrap();
+    }
+    let viewport_state = "() => ({ url: location.href, x: scrollX, y: scrollY })";
+    let before: serde_json::Value = page.evaluate(viewport_state, None::<()>).await.unwrap();
+    let notice = page.locator("[data-dashboard-dose-notice]");
+    let notice_count = notice.count().await.unwrap();
+    page.keyboard().press("Enter", None).await.unwrap();
+    let destination = page
+        .locator("[data-dashboard-next-action]")
+        .get_by_role(AriaRole::Region, harness::named("Next Dose"));
+    expect(destination.clone()).to_be_focused().await.unwrap();
+    let visible: bool = destination.evaluate("target => { const r = target.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); return r.top >= 0 && r.bottom <= dock.top && getComputedStyle(target).outlineStyle !== 'none'; }", None::<&()>).await.unwrap();
+    assert!(
+        visible,
+        "focused dose context must be visible above the dock"
+    );
+    let after: serde_json::Value = page.evaluate(viewport_state, None::<()>).await.unwrap();
+    assert_eq!(
+        before, after,
+        "the jump must preserve the URL and scroll position"
+    );
+    expect(page.locator("#record-dose-dialog"))
+        .to_be_hidden()
+        .await
+        .unwrap();
+    expect(notice).to_have_count(notice_count).await.unwrap();
+    if capture {
+        let (file, options) = screenshot("mobile-next-dose-jump-destination.png");
+        page.screenshot_to_file(&file, options).await.unwrap();
+    }
+    destination
+}
+
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
 async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow() {
@@ -112,6 +162,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
             harness::sign_in(journey).await;
             let page = &journey.page;
             let path = format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73001&tag=one&tag=two#routine", journey.origin);
+            let jump = page.locator(r##"a[href="#dashboard-next-dose"]"##);
             let mut first_key = String::new();
             for (size, width, height) in [("mobile", 390, 844), ("reflow", 320, 700), ("desktop", 1280, 1000)] {
                 page.set_viewport_size(Viewport { width, height }).await.unwrap();
@@ -120,8 +171,9 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 page.evaluate::<()>("async () => { await document.fonts.ready; }", None::<()>).await.unwrap();
                 let tray = page.locator("[data-dashboard-next-action]");
                 if size == "desktop" {
+                    expect(jump.clone()).to_be_hidden().await.unwrap();
                     expect(tray).to_be_hidden().await.unwrap();
-                    let (file, options) = screenshot("desktop-library.png");
+                    let (file, options) = screenshot("desktop-next-dose-jump.png");
                     page.screenshot_to_file(&file, options).await.unwrap();
                     let panel = page.locator("[data-dashboard-responsive-panel]").first();
                     let panel_link = panel.locator("a[href]").first();
@@ -141,7 +193,8 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 assert_eq!(next["key"], next["expected"], "tray must select the first due scheduled occurrence");
                 assert_eq!(next["count"], 1, "selected occurrence must have exactly one visible record action");
                 first_key = next["key"].as_str().unwrap().to_owned();
-                expect(tray.locator("h2 a[href*='/doses?']")).to_be_visible().await.unwrap();
+                let history = tray.locator("h2 a[href*='/doses?']");
+                expect(history.clone()).to_be_visible().await.unwrap();
                 assert_eq!(page.locator(format!("[data-occurrence-key='{first_key}'] a:visible:text-is('Skip')")).count().await.unwrap(), 1);
                 assert_eq!(tray.locator("summary").count().await.unwrap(), 0);
                 let (file, options) = screenshot(&format!("tray-links-{size}.png"));
@@ -156,6 +209,14 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     page.screenshot_to_file(&file, options).await.unwrap();
                     page.set_viewport_size(Viewport { width, height }).await.unwrap();
                 }
+                let destination = jump_to_next_dose(page, size == "mobile").await;
+                let take = tray.locator("a[data-dashboard-action]");
+                page.keyboard().press("Tab", None).await.unwrap();
+                expect(take).to_be_focused().await.unwrap();
+                page.keyboard().press("Shift+Tab", None).await.unwrap();
+                expect(destination).to_be_focused().await.unwrap();
+                page.keyboard().press("Shift+Tab", None).await.unwrap();
+                expect(history).to_be_focused().await.unwrap();
                 page.evaluate::<()>("() => { window.scrollTo(0, document.documentElement.scrollHeight); }", None::<()>).await.unwrap();
                 let clear: bool = tray.evaluate("tray => { const r = tray.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); return r.top >= 60 && r.bottom <= dock.top && r.left >= 0 && r.right <= innerWidth && r.height > 0; }", None::<&()>).await.unwrap();
                 assert!(clear, "tray must remain visible above the dock at the page end ({width}px)");
@@ -185,6 +246,12 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
             }
             page.set_viewport_size(Viewport { width: 390, height: 654 }).await.unwrap();
             page.goto(&path, None).await.unwrap();
+            page.set_viewport_size(Viewport { width: 1023, height: 844 }).await.unwrap();
+            jump_to_next_dose(page, false).await;
+            page.set_viewport_size(Viewport { width: 1024, height: 844 }).await.unwrap();
+            expect(jump.clone()).to_be_hidden().await.unwrap();
+            expect(page.locator("[data-dashboard-next-action]")).to_be_hidden().await.unwrap();
+            page.set_viewport_size(Viewport { width: 390, height: 654 }).await.unwrap();
             for remaining in [2, 1, 0] {
                 let tray = page.locator("[data-dashboard-next-action]");
                 expect(tray.clone()).to_be_visible().await.unwrap();
@@ -192,6 +259,9 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 if remaining < 2 {
                     let key: String = action.evaluate("a => new URL(a.href).searchParams.get('record_occurrence_key')", None::<&()>).await.unwrap();
                     assert_ne!(key, first_key, "recording must advance to the next due occurrence");
+                    jump_to_next_dose(page, false).await;
+                    page.keyboard().press("Tab", None).await.unwrap();
+                    expect(action.clone()).to_be_focused().await.unwrap();
                 }
                 if remaining == 1 {
                     page.emulate_media(EmulateMediaOptions::builder().forced_colors(ForcedColors::Active).build()).await.unwrap();
@@ -218,12 +288,92 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 }
             }
             expect(page.locator("[data-dashboard-next-action]")).to_be_hidden().await.unwrap();
+            expect(jump.clone()).to_have_count(0).await.unwrap();
             let medicine = medications::Entity::find_by_id(80011).one(&journey.admin).await.unwrap().unwrap();
             assert_eq!(medicine.current_supply, Some(Decimal::new(4, 0)), "three dose submissions deduct stock exactly once each");
             let count = medication_takes::Entity::find().filter(medication_takes::Column::TakenFromMedicationId.eq(80011)).all(&journey.admin).await.unwrap().len();
             assert_eq!(count, 3, "cancelling must not create doses");
         })
     }).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_mobile_next_action_reads_the_upcoming_dose() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                schedules::Entity::update_many()
+                    .col_expr(
+                        schedules::Column::Active,
+                        sea_orm::sea_query::Expr::value(false),
+                    )
+                    .filter(schedules::Column::HouseholdId.eq(72001))
+                    .filter(schedules::Column::PersonId.eq(73001))
+                    .exec(&journey.admin)
+                    .await
+                    .unwrap();
+                seed_medication(journey, 80012, "Synthetic upcoming medicine").await;
+                let now = chrono::Utc::now();
+                let (time_zone, local_now) = if now.hour() < 12 {
+                    ("UTC", now)
+                } else {
+                    ("Etc/GMT+12", now - chrono::TimeDelta::hours(12))
+                };
+                let upcoming = (local_now + chrono::TimeDelta::hours(2))
+                    .format("%H:%M")
+                    .to_string();
+                let scheduled =
+                    seed_schedule(journey, 80012, 73001, std::slice::from_ref(&upcoming)).await;
+                let mut scheduled = scheduled.into_active_model();
+                scheduled.origin_time_zone = Set(Some(time_zone.into()));
+                scheduled.update(&journey.admin).await.unwrap();
+                let mut account = accounts::Entity::find_by_id(71001)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                account.preferences["time_zone"] = serde_json::json!(time_zone);
+                accounts::ActiveModel {
+                    id: Set(account.id),
+                    preferences: Set(account.preferences),
+                    ..Default::default()
+                }
+                .update(&journey.admin)
+                .await
+                .unwrap();
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/dashboard?dashboard_person_id=73001",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                let destination = jump_to_next_dose(page, false).await;
+                let tray = page.locator("[data-dashboard-next-action]");
+                expect(tray.locator("h2"))
+                    .to_contain_text("Synthetic upcoming medicine")
+                    .await
+                    .unwrap();
+                let time = destination.locator("time[datetime]");
+                expect(time.clone()).to_be_visible().await.unwrap();
+                expect(time).to_have_text(&upcoming).await.unwrap();
+                expect(tray.locator("[data-dashboard-action]"))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
 }
 
 #[tokio::test]

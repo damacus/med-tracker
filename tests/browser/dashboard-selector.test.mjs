@@ -8,9 +8,10 @@ const template = readFileSync('assets/views/dashboard/show.html', 'utf8');
 
 test('dose cards link directly to history without a disclosure', () => {
   const actions = readFileSync('assets/views/dashboard/actions.html', 'utf8');
+  const skip = readFileSync('assets/views/dashboard/skip-action.html', 'utf8');
   assert.doesNotMatch(actions, /<details/);
-  assert.match(actions, /if row.can_record_outcome/);
-  assert.match(actions, /timeline.skip/);
+  assert.match(actions, /row.can_record_outcome %}{% include "dashboard\/skip-action.html"/);
+  assert.match(skip, /href="{{ row.history_url }}"/);
 });
 
 test('dashboard only presents actionable insights and a single menu chevron', () => {
@@ -101,8 +102,18 @@ function trayLayout(observed = true) {
   const media = { matches: false, addEventListener(_, callback) { changed = callback; } };
   const tray = { getBoundingClientRect() { return { height: trayHeight }; } };
   const dock = { getBoundingClientRect() { return { height: 64 }; } };
+  const jump = { addEventListener(name, callback) { listeners[`jump:${name}`] = callback; } };
+  const dose = {
+    getClientRects() { return [{}]; },
+    focus(options) { values.preventScroll = options.preventScroll; },
+  };
   const root = {
-    querySelector(selector) { return selector === '[data-dashboard-next-action]' ? tray : null; },
+    querySelector(selector) {
+      if (selector === '[data-dashboard-next-action]') return tray;
+      if (selector === '[data-dashboard-next-dose-jump]') return jump;
+      if (selector === '#dashboard-next-dose') return dose;
+      return null;
+    },
     querySelectorAll() { return [panel]; },
     style: { setProperty(name, value) { values[name] = value; } },
   };
@@ -122,6 +133,17 @@ function trayLayout(observed = true) {
   listeners.DOMContentLoaded?.();
   return { values, panel, media, listeners, grow() { trayHeight = 248; resized?.(); }, change() { changed?.(); }, focusPanel() { focusedInside = true; document.activeElement = {}; } };
 }
+
+test('the next dose jump prevents default navigation and requests focus with preventScroll', () => {
+  const { listeners, values } = trayLayout();
+  let prevented = false;
+  listeners['jump:click']?.({
+    button: 0,
+    preventDefault() { prevented = true; },
+  });
+  assert.equal(values.preventScroll, true);
+  assert.equal(prevented, true);
+});
 
 test('tray clearance follows wrapped content while preserving a manually opened disclosure', () => {
   const layout = trayLayout();

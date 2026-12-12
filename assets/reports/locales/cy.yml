@@ -2799,6 +2799,7 @@ cy:
       people: Pobl
       active_schedules: Presgripsiynau Gweithredol
       next_dose: Dos nesaf
+      jump_to_next_dose: Neidio i’r dos nesaf
       due_today: Heddiw
       no_upcoming_doses: Dim un heddiw
     statuses:
