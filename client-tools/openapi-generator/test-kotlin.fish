@@ -6,7 +6,7 @@ function cleanup --on-event fish_exit --no-scope-shadowing
     rm -rf "$root"
 end
 
-for scenario in valid missing-wrapper missing-build missing-launcher missing-jar unknown-version conflicting-target
+for scenario in valid missing-wrapper missing-build missing-launcher missing-jar unknown-version conflicting-target commented-target
     set -l package "$root/$scenario"
     set -l wrapper "$package/gradle/wrapper/gradle-wrapper.properties"
     mkdir -p (dirname "$wrapper")
@@ -23,6 +23,8 @@ for scenario in valid missing-wrapper missing-build missing-launcher missing-jar
             rm "$package/gradlew"
         case unknown-version
             echo 'distributionUrl=nightly' > "$wrapper"
+        case commented-target
+            printf "%s\n" "/*" "sourceCompatibility = JavaVersion.VERSION_24" "targetCompatibility = JavaVersion.VERSION_24" "*/" > "$package/build.gradle"
         case conflicting-target
             echo 'targetCompatibility = JavaVersion.VERSION_17' > "$package/build.gradle"
     end
