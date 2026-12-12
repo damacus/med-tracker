@@ -37,6 +37,8 @@ impl MigrationTrait for Migration {
                     .col(ColumnDef::new("changed_at").timestamp().not_null())
                     .col(ColumnDef::new("previous_times").json_binary().not_null())
                     .col(ColumnDef::new("next_times").json_binary().not_null())
+                    .col(ColumnDef::new("previous_slots").json_binary())
+                    .col(ColumnDef::new("next_slots").json_binary())
                     .primary_key(Index::create().col("plan_id").col("clinical_revision"))
                     .foreign_key(
                         ForeignKey::create()

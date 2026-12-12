@@ -24,6 +24,7 @@ const ERROR_FIELDS: &[(&str, u8)] = &[
     ("reorder_threshold", 2),
     ("warnings", 3),
 ];
+const STALE_DOSE_SLOTS: &str = "stale_dose_slots";
 
 pub(super) async fn open(
     ctx: &AppContext,
@@ -52,7 +53,9 @@ pub(super) async fn open(
     } else {
         Vec::new()
     };
-    if let Some((_, step)) = field_errors.first().and_then(|entry| {
+    if matches!(error, Some(OperationError::Conflict { code, .. }) if code == STALE_DOSE_SLOTS) {
+        draft.insert("wizard_step".into(), "1".into());
+    } else if let Some((_, step)) = field_errors.first().and_then(|entry| {
         ERROR_FIELDS
             .iter()
             .find(|(field, _)| entry["field"] == *field)
@@ -499,6 +502,7 @@ async fn save(
             })
         {
             initialise_selected_slots(tenant, draft).await?;
+            plan.remove("max_daily_doses");
         }
         let input = crate::controllers::treatments::forms::body(
             if direct {
@@ -580,7 +584,13 @@ async fn initialise_selected_slots(
         .parse()
         .map_err(|_| OperationError::NotFound)?;
     access::require_person_access(tenant, person, access::PersonAccess::Manage).await?;
-    let (mut times, revision) = dose_slots::read(tenant.transaction(), person).await?;
+    let (mut times, revision) = dose_slots::locked(tenant.transaction(), person).await?;
+    if forms::field(draft, "slot_revision").parse::<i64>().ok() != Some(revision) {
+        return Err(OperationError::Conflict {
+            code: STALE_DOSE_SLOTS.into(),
+            details: json!({"error":"Dose slot times changed. Review them before saving."}),
+        });
+    }
     let mut changed = false;
     for (i, name) in dose_slots::NAMES.iter().enumerate() {
         if draft.contains_key(&format!("slot_{name}")) && times.0[i].is_none() {
@@ -599,16 +609,7 @@ async fn initialise_selected_slots(
         }
     }
     if changed {
-        let expected = forms::field(draft, "slot_revision").parse().map_err(|_| {
-            crate::models::profile::validation("dose_slots", "Refresh the dose slot times")
-        })?;
-        if revision != expected {
-            return Err(OperationError::Conflict {
-                code: "conflict".into(),
-                details: json!({"error":"Dose slot times changed. Review them before saving."}),
-            });
-        }
-        dose_slots::update(tenant, person, expected, times).await?;
+        dose_slots::update(tenant, person, revision, times).await?;
     }
     Ok(())
 }

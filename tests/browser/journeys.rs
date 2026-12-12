@@ -148,6 +148,26 @@ async fn medication_onboarding_saves_daily_slot_dates_and_reminders() {
                             .await
                             .unwrap();
                     }
+                    if cadence == "daily" {
+                        page.evaluate::<()>(
+                            "() => { document.querySelector('[data-person-slots=\"73001\"] [name=\"slot_revision\"]').value = '-1'; }",
+                            None::<()>,
+                        ).await.unwrap();
+                        page.get_by_role(AriaRole::Button, named("Save Medication")).click(None).await.unwrap();
+                        expect(page.get_by_text("Dose slot times changed. Review them before saving.", true)).to_be_visible().await.unwrap();
+                        assert!(
+                            medications::Entity::find()
+                                .filter(medications::Column::Name.eq(name))
+                                .one(&journey.admin)
+                                .await
+                                .unwrap()
+                                .is_none()
+                        );
+                        page.get_by_role(AriaRole::Button, named("Review medication schedule")).click(None).await.unwrap();
+                        for _ in 0..2 {
+                            page.get_by_role(AriaRole::Button, named("Continue")).click(None).await.unwrap();
+                        }
+                    }
                     page.get_by_role(AriaRole::Button, named("Save Medication"))
                         .click(None)
                         .await
@@ -184,6 +204,53 @@ async fn medication_onboarding_saves_daily_slot_dates_and_reminders() {
                     };
                     assert_eq!(schedule.schedule_config["dose_slots"], selected);
                 }
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn medication_onboarding_hides_schedule_reminders_for_supplements() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/medications/new?category=vitamin",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                page.get_by_label("Name", true)
+                    .fill("Synthetic vitamin", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Continue"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Person", true)
+                    .select_option("73001", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("#wizard-reminders"))
+                    .to_be_hidden()
+                    .await
+                    .unwrap();
+                expect(page.locator("#wizard-reminders"))
+                    .to_be_disabled()
+                    .await
+                    .unwrap();
             })
         },
     )

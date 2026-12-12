@@ -68,6 +68,9 @@ pub(super) async fn apply_input(
     }
     if let Some(config) = input.schedule_config.as_ref() {
         super::replace_schedule_config(&mut fields.schedule_config, config);
+        if existing.is_none() && config.get("dose_slots").is_some() {
+            fields.max_daily_doses = input.max_daily_doses;
+        }
     }
     if let Some(person) = fields.person_id {
         crate::models::care::dose_slots::resolve_config(

@@ -142,21 +142,28 @@ impl ExpectedSlots<'_> {
                 {
                     reserve_work(work, times.len())?;
                     let zone = calendar::current_zone(self.settings);
+                    let positions = self.history.positions(schedule, day, self.recorded_at);
                     let mut times = times
                         .iter()
-                        .filter_map(|value| {
+                        .enumerate()
+                        .filter_map(|(index, value)| {
                             value
                                 .as_str()
                                 .and_then(|time| calendar::scheduled_time_in_zone(day, time, zone))
+                                .map(|time| (index, time))
                         })
                         .peekable();
                     if times.peek().is_some() {
-                        for (index, time) in times.enumerate() {
+                        for (index, (time_index, time)) in times.enumerate() {
                             if !self.pauses.iter().any(|period| pause_covers(period, time)) {
+                                let position = positions
+                                    .as_ref()
+                                    .and_then(|ids| ids.get(time_index).copied())
+                                    .unwrap_or(index + 1);
                                 visit_slot(ExpectedSlot {
                                     window_start: day,
                                     window_end: day,
-                                    position: i32::try_from(index + 1)
+                                    position: i32::try_from(position)
                                         .map_err(|_| capacity_error())?,
                                     scheduled_at: Some(time),
                                 })?;
@@ -703,6 +710,111 @@ mod tests {
             changed_at: day.and_hms_opt(13, 0, 0).unwrap(),
             previous_times: before,
             next_times: after,
+            previous_slots: None,
+            next_slots: None,
+        }
+    }
+
+    #[test]
+    fn review_named_slots_removing_breakfast_keeps_recorded_breakfast_and_open_lunch() {
+        let day = ymd(2026, 12, 1);
+        let breakfast = ymd_hms(2026, 12, 1, 8, 0, 0);
+        let lunch = ymd_hms(2026, 12, 1, 12, 0, 0);
+        let mut schedule = make_schedule(
+            1,
+            json!({"times":["12:00","21:00"],"dose_slots":["lunch","bedtime"]}),
+            day,
+            day,
+        );
+        schedule.person_schedule_id = Some("plan".into());
+        schedule.clinical_revision = Some(2);
+        schedule.canonical_origin = true;
+        schedule.origin_time_zone = Some("UTC".into());
+        let record = dose_occurrence::Model {
+            id: 1,
+            household_id: 1,
+            schedule_id: Some(1),
+            person_medication_id: None,
+            medication_take_id: None,
+            resolved_by_membership_id: Some(1),
+            portable_id: "recorded-breakfast".into(),
+            window_starts_on: day,
+            window_ends_on: Some(day),
+            position: 1,
+            scheduled_at: Some(breakfast),
+            outcome: "not_taken".into(),
+            reason: None,
+            note: None,
+            resolved_at: Some(breakfast),
+            created_at: breakfast,
+            updated_at: breakfast,
+        };
+        for (clock, expected_at) in [("12:00", lunch), ("08:00", breakfast)] {
+            schedule.clinical_revision = Some(2);
+            let mut context = ProjectionContext::new(None, false);
+            let mut change = timing_change(
+                day,
+                2,
+                json!(["08:00", "12:00", "21:00"]),
+                json!([clock, "21:00"]),
+            );
+            change.previous_slots = Some(json!(["breakfast", "lunch", "bedtime"]));
+            change.next_slots = Some(json!(["lunch", "bedtime"]));
+            schedule.schedule_config["times"] = json!([clock, "21:00"]);
+            context.slot_history =
+                crate::models::care::dose_slots::history::History::from_rows(vec![change.clone()]);
+            let rows = projected_loaded_in_mode(
+                &Source::Schedule(schedule.clone()),
+                (day, day),
+                std::slice::from_ref(&record),
+                &[],
+                &[],
+                &mut context,
+            )
+            .unwrap();
+            assert_eq!(rows.len(), 3);
+            assert_eq!(rows[0].scheduled_at, Some(breakfast));
+            assert!(rows[0].record.is_some());
+            assert!(!rows[0].expected);
+            assert_eq!(rows[1].position, 2);
+            assert_eq!(rows[1].scheduled_at, Some(expected_at));
+            assert!(rows[1].expected);
+            assert!(rows[1].record.is_none());
+
+            schedule.clinical_revision = Some(3);
+            schedule.schedule_config = json!({
+                "times":[clock,"21:00","09:00"],
+                "dose_slots":["lunch","bedtime","breakfast"],
+            });
+            let mut reselect = timing_change(
+                day,
+                3,
+                json!([clock, "21:00"]),
+                json!([clock, "21:00", "09:00"]),
+            );
+            reselect.changed_at = ymd_hms(2026, 12, 1, 14, 0, 0);
+            reselect.previous_slots = change.next_slots.clone();
+            reselect.next_slots = Some(json!(["lunch", "bedtime", "breakfast"]));
+            let mut context = ProjectionContext::new(None, false);
+            context.slot_history =
+                crate::models::care::dose_slots::history::History::from_rows(vec![
+                    change, reselect,
+                ]);
+            let rows = projected_loaded_in_mode(
+                &Source::Schedule(schedule.clone()),
+                (day, day),
+                std::slice::from_ref(&record),
+                &[],
+                &[],
+                &mut context,
+            )
+            .unwrap();
+            assert_eq!(rows.len(), 3);
+            assert!(rows[0].expected);
+            assert_eq!(rows[0].scheduled_at, Some(breakfast));
+            assert!(rows[0].record.is_some());
+            assert_eq!(rows[1].scheduled_at, Some(expected_at));
+            assert!(rows[1].record.is_none());
         }
     }
 

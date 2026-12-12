@@ -356,6 +356,28 @@ fn database_error(error: sea_orm::DbErr) -> OperationError {
 #[cfg(test)]
 mod database_diagnostic_tests {
     #[test]
+    fn review_named_slots_reject_incompatible_explicit_maximum() {
+        let mut fields = super::ScheduleFields::new();
+        fields.person_id = Some(1);
+        fields.medication_id = Some(2);
+        fields.dose_amount = Some(super::Decimal::ONE);
+        fields.dose_unit = Some("tablet".into());
+        fields.start_date = chrono::NaiveDate::from_ymd_opt(2026, 12, 1);
+        fields.schedule_type = 1;
+        fields.schedule_config = serde_json::json!({"dose_slots":["breakfast","lunch","bedtime"]});
+        fields.max_daily_doses = Some(2);
+        assert!(matches!(
+            fields.validate(),
+            Err(super::InputFailure::InvalidFields(errors))
+                if errors.get("max_daily_doses").is_some()
+        ));
+        fields.max_daily_doses = Some(4);
+        assert!(fields.validate().is_ok());
+        fields.max_daily_doses = None;
+        assert!(fields.validate().is_ok());
+    }
+
+    #[test]
     fn shared_stock_binding_preserves_schedule_wire_and_etag()
     -> Result<(), Box<dyn std::error::Error>> {
         let row: super::schedule::Model = serde_json::from_value(serde_json::json!({
@@ -757,6 +779,12 @@ impl ScheduleFields {
             errors.insert(
                 "end_date".to_owned(),
                 json!(["must be after the start date"]),
+            );
+        }
+        if super::dose_slots::exceeds_maximum(&self.schedule_config, self.max_daily_doses) {
+            errors.insert(
+                "max_daily_doses".to_owned(),
+                json!(["must allow every selected dose slot"]),
             );
         }
         if !errors.is_empty() {

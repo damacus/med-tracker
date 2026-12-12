@@ -9,7 +9,7 @@ mod adoption_history;
 #[path = "person_owned_schedules/legacy_departure.rs"]
 mod legacy_departure;
 
-async fn edit_dose_slots(
+pub(super) async fn edit_dose_slots(
     app: &Application,
     cookie: &str,
     person: i64,

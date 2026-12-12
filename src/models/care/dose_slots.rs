@@ -91,6 +91,17 @@ pub(super) fn selected(value: &Value) -> Option<Vec<usize>> {
     Some(result)
 }
 
+pub(super) fn count(config: &Value) -> Option<i32> {
+    let slots = selected(config.get("dose_slots")?)?;
+    i32::try_from(slots.len()).ok()
+}
+
+pub(super) fn exceeds_maximum(config: &Value, maximum: Option<i32>) -> bool {
+    count(config)
+        .zip(maximum)
+        .is_some_and(|(count, maximum)| count > maximum)
+}
+
 fn valid_count(kind: i32, count: usize) -> bool {
     (kind == 0 && count == 1) || (kind == 1 && (2..=4).contains(&count))
 }
@@ -161,7 +172,7 @@ pub(crate) async fn wizard_profiles(
     Ok(result)
 }
 
-pub(super) async fn locked(
+pub(crate) async fn locked(
     db: &DatabaseTransaction,
     person: i64,
 ) -> Result<(Times, i64), OperationError> {
@@ -232,6 +243,7 @@ pub(super) async fn reconcile_import(
     person: i64,
     kind: i32,
     config: &Value,
+    historical: bool,
 ) -> Result<(), OperationError> {
     use sea_orm::ActiveModelTrait;
     let invalid = || {
@@ -251,11 +263,19 @@ pub(super) async fn reconcile_import(
         .as_array()
         .filter(|times| times.len() == slots.len())
         .ok_or_else(invalid)?;
+    let times = times
+        .iter()
+        .map(|value| {
+            NaiveTime::parse_from_str(value.as_str().ok_or_else(invalid)?, "%H:%M")
+                .map_err(|_| invalid())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if historical {
+        return Ok(());
+    }
     let (before, revision) = locked(db, person).await?;
     let mut after = before;
-    for (&slot, value) in slots.iter().zip(times) {
-        let time = NaiveTime::parse_from_str(value.as_str().ok_or_else(invalid)?, "%H:%M")
-            .map_err(|_| invalid())?;
+    for (slot, time) in slots.into_iter().zip(times) {
         if after.0[slot].is_some_and(|existing| existing != time) {
             return Err(validation(
                 "dose_slots",
