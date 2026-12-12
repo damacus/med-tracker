@@ -87,7 +87,7 @@
       <input type="hidden" name="step_count" value="{{ draft.step_count }}">
       {% set reminder_control_id = "wizard-reminders" %}
       {% set reminder_control_off = (draft.reminders_enabled | default(value="true") == "false") or (draft.reminder_control_present is defined and draft.reminders_enabled is not defined) %}
-      {% include "treatments/reminder_control.html" %}
+      <fieldset data-schedule-reminders hidden disabled>{% include "treatments/reminder_control.html" %}</fieldset>
       <div class="flex flex-col items-center gap-2 border-t border-base-300 pt-4">
         <button type="button" class="btn btn-outline w-fit" data-review-plan>{{ labels.forms.medications.wizard.dose.review_button }}</button>
         <p class="text-balance text-center text-sm" data-plan-summary aria-live="polite"></p>

@@ -104,6 +104,24 @@ async fn snapshot(
     .transpose()
 }
 
+fn imported_schedule_is_historical<'a>(
+    field: impl Fn(&str) -> Option<&'a Value>,
+    fallback_zone: chrono_tz::Tz,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    if field("retired_at").is_some_and(|retired| !retired.is_null()) {
+        return true;
+    }
+    let zone = field("origin_time_zone")
+        .and_then(Value::as_str)
+        .and_then(|zone| zone.parse::<chrono_tz::Tz>().ok())
+        .unwrap_or(fallback_zone);
+    field("end_date")
+        .and_then(Value::as_str)
+        .and_then(|date| date.parse::<chrono::NaiveDate>().ok())
+        .is_some_and(|end| end < now.with_timezone(&zone).date_naive())
+}
+
 pub(crate) async fn write_records(
     db: &DatabaseTransaction,
     tenant: &TenantTransaction,
@@ -123,6 +141,7 @@ pub(crate) async fn write_records(
                 .join("; "),
         ));
     }
+    let now = chrono::Utc::now();
     for kind in [
         "locations",
         "people",
@@ -149,16 +168,33 @@ pub(crate) async fn write_records(
                 None
             };
             let fields = mapped_row(kind, row, index, tenant).map_err(import_invalid)?;
+            let field = |name: &str| {
+                fields
+                    .get(name)
+                    .or_else(|| before.as_ref().and_then(|row| row.get(name)))
+            };
             if kind == "schedules"
-                && let Some(config) = fields.get("schedule_config")
+                && let Some(config) = field("schedule_config")
                 && config.get("dose_slots").is_some()
             {
-                let person = fields
-                    .get("person_id")
+                let historical = imported_schedule_is_historical(
+                    field,
+                    crate::models::care::doses::app_zone(tenant.settings()),
+                    now,
+                );
+                let maximum = field("max_daily_doses")
+                    .and_then(Value::as_i64)
+                    .and_then(|value| i32::try_from(value).ok());
+                if !historical && crate::models::care::dose_slots::exceeds_maximum(config, maximum)
+                {
+                    return Err(import_invalid(
+                        "The imported daily maximum must allow every selected dose slot",
+                    ));
+                }
+                let person = field("person_id")
                     .and_then(Value::as_i64)
                     .ok_or_else(|| import_invalid("Named schedule has no person"))?;
-                let schedule_type = fields
-                    .get("schedule_type")
+                let schedule_type = field("schedule_type")
                     .and_then(Value::as_i64)
                     .and_then(|v| i32::try_from(v).ok())
                     .ok_or_else(|| import_invalid("Named schedule has no schedule type"))?;
@@ -167,6 +203,7 @@ pub(crate) async fn write_records(
                     person,
                     schedule_type,
                     config,
+                    historical,
                 )
                 .await?;
             }

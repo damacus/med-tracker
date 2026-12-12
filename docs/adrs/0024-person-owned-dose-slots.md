@@ -19,6 +19,13 @@ A change moves future scheduled doses and any affected dose that is still open
 today. Prior dates and doses with recorded outcomes keep their original times.
 A slot used by a current schedule needs a time.
 
+Selected slots keep their occurrence identity across edits on the same date.
+Removing a slot leaves any recorded outcome in history. Selecting it again on
+the same date keeps the original occurrence identity.
+
+When a named-slot schedule has no explicit limit, the selected slot count
+sets the dose limit. An explicit limit must allow every selected slot.
+
 Medication schedules provide the default for due and missed reminders. Each
 eligible recipient can override that default for themselves. Their notification
 preferences still control which categories they receive. If a dose moves to a
