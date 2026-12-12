@@ -4,7 +4,7 @@ function closeAndRestoreFocus(disclosure) {
 }
 
 document.addEventListener('click', event => {
-  document.querySelectorAll('details[data-testid="dashboard-person-selector-disclosure"][open], details.dashboard-row-menu[open]').forEach(selector => {
+  document.querySelectorAll('details[data-testid="dashboard-person-selector-disclosure"][open]').forEach(selector => {
     if (!selector.contains(event.target)) selector.open = false;
   });
   const option = event.target.closest('[data-person-id]');
@@ -17,13 +17,13 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('keydown', event => {
-  const disclosure = event.target.closest('details[data-testid="dashboard-person-selector-disclosure"], details.dashboard-row-menu');
+  const disclosure = event.target.closest('details[data-testid="dashboard-person-selector-disclosure"]');
   if (event.key === 'Escape' && disclosure?.open) {
     event.preventDefault();
     closeAndRestoreFocus(disclosure);
     return;
   }
-  const selector = event.target.closest('details[data-testid="dashboard-person-selector-disclosure"]');
+  const selector = disclosure;
   const option = event.target.closest('[data-person-id]');
   if (!selector) return;
   if (!option && event.key === 'ArrowDown' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
@@ -43,7 +43,7 @@ document.addEventListener('keydown', event => {
 });
 
 document.addEventListener('focusout', event => {
-  const selector = event.target.closest('details[data-testid="dashboard-person-selector-disclosure"], details.dashboard-row-menu');
+  const selector = event.target.closest('details[data-testid="dashboard-person-selector-disclosure"]');
   if (selector?.open && !selector.contains(event.relatedTarget)) selector.open = false;
 });
 
