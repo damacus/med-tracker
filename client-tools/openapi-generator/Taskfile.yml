@@ -11,7 +11,14 @@ tasks:
     dir: "{{.TASKFILE_DIR}}/../.."
     desc: Verify generated API clients are deterministic
     cmds:
+      - task: kotlin:settings
       - ./client-tools/openapi-generator/generate.fish determinism
+
+  kotlin:settings:
+    dir: "{{.TASKFILE_DIR}}/../.."
+    desc: Verify Kotlin generator Gradle settings against template changes
+    cmds:
+      - fish ./client-tools/openapi-generator/test-kotlin.fish
 
   kotlin:
     dir: "{{.TASKFILE_DIR}}/../.."
