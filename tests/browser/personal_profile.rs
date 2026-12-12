@@ -93,6 +93,37 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                     .await
                     .unwrap();
                 expect(page.locator("[data-profile-tab=look-and-feel]")).to_be_visible().await.unwrap();
+                let tabs = page.locator("[role=tablist]");
+                let selected = tabs.locator("[role=tab][aria-selected=true]");
+                for (width, appearance) in [(1280, "light"), (320, "dark")] {
+                    page.set_viewport_size(Viewport { width, height: 900 }).await.unwrap();
+                    harness::device_appearance(page, appearance).await;
+                    for (key, id) in [("ArrowRight", "look-and-feel"), ("End", "advanced"), ("ArrowLeft", "notifications"), ("Home", "profile")] {
+                        selected.press(key, None).await.unwrap();
+                        expect(selected.clone()).to_be_focused().await.unwrap();
+                        expect(selected.clone()).to_have_attribute("aria-controls", id).await.unwrap();
+                        expect(page.locator(format!("[role=tabpanel]#{id}"))).to_be_visible().await.unwrap();
+                        assert!(tabs.evaluate::<bool>(include_str!("section-selection.js"), None::<()>).await.unwrap(), "visible selection and labels at {width}px");
+                        if id == "look-and-feel" {
+                            page.screenshot_to_file(&directory.join(format!("sections-{width}.png")), ScreenshotOptions::builder().animations(Animations::Disabled).build()).await.unwrap();
+                        }
+                    }
+                }
+                let current = page.context().unwrap();
+                let welsh = current.browser().unwrap().new_context_with_options(
+                    playwright_rs::protocol::BrowserContextOptions::builder()
+                        .locale("cy-GB".into())
+                        .viewport(Viewport { width: 320, height: 800 })
+                        .build()
+                ).await.unwrap();
+                welsh.add_cookies(&current.cookies(None).await.unwrap()).await.unwrap();
+                let translated = welsh.new_page().await.unwrap();
+                translated.goto(&format!("{}/profile#look-and-feel", journey.origin), None).await.unwrap();
+                expect(translated.locator("[role=tab][aria-selected=true]")).to_have_text("Golwg a theimlad").await.unwrap();
+                assert!(translated.locator("[role=tablist]").evaluate::<bool>(include_str!("section-selection.js"), None::<()>).await.unwrap());
+                welsh.close().await.unwrap();
+                page.set_viewport_size(Viewport { width: 390, height: 844 }).await.unwrap();
+                harness::device_appearance(page, "light").await;
                 expect(page.locator("#use-display-name")).to_be_visible().await.unwrap();
                 assert_eq!(
                     page.locator("[data-app-drawer-layout]")
@@ -166,7 +197,7 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                         .unwrap();
                     for theme in ["default-light", "default-dark"] {
                         page.evaluate::<()>(
-                            "theme => document.documentElement.setAttribute('data-theme', theme)",
+                            "theme => { document.documentElement.dataset.theme = theme; document.querySelector('.theme-controller').value = theme; }",
                             Some(&theme),
                         )
                         .await

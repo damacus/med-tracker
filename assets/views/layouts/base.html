@@ -17,6 +17,7 @@
     {% if canary_enabled | default(value=false) %}<script src="/static/js/canary.js?v={{ asset_version }}" defer></script>{% endif %}
   </head>
   <body{% if shell %} class="app-household" data-sidebar-collapsed="{{ shell.sidebar_collapsed }}" data-navigation-ready="true" data-navigation-household="{{ shell.slug }}"{% endif %}>
+    <input type="radio" class="theme-controller" value="neutral-light" hidden>
     <a href="#main" class="skip-link">{% if labels %}{{ labels.layouts.navigation.skip_to_content }}{% else %}Skip to content{% endif %}</a>
     {% block header %}
     {% if shell %}{% include "components/app-sidebar.html" %}{% endif %}

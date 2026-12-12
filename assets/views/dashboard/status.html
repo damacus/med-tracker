@@ -1,0 +1,7 @@
+{% if row.outcome != 'taken' %}
+  <span class="dashboard-status badge badge-soft rounded-full text-xs font-semibold {% if row.status == 'available' %}badge-success{% elif row.status == 'cooldown' %}badge-warning{% elif row.status == 'out_of_stock' %}badge-error{% endif %}" data-status="{{ row.status }}">
+    {% if row.status == 'available' %}<span class="size-1.5 shrink-0 rounded-full bg-success" aria-hidden="true"></span>{% endif %}
+    {% if row.status == 'cooldown' %}<svg aria-hidden="true" class="size-4 shrink-0"><use href="/static/dashboard-icons.svg#clock"/></svg>{% endif %}
+    {{ row.status_label }}
+  </span>
+{% endif %}

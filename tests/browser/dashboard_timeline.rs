@@ -134,12 +134,18 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     continue;
                 }
                 expect(tray.clone()).to_be_visible().await.unwrap();
+                expect(tray.get_by_text("Now", true)).to_be_visible().await.unwrap();
                 let glass: bool = tray.evaluate("tray => { const backdrop = document.querySelector('.dashboard-next-action-backdrop'); const style = getComputedStyle(backdrop); const r = backdrop.getBoundingClientRect(); const card = tray.getBoundingClientRect(); return backdrop.getAttribute('aria-hidden') === 'true' && style.pointerEvents === 'none' && (style.backdropFilter.includes('blur(') || style.webkitBackdropFilter?.includes('blur(')) && r.top < card.top && parseInt(style.zIndex) < parseInt(getComputedStyle(tray).zIndex); }", None::<&()>).await.unwrap();
                 assert!(glass, "mobile tray must have a non-interactive blurred transition above the card");
                 let next: serde_json::Value = page.evaluate("() => { const tray = document.querySelector('[data-dashboard-next-action]'); const link = tray.querySelector('a[href*=record_occurrence_key]'); const key = new URL(link.href).searchParams.get('record_occurrence_key'); const first = [...document.querySelectorAll('.dashboard-timeline-row[data-status=available]')].find(row => row.dataset.occurrenceKey); const visible = [...document.querySelectorAll('a[href*=record_occurrence_key]')].filter(a => a.getClientRects().length && new URL(a.href).searchParams.get('record_occurrence_key') === key); return {key, expected: first?.dataset.occurrenceKey, count: visible.length}; }", None::<&()>).await.unwrap();
                 assert_eq!(next["key"], next["expected"], "tray must select the first due scheduled occurrence");
                 assert_eq!(next["count"], 1, "selected occurrence must have exactly one visible record action");
                 first_key = next["key"].as_str().unwrap().to_owned();
+                expect(tray.locator("h2 a[href*='/doses?']")).to_be_visible().await.unwrap();
+                assert_eq!(page.locator(format!("[data-occurrence-key='{first_key}'] a:visible:text-is('Skip')")).count().await.unwrap(), 1);
+                assert_eq!(tray.locator("summary").count().await.unwrap(), 0);
+                let (file, options) = screenshot(&format!("tray-links-{size}.png"));
+                page.screenshot_to_file(&file, options).await.unwrap();
                 if size == "mobile" {
                     let (file, options) = screenshot("mobile-next-action-top.png");
                     page.screenshot_to_file(&file, options).await.unwrap();
@@ -169,8 +175,8 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     assert!(restored, "cancel must preserve navigation state and focus the visible tray opener");
                 }
                 page.evaluate::<()>("async () => { document.documentElement.style.fontSize = '200%'; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }", None::<()>).await.unwrap();
-                let reflow: serde_json::Value = tray.evaluate("tray => { const r = tray.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); const props = getComputedStyle(document.querySelector('#dashboard')); return { fits: document.documentElement.scrollWidth <= innerWidth && r.top >= 0 && r.bottom <= dock.top, viewport: {width: innerWidth, height: innerHeight}, docWidth: document.documentElement.scrollWidth, trayRect: r.toJSON(), dockRect: dock.toJSON(), scrollHeight: document.documentElement.scrollHeight, clientHeight: document.documentElement.clientHeight, props: {trayHeight: props.getPropertyValue('--dashboard-tray-height'), dockHeight: props.getPropertyValue('--dashboard-dock-height')} }; }", None::<&()>).await.unwrap();
-                let controls_clear: bool = tray.evaluate("tray => { const dock = document.querySelector('.dock').getBoundingClientRect(); return [...tray.querySelectorAll('a[data-dashboard-action], .dashboard-row-menu > summary')].every(control => { const r = control.getBoundingClientRect(); return r.top >= 0 && r.bottom <= dock.top && r.left >= 0 && r.right <= innerWidth && control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }); }", None::<&()>).await.unwrap();
+                let reflow: serde_json::Value = tray.evaluate("tray => { const r = tray.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); const props = getComputedStyle(document.querySelector('#dashboard')); return { fits: document.documentElement.scrollWidth <= innerWidth && r.top >= 0 && r.bottom <= dock.top, viewport: {width: innerWidth, height: innerHeight}, docWidth: document.documentElement.scrollWidth, outside: [...document.querySelectorAll('#dashboard *')].filter(el => el.getBoundingClientRect().right > innerWidth).slice(0,10).map(el => [el.localName,el.getAttribute('class'),el.getBoundingClientRect().right]), trayRect: r.toJSON(), dockRect: dock.toJSON(), scrollHeight: document.documentElement.scrollHeight, clientHeight: document.documentElement.clientHeight, props: {trayHeight: props.getPropertyValue('--dashboard-tray-height'), dockHeight: props.getPropertyValue('--dashboard-dock-height')} }; }", None::<&()>).await.unwrap();
+                let controls_clear: bool = tray.evaluate("tray => { const dock = document.querySelector('.dock').getBoundingClientRect(); return [...tray.querySelectorAll('.dashboard-row-actions a')].every(control => { const r = control.getBoundingClientRect(); return r.top >= 0 && r.bottom <= dock.top && r.left >= 0 && r.right <= innerWidth && control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }); }", None::<&()>).await.unwrap();
                 let (file, options) = screenshot(&format!("mobile-next-action-{size}-200-percent.png"));
                 page.screenshot_to_file(&file, options).await.unwrap();
                 assert_eq!(reflow["fits"], true, "long next action must reflow at 200% text without dock overlap: {reflow}");
@@ -222,6 +228,111 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_everyone_distinguishes_shared_initials_and_stock_levels() {
+    harness::journey(Viewport { width: 1280, height: 1000 }, |journey| {
+        Box::pin(async move {
+            use med_tracker::models::_entities::people;
+            for (id, name) in [(73001, "Alex Stone"), (73002, "Avery Stone")] {
+                people::ActiveModel {
+                    id: Set(id), name: Set(name.into()), ..Default::default()
+                }.update(&journey.admin).await.unwrap();
+            }
+            seed_medication(journey, 80012, "Synthetic capsules").await;
+            seed_medication(journey, 80013, "Synthetic liquid").await;
+            seed_schedule(journey, 80012, 73002, &["00:00".into()]).await;
+            seed_schedule(journey, 80012, 73001, &["00:00".into()]).await;
+            let mut liquid = seed_schedule(journey, 80013, 73002, &["00:01".into()]).await.into_active_model();
+            liquid.dose_unit = Set(Some("ml".into()));
+            liquid.update(&journey.admin).await.unwrap();
+            for (id, supply, baseline, unit) in [
+                (80001, 0, None, "tablet"),
+                (80012, 10, None, "tablet"),
+                (80013, 15, Some(60), "ml"),
+            ] {
+                medications::ActiveModel {
+                    id: Set(id), current_supply: Set(Some(Decimal::from(supply))),
+                    supply_at_last_restock: Set(baseline.map(Decimal::from)),
+                    reorder_threshold: Set(Decimal::TEN), dose_unit: Set(Some(unit.into())),
+                    ..Default::default()
+                }.update(&journey.admin).await.unwrap();
+            }
+            harness::sign_in(journey).await;
+            let page = &journey.page;
+            let url = format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=", journey.origin);
+            let mut missing = Vec::new();
+            for (size, width, height, appearance) in [("desktop", 1440, 1000, "light"), ("mobile", 390, 844, "dark")] {
+                page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                page.goto(&format!("{url}all"), None).await.unwrap();
+                expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
+                harness::device_appearance(page, appearance).await;
+                let chooser = page.locator("[data-dashboard-selector]");
+                chooser.locator("summary").press("Enter", None).await.unwrap();
+                for name in ["Alex Stone", "Avery Stone"] {
+                    expect(chooser.get_by_text(name, true)).to_be_visible().await.unwrap();
+                }
+                page.keyboard().press("Escape", None).await.unwrap();
+                let (file, options) = screenshot(&format!("everyone-{size}.png"));
+                page.screenshot_to_file(&file, options).await.unwrap();
+                for (name, verb) in [("Alex Stone", "Take"), ("Avery Stone", "Give")] {
+                    let card = page.locator(format!("article:has(h3 a:text-is('Synthetic capsules')):has([aria-label='{name}'])"));
+                    assert_eq!(card.count().await.unwrap(), 1);
+                    let visible = card.get_by_text(name, true);
+                    if visible.count().await.unwrap() != 1 || !visible.is_visible().await.unwrap() {
+                        missing.push(format!("{size} {name}"));
+                    }
+                    let status = card.get_by_text("Now", true);
+                    expect(status.clone()).to_be_visible().await.unwrap();
+                    assert!(status.evaluate::<bool>("s => s.tabIndex < 0 && !s.closest('a,button,summary')", None::<()>).await.unwrap());
+                    expect(card.locator("[data-dashboard-action]")).to_contain_text(verb).await.unwrap();
+                    let action = if size == "mobile" && verb == "Take" {
+                        let tray = page.locator("[data-dashboard-next-action]");
+                        expect(tray.get_by_text(name, true)).to_be_visible().await.unwrap();
+                        tray
+                    } else {
+                        card
+                    };
+                    assert!(action.evaluate::<bool>(r#"card => {
+                        const primary = card.querySelector('[data-dashboard-action]');
+                        return primary.getBoundingClientRect().height >= 44 &&
+                            !card.querySelector('summary') && !!card.querySelector('h2 a[href*="/doses?"], h3 a[href*="/doses?"]');
+                    }"#, None::<()>).await.unwrap());
+                }
+                let stock = page.locator("[data-dashboard-disclosure=stock]");
+                if size == "mobile" {
+                    stock.locator("summary").press("Enter", None).await.unwrap();
+                    stock.evaluate::<()>("async node => { await Promise.all(node.getAnimations({subtree:true}).map(a => a.finished)); node.scrollIntoView({block:'center', behavior:'instant'}); }", None::<()>).await.unwrap();
+                    let (file, options) = screenshot("stock-mobile.png");
+                    page.screenshot_to_file(&file, options).await.unwrap();
+                }
+                for (id, count, label) in [(80001, "0 units", "Out of stock"), (80012, "10 units", "Low stock"), (80013, "15 ml", "In stock")] {
+                    let item = stock.locator(format!("li:has(a[href$='/{id}'])"));
+                    expect(item.get_by_text(count, true)).to_be_visible().await.unwrap();
+                    if !item.get_by_text(label, true).is_visible().await.unwrap() {
+                        missing.push(format!("{size} {label}"));
+                    }
+                }
+                let bars = stock.locator("progress");
+                if bars.count().await.unwrap() != 1 || bars.evaluate::<f64>("bar => bar.position", None::<()>).await.unwrap() != 0.25 {
+                    missing.push(format!("{size} expected only one quarter-full stock bar"));
+                }
+            }
+            assert!(missing.is_empty(), "missing visible information: {missing:?}");
+            medications::ActiveModel {
+                id: Set(80012), current_supply: Set(None), ..Default::default()
+            }.update(&journey.admin).await.unwrap();
+            page.goto(&format!("{url}73001"), None).await.unwrap();
+            let stock = page.locator("[data-dashboard-disclosure=stock]");
+            stock.locator("summary").press("Enter", None).await.unwrap();
+            let item = stock.locator("li:has(a[href$='/80012'])");
+            expect(item.clone()).to_contain_text("Untracked").await.unwrap();
+            assert_eq!(item.locator("progress").count().await.unwrap(), 0);
+            assert_eq!(page.locator("article").get_by_text("Alex Stone", true).count().await.unwrap(), 0);
+        })
+    }).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn dashboard_compact_cards_keep_identity_and_keyboard_secondary_actions() {
     harness::journey(Viewport { width: 1280, height: 1000 }, |journey| {
         Box::pin(async move {
@@ -252,7 +363,7 @@ async fn dashboard_compact_cards_keep_identity_and_keyboard_secondary_actions() 
                 page.goto(&format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=all", journey.origin), None).await.unwrap();
                 expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
                 page.evaluate::<()>("async () => { await document.fonts.ready; }", None::<()>).await.unwrap();
-                let compact = page.locator(".dashboard-timeline-row:has(h3:text-is('Synthetic compact medicine'))");
+                let compact = page.locator(".dashboard-timeline-row:has(h3 a:text-is('Synthetic compact medicine'))");
                 assert_eq!(compact.count().await.unwrap(), 3);
                 let geometry: serde_json::Value = page.evaluate("() => { const rows = [...document.querySelectorAll('.dashboard-timeline-row')].filter(row => row.querySelector('h3')?.textContent === 'Synthetic compact medicine'); return { heights: rows.map(row => row.getBoundingClientRect().height), fits: document.documentElement.scrollWidth <= innerWidth, patientLinks: [...document.querySelectorAll('.dashboard-timeline-card a[href], .dashboard-prn-card a[href]')].filter(link => /[/]people[/][0-9]+$/.test(new URL(link.href).pathname)).length, addPerson: document.querySelectorAll('#dashboard a[href$=\"/people/new\"]').length }; }", None::<&()>).await.unwrap();
                 assert_eq!(geometry["fits"], true, "cards must reflow at {width}px");
@@ -268,34 +379,26 @@ async fn dashboard_compact_cards_keep_identity_and_keyboard_secondary_actions() 
                 assert!(identified, "avatar must expose the complete person name");
                 let corner: bool = compact.first().evaluate("row => { const card = row.querySelector('.dashboard-timeline-card').getBoundingClientRect(); const avatar = row.querySelector('.dashboard-identity').getBoundingClientRect(); return avatar.top >= card.top && avatar.top - card.top <= 24 && avatar.right <= card.right && card.right - avatar.right <= 24; }", None::<&()>).await.unwrap();
                 assert!(corner, "patient avatar must stay in the card's top-right corner at {width}px");
-                let taken = page.locator(".dashboard-timeline-row:has(h3:text-is('Synthetic completed medicine'))");
+                let taken = page.locator(".dashboard-timeline-row:has(h3 a:text-is('Synthetic completed medicine'))");
                 let disabled: bool = taken.evaluate("row => [...row.querySelectorAll('button')].some(button => button.disabled && /Taken/.test(button.textContent))", None::<&()>).await.unwrap();
                 assert!(disabled, "completed dose must retain a disabled Taken button");
+                expect(taken.locator("article time")).to_be_visible().await.unwrap();
+                assert!(taken.locator("article time").evaluate::<bool>(
+                    r"time => /^\d\d:\d\d$/.test(time.innerText) && !!time.dateTime", None::<()>
+                ).await.unwrap());
                 if size == "desktop" {
                     let aligned: bool = page.evaluate("() => { const open = document.querySelector('.dashboard-timeline-row[data-status=available] [data-dashboard-action]'); const taken = document.querySelector('[data-dashboard-taken]'); return !!open && !!taken && Math.abs(open.getBoundingClientRect().right - taken.getBoundingClientRect().right) < 1; }", None::<&()>).await.unwrap();
                     assert!(aligned, "Taken must replace Take in the same desktop action position");
                 } else {
                     expect(page.locator("[data-dashboard-next-action]")).to_be_visible().await.unwrap();
                 }
-                let menu = compact.first().locator(".dashboard-row-menu");
-                let summary = menu.locator("summary");
-                summary.press("Enter", None).await.unwrap();
-                expect(menu.get_by_role(AriaRole::Link, Some(playwright_rs::protocol::GetByRoleOptions::default().name("More details").exact(false)))).to_be_visible().await.unwrap();
-                let skip = menu.get_by_role(AriaRole::Link, Some(playwright_rs::protocol::GetByRoleOptions::default().name("Skip").exact(false)));
-                expect(skip.clone()).to_be_visible().await.unwrap();
-                menu.evaluate::<()>("async node => { await Promise.all(node.getAnimations({subtree: true}).map(animation => animation.finished.catch(() => {}))); }", None::<()>).await.unwrap();
-                let opacity: String = menu.locator(".dropdown-content").evaluate("node => getComputedStyle(node).opacity", None::<&()>).await.unwrap();
-                assert_eq!(opacity, "1", "open menu must finish its appearance animation before contrast auditing");
+                let controls = if size == "desktop" { compact.first() } else { page.locator("[data-dashboard-next-action]") };
+                let skip = controls.get_by_role(AriaRole::Link, Some(playwright_rs::protocol::GetByRoleOptions::default().name("Skip · Synthetic compact medicine · Alexandra Synthetic Person With A Long Readable Name · ").exact(false)));
+                expect(skip).to_be_visible().await.unwrap();
+                assert_eq!(taken.locator("a:text-is('Skip')").count().await.unwrap(), 0);
                 page.add_script_tag(Some(playwright_rs::protocol::AddScriptTagOptions::builder().content(std::fs::read_to_string("node_modules/axe-core/axe.min.js").unwrap()).build())).await.unwrap();
                 let violations: serde_json::Value = page.evaluate("async () => { const r = await axe.run(document.querySelector('#dashboard'), {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}}); return r.violations; }", None::<&()>).await.unwrap();
-                assert_eq!(violations, serde_json::json!([]), "open menu accessibility at {width}px: {violations}");
-                let (path, options) = screenshot(&format!("compact-{size}-menu.png"));
-                page.screenshot_to_file(&path, options).await.unwrap();
-                skip.focus().await.unwrap();
-                page.keyboard().press("Escape", None).await.unwrap();
-                expect(summary.clone()).to_be_focused().await.unwrap();
-                let visible: bool = summary.evaluate("node => { const r = node.getBoundingClientRect(); return !node.parentElement.open && r.top >= 60 && r.bottom <= innerHeight - 90 && node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }", None::<&()>).await.unwrap();
-                assert!(visible, "Escape must close the row menu and restore unobscured focus at {width}px");
+                assert_eq!(violations, serde_json::json!([]), "dose links accessibility at {width}px: {violations}");
                 let (path, options) = screenshot(&format!("compact-{size}.png"));
                 page.screenshot_to_file(&path, options).await.unwrap();
             }
@@ -499,7 +602,7 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 assert_eq!(occurrence.position, 1);
                 assert_eq!(occurrence.outcome, "taken");
                 expect(recorded_row).to_have_attribute("data-medication-take-id", &takes[0].id.to_string()).await.unwrap();
-                expect(page.locator(".dashboard-stock a[href$='/80004'] + span")).to_have_text("7 units").await.unwrap();
+                expect(page.locator(".dashboard-stock li:has(a[href$='/80004'])").get_by_text("7 units", true)).to_be_visible().await.unwrap();
                 let medication = medications::Entity::find_by_id(80004)
                     .one(&journey.admin)
                     .await
@@ -610,12 +713,11 @@ async fn dashboard_timeline_not_taken_targets_its_exact_occurrence() {
                     .to_be_visible()
                     .await
                     .unwrap();
-                let menu = page.locator(format!(
-                    ".dashboard-timeline-row:has(a[href*='/schedules/{}/doses?'][href*='#dose-occurrence-']) .dashboard-row-menu",
+                let row = page.locator(format!(
+                    "[data-row-id]:has(a[href*='/schedules/{}/doses?'][href*='#dose-occurrence-']):has(a:visible:text-is('Skip'))",
                     source.id
                 )).first();
-                menu.locator("summary").press("Enter", None).await.unwrap();
-                let action = menu.get_by_role(AriaRole::Link, Some(playwright_rs::protocol::GetByRoleOptions::default().name("Skip").exact(true)));
+                let action = row.get_by_role(AriaRole::Link, Some(playwright_rs::protocol::GetByRoleOptions::default().name("Skip · Synthetic outcome medicine").exact(false)));
                 action.press("Enter", None).await.unwrap();
                 let target = page.locator("article:target");
                 expect(target.clone()).to_be_visible().await.unwrap();
@@ -712,6 +814,23 @@ async fn dashboard_timeline_as_needed_dialog_selects_source_and_stock_without_an
                     .into_active_model();
                 source.schedule_type = Set(4);
                 let source = source.update(&journey.admin).await.unwrap();
+                seed_medication(journey, 80006, "Synthetic as-needed medicine on cooldown").await;
+                let mut waiting = seed_schedule(journey, 80006, 73001, &[]).await.into_active_model();
+                waiting.schedule_type = Set(4);
+                waiting.min_hours_between_doses = Set(Some(2));
+                let waiting = waiting.update(&journey.admin).await.unwrap();
+                seed_schedule(journey, 80006, 73001, &["23:59".into()]).await;
+                let now = chrono::Utc::now().naive_utc();
+                medication_takes::Entity::insert(medication_takes::ActiveModel {
+                    household_id: Set(72001),
+                    schedule_id: Set(Some(waiting.id)),
+                    dose_amount: Set(Some(Decimal::ONE)),
+                    dose_unit: Set(Some("tablet".into())),
+                    taken_at: Set(Some(now - chrono::Duration::minutes(40))),
+                    portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                    created_at: Set(now), updated_at: Set(now),
+                    ..Default::default()
+                }).exec(&journey.admin).await.unwrap();
                 harness::sign_in(journey).await;
                 let page = &journey.page;
                 page.goto(
@@ -728,6 +847,27 @@ async fn dashboard_timeline_as_needed_dialog_selects_source_and_stock_without_an
                     .await
                     .unwrap();
                 let section = page.locator("details:has(.dashboard-as-needed-choices)");
+                let card = section.locator(format!("[data-row-id='schedule-{}-as-needed']", waiting.id));
+                expect(card.locator(".dashboard-status")).to_have_text("Wait 1 hour 20 minutes").await.unwrap();
+                assert!(card.locator(".dashboard-status").evaluate::<bool>("s => s.tabIndex < 0 && !s.closest('a,button,summary')", None::<()>).await.unwrap());
+                assert_eq!(card.locator("[data-dashboard-action]").count().await.unwrap(), 0);
+                assert_eq!(section.locator("article summary, a:text-is('Skip')").count().await.unwrap(), 0);
+                expect(card.locator("h3 a[href*='/doses']")).to_be_visible().await.unwrap();
+                for (width, height, size) in [(1280, 900, "desktop"), (390, 844, "mobile")] {
+                    page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                    section.evaluate::<bool>("section => { section.scrollIntoView({block: 'center', behavior: 'instant'}); return true; }", None::<()>).await.unwrap();
+                    let (path, options) = screenshot(&format!("as-needed-controls-{size}.png"));
+                    page.screenshot_to_file(&path, options).await.unwrap();
+                }
+                let scheduled = page.locator(".dashboard-timeline-row:has(time:text-is('23:59')):has(h3 a:text-is('Synthetic as-needed medicine on cooldown'))");
+                assert!(scheduled.evaluate::<bool>(r"row => {
+                    const due = Date.parse(row.querySelector('time').dateTime);
+                    const now = Date.parse(document.querySelector('[aria-current=time] time').dateTime);
+                    const label = row.querySelector('[data-status=cooldown]').innerText;
+                    const hours = Number(label.match(/(\d+) hours?/)?.[1] ?? 0);
+                    const minutes = Number(label.match(/(\d+) minutes?/)?.[1] ?? 0);
+                    return hours * 60 + minutes === Math.max(80, Math.ceil((due - now) / 60000));
+                }", None::<()>).await.unwrap(), "Wait must cover both dose spacing and the scheduled time");
                 section
                     .locator(format!("a[href*='record_source_id={}']", source.id))
                     .click(None)

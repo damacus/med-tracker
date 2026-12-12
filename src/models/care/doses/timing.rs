@@ -112,6 +112,7 @@ fn history_scope(
     other_schedules: &[Source],
     taken_at: NaiveDateTime,
     zone: chrono_tz::Tz,
+    purpose: TimingPurpose,
 ) -> Result<Option<Condition>, ApiError> {
     let mut has_cycle_limit = false;
     let mut earliest = taken_at;
@@ -138,6 +139,10 @@ fn history_scope(
                 .and_then(|duration| taken_at.checked_sub_signed(duration))
                 .unwrap_or(NaiveDateTime::MIN);
             let end = duration
+                .and_then(|duration| match purpose {
+                    TimingPurpose::Record => Some(duration),
+                    TimingPurpose::Dashboard => duration.checked_mul(2),
+                })
                 .and_then(|duration| taken_at.checked_add_signed(duration))
                 .unwrap_or(NaiveDateTime::MAX);
             let (first, last) = cooldown.unwrap_or((taken_at, taken_at));
@@ -202,7 +207,13 @@ pub(super) async fn timing_allowed(
         proposed.taken_at,
         proposed.zone,
     );
-    let Some(scope) = history_scope(&related, &other_schedules, proposed.taken_at, proposed.zone)?
+    let Some(scope) = history_scope(
+        &related,
+        &other_schedules,
+        proposed.taken_at,
+        proposed.zone,
+        TimingPurpose::Record,
+    )?
     else {
         return Ok(true);
     };
@@ -212,7 +223,26 @@ pub(super) async fn timing_allowed(
         .all(db)
         .await
         .map_err(OperationError::from)?;
-    Ok(timing_block(&related, &takes, proposed.taken_at, proposed.zone)?.is_none())
+    Ok(timing_block(
+        &related,
+        &takes,
+        proposed.taken_at,
+        proposed.zone,
+        TimingPurpose::Record,
+    )?
+    .is_none())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TimingBlock {
+    MaxReached,
+    Cooldown(Option<i64>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TimingPurpose {
+    Record,
+    Dashboard,
 }
 
 fn timing_block(
@@ -220,12 +250,15 @@ fn timing_block(
     takes: &[medication_take::Model],
     taken_at: NaiveDateTime,
     zone: chrono_tz::Tz,
-) -> Result<Option<&'static str>, ApiError> {
+    purpose: TimingPurpose,
+) -> Result<Option<TimingBlock>, ApiError> {
     let applicable_schedules: HashSet<_> = related
         .iter()
         .filter(|source| source.kind == "schedule")
         .map(|source| source.id)
         .collect();
+    let mut block = None;
+    let mut future_spacing = false;
     for mut source in related.iter().cloned() {
         let zone = source.zone.unwrap_or(zone);
         effective_source(&mut source, local_date_in_zone(taken_at, zone));
@@ -243,27 +276,53 @@ fn timing_block(
                 })
                 .count();
             if count >= max_doses.max(0) as usize {
-                return Ok(Some("max_reached"));
+                return Ok(Some(if block.is_some() {
+                    TimingBlock::Cooldown(None)
+                } else {
+                    TimingBlock::MaxReached
+                }));
             }
         }
         if let Some(hours) = source.min_hours_between_doses
             && hours > Decimal::ZERO
         {
             let minimum_seconds = hours.checked_mul(Decimal::from(3600));
-            let inside_cooldown = takes.iter().filter_map(|take| take.taken_at).any(|time| {
-                minimum_seconds.is_none_or(|minimum| {
-                    let elapsed = (taken_at - time).abs();
-                    let seconds = Decimal::from(elapsed.num_seconds())
-                        + Decimal::new(i64::from(elapsed.subsec_nanos()), 9);
-                    seconds < minimum
-                })
-            });
-            if inside_cooldown {
-                return Ok(Some("cooldown"));
+            for time in takes.iter().filter_map(|take| take.taken_at) {
+                let elapsed = taken_at - time;
+                let seconds = Decimal::from(elapsed.num_seconds())
+                    + Decimal::new(i64::from(elapsed.subsec_nanos()), 9);
+                if purpose == TimingPurpose::Dashboard && time > taken_at {
+                    future_spacing |= minimum_seconds.is_none_or(|minimum| {
+                        minimum
+                            .checked_add(minimum)
+                            .is_none_or(|lookahead| seconds.abs() < lookahead)
+                    });
+                }
+                if minimum_seconds.is_some_and(|minimum| seconds.abs() >= minimum) {
+                    continue;
+                }
+                if purpose == TimingPurpose::Record {
+                    return Ok(Some(TimingBlock::Cooldown(None)));
+                }
+                let minutes = minimum_seconds
+                    .and_then(|minimum| minimum.checked_sub(seconds))
+                    .and_then(|remaining| {
+                        i64::try_from((remaining / Decimal::from(60)).ceil()).ok()
+                    });
+                block = Some(TimingBlock::Cooldown(match block {
+                    Some(TimingBlock::Cooldown(previous)) => {
+                        previous.zip(minutes).map(|(a, b)| a.max(b))
+                    }
+                    _ => minutes,
+                }));
             }
         }
     }
-    Ok(None)
+    Ok(if future_spacing && block.is_some() {
+        Some(TimingBlock::Cooldown(None))
+    } else {
+        block
+    })
 }
 
 pub(crate) async fn dashboard_timing(
@@ -272,7 +331,7 @@ pub(crate) async fn dashboard_timing(
     assignments: &[person_medication::Model],
     now: DateTime<Utc>,
     zone: chrono_tz::Tz,
-) -> Result<HashMap<(i64, i64), &'static str>, ApiError> {
+) -> Result<HashMap<(i64, i64), TimingBlock>, ApiError> {
     let now_utc = now.naive_utc();
     let active = assignments
         .iter()
@@ -281,7 +340,14 @@ pub(crate) async fn dashboard_timing(
         .chain(schedules.iter().cloned().map(source_from_schedule))
         .filter(|source| source.active && !source.retired);
     let (sources, other_schedules) = timing_sources(active, now_utc, zone);
-    let Some(scope) = history_scope(&sources, &other_schedules, now_utc, zone)? else {
+    let Some(scope) = history_scope(
+        &sources,
+        &other_schedules,
+        now_utc,
+        zone,
+        TimingPurpose::Dashboard,
+    )?
+    else {
         return Ok(HashMap::new());
     };
     let takes = medication_take::Entity::find()
@@ -315,7 +381,13 @@ pub(crate) async fn dashboard_timing(
             })
             .cloned()
             .collect();
-        if let Some(reason) = timing_block(&related, &related_takes, now_utc, zone)? {
+        if let Some(reason) = timing_block(
+            &related,
+            &related_takes,
+            now_utc,
+            zone,
+            TimingPurpose::Dashboard,
+        )? {
             result.insert(key, reason);
         }
     }
@@ -327,12 +399,23 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
+    fn dashboard_block(
+        related: &[Source],
+        takes: &[medication_take::Model],
+        now: NaiveDateTime,
+        zone: chrono_tz::Tz,
+    ) -> Result<Option<TimingBlock>, ApiError> {
+        timing_block(related, takes, now, zone, TimingPurpose::Dashboard)
+    }
+
     fn requires_timing_history(
         sources: &[Source],
         now: NaiveDateTime,
         zone: chrono_tz::Tz,
     ) -> bool {
-        history_scope(sources, &[], now, zone).unwrap().is_some()
+        history_scope(sources, &[], now, zone, TimingPurpose::Record)
+            .unwrap()
+            .is_some()
     }
 
     fn test_source() -> Source {
@@ -474,6 +557,66 @@ mod tests {
     }
 
     #[test]
+    fn dashboard_wait_uses_longest_spacing_and_rounds_up_partial_minutes() {
+        let now = NaiveDate::from_ymd_opt(2026, 6, 15)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+        let takes = vec![
+            test_take(now - Duration::minutes(40)),
+            test_take(now - Duration::minutes(20) + Duration::milliseconds(1)),
+        ];
+        let mut shorter = test_source();
+        shorter.min_hours_between_doses = Some(Decimal::ONE);
+        let mut longer = shorter.clone();
+        longer.min_hours_between_doses = Some(Decimal::from(2));
+        assert_eq!(
+            timing_block(
+                &[shorter.clone(), longer.clone()],
+                &takes,
+                now,
+                chrono_tz::UTC,
+                TimingPurpose::Record
+            )
+            .unwrap(),
+            Some(TimingBlock::Cooldown(None))
+        );
+        assert_eq!(
+            dashboard_block(
+                &[shorter.clone(), longer.clone()],
+                &takes,
+                now,
+                chrono_tz::UTC
+            )
+            .unwrap(),
+            Some(TimingBlock::Cooldown(Some(101)))
+        );
+        longer.max_daily_doses = Some(1);
+        assert_eq!(
+            dashboard_block(&[shorter, longer], &takes, now, chrono_tz::UTC).unwrap(),
+            Some(TimingBlock::Cooldown(None))
+        );
+    }
+
+    #[test]
+    fn overlapping_future_spacing_hides_the_dashboard_estimate() {
+        let now = NaiveDate::from_ymd_opt(2026, 6, 15)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+        let mut source = test_source();
+        source.min_hours_between_doses = Some(Decimal::new(5, 1));
+        let takes = [
+            test_take(now - Duration::minutes(25)),
+            test_take(now + Duration::minutes(33)),
+        ];
+        assert_eq!(
+            dashboard_block(&[source], &takes, now, chrono_tz::UTC).unwrap(),
+            Some(TimingBlock::Cooldown(None))
+        );
+    }
+
+    #[test]
     fn cooldown_crosses_local_midnight_across_zones() {
         let zones = [
             chrono_tz::Europe::London,
@@ -499,10 +642,10 @@ mod tests {
                 .and_hms_opt(2, 0, 0)
                 .unwrap();
             let candidate1_utc = local_to_utc_naive(day2_0200_local, zone);
-            let blocked = timing_block(&[source.clone()], &takes, candidate1_utc, zone).unwrap();
+            let blocked = dashboard_block(&[source.clone()], &takes, candidate1_utc, zone).unwrap();
             assert_eq!(
                 blocked,
-                Some("cooldown"),
+                Some(TimingBlock::Cooldown(Some(120))),
                 "At 02:00 Day 2 in {zone:?}, cooldown of 6h must block dose even though Day 2 dose count is 0"
             );
 
@@ -511,7 +654,7 @@ mod tests {
                 .and_hms_opt(4, 0, 0)
                 .unwrap();
             let candidate2_utc = local_to_utc_naive(day2_0400_local, zone);
-            let allowed = timing_block(&[source], &takes, candidate2_utc, zone).unwrap();
+            let allowed = dashboard_block(&[source], &takes, candidate2_utc, zone).unwrap();
             assert_eq!(
                 allowed, None,
                 "At 04:00 Day 2 in {zone:?}, 6h cooldown expired and Day 2 count is 0, so dose is allowed"
@@ -545,16 +688,16 @@ mod tests {
                 .and_hms_opt(16, 0, 0)
                 .unwrap();
             let candidate1_utc = local_to_utc_naive(day1_1600_local, zone);
-            let blocked = timing_block(&[source.clone()], &takes, candidate1_utc, zone).unwrap();
+            let blocked = dashboard_block(&[source.clone()], &takes, candidate1_utc, zone).unwrap();
             assert_eq!(
                 blocked,
-                Some("max_reached"),
+                Some(TimingBlock::MaxReached),
                 "At 16:00 Day 1 in {zone:?}, 6h > 4h cooldown has elapsed but max_daily_doses=1 blocks"
             );
 
             let day2_midnight_utc =
                 local_midnight_utc(NaiveDate::from_ymd_opt(2026, 6, 16).unwrap(), zone).unwrap();
-            let allowed = timing_block(&[source], &takes, day2_midnight_utc, zone).unwrap();
+            let allowed = dashboard_block(&[source], &takes, day2_midnight_utc, zone).unwrap();
             assert_eq!(
                 allowed, None,
                 "At local midnight of Day 2 in {zone:?}, local calendar-day limit resets"
@@ -596,10 +739,10 @@ mod tests {
             .unwrap()
             .and_hms_opt(3, 45, 0)
             .unwrap();
-        let blocked = timing_block(&[source.clone()], &takes, candidate_utc, zone).unwrap();
+        let blocked = dashboard_block(&[source.clone()], &takes, candidate_utc, zone).unwrap();
         assert_eq!(
             blocked,
-            Some("max_reached"),
+            Some(TimingBlock::MaxReached),
             "Dose at 02:30 UTC counts towards 2026-09-05 daily limit until 04:00:00 UTC"
         );
 
@@ -607,7 +750,7 @@ mod tests {
             .unwrap()
             .and_hms_opt(4, 0, 0)
             .unwrap();
-        let allowed = timing_block(&[source], &takes, reset_utc, zone).unwrap();
+        let allowed = dashboard_block(&[source], &takes, reset_utc, zone).unwrap();
         assert_eq!(
             allowed, None,
             "Daily limit must reset at 2026-09-06T04:00:00 UTC (local midnight transition)"
@@ -633,8 +776,8 @@ mod tests {
                 .and_hms_opt(1, 30, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source.clone()], &takes, candidate_1h_utc, zone).unwrap(),
-                Some("cooldown")
+                dashboard_block(&[source.clone()], &takes, candidate_1h_utc, zone).unwrap(),
+                Some(TimingBlock::Cooldown(Some(60)))
             );
 
             let candidate_2h_utc = NaiveDate::from_ymd_opt(2026, 3, 29)
@@ -642,7 +785,7 @@ mod tests {
                 .and_hms_opt(2, 30, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source], &takes, candidate_2h_utc, zone).unwrap(),
+                dashboard_block(&[source], &takes, candidate_2h_utc, zone).unwrap(),
                 None
             );
 
@@ -660,8 +803,8 @@ mod tests {
                 .and_hms_opt(1, 15, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source_fall.clone()], &takes_fall, cand_45m_utc, zone).unwrap(),
-                Some("cooldown")
+                dashboard_block(&[source_fall.clone()], &takes_fall, cand_45m_utc, zone).unwrap(),
+                Some(TimingBlock::Cooldown(Some(15)))
             );
 
             let cand_60m_utc = NaiveDate::from_ymd_opt(2026, 10, 25)
@@ -669,7 +812,7 @@ mod tests {
                 .and_hms_opt(1, 30, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source_fall], &takes_fall, cand_60m_utc, zone).unwrap(),
+                dashboard_block(&[source_fall], &takes_fall, cand_60m_utc, zone).unwrap(),
                 None
             );
         }
@@ -691,8 +834,8 @@ mod tests {
                 .and_hms_opt(7, 30, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source.clone()], &takes, cand_1h_utc, zone).unwrap(),
-                Some("cooldown")
+                dashboard_block(&[source.clone()], &takes, cand_1h_utc, zone).unwrap(),
+                Some(TimingBlock::Cooldown(Some(60)))
             );
 
             let cand_2h_utc = NaiveDate::from_ymd_opt(2026, 3, 8)
@@ -700,7 +843,7 @@ mod tests {
                 .and_hms_opt(8, 30, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source], &takes, cand_2h_utc, zone).unwrap(),
+                dashboard_block(&[source], &takes, cand_2h_utc, zone).unwrap(),
                 None
             );
 
@@ -718,8 +861,8 @@ mod tests {
                 .and_hms_opt(6, 15, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source_fall.clone()], &takes_fall, cand_45m_utc, zone).unwrap(),
-                Some("cooldown")
+                dashboard_block(&[source_fall.clone()], &takes_fall, cand_45m_utc, zone).unwrap(),
+                Some(TimingBlock::Cooldown(Some(15)))
             );
 
             let cand_60m_utc = NaiveDate::from_ymd_opt(2026, 11, 1)
@@ -727,7 +870,7 @@ mod tests {
                 .and_hms_opt(6, 30, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source_fall], &takes_fall, cand_60m_utc, zone).unwrap(),
+                dashboard_block(&[source_fall], &takes_fall, cand_60m_utc, zone).unwrap(),
                 None
             );
         }
@@ -749,8 +892,8 @@ mod tests {
                 .and_hms_opt(15, 45, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source.clone()], &takes, cand_30m_utc, zone).unwrap(),
-                Some("cooldown")
+                dashboard_block(&[source.clone()], &takes, cand_30m_utc, zone).unwrap(),
+                Some(TimingBlock::Cooldown(Some(30)))
             );
 
             let cand_60m_utc = NaiveDate::from_ymd_opt(2026, 10, 3)
@@ -758,7 +901,7 @@ mod tests {
                 .and_hms_opt(16, 15, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source], &takes, cand_60m_utc, zone).unwrap(),
+                dashboard_block(&[source], &takes, cand_60m_utc, zone).unwrap(),
                 None
             );
 
@@ -776,8 +919,8 @@ mod tests {
                 .and_hms_opt(15, 0, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source_fall.clone()], &takes_fall, cand_45m_utc, zone).unwrap(),
-                Some("cooldown")
+                dashboard_block(&[source_fall.clone()], &takes_fall, cand_45m_utc, zone).unwrap(),
+                Some(TimingBlock::Cooldown(Some(15)))
             );
 
             let cand_60m_utc = NaiveDate::from_ymd_opt(2026, 4, 4)
@@ -785,7 +928,7 @@ mod tests {
                 .and_hms_opt(15, 15, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source_fall], &takes_fall, cand_60m_utc, zone).unwrap(),
+                dashboard_block(&[source_fall], &takes_fall, cand_60m_utc, zone).unwrap(),
                 None
             );
         }
@@ -811,8 +954,8 @@ mod tests {
                 .and_hms_opt(12, 0, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source.clone()], &takes, next_day, zone).unwrap(),
-                Some("max_reached"),
+                dashboard_block(&[source.clone()], &takes, next_day, zone).unwrap(),
+                Some(TimingBlock::MaxReached),
                 "Weekly cycle must group 2024-02-29 and 2024-03-01 in the same week"
             );
 
@@ -821,7 +964,7 @@ mod tests {
                 .and_hms_opt(0, 0, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source], &takes, next_week, zone).unwrap(),
+                dashboard_block(&[source], &takes, next_week, zone).unwrap(),
                 None
             );
         }
@@ -842,8 +985,8 @@ mod tests {
                 .and_hms_opt(23, 30, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source.clone()], &takes, same_month, zone).unwrap(),
-                Some("max_reached")
+                dashboard_block(&[source.clone()], &takes, same_month, zone).unwrap(),
+                Some(TimingBlock::MaxReached)
             );
 
             let new_month = NaiveDate::from_ymd_opt(2024, 3, 1)
@@ -851,7 +994,7 @@ mod tests {
                 .and_hms_opt(0, 0, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source], &takes, new_month, zone).unwrap(),
+                dashboard_block(&[source], &takes, new_month, zone).unwrap(),
                 None,
                 "Monthly cycle must reset at 2024-03-01 00:00:00 across leap day"
             );
@@ -873,8 +1016,8 @@ mod tests {
                 .and_hms_opt(9, 0, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source.clone()], &takes, new_years_day, zone).unwrap(),
-                Some("max_reached"),
+                dashboard_block(&[source.clone()], &takes, new_years_day, zone).unwrap(),
+                Some(TimingBlock::MaxReached),
                 "Weekly cycle must span the year boundary for the same ISO week"
             );
 
@@ -883,7 +1026,7 @@ mod tests {
                 .and_hms_opt(0, 0, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source], &takes, next_week, zone).unwrap(),
+                dashboard_block(&[source], &takes, next_week, zone).unwrap(),
                 None
             );
         }
@@ -904,8 +1047,8 @@ mod tests {
                 .and_hms_opt(23, 45, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source.clone()], &takes, same_month, zone).unwrap(),
-                Some("max_reached")
+                dashboard_block(&[source.clone()], &takes, same_month, zone).unwrap(),
+                Some(TimingBlock::MaxReached)
             );
 
             let new_month = NaiveDate::from_ymd_opt(2027, 1, 1)
@@ -913,7 +1056,7 @@ mod tests {
                 .and_hms_opt(0, 0, 0)
                 .unwrap();
             assert_eq!(
-                timing_block(&[source], &takes, new_month, zone).unwrap(),
+                dashboard_block(&[source], &takes, new_month, zone).unwrap(),
                 None,
                 "Monthly cycle must reset at 2027-01-01 00:00:00 across year boundary"
             );
@@ -1064,8 +1207,8 @@ mod tests {
                 None
             };
 
-            let actual = timing_block(&[source], &takes, taken_at, zone)
-                .expect("timing_block should succeed");
+            let actual = dashboard_block(&[source], &takes, taken_at, zone)
+                .expect("timing_block should succeed").map(|block| match block { TimingBlock::Cooldown(_) => "cooldown", TimingBlock::MaxReached => "max_reached" });
 
             prop_assert_eq!(actual, expected);
         }
