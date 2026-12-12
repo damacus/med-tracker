@@ -31,6 +31,7 @@ import io.medtracker.client.apis.InvitationsApi
 import io.medtracker.client.apis.LocationsApi
 import io.medtracker.client.apis.MedicationLookupApi
 import io.medtracker.client.apis.MedicationSuggestionsApi
+import io.medtracker.client.apis.MedicationReviewsApi
 import io.medtracker.client.apis.MedicationTakesApi
 import io.medtracker.client.apis.MedicationsApi
 import io.medtracker.client.apis.NotificationPreferencesApi
@@ -74,6 +75,8 @@ import io.medtracker.client.models.MedicationCreateRequest
 import io.medtracker.client.models.MedicationInventoryAdjustmentRequest
 import io.medtracker.client.models.MedicationInventoryAdjustmentRequestAdjustment
 import io.medtracker.client.models.MedicationLookupResult
+import io.medtracker.client.models.MedicationReviewPromptUpdateRequest
+import io.medtracker.client.models.MedicationReviewPromptUpdateRequestMedicationReviewPrompt
 import io.medtracker.client.models.MedicationTake
 import io.medtracker.client.models.MedicationTakeCreateRequest
 import io.medtracker.client.models.MedicationTakeCreateRequestMedicationTake
@@ -96,6 +99,8 @@ import io.medtracker.client.models.StockRemovalRequestStockRemoval
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -244,6 +249,56 @@ class GeneratedMedTrackerApi(
         }.let { result ->
             if (result is ApiResult.Error && result.statusCode == 401) ApiResult.Success(Unit) else result
         }
+
+    suspend fun acquireMedicationReviewPromptLease(baseUrl: String, accessToken: String, householdId: Int, reviewId: String) =
+        authenticated(accessToken) { requestCalls ->
+            MedicationReviewsApi(apiBaseUrl(baseUrl), requestCalls).acquireMedicationReviewPromptLease(householdId, reviewId).data
+        }
+
+    suspend fun renewMedicationReviewPromptLease(
+        baseUrl: String, accessToken: String, householdId: Int, reviewId: String, leaseToken: UUID
+    ) = authenticated(accessToken) { requestCalls ->
+        MedicationReviewsApi(apiBaseUrl(baseUrl), requestCalls).renewMedicationReviewPromptLease(householdId, reviewId, leaseToken).data
+    }
+
+    suspend fun releaseMedicationReviewPromptLease(
+        baseUrl: String, accessToken: String, householdId: Int, reviewId: String, leaseToken: UUID? = null
+    ) = authenticated(accessToken) { requestCalls ->
+        MedicationReviewsApi(apiBaseUrl(baseUrl), requestCalls).releaseMedicationReviewPromptLease(householdId, reviewId, leaseToken).data
+    }
+
+    suspend fun updateMedicationReviewPrompt(
+        baseUrl: String,
+        accessToken: String,
+        householdId: Int,
+        reviewId: String,
+        revision: String,
+        leaseToken: UUID,
+        update: MedicationReviewPromptUpdateRequest,
+        clearReviewedOn: Boolean = false,
+        usePut: Boolean = false
+    ) = authenticated(accessToken) { requestCalls ->
+        val reviewCalls = if (clearReviewedOn) {
+            val fields = update.medicationReviewPrompt
+            require(fields.reviewedOn == null) { "A review date cannot be both set and cleared." }
+            val encodedFields = Serializer.moshi
+                .adapter(MedicationReviewPromptUpdateRequestMedicationReviewPrompt::class.java)
+                .toJsonValue(fields) as Map<*, *>
+            val payload = mapOf("medication_review_prompt" to (encodedFields + ("reviewed_on" to null)))
+            val body = Serializer.moshi.adapter(Any::class.java).serializeNulls().toJson(payload)
+                .toRequestBody("application/json".toMediaType())
+            Call.Factory { request -> requestCalls.newCall(request.newBuilder().method(request.method, body).build()) }
+        } else {
+            requestCalls
+        }
+        val reviews = MedicationReviewsApi(apiBaseUrl(baseUrl), reviewCalls)
+        val response = if (usePut) {
+            reviews.updateMedicationReviewPromptWithPut(householdId, reviewId, revision, leaseToken, update)
+        } else {
+            reviews.updateMedicationReviewPrompt(householdId, reviewId, revision, leaseToken, update)
+        }
+        response.data
+    }
 
     override suspend fun getPeople(baseUrl: String, accessToken: String, householdId: Long) = authenticated(accessToken) { requestCalls ->
         val peopleApi = PeopleApi(apiBaseUrl(baseUrl), requestCalls)
