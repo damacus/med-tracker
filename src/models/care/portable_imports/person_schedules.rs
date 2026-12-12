@@ -1,5 +1,6 @@
 use super::links::{SourceKind, source_link};
 use super::*;
+use crate::models::care::{dose_slots::portable::v1_schedule_projection, sync::PortableFormat};
 use crate::models::entities::{pause_period, schedule};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
@@ -31,6 +32,22 @@ fn same_field<T: serde::de::DeserializeOwned + PartialEq>(
     fields.get(name).is_none_or(|value| {
         serde_json::from_value::<T>(value.clone()).is_ok_and(|incoming| incoming == *current)
     })
+}
+
+pub(super) fn preserve_v1_slot_binding(
+    format: PortableFormat,
+    fields: &mut Map<String, Value>,
+    config: &Value,
+    maximum: &Value,
+) {
+    if matches!(format, PortableFormat::V1)
+        && let Some((fixed, effective_maximum)) = v1_schedule_projection(config, maximum)
+        && fields.get("schedule_config") == Some(&fixed)
+        && fields.get("max_daily_doses") == Some(&effective_maximum)
+    {
+        fields.insert("schedule_config".into(), config.clone());
+        fields.insert("max_daily_doses".into(), maximum.clone());
+    }
 }
 
 fn clinical_mismatch(fields: &Map<String, Value>, row: &schedule::Model) -> Option<&'static str> {
@@ -119,13 +136,20 @@ pub(super) async fn conflicts(
     let mut conflicts = Vec::new();
     for source in sources {
         if let Some(incoming) = plan.row("schedules", &source.portable_id)
-            && let Ok(fields) = mapped_row("schedules", incoming, index, tenant)
-            && let Some(field) = clinical_mismatch(&fields, &source)
+            && let Ok(mut fields) = mapped_row("schedules", incoming, index, tenant)
         {
-            conflicts.push(RestoreConflict::Clinical {
-                source: source.portable_id.clone(),
-                field,
-            });
+            preserve_v1_slot_binding(
+                plan.format,
+                &mut fields,
+                &source.schedule_config,
+                &json!(source.max_daily_doses),
+            );
+            if let Some(field) = clinical_mismatch(&fields, &source) {
+                conflicts.push(RestoreConflict::Clinical {
+                    source: source.portable_id.clone(),
+                    field,
+                });
+            }
         }
         let current = current_by_source.remove(&source.id).unwrap_or_default();
         let mut projected = current.clone();

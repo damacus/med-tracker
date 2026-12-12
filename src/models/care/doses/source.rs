@@ -120,7 +120,8 @@ pub(super) fn effective_source(source: &mut Source, date: NaiveDate) {
     source.max_daily_doses = config_decimal(effective, &["max_daily_doses", "max_doses", "max"])
         .or_else(|| config_decimal(config, &["max_daily_doses", "max_doses", "max"]))
         .and_then(|value| value.trunc().to_string().parse::<i32>().ok())
-        .or(source.max_daily_doses);
+        .or(source.max_daily_doses)
+        .or_else(|| crate::models::care::dose_slots::count(config));
     source.min_hours_between_doses = config_decimal(
         effective,
         &["min_hours_between_doses", "min_hours", "minimum_hours"],
@@ -219,6 +220,25 @@ mod tests {
             schedule_config: None,
             start_date: None,
             end_date: None,
+        }
+    }
+
+    #[test]
+    fn review_named_slots_use_slot_count_only_when_no_explicit_limit_is_set() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        for slots in [
+            json!(["breakfast", "lunch", "bedtime"]),
+            json!(["lunch", "bedtime"]),
+        ] {
+            let mut source = test_source();
+            source.schedule_type = Some(1);
+            let count = i32::try_from(slots.as_array().unwrap().len()).unwrap();
+            source.schedule_config = Some(json!({ "dose_slots": slots }));
+            effective_source(&mut source, date);
+            assert_eq!(source.max_daily_doses, Some(count));
+            source.max_daily_doses = Some(4);
+            effective_source(&mut source, date);
+            assert_eq!(source.max_daily_doses, Some(4));
         }
     }
 

@@ -9,6 +9,7 @@
   const next = root.querySelector('[data-continue]');
   const back = root.querySelector('[data-back]');
   const save = root.querySelector('[data-save]');
+  const scheduleReminders = root.querySelector('[data-schedule-reminders]');
   const errorSummary = root.querySelector('[data-dialog-error-focus]');
   const field = name => form.elements[name];
   const value = name => field(name)?.value || '';
@@ -87,6 +88,7 @@
     const endDate = field('end_date');
     const supplement = ['vitamin', 'mineral', 'supplement'].includes(value('category').toLowerCase());
     const createsSchedule = Boolean(value('person_id')) && kind !== 'prn' && !supplement;
+    scheduleReminders.hidden = scheduleReminders.disabled = !createsSchedule;
     field('start_date').required = createsSchedule;
     endDate.required = createsSchedule && needsEndDate(kind);
     if (kind !== previousScheduleType) {

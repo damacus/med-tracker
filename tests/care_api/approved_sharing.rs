@@ -1663,6 +1663,84 @@ async fn person_owned_schedule_shared_stock_choices_use_safe_exact_prescription(
 }
 
 #[tokio::test]
+async fn named_slot_implicit_daily_cap_is_shared_between_households() {
+    let app = sharing_app().await;
+    let cookie =
+        super::platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    Application::assert_status(
+        super::person_owned_schedules::edit_dose_slots(
+            &app,
+            &cookie,
+            app.fixture.adult.id,
+            "08:00",
+            "",
+        )
+        .await,
+        200,
+    )
+    .await;
+    let care = shared_with_calendar(
+        &app,
+        None,
+        None,
+        "daily",
+        json!({"dose_slots":["breakfast"]}),
+    )
+    .await;
+    let time = chrono::Utc::now().to_rfc3339();
+    Application::assert_status(
+        take(
+            &app,
+            care.invitation.target_household.id,
+            &care.token_b,
+            care.source_b,
+            care.stock_b.id,
+            &time,
+            &uuid::Uuid::new_v4().to_string(),
+        )
+        .await,
+        201,
+    )
+    .await;
+    let denied = Application::assert_status(
+        take(
+            &app,
+            app.fixture.household.id,
+            &care.token_a,
+            care.source_a,
+            app.fixture.medication.id,
+            &time,
+            &uuid::Uuid::new_v4().to_string(),
+        )
+        .await,
+        422,
+    )
+    .await;
+    assert_eq!(
+        denied["error"]["message"],
+        "Cannot take medication: timing restrictions not met"
+    );
+    assert_eq!(
+        medication_takes::Entity::find()
+            .filter(medication_takes::Column::ScheduleId.is_in([care.source_a, care.source_b]))
+            .count(&app.fixture.admin)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        medications::Entity::find_by_id(app.fixture.medication.id)
+            .one(&app.fixture.admin)
+            .await
+            .unwrap()
+            .unwrap()
+            .current_supply,
+        app.fixture.medication.current_supply
+    );
+    app.close().await;
+}
+
+#[tokio::test]
 async fn person_owned_schedule_fixed_safety_uses_origin_named_zone_dst_cycle() {
     let app = sharing_app().await;
     let care = shared(&app, Some(1), None, false).await;

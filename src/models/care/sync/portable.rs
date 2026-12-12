@@ -548,6 +548,18 @@ async fn scoped_payload(
                 fields["slot_timing_history"] = json!(history);
             }
         }
+    } else {
+        for fields in &mut schedule_values {
+            if let Some((config, maximum)) =
+                super::super::dose_slots::portable::v1_schedule_projection(
+                    &fields["schedule_config"],
+                    &fields["max_daily_doses"],
+                )
+            {
+                fields["schedule_config"] = config;
+                fields["max_daily_doses"] = maximum;
+            }
+        }
     }
     let assignment_values: Vec<Value> = assignments.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
         "source_dosage_option_portable_id": row.source_dosage_option_id.and_then(|id| dosage_ids_by_id.get(&id)),

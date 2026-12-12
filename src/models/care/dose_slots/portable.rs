@@ -21,6 +21,20 @@ pub(super) mod restored {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub(in crate::models::care) fn v1_schedule_projection(
+    config: &Value,
+    maximum: &Value,
+) -> Option<(Value, Value)> {
+    let mut fixed = config.as_object()?.clone();
+    fixed.remove("dose_slots")?;
+    let maximum = if maximum.is_null() {
+        json!(super::count(config))
+    } else {
+        maximum.clone()
+    };
+    Some((Value::Object(fixed), maximum))
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Snapshot {
@@ -28,11 +42,25 @@ pub(crate) struct Snapshot {
     changed_at: DateTime<Utc>,
     previous_times: Vec<String>,
     next_times: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous_slots: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next_slots: Option<Vec<String>>,
 }
 
 fn clock(raw: &str) -> Option<NaiveTime> {
     let time = NaiveTime::parse_from_str(raw, "%H:%M").ok()?;
     (time.format("%H:%M").to_string() == raw).then_some(time)
+}
+
+fn valid_slot_names(names: Option<&[String]>, time_count: usize) -> bool {
+    names.is_none_or(|names| {
+        (1..=NAMES.len()).contains(&names.len())
+            && names.len() == time_count
+            && names.iter().enumerate().all(|(index, name)| {
+                NAMES.contains(&name.as_str()) && !names[..index].contains(name)
+            })
+    })
 }
 
 pub(crate) fn check_snapshots(
@@ -47,6 +75,8 @@ pub(crate) fn check_snapshots(
     let now = Utc::now();
     if rows.iter().any(|row| {
         row.changed_at > now
+            || !valid_slot_names(row.previous_slots.as_deref(), row.previous_times.len())
+            || !valid_slot_names(row.next_slots.as_deref(), row.next_times.len())
             || (row.effective_on - row.changed_at.date_naive())
                 .num_days()
                 .abs()
@@ -57,9 +87,16 @@ pub(crate) fn check_snapshots(
                 .chain(&row.next_times)
                 .any(|s| clock(s).is_none())
     }) || rows.windows(2).any(|pair| {
-        pair[0].changed_at >= pair[1].changed_at || pair[0].next_times != pair[1].previous_times
+        pair[0].changed_at >= pair[1].changed_at
+            || pair[0].next_times != pair[1].previous_times
+            || matches!((&pair[0].next_slots, &pair[1].previous_slots),
+                (Some(previous), Some(next)) if previous != next)
     }) || rows.last().is_some_and(|last| {
         json!(last.next_times) != config.get("times").cloned().unwrap_or_else(|| json!([]))
+            || last
+                .next_slots
+                .as_ref()
+                .is_some_and(|names| config.get("dose_slots") != Some(&json!(names)))
     }) {
         return Err(invalid());
     }
@@ -68,6 +105,13 @@ pub(crate) fn check_snapshots(
 
 impl Snapshot {
     pub(super) fn from_change(row: &history::Model) -> Result<Self, OperationError> {
+        let names = |value: &Option<Value>| {
+            value
+                .clone()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| OperationError::Unavailable)
+        };
         Ok(Self {
             effective_on: row.effective_on,
             changed_at: row.changed_at.and_utc(),
@@ -75,6 +119,8 @@ impl Snapshot {
                 .map_err(|_| OperationError::Unavailable)?,
             next_times: serde_json::from_value(row.next_times.clone())
                 .map_err(|_| OperationError::Unavailable)?,
+            previous_slots: names(&row.previous_slots)?,
+            next_slots: names(&row.next_slots)?,
         })
     }
     pub(super) fn local_change(self) -> history::Model {
@@ -85,6 +131,8 @@ impl Snapshot {
             changed_at: self.changed_at.naive_utc(),
             previous_times: json!(self.previous_times),
             next_times: json!(self.next_times),
+            previous_slots: self.previous_slots.map(|slots| json!(slots)),
+            next_slots: self.next_slots.map(|slots| json!(slots)),
         }
     }
 }
