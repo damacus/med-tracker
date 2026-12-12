@@ -80,6 +80,9 @@ mod dashboard_timeline;
 #[path = "browser/report_clarity.rs"]
 mod report_clarity;
 
+#[path = "browser/report_health_history.rs"]
+mod report_health_history;
+
 #[path = "browser/security_entry.rs"]
 mod security_entry;
 

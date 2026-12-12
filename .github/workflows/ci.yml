@@ -333,9 +333,12 @@ jobs:
           STORAGE_PORT=$(docker compose -f compose.yaml --env-file /dev/null -p mtloco-browser-ci --profile fixture-storage port rustfs 9000 | cut -d: -f2)
           echo "ACTIVE_STORAGE_S3_ENDPOINT=http://127.0.0.1:${STORAGE_PORT}" >> "$GITHUB_ENV"
           task foundation:storage-init STORAGE_ENDPOINT="http://127.0.0.1:${STORAGE_PORT}"
+      - name: Install PDF text extractor
+        run: sudo apt-get install --yes --no-install-recommends poppler-utils
       - run: task host:test:browser
         env:
           NEXTEST_PROFILE: browser-ci
+          MEDTRACKER_VERIFY_REPORT_PDF: "1"
       - name: Preserve browser screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
