@@ -6,6 +6,14 @@ import test from 'node:test';
 const source = readFileSync('assets/static/js/dashboard.js', 'utf8');
 const template = readFileSync('assets/views/dashboard/show.html', 'utf8');
 
+test('dose cards link directly to history without a disclosure', () => {
+  const actions = readFileSync('assets/views/dashboard/actions.html', 'utf8');
+  const skip = readFileSync('assets/views/dashboard/skip-action.html', 'utf8');
+  assert.doesNotMatch(actions, /<details/);
+  assert.match(actions, /row.can_record_outcome %}{% include "dashboard\/skip-action.html"/);
+  assert.match(skip, /href="{{ row.history_url }}"/);
+});
+
 test('dashboard only presents actionable insights and a single menu chevron', () => {
   assert.doesNotMatch(template, /⌃⌄/);
   assert.match(template, /if insights\.insights \| length > 0/);
@@ -83,35 +91,6 @@ test('arrow keys move focus between native links and leave Enter to the browser'
   assert.equal(focused, true);
 });
 
-test('Escape closes a dose actions disclosure and restores its summary focus', () => {
-  const listeners = {};
-  let focused = false;
-  let prevented = false;
-  const menu = { open: true, querySelector() { return { focus() { focused = true; } }; } };
-  const document = { addEventListener(name, fn) { listeners[name] = fn; } };
-  runInNewContext(source, { document });
-  listeners.keydown({
-    key: 'Escape',
-    target: { closest(query) { return query.includes('dashboard-row-menu') ? menu : null; } },
-    preventDefault() { prevented = true; },
-  });
-  assert.equal(menu.open, false);
-  assert.equal(focused, true);
-  assert.equal(prevented, true);
-});
-
-test('leaving a dose actions disclosure closes it without moving focus', () => {
-  const listeners = {};
-  const menu = { open: true, contains() { return false; } };
-  const document = { addEventListener(name, fn) { listeners[name] = fn; } };
-  runInNewContext(source, { document });
-  listeners.focusout({
-    target: { closest(query) { return query.includes('dashboard-row-menu') ? menu : null; } },
-    relatedTarget: {},
-  });
-  assert.equal(menu.open, false);
-});
-
 function trayLayout(observed = true) {
   const listeners = {};
   const values = {};
@@ -155,7 +134,7 @@ function trayLayout(observed = true) {
   return { values, panel, media, listeners, grow() { trayHeight = 248; resized?.(); }, change() { changed?.(); }, focusPanel() { focusedInside = true; document.activeElement = {}; } };
 }
 
-test('the next dose jump transfers focus without scrolling or changing the URL', () => {
+test('the next dose jump prevents default navigation and requests focus with preventScroll', () => {
   const { listeners, values } = trayLayout();
   let prevented = false;
   listeners['jump:click']?.({

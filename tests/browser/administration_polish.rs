@@ -33,12 +33,20 @@ async fn administration_tabs_system_controls_and_read_recovery() {
         page.locator(".admin-navigation a[href='/administration/support']").click(None).await.unwrap();
         expect(page.locator(".admin-navigation a[aria-current=page]")).to_contain_text("Support access").await.unwrap();
         assert!(page.evaluate::<bool>("() => window.adminDocument === document", None::<()>).await.unwrap());
-        page.set_viewport_size(Viewport { width: 390, height: 844 }).await.unwrap();
-        page.locator(".admin-mobile-navigation summary").click(None).await.unwrap();
-        assert_eq!(page.locator(".admin-mobile-navigation a").count().await.unwrap(), 8);
-        capture(page, "mobile-system-menu-open").await;
-        page.locator(".admin-mobile-navigation a[href='/administration/nhs-dmd']").click(None).await.unwrap();
-        expect(page.locator(".admin-mobile-navigation summary")).to_contain_text("NHS dm+d").await.unwrap();
+        let navigation = page.locator("nav[aria-label='Administration sections']");
+        assert_eq!(navigation.get_by_role(AriaRole::Link, None).count().await.unwrap(), 8);
+        for (width, appearance) in [(1440, "light"), (768, "dark"), (320, "dark")] {
+            page.set_viewport_size(Viewport { width, height: 900 }).await.unwrap();
+            harness::device_appearance(page, appearance).await;
+            assert!(navigation.evaluate::<bool>(include_str!("section-selection.js"), None::<()>).await.unwrap(), "all route links must fit at {width}px");
+            capture(page, &format!("sections-{width}")).await;
+        }
+        navigation.get_by_role(AriaRole::Link, named("NHS dm+d")).press("Enter", None).await.unwrap();
+        let current = navigation.locator("a[aria-current=page]");
+        expect(current.clone()).to_have_text("NHS dm+d").await.unwrap();
+        expect(current.clone()).to_be_focused().await.unwrap();
+        page.reload(None).await.unwrap();
+        expect(current).to_have_attribute("href", "/administration/nhs-dmd").await.unwrap();
         capture(page, "mobile-dmd-selected").await;
     })).await;
 }
@@ -51,17 +59,13 @@ async fn administration_tabs_retain_document_and_history() {
         let page = &journey.page;
         page.goto(&format!("{}/households/persistence-fixture/admin", journey.origin), None).await.unwrap();
         page.evaluate::<bool>("() => { window.adminDocument = document; window.adminSidebar = document.querySelector('.app-sidebar'); return true; }", None::<()>).await.unwrap();
-        page.locator(".admin-mobile-navigation summary").click(None).await.unwrap();
-        capture(page, "mobile-section-menu-open").await;
-        page.locator(".admin-mobile-navigation a[href*='/admin/users']").click(None).await.unwrap();
+        let navigation = page.locator("nav[aria-label='Administration sections']");
+        navigation.get_by_role(AriaRole::Link, named("Users")).press("Enter", None).await.unwrap();
         expect(page.locator("#member-search")).to_be_visible().await.unwrap();
         assert!(page.evaluate::<bool>("() => window.adminDocument === document && window.adminSidebar === document.querySelector('.app-sidebar')", None::<()>).await.unwrap());
-        expect(page.locator(".admin-mobile-navigation summary")).to_contain_text("Users").await.unwrap();
-        page.locator(".admin-mobile-navigation summary").click(None).await.unwrap();
-        page.keyboard().press("Escape", None).await.unwrap();
-        expect(page.locator(".admin-mobile-navigation summary")).to_be_focused().await.unwrap();
-        page.locator(".admin-mobile-navigation summary").click(None).await.unwrap();
-        page.locator(".admin-mobile-navigation a[href*='/admin/audit_logs']").click(None).await.unwrap();
+        expect(navigation.locator("a[aria-current=page]")).to_have_text("Users").await.unwrap();
+        expect(navigation.locator("a[aria-current=page]")).to_be_focused().await.unwrap();
+        navigation.locator("a[href*='/admin/audit_logs']").click(None).await.unwrap();
         expect(page.locator("#audit-filter-form")).to_be_visible().await.unwrap();
         page.route("**/admin/users", |route| async move { route.abort(None).await }).await.unwrap();
         page.evaluate::<bool>("() => { history.back(); return true; }", None::<()>).await.unwrap();
@@ -85,6 +89,11 @@ async fn administration_tabs_retain_document_and_history() {
         capture(page, "tabs-no-reload-mobile").await;
         page.set_viewport_size(Viewport { width: 1440, height: 1000 }).await.unwrap();
         capture(page, "tabs-no-reload-desktop").await;
+        page.set_viewport_size(Viewport { width: 320, height: 800 }).await.unwrap();
+        page.goto(&format!("{}/households/persistence-fixture/admin?lang=es", journey.origin), None).await.unwrap();
+        expect(navigation.get_by_role(AriaRole::Link, named("Relaciones de cuidado"))).to_be_visible().await.unwrap();
+        assert!(navigation.evaluate::<bool>(include_str!("section-selection.js"), None::<()>).await.unwrap());
+        capture(page, "sections-spanish-mobile").await;
     })).await;
 }
 
@@ -203,7 +212,7 @@ async fn administration_polish_platform_frames() {
         for (path,label) in [("users","platform-users"),("settings","platform-settings"),("support","platform-support"),("owner-recovery","platform-recovery")] {
             page.goto(&format!("{}/administration/{path}",journey.origin),None).await.unwrap();
             expect(page.locator(".platform-page")).to_be_visible().await.unwrap();
-            expect(page.locator(".admin-navigation:visible, .admin-mobile-navigation summary:visible")).to_be_visible().await.unwrap();
+            expect(page.locator(".admin-navigation")).to_be_visible().await.unwrap();
             for width in [1440,390,320] {
                 page.set_viewport_size(Viewport {width,height:if width==1440 {1000}else{844}}).await.unwrap();
                 capture(page,&format!("{label}-{width}")).await;

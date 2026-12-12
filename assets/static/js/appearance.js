@@ -30,6 +30,11 @@
     const dark = effectiveAppearance === 'dark' || (effectiveAppearance === 'system' && media.matches);
     root.dataset.appearance = effectiveAppearance;
     root.dataset.theme = `${root.dataset.allowPalette === 'true' ? selected : 'neutral'}-${dark ? 'dark' : 'light'}`;
+    const controller = document.querySelector('.theme-controller');
+    if (controller) {
+      controller.value = root.dataset.theme;
+      controller.checked = true;
+    }
     root.classList.toggle('dark', dark);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', dark ? '#111827' : '#f8fafc');

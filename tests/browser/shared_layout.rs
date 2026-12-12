@@ -206,6 +206,46 @@ async fn shared_layout_account_menu_signs_out_from_desktop_and_mobile() {
                     .unwrap();
                 assert!(page.evaluate::<bool>("() => { const menu = document.querySelector('.app-account-options'); const rect = menu.getBoundingClientRect(); return getComputedStyle(menu).position === 'absolute' && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight && document.querySelector('.shell-header').getBoundingClientRect().height < 100; }", None::<()>).await.unwrap());
                 capture(page, &format!("account-menu-{name}")).await;
+                if name == "desktop" {
+                    let themes: Vec<_> = include_str!("../../assets/static/css/themes.css")
+                        .lines()
+                        .filter_map(|line| line.trim().strip_prefix("name: \"")?.strip_suffix("\";"))
+                        .collect();
+                    assert!(!themes.is_empty());
+                    let failures = page
+                        .evaluate::<Vec<String>>(include_str!("theme-contrast.js"), Some(&themes))
+                        .await
+                        .unwrap();
+                    assert!(failures.is_empty(), "{failures:?}");
+                }
+                let items = page.locator(".app-account-options :is(a, button)");
+                assert_eq!(items.count().await.unwrap(), 4);
+                for index in 0..4 {
+                    let item = items.nth(index);
+                    for state in ["rest", "hover", "focus"] {
+                        match state {
+                            "hover" => item.hover(None).await.unwrap(),
+                            "focus" => item.focus().await.unwrap(),
+                            _ => {}
+                        }
+                        let fits = page.evaluate::<bool>(r"index => {
+                            const panel = document.querySelector('.app-account-options');
+                            const items = [...panel.querySelectorAll('a, button')];
+                            const labels = items.map(item => {
+                                const range = document.createRange();
+                                range.selectNodeContents(item);
+                                return range.getBoundingClientRect();
+                            });
+                            const box = items[index].getBoundingClientRect();
+                            const label = labels[index];
+                            return box.height >= 44 && box.width >= 44 &&
+                                Math.abs(box.left + box.width / 2 - label.left - label.width / 2) <= 1 &&
+                                Math.abs(box.top + box.height / 2 - label.top - label.height / 2) <= 2 &&
+                                panel.offsetWidth <= Math.max(...labels.map(rect => rect.width)) + 64;
+                        }", Some(&index)).await.unwrap();
+                        assert!(fits, "{name} account menu item {index} in {state}");
+                    }
+                }
                 if scripts {
                     page.keyboard().press("Escape", None).await.unwrap();
                 } else {
@@ -581,11 +621,11 @@ async fn shared_layout_system_administration_and_profile_work_without_a_househol
                 page.goto(&format!("{}/administration/nhs-dmd", journey.origin), None)
                     .await
                     .unwrap();
-                expect(page.locator(".admin-mobile-navigation summary"))
+                expect(page.locator(".admin-navigation a[aria-current=page]"))
                 .to_be_visible()
                 .await
                 .unwrap();
-                expect(page.locator(".admin-mobile-navigation summary"))
+                expect(page.locator(".admin-navigation a[aria-current=page]"))
                     .to_contain_text("NHS dm+d")
                     .await
                     .unwrap();

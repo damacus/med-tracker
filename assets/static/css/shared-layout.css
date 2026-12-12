@@ -28,10 +28,13 @@
 .app-account-menu > summary { list-style:none; cursor:pointer; }
 .app-account-menu > summary::-webkit-details-marker { display:none; }
 .app-account-menu > summary:focus-visible { outline:3px solid var(--ring); outline-offset:2px; }
-.app-account-options { position:absolute; top:calc(100% + .5rem); right:0; width:min(18rem, calc(100vw - 2rem)); max-height:calc(100dvh - 5rem); overflow-y:auto; padding:.5rem; border:1px solid var(--border-color); border-radius:.75rem; background:var(--surface-container-lowest); box-shadow:0 .5rem 1.5rem rgb(0 0 0 / .15); }
+.app-account-options { position:absolute; top:calc(100% + .5rem); right:0; width:max-content; max-width:calc(100vw - 2rem); max-height:calc(100dvh - 5rem); overflow-y:auto; padding:.5rem; border:1px solid var(--border-color); border-radius:.75rem; background:var(--surface-container-lowest); box-shadow:0 .5rem 1.5rem rgb(0 0 0 / .15); }
 .app-account-menu:not([open]) > .app-account-options { display:none; }
 .app-account-options form { border-top:1px solid var(--border-color); padding-top:.5rem; }
-.app-account-options a, .app-account-options button { min-height:44px; }
+.app-account-options .menu { padding:0; }
+.app-account-options a, .app-account-options button { display:flex; justify-content:center; align-items:center; width:100%; min-height:44px; padding-inline:1rem; text-align:center; overflow-wrap:anywhere; }
+.app-account-options :is(a, button):is(:hover, :focus-visible) { background:var(--secondary); color:var(--secondary-foreground); }
+.app-account-options :is(a, button):focus-visible { outline:2px solid var(--ring); outline-offset:-2px; }
 .app-avatar { position:relative; }
 .app-avatar img { position:absolute; inset:0; }
 .household-selector > summary, .app-mobile-menu > summary { list-style:none; cursor:pointer; }

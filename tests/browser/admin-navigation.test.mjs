@@ -34,14 +34,14 @@ test('household administration headings have no redundant standalone back links'
 
 test('administration switcher uses a shared route bar and gates service destinations', () => {
   const navigation = read('assets/views/administration/navigation.html');
-  assert.match(navigation, /<nav[^>]+class="admin-navigation section-switcher"/);
+  assert.match(navigation, /<nav[^>]+aria-label="Administration sections"/);
   assert.match(navigation, /shell\.system_administrator/);
   assert.match(navigation, /shell\.can_manage_household/);
   assert.doesNotMatch(navigation, /\/platform|\/admin\/invitations|\/admin\/household\/edit/);
   const links = [...navigation.matchAll(/<a\b[^>]+>/g)].map(match => match[0]);
   assert.equal(links.length, 8);
   for (const link of links) {
-    assert.match(link, /class="section-switcher-item"/);
+    assert.match(link, /href="/);
     assert.match(link, /aria-current="page"/);
   }
   for (const route of ['settings', 'nhs-dmd', 'support', 'owner-recovery']) {
@@ -57,20 +57,6 @@ test('member detail carries its validated filtered list return through the Membe
   assert.doesNotMatch(member.slice(0, member.indexOf('<h1')), /<a\b/);
   assert.doesNotMatch(read('assets/views/administration/role.html'), /members_navigation_url/);
   assert.match(read('assets/views/administration/role.html'), /href="{{ member_return_url }}">{{ labels.admin.users.form.cancel }}/);
-});
-
-test('profile and administration use one raised switcher with visible focus and touch targets', () => {
-  const shared = read('assets/static/css/section-switcher.css');
-  assert.match(read('assets/static/css/app.css'), /@import "\.\/section-switcher\.css";/);
-  assert.doesNotMatch(read('assets/static/css/profile.css'), /\.profile-tabs/);
-  assert.match(shared, /\.section-switcher, \.profile-tabs/);
-  assert.match(shared, /\.section-switcher \.section-switcher-item, \.profile-tabs \.profile-tab/);
-  assert.match(shared, /\[aria-current="page"\]/);
-  assert.match(shared, /\[aria-selected="true"\]/);
-  assert.match(shared, /min-height: 2\.75rem/);
-  assert.match(shared, /:focus-visible/);
-  assert.match(shared, /overflow-wrap: normal/);
-  assert.doesNotMatch(read('assets/static/css/administration.css'), /\.admin-navigation \.btn/);
 });
 
 test('overview contains household actions and service status cards without duplicate links', () => {

@@ -243,8 +243,8 @@ pub async fn read(
                     Status::OutOfStock
                 }
                 Outcome::Open => match blocked.get(&(person_id, medicine.id)).copied() {
-                    Some("max_reached") => Status::MaxReached,
-                    Some("cooldown") => Status::Cooldown,
+                    Some(doses::TimingBlock::MaxReached) => Status::MaxReached,
+                    Some(doses::TimingBlock::Cooldown(minutes)) => Status::Cooldown(minutes),
                     _ if scheduled.is_some_and(|time| time.with_timezone(&Utc) > now) => {
                         Status::Upcoming
                     }

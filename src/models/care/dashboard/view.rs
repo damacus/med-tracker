@@ -38,7 +38,7 @@ pub(super) enum Status {
     Paused,
     OutOfStock,
     MaxReached,
-    Cooldown,
+    Cooldown(Option<i64>),
     Taken,
     NotTaken,
 }
@@ -52,7 +52,7 @@ impl Status {
             Self::Paused => "paused",
             Self::OutOfStock => "out_of_stock",
             Self::MaxReached => "max_reached",
-            Self::Cooldown => "cooldown",
+            Self::Cooldown(_) => "cooldown",
             Self::Taken => "taken",
             Self::NotTaken => "not_taken",
         }
@@ -156,6 +156,26 @@ impl TimelineRow {
             Status::NotTaken => &labels["dashboard"]["outcomes"]["not_taken"],
             status => &labels["dashboard"]["statuses"][status.name()],
         };
+        let status_label = if let Status::Cooldown(Some(minutes)) = self.status {
+            let minutes = self.scheduled_at.map_or(minutes, |due| {
+                let until_due = due.and_utc() - snapshot.now;
+                let whole = until_due.num_minutes();
+                minutes.max(whole + i64::from(until_due > chrono::Duration::minutes(whole)))
+            });
+            let units = &labels["schedules"]["frequency_phrase"]["durations"];
+            let mut words = vec![status_label.as_str().unwrap_or_default().to_owned()];
+            for (unit, count) in [("hours", minutes / 60), ("minutes", minutes % 60)] {
+                if count > 0
+                    && let Some(text) =
+                        units[unit][if count == 1 { "one" } else { "other" }].as_str()
+                {
+                    words.push(text.replace("%{count}", &count.to_string()));
+                }
+            }
+            Value::String(words.join(" "))
+        } else {
+            status_label.clone()
+        };
         let action = if self.person_id == snapshot.self_id {
             "take"
         } else {
@@ -199,18 +219,26 @@ impl TimelineRow {
     }
 }
 
+#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum StockLevel {
+    Untracked,
+    Empty,
+    Low,
+    InStock,
+}
+
 #[derive(Serialize)]
 struct StockItem<'a> {
     id: i64,
     name: &'a str,
     supply: Option<String>,
-    percentage: String,
-    low: bool,
+    percentage: Option<String>,
+    level: StockLevel,
 }
 
 impl<'a> From<&'a medication::Model> for StockItem<'a> {
     fn from(medicine: &'a medication::Model) -> Self {
-        let hundred = Decimal::from(100);
         Self {
             id: medicine.id,
             name: medicine
@@ -232,18 +260,16 @@ impl<'a> From<&'a medication::Model> for StockItem<'a> {
             percentage: medicine
                 .current_supply
                 .zip(medicine.supply_at_last_restock)
-                .filter(|(_, baseline)| *baseline > Decimal::ZERO)
-                .map_or_else(
-                    || "100".to_owned(),
-                    |(supply, baseline)| {
-                        ((supply / baseline) * hundred)
-                            .clamp(Decimal::ZERO, hundred)
-                            .to_string()
-                    },
-                ),
-            low: medicine
-                .current_supply
-                .is_some_and(|value| value <= medicine.reorder_threshold),
+                .filter(|(supply, baseline)| {
+                    *baseline > Decimal::ZERO && (Decimal::ZERO..=*baseline).contains(supply)
+                })
+                .map(|(supply, baseline)| ((supply / baseline) * Decimal::from(100)).to_string()),
+            level: match medicine.current_supply {
+                None => StockLevel::Untracked,
+                Some(value) if value <= Decimal::ZERO => StockLevel::Empty,
+                Some(value) if value <= medicine.reorder_threshold => StockLevel::Low,
+                Some(_) => StockLevel::InStock,
+            },
         }
     }
 }
@@ -338,7 +364,7 @@ impl Snapshot {
         let inventory: Vec<_> = self.medicines.iter().map(StockItem::from).collect();
         let stock = inventory
             .iter()
-            .find(|medicine| medicine.low)
+            .find(|medicine| matches!(medicine.level, StockLevel::Empty | StockLevel::Low))
             .or_else(|| inventory.first());
         let periods: Vec<_> = [
             Period::Morning,

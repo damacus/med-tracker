@@ -145,10 +145,11 @@ function boot(saved, dark = false, allowPalette = true, throws = false) {
   const root = { dataset: { allowPalette: String(allowPalette), appearanceMode: allowPalette ? 'saved' : 'system' }, classList: { toggle(name, value) { value ? classes.add(name) : classes.delete(name); }, add(name) { classes.add(name); }, remove(name) { classes.delete(name); }, [Symbol.iterator]() { return classes.values(); } } };
   const media = { matches: dark, addEventListener(name, fn) { listeners[name] = fn; } };
   const storage = new Map(Object.entries(saved));
-  const document = { documentElement: root, querySelector() { return null; }, querySelectorAll() { return []; }, addEventListener(name, fn) { listeners[name] = fn; } };
+  const controller = { value: '', checked: false };
+  const document = { documentElement: root, querySelector(selector) { return selector === '.theme-controller' ? controller : null; }, querySelectorAll() { return []; }, addEventListener(name, fn) { listeners[name] = fn; } };
   const window = { matchMedia() { return media; } };
   runInNewContext(source(), { document, window, localStorage: { getItem(key) { if (throws) throw Error('blocked'); return storage.get(key) ?? null; }, setItem(key, value) { if (throws) throw Error('blocked'); storage.set(key, value); } } });
-  return { root, media, listeners, storage, window, document };
+  return { root, media, listeners, storage, window, document, controller };
 }
 
 test('households keep independent colour palettes while using personal dark mode', () => {
@@ -177,6 +178,8 @@ test('saved palette and system appearance apply before document readiness', () =
   const state = boot({ 'med-tracker-theme': 'warm-earth', 'med-tracker-appearance': 'system' }, true);
   assert.equal(state.root.dataset.theme, 'warm-earth-dark');
   assert.equal(state.root.dataset.appearance, 'system');
+  assert.equal(state.controller.value, 'warm-earth-dark');
+  assert.equal(state.controller.checked, true);
   state.media.matches = false;
   state.listeners.change();
   assert.equal(state.root.dataset.theme, 'warm-earth-light');
