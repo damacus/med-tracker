@@ -33,7 +33,7 @@ object MobileSessionAuthentication {
                 completed.countDown()
             }
             if (!completed.await(30, TimeUnit.SECONDS)) throw IOException("Session renewal timed out. Please retry.")
-            tokens ?: throw IOException("Unable to renew this login. Retry or sign in again through MedTracker.")
+            tokens ?: throw IOException("Unable to renew this login. Retry or sign in again through ${BuildConfig.WORDMARK}.")
         }
     }
 }

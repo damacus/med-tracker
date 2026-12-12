@@ -27,7 +27,7 @@ pub(super) async fn build(
             .ok_or_else(|| AuthError::internal("Identity URL unavailable"))?,
     )
     .map_err(|_| AuthError::internal("Invalid configured identity origin"))?;
-    config.app_name = "MedTracker".into();
+    config.app_name = crate::WORDMARK.into();
     if oauth.is_some() {
         config.api_error.error_url = Some("/login".into());
     }
@@ -140,7 +140,7 @@ pub(super) async fn build(
                         .host_str()
                         .ok_or_else(|| AuthError::internal("Identity hostname unavailable"))?,
                 )
-                .rp_name("MedTracker")
+                .rp_name(crate::WORDMARK)
                 .origin(origin.origin().ascii_serialization())
                 .authenticator_selection(better_auth::plugins::passkey::AuthenticatorSelection {
                     resident_key: Some(better_auth::plugins::passkey::PasskeyRequirement::Required),

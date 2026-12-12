@@ -20,10 +20,18 @@ async fn pwa_shell_keeps_private_pages_network_only() {
                 await navigator.serviceWorker.ready;
                 return {type: response.headers.get('content-type'), manifest};
             }"#, None::<&()>).await.unwrap();
+            assert_eq!(login["manifest"]["name"], med_tracker::WORDMARK);
+            let short = include_str!("../../assets/pwa/short-name.txt").trim();
+            assert_eq!(login["manifest"]["short_name"], if short.is_empty() { med_tracker::WORDMARK } else { short });
+            assert_eq!(page.locator(".login-brand-name span").inner_text().await.unwrap(), med_tracker::WORDMARK);
             assert_eq!(login["manifest"]["start_url"], "/");
             assert_eq!(login["manifest"]["display"], "standalone");
             assert!(login["type"].as_str().unwrap().contains("application/manifest+json"));
+            let static_name: String = page.evaluate("async () => (await (await fetch('/static/manifest.webmanifest')).json()).name", None::<&()>).await.unwrap();
+            assert_eq!(static_name, med_tracker::WORDMARK);
             harness::sign_in(journey).await;
+            assert_eq!(page.locator("header .app-brand").inner_text().await.unwrap(), med_tracker::WORDMARK);
+            assert!(page.evaluate::<bool>("() => document.documentElement.scrollWidth <= innerWidth", None::<()>).await.unwrap());
             assert_eq!(page.locator("link[rel=manifest]").count().await.unwrap(), 1);
             let cache_entries: Value = page.evaluate(r#"async () => Promise.all((await caches.keys()).map(async key => (await (await caches.open(key)).keys()).map(request => request.url)))"#, None::<&()>).await.unwrap();
             assert_eq!(cache_entries, json!([]));
@@ -38,7 +46,7 @@ async fn pwa_shell_keeps_private_pages_network_only() {
                 page.set_viewport_size(viewport).await.unwrap();
                 page.goto(&format!("{}/", journey.origin), None).await.unwrap();
                 let offline: String = page.evaluate("() => document.body.innerText", None::<&()>).await.unwrap();
-                assert!(offline.contains("Connect to the internet to use MedTracker."), "{name}: {offline}");
+                assert!(offline.contains(&format!("Connect to the internet to use {}.", med_tracker::WORDMARK)), "{name}: {offline}");
                 assert!(!offline.contains("Synthetic household"), "{name}: {offline}");
                 assert!(!page.evaluate::<bool>("() => document.documentElement.scrollWidth > innerWidth", None::<()>).await.unwrap(), "{name}: horizontal overflow");
                 page.screenshot_to_file(&directory.join(format!("{name}.png")), ScreenshotOptions::builder().full_page(true).build()).await.unwrap();

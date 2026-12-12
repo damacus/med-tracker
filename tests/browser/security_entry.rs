@@ -157,7 +157,13 @@ async fn security_entry_forms_group_fields_and_name_support_proof() {
                     .evaluate("() => document.title", None::<&()>)
                     .await
                     .unwrap();
-                assert_eq!(title, "Confirm support access request | MedTracker");
+                assert_eq!(
+                    title,
+                    concat!(
+                        "Confirm support access request | ",
+                        env!("MEDTRACKER_WORDMARK")
+                    )
+                );
                 expect(page.get_by_role(AriaRole::Button, named("Confirm support access request")))
                     .to_be_visible()
                     .await

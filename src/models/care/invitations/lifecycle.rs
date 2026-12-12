@@ -97,9 +97,10 @@ pub async fn resend(
         &row,
         Email {
             to: row.email.clone(),
-            subject: "MedTracker household invitation".into(),
+            subject: concat!(env!("MEDTRACKER_WORDMARK"), " household invitation").into(),
             text: format!(
-                "You have been invited to a MedTracker household. Accept your invitation: {target}"
+                "You have been invited to a {} household. Accept your invitation: {target}",
+                crate::WORDMARK
             ),
             ..Default::default()
         },

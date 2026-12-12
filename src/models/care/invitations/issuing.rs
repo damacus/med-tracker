@@ -53,7 +53,20 @@ async fn create_authorized(
     if let Some(acceptance_url) = acceptance_url {
         let mut target = acceptance_url.clone();
         target.query_pairs_mut().append_pair("token", &token);
-        delivery::enqueue(tenant, &row, Email { to: email, subject: "MedTracker household invitation".into(), text: format!("You have been invited to a MedTracker household. Accept your invitation: {target}"), ..Default::default() }).await?;
+        delivery::enqueue(
+            tenant,
+            &row,
+            Email {
+                to: email,
+                subject: concat!(env!("MEDTRACKER_WORDMARK"), " household invitation").into(),
+                text: format!(
+                    "You have been invited to a {} household. Accept your invitation: {target}",
+                    crate::WORDMARK
+                ),
+                ..Default::default()
+            },
+        )
+        .await?;
     }
     record(tenant, &row, None, "created", provenance).await?;
     Ok(summary(&row, now))

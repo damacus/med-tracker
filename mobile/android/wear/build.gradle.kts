@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val productWordmark = rootProject.extra["productWordmark"] as String
+
 android {
     namespace = "io.damacus.medtracker.wear"
     compileSdk {
@@ -12,6 +14,8 @@ android {
         }
     }
     defaultConfig {
+        buildConfigField("String", "WORDMARK", "\"$productWordmark\"")
+        manifestPlaceholders["productName"] = productWordmark
         applicationId = "io.damacus.medtracker"
         minSdk = 30
         targetSdk = 37
@@ -27,6 +31,7 @@ android {
         create("preview") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".preview"
+            manifestPlaceholders["productName"] = "$productWordmark Preview"
             matchingFallbacks += listOf("debug")
         }
     }
@@ -34,7 +39,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 }
 
 androidComponents {

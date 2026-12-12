@@ -23,6 +23,8 @@ val releaseOidcRedirectScheme = providers.gradleProperty("medtracker.release.oid
 fun String.asBuildConfigString(): String =
     "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
+val productWordmark = rootProject.extra["productWordmark"] as String
+
 android {
     namespace = "io.damacus.medtracker"
     compileSdk {
@@ -32,6 +34,8 @@ android {
     }
 
     defaultConfig {
+        manifestPlaceholders["productName"] = productWordmark
+        buildConfigField("String", "WORDMARK", productWordmark.asBuildConfigString())
         applicationId = "io.damacus.medtracker"
         minSdk = 26
         targetSdk = 37

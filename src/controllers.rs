@@ -39,6 +39,8 @@ pub fn routes() -> Routes {
         .add("/favicon.ico", get(favicon))
         .add("/manifest.webmanifest", get(manifest))
         .add("/manifest.json", get(manifest))
+        .add("/static/manifest.webmanifest", get(manifest))
+        .add("/static/js/profile-push-worker.js", get(profile_worker))
         .add("/profile-service-worker.js", get(profile_worker))
         .add("/service-worker.js", get(profile_worker))
 }
@@ -49,7 +51,7 @@ async fn manifest() -> impl axum::response::IntoResponse {
             axum::http::header::CONTENT_TYPE,
             "application/manifest+json",
         )],
-        include_str!("../assets/static/manifest.webmanifest"),
+        include_str!(concat!(env!("OUT_DIR"), "/pwa/manifest.webmanifest")),
     )
 }
 
@@ -66,7 +68,7 @@ async fn profile_worker() -> impl axum::response::IntoResponse {
             (axum::http::header::CONTENT_TYPE, "application/javascript"),
             (axum::http::header::CACHE_CONTROL, "no-store"),
         ],
-        include_str!("../assets/static/js/profile-push-worker.js"),
+        include_str!(concat!(env!("OUT_DIR"), "/pwa/profile-push-worker.js")),
     )
 }
 

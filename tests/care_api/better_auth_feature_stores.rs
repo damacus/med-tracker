@@ -134,7 +134,11 @@ async fn public_authenticator_setup_replaces_pending_factor_and_finishes_once() 
         let body: Value = response.json().await.unwrap();
         assert_eq!(status.as_u16(), 200, "{body}");
         assert_eq!(body["backupCodes"].as_array().unwrap().len(), 10);
-        assert!(body["totpURI"].as_str().unwrap().contains("MedTracker"));
+        let uri = url::Url::parse(body["totpURI"].as_str().unwrap()).unwrap();
+        assert!(
+            uri.query_pairs()
+                .any(|(key, value)| key == "issuer" && value == med_tracker::WORDMARK)
+        );
         pending.push(body);
     }
     let current_code = code(pending[1]["totpURI"].as_str().unwrap());

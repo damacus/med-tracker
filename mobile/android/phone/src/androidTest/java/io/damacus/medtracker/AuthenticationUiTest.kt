@@ -21,11 +21,11 @@ class AuthenticationUiTest {
         var selected: String? = null
         compose.setContent {
             MaterialTheme {
-                OidcAuthRoute("Sign in to MedTracker", false, null) { selected = it }
+                OidcAuthRoute("Sign in to ${BuildConfig.WORDMARK}", false, null) { selected = it }
             }
         }
         compose.onNodeWithText("Instance URL").performTextReplacement("https://my-instance.example/")
-        compose.onNodeWithText("Sign in with MedTracker").performClick()
+        compose.onNodeWithText("Sign in with ${BuildConfig.WORDMARK}").performClick()
         assertEquals("https://my-instance.example/", selected)
     }
 

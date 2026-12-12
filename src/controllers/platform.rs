@@ -502,7 +502,11 @@ fn render_settings(view: &TeraView, token: &CsrfToken, settings: &platform::Sett
                     ),
                     _ => (
                         "Curated medicines",
-                        "The reference catalogue included with MedTracker.",
+                        concat!(
+                            "The reference catalogue included with ",
+                            env!("MEDTRACKER_WORDMARK"),
+                            "."
+                        ),
                     ),
                 };
                 json!({"id": source, "name": name, "description": description})

@@ -232,7 +232,7 @@ mod tests {
         let security =
             crate::views::profile_security::context(&security, chrono_tz::UTC, &labels, created);
         TeraView::build().expect("templates load").render("profile/security.html", json!({
-            "labels": labels,
+            "wordmark": crate::WORDMARK, "labels": labels,
             "security": security, "account_access": {"platform_admin":false,"support_access":false},
             "authenticity_token":"synthetic-csrf", "profile_path":"/profile", "slug":""
         })).expect("shared security panel renders")

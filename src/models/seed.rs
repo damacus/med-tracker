@@ -38,7 +38,7 @@ pub async fn ensure_local_mobile_oauth_client(
         client_kind: Set("mobile".to_owned()),
         client_secret: Set(None),
         client_secret_hash: Set(None),
-        name: Set("MedTracker Android".to_owned()),
+        name: Set(concat!(env!("MEDTRACKER_WORDMARK"), " Android").to_owned()),
         redirect_uri: Set(LOCAL_ANDROID_REDIRECT_URIS.to_owned()),
         scopes: Set(LOCAL_ANDROID_SCOPES.to_owned()),
         token_endpoint_auth_method: Set("none".to_owned()),

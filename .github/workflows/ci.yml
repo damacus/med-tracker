@@ -45,6 +45,7 @@ jobs:
               - '.github/actions/**'
               - '.github/workflows/ci.yml'
             android:
+              - 'assets/wordmark.txt'
               - 'mobile/android/**'
               - 'docs/api/openapi.v1.yaml'
               - 'mise.toml'

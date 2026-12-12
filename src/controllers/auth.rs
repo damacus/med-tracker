@@ -49,7 +49,11 @@ impl ProviderSignInError {
             }
             Self::AccessDenied => "Sign-in was cancelled or denied. Please try again.",
             Self::SignupDisabled => {
-                "This identity is not linked to a MedTracker account. Sign in another way or create an account."
+                concat!(
+                    "This identity is not linked to a ",
+                    env!("MEDTRACKER_WORDMARK"),
+                    " account. Sign in another way or create an account."
+                )
             }
             Self::Unavailable => {
                 "We could not sign you in with your identity provider. Please try again."

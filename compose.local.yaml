@@ -74,7 +74,7 @@ services:
   dev-builder:
     extends: dev-tool
     profiles: !override [dev]
-    command: [cargo, watch, --poll, --postpone, -w, src, -w, migration, -w, Cargo.toml, -w, Cargo.lock, -w, build.rs, -w, Dockerfile, -w, assets/security, -w, assets/catalogue, -w, assets/reports/locales, -w, assets/reports/terminology, -w, assets/static/icon.png, -w, assets/static/js/profile-push-worker.js, -s, "cargo install --path . --debug --locked --force --bin med-tracker --target-dir /app/target --root /app/run"]
+    command: [cargo, watch, --poll, --postpone, -w, src, -w, migration, -w, Cargo.toml, -w, Cargo.lock, -w, build.rs, -w, Dockerfile, -w, assets/security, -w, assets/catalogue, -w, assets/reports/locales, -w, assets/reports/terminology, -w, assets/static/icon.png, -w, assets/pwa, -w, assets/wordmark.txt, -s, "cargo install --path . --debug --locked --force --bin med-tracker --target-dir /app/target --root /app/run"]
   dev-app:
     extends: dev-tool
     profiles: !override [dev]

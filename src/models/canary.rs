@@ -299,6 +299,28 @@ impl Task for SmokeTask {
     }
 }
 
+fn apply_notice_wordmark(email: &mut loco_rs::mailer::Email, wordmark: &str) {
+    if wordmark != "MedTracker"
+        && email.from.is_none()
+        && email.html.is_empty()
+        && matches!(
+            email.subject.as_str(),
+            "Email address changed"
+                | "Password changed"
+                | "Sign-in method removed"
+                | "Passkey added"
+                | "API key created"
+                | "API key revoked"
+                | "Authenticator app enabled"
+                | "Authenticator app disabled"
+        )
+    {
+        email.text = email
+            .text
+            .replacen(" MedTracker ", &format!(" {wordmark} "), 1);
+    }
+}
+
 pub(crate) struct MailerWorker {
     ctx: AppContext,
 }
@@ -313,9 +335,10 @@ impl loco_rs::bgworker::BackgroundWorker<loco_rs::mailer::Email> for MailerWorke
     fn queue() -> Option<String> {
         Some("mailer".into())
     }
-    async fn perform(&self, email: loco_rs::mailer::Email) -> loco_rs::Result<()> {
+    async fn perform(&self, mut email: loco_rs::mailer::Email) -> loco_rs::Result<()> {
         crate::telemetry::units::job("canary-mail", async {
             work(&self.ctx).await?;
+            apply_notice_wordmark(&mut email, crate::WORDMARK);
             loco_rs::mailer::MailerWorker::build(&self.ctx)
                 .perform(email)
                 .await
@@ -330,6 +353,22 @@ mod acceptance;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wordmark_only_changes_database_security_notices() {
+        let mut email = loco_rs::mailer::Email {
+            subject: "Password changed".into(),
+            text: "Your MedTracker password was changed. If this was not you, secure your account immediately.".into(),
+            ..Default::default()
+        };
+        apply_notice_wordmark(&mut email, "ExampleMeds");
+        assert!(email.text.starts_with("Your ExampleMeds password"));
+        email.subject = "Password reset".into();
+        email.text = "https://example.test/reset/MedTracker".into();
+        apply_notice_wordmark(&mut email, "ExampleMeds");
+        assert_eq!(email.text, "https://example.test/reset/MedTracker");
+    }
+
     #[test]
     fn only_dedicated_target_and_non_redirecting_database_options_are_accepted() {
         assert!(target(

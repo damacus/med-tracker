@@ -51,7 +51,7 @@ function worker(currentAccount = '71001', gate = { blocked: null }, statusWait =
   };
   const deletedCaches = [];
   const caches = { delete: async name => { deletedCaches.push(name); } };
-  runInNewContext(readFileSync('assets/static/js/profile-push-worker.js', 'utf8'), { self, URL, fetch, AbortSignal, caches });
+  runInNewContext(readFileSync('assets/pwa/profile-push-worker.js.template', 'utf8'), { self, URL, fetch, AbortSignal, caches });
   return { handlers, shown, opened, fetched, self, deletedCaches };
 }
 

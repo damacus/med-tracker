@@ -75,7 +75,7 @@ fun OidcAuthRoute(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "MedTracker",
+            text = BuildConfig.WORDMARK,
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
@@ -168,7 +168,7 @@ fun OidcAuthRoute(
                             )
                             Spacer(modifier = Modifier.size(8.dp))
                             Text(
-                                text = "Sign in with MedTracker",
+                                text = "Sign in with ${BuildConfig.WORDMARK}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )

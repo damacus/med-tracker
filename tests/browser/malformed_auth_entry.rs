@@ -40,7 +40,10 @@ async fn malformed_auth_entry_recovers_through_public_forms() {
                         .evaluate("() => document.title", None::<&()>)
                         .await
                         .unwrap();
-                    assert_eq!(title, "Incomplete link | MedTracker");
+                    assert_eq!(
+                        title,
+                        concat!("Incomplete link | ", env!("MEDTRACKER_WORDMARK"))
+                    );
                     capture_sizes(page, screenshot).await;
                     page.get_by_role(AriaRole::Link, named(label))
                         .click(None)

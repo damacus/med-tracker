@@ -1,5 +1,6 @@
 package io.damacus.medtracker.ui.profile
 
+import io.damacus.medtracker.BuildConfig
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -407,7 +408,7 @@ fun ProfileScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Sign Out of MedTracker",
+                    text = "Sign Out of ${BuildConfig.WORDMARK}",
                     fontWeight = FontWeight.SemiBold
                 )
             }

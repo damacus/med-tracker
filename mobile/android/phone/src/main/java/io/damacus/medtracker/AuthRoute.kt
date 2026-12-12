@@ -16,7 +16,7 @@ fun AuthRoute(
 ) {
     if (householdSelection == null) {
         OidcAuthRoute(
-            title = "Sign in securely with MedTracker",
+            title = "Sign in securely with ${BuildConfig.WORDMARK}",
             isLoading = isLoading,
             errorMessage = errorMessage,
             onOidcSignIn = onOidcSignIn

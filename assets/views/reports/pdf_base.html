@@ -40,7 +40,7 @@ th { font-size: 8pt; letter-spacing: 0.04em; text-transform: uppercase; }
 </head>
 <body>
 <header class="report-header">
-<p class="report-brand">MEDTRACKER</p>
+<p class="report-brand">{{ labels.app.name | upper }}</p>
 <h1>{{ title }}</h1>
 <p class="report-context">{% block context %}{% endblock context %}</p>
 <p class="report-generated">{{ report.generated_label | default(value=report.generated_at) }}</p>

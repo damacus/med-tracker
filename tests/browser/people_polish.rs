@@ -300,15 +300,30 @@ async fn people_polish_render_locales() {
     use loco_rs::{controller::views::ViewRenderer, prelude::TeraView};
     let view = TeraView::build().unwrap();
     for (lang, source) in [
-        ("en", include_str!("../../assets/reports/locales/en.yml")),
-        ("cy", include_str!("../../assets/reports/locales/cy.yml")),
-        ("ga", include_str!("../../assets/reports/locales/ga.yml")),
-        ("es", include_str!("../../assets/reports/locales/es.yml")),
-        ("pt", include_str!("../../assets/reports/locales/pt.yml")),
+        (
+            "en",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/en.yml")),
+        ),
+        (
+            "cy",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/cy.yml")),
+        ),
+        (
+            "ga",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/ga.yml")),
+        ),
+        (
+            "es",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/es.yml")),
+        ),
+        (
+            "pt",
+            include_str!(concat!(env!("OUT_DIR"), "/reports/locales/pt.yml")),
+        ),
     ] {
         let all: serde_json::Value = serde_yaml_ng::from_str(source).unwrap();
         let labels = &all[lang];
-        let data = serde_json::json!({"asset_version":env!("MEDTRACKER_BUILD_VERSION"),"slug":"synthetic","title":"People","lang":lang,"labels":labels,"care_warning_labels":labels["care_warning"],"authenticity_token":"synthetic","allow_palette":true,"appearances":[],"palettes":[],"can_create":true,"people":[{"id":1,"name":"Synthetic adult","care_warning":null,"age_present":false,"date_of_birth_display":null,"avatar_initials":"SA","avatar_attached":false,"gravatar_url":null,"can_manage":true,"active_medication_label":"1 active medication"}],"previous_page":null,"next_page":null,"per_page":20});
+        let data = serde_json::json!({"wordmark":med_tracker::WORDMARK,"asset_version":env!("MEDTRACKER_BUILD_VERSION"),"slug":"synthetic","title":"People","lang":lang,"labels":labels,"care_warning_labels":labels["care_warning"],"authenticity_token":"synthetic","allow_palette":true,"appearances":[],"palettes":[],"can_create":true,"people":[{"id":1,"name":"Synthetic adult","care_warning":null,"age_present":false,"date_of_birth_display":null,"avatar_initials":"SA","avatar_attached":false,"gravatar_url":null,"can_manage":true,"active_medication_label":"1 active medication"}],"previous_page":null,"next_page":null,"per_page":20});
         view.render("people/index.html", data)
             .unwrap_or_else(|error| panic!("{lang}: {error:?}"));
     }

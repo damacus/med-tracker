@@ -1,3 +1,5 @@
+pub const WORDMARK: &str = env!("MEDTRACKER_WORDMARK");
+
 pub mod app;
 pub mod controllers;
 pub mod initializers;

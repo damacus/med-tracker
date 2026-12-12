@@ -460,7 +460,7 @@ fun MedTrackerApp(
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
-                                                text = "M",
+                                                text = BuildConfig.WORDMARK.take(1).uppercase(),
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 14.sp
@@ -469,7 +469,7 @@ fun MedTrackerApp(
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "MedTracker",
+                                        text = BuildConfig.WORDMARK,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )

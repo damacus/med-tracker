@@ -5,3 +5,9 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.kotlin.jvm) apply false
 }
+
+extra.set("productWordmark",
+    rootProject.file("../../assets/wordmark.txt").readText().trim().also { name ->
+        require(name.matches(Regex("""[\p{javaAlphabetic}\p{N}][\p{javaAlphabetic}\p{N} -]*"""))) { "Invalid product wordmark" }
+    }
+)
