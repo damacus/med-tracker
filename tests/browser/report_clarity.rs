@@ -102,3 +102,283 @@ async fn report_clarity_distinguishes_empty_days_from_completed_days() {
         })
     }).await;
 }
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn reports_person_switch_keeps_applied_dates_and_explicit_gp_person() {
+    use crate::dashboard_timeline::{seed_medication, seed_schedule};
+    use playwright_rs::expect_page;
+
+    harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {
+        Box::pin(async move {
+            seed_medication(journey, 80051, "Synthetic report medicine").await;
+            seed_schedule(journey, 80051, 73001, &["08:00".into()]).await;
+            harness::sign_in(journey).await;
+            let page = &journey.page;
+            let base = format!("{}/households/persistence-fixture/reports", journey.origin);
+            let adult = format!("{base}?person_id=73001&start_date=2026-07-01&end_date=2026-07-02");
+            let minor = format!("{base}?person_id=73002&start_date=2026-07-01&end_date=2026-07-02");
+            page.goto(&adult, None).await.unwrap();
+            let gp = page.locator("form[action$='/reports/health-history'] [name='person_id']");
+            assert_eq!(gp.evaluate::<String>("select => select.value", None::<()>).await.unwrap(), "");
+            assert!(gp.evaluate::<bool>("select => select.validity.valueMissing", None::<()>).await.unwrap());
+            let summary = page.locator("section[aria-label='Report summary']");
+            expect(summary.clone()).to_contain_text("0/2").await.unwrap();
+            let selector = page.locator("[data-dashboard-selector]");
+            let trigger = selector.locator("summary");
+            let minor_link = selector.locator("a[data-person-id='73002']");
+            expect(trigger.clone()).to_contain_text("Synthetic adult").await.unwrap();
+            assert_eq!(minor_link.evaluate::<String>("link => link.href", None::<()>).await.unwrap(), minor);
+            page.evaluate::<()>(r#"() => {
+                window.reportDocument = document;
+                window.reportTrigger = document.querySelector('[data-dashboard-selector] summary');
+                const gp = document.querySelector("form[action$='/reports/health-history'] [name='person_id']");
+                gp.value = '73001';
+                document.querySelector("form[action$='/reports'] [name='start_date']").value = '2026-06-30';
+            }"#, None::<()>).await.unwrap();
+
+            trigger.press("ArrowDown", None).await.unwrap();
+            expect(selector.locator("a[aria-current='true']")).to_be_focused().await.unwrap();
+            let next_person = selector.locator("a[aria-current='true']").evaluate::<String>(
+                "link => link.parentElement.nextElementSibling.querySelector('a').dataset.personId",
+                None::<()>
+            ).await.unwrap();
+            page.keyboard().press("ArrowDown", None).await.unwrap();
+            expect(selector.locator(format!("a[data-person-id='{next_person}']"))).to_be_focused().await.unwrap();
+            page.keyboard().press("Escape", None).await.unwrap();
+            expect(trigger.clone()).to_be_focused().await.unwrap();
+            trigger.press("ArrowDown", None).await.unwrap();
+            minor_link.press("Enter", None).await.unwrap();
+            expect_page(page).to_have_url(&minor).await.unwrap();
+            expect(trigger.clone()).to_contain_text("Synthetic minor").await.unwrap();
+            expect(trigger.clone()).to_be_focused().await.unwrap();
+            expect(summary.clone()).to_contain_text("0/0").await.unwrap();
+            let form_state: Value = page.evaluate(r#"() => {
+                const dates = document.querySelector("form[action$='/reports']");
+                const exportForm = document.querySelector("form[action$='/reports/health-history']");
+                return {
+                    sameDocument: window.reportDocument === document,
+                    sameTrigger: window.reportTrigger === document.activeElement,
+                    chartPerson: dates.elements.person_id.value,
+                    draftStart: dates.elements.start_date.value,
+                    end: dates.elements.end_date.value,
+                    gpPerson: new FormData(exportForm).get('person_id')
+                };
+            }"#, None::<()>).await.unwrap();
+            assert_eq!(form_state, json!({
+                "sameDocument": true, "sameTrigger": true, "chartPerson": "73002",
+                "draftStart": "2026-06-30", "end": "2026-07-02", "gpPerson": "73001"
+            }));
+
+            page.evaluate::<()>("() => history.back()", None::<()>).await.unwrap();
+            expect_page(page).to_have_url(&adult).await.unwrap();
+            expect(trigger.clone()).to_contain_text("Synthetic adult").await.unwrap();
+            expect(summary).to_contain_text("0/2").await.unwrap();
+            page.evaluate::<()>("() => history.forward()", None::<()>).await.unwrap();
+            expect_page(page).to_have_url(&minor).await.unwrap();
+            expect(trigger.clone()).to_contain_text("Synthetic minor").await.unwrap();
+
+            for appearance in ["light", "dark"] {
+                harness::device_appearance(page, appearance).await;
+                for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+                    page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                    trigger.press("ArrowDown", None).await.unwrap();
+                    assert!(!page.evaluate::<bool>("() => document.documentElement.scrollWidth > innerWidth", None::<()>).await.unwrap());
+                    harness::capture(page, &format!("reports-person-selector-{size}-{appearance}")).await;
+                    page.keyboard().press("Escape", None).await.unwrap();
+                }
+            }
+        })
+    }).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn reports_person_switch_retires_overlaps_and_refreshes_revised_access() {
+    use med_tracker::models::_entities::household_memberships;
+    use playwright_rs::expect_page;
+    use sea_orm::{ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter};
+
+    harness::journey(Viewport { width: 390, height: 844 }, |journey| {
+        Box::pin(async move {
+            crate::fixtures::browser::seed_dependent_sharing(&journey.admin).await;
+            harness::sign_in(journey).await;
+            let page = &journey.page;
+            let base = format!("{}/households/persistence-fixture/reports", journey.origin);
+            let adult = format!("{base}?person_id=73001&start_date=2026-07-01&end_date=2026-07-02");
+            let minor = format!("{base}?person_id=73002&start_date=2026-07-01&end_date=2026-07-02");
+            let stale = format!("{base}?person_id=987654321&start_date=2026-07-01&end_date=2026-07-02");
+            let selector = page.locator("[data-dashboard-selector]");
+            let trigger = selector.locator("summary");
+            let choose = |person: &str| selector.locator(format!("a[data-person-id='{person}']"));
+            let gp = page.locator("form[action$='/reports/health-history'] select");
+            let summary = page.locator("section[aria-label='Report summary']");
+
+            page.goto(&stale, None).await.unwrap();
+            expect(summary.clone()).to_have_count(0).await.unwrap();
+            page.goto(&stale.replace("2026-07-01", "invalid"), None).await.unwrap();
+            expect(summary.clone()).to_have_count(0).await.unwrap();
+            page.goto(&adult, None).await.unwrap();
+            page.evaluate::<()>(r#"() => {
+                window.initialReport = document;
+                window.heldReports = [];
+                const original = window.fetch;
+                window.fetch = (input, options) => {
+                    if (!(new URL(input, location.href)).pathname.endsWith('/reports')) return original(input, options);
+                    const index = window.heldReports.length;
+                    return new Promise(resolve => window.heldReports.push(async () => {
+                        const response = await original(input, {...options, signal: undefined});
+                        const html = await response.text();
+                        response.text = () => Promise.resolve(html);
+                        resolve(response);
+                        await Promise.resolve();
+                        await Promise.resolve();
+                        document.body.dataset.releasedReport = String(index);
+                    }));
+                };
+                document.querySelector("form[action$='/reports/health-history'] select").value = '73001';
+            }"#, None::<()>).await.unwrap();
+
+            trigger.press("ArrowDown", None).await.unwrap();
+            choose("73002").press("Enter", None).await.unwrap();
+            expect(page.locator("form[action$='/reports'] button[type='submit']")).to_be_disabled().await.unwrap();
+            trigger.press("ArrowDown", None).await.unwrap();
+            choose("73001").press("Enter", None).await.unwrap();
+            page.evaluate::<()>("async () => window.heldReports[0]()", None::<()>).await.unwrap();
+            expect(page.locator("body[data-released-report='0']")).to_have_count(1).await.unwrap();
+            expect_page(page).to_have_url(&adult).await.unwrap();
+            expect(trigger.clone()).to_contain_text("Synthetic adult").await.unwrap();
+
+            trigger.press("ArrowDown", None).await.unwrap();
+            choose("73002").press("Enter", None).await.unwrap();
+            gp.select_option("73003", None).await.unwrap();
+            page.evaluate::<()>("async () => window.heldReports[1]()", None::<()>).await.unwrap();
+            expect(gp.clone()).to_have_value("73003").await.unwrap();
+            expect_page(page).to_have_url(&minor).await.unwrap();
+            expect(trigger.clone()).to_contain_text("Synthetic minor").await.unwrap();
+
+            trigger.press("ArrowDown", None).await.unwrap();
+            choose("all").press("Enter", None).await.unwrap();
+            page.evaluate::<()>("() => history.back()", None::<()>).await.unwrap();
+            expect_page(page).to_have_url(&adult).await.unwrap();
+            expect(summary.clone()).to_be_hidden().await.unwrap();
+            expect(gp.clone()).to_be_hidden().await.unwrap();
+            page.evaluate::<()>("async () => window.heldReports[3]()", None::<()>).await.unwrap();
+            expect(trigger.clone()).to_contain_text("Synthetic adult").await.unwrap();
+            page.evaluate::<()>("async () => window.heldReports[2]()", None::<()>).await.unwrap();
+            expect_page(page).to_have_url(&adult).await.unwrap();
+            expect(trigger.clone()).to_contain_text("Synthetic adult").await.unwrap();
+            assert!(page.evaluate::<bool>("() => document === window.initialReport", None::<()>).await.unwrap());
+
+            let membership = household_memberships::Entity::find()
+                .filter(household_memberships::Column::HouseholdId.eq(72001))
+                .filter(household_memberships::Column::PersonId.eq(73001))
+                .one(&journey.admin).await.unwrap().unwrap();
+            let mut updated = membership.clone().into_active_model();
+            updated.permissions_version = Set(membership.permissions_version + 1);
+            updated.update(&journey.admin).await.unwrap();
+            trigger.press("ArrowDown", None).await.unwrap();
+            choose("73002").press("Enter", None).await.unwrap();
+            page.evaluate::<()>("async () => window.heldReports[4]()", None::<()>).await.unwrap();
+            expect_page(page).to_have_url(&minor).await.unwrap();
+            expect(trigger.clone()).to_contain_text("Synthetic minor").await.unwrap();
+            assert!(!page.evaluate::<bool>("() => document === window.initialReport", None::<()>).await.unwrap());
+            assert_eq!(gp.evaluate::<String>("select => select.value", None::<()>).await.unwrap(), "");
+            gp.select_option("73003", None).await.unwrap();
+            let mut dependent = household_memberships::Entity::find()
+                .filter(household_memberships::Column::HouseholdId.eq(72001))
+                .filter(household_memberships::Column::PersonId.eq(73003))
+                .one(&journey.admin).await.unwrap().unwrap().into_active_model();
+            dependent.revoked_at = Set(Some(chrono::Utc::now().naive_utc()));
+            dependent.status = Set("revoked".into());
+            dependent.update(&journey.admin).await.unwrap();
+            trigger.press("ArrowDown", None).await.unwrap();
+            choose("73001").press("Enter", None).await.unwrap();
+            expect_page(page).to_have_url(&adult).await.unwrap();
+            expect(trigger).to_contain_text("Synthetic adult").await.unwrap();
+            expect(choose("73003")).to_have_count(0).await.unwrap();
+            expect(gp.locator("option[value='73003']")).to_have_count(0).await.unwrap();
+            assert_eq!(gp.evaluate::<String>("select => select.value", None::<()>).await.unwrap(), "");
+        })
+    }).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn reports_person_switch_keeps_native_links_and_applies_dates_to_current_person() {
+    use playwright_rs::{expect_page, protocol::BrowserContextOptions};
+
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let context = journey.page.context().unwrap();
+                let native_context = context
+                    .browser()
+                    .unwrap()
+                    .new_context_with_options(
+                        BrowserContextOptions::builder()
+                            .storage_state(context.storage_state(None).await.unwrap())
+                            .javascript_enabled(false)
+                            .build(),
+                    )
+                    .await
+                    .unwrap();
+                let page = native_context.new_page().await.unwrap();
+                let base = format!("{}/households/persistence-fixture/reports", journey.origin);
+                page.goto(
+                    &format!("{base}?person_id=73001&start_date=2026-07-01&end_date=2026-07-02"),
+                    None,
+                )
+                .await
+                .unwrap();
+                let selector = page.locator("[data-dashboard-selector]");
+                selector
+                    .locator("summary")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                selector
+                    .locator("a[data-person-id='73002']")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect_page(&page)
+                    .to_have_url(&format!(
+                        "{base}?person_id=73002&start_date=2026-07-01&end_date=2026-07-02"
+                    ))
+                    .await
+                    .unwrap();
+                let chart = page.locator("form[action$='/reports']");
+                chart
+                    .locator("[name='start_date']")
+                    .fill("2026-06-30", None)
+                    .await
+                    .unwrap();
+                chart
+                    .locator("button[type='submit']")
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect_page(&page)
+                    .to_have_url(&format!(
+                        "{base}?person_id=73002&start_date=2026-06-30&end_date=2026-07-02"
+                    ))
+                    .await
+                    .unwrap();
+                expect(selector.locator("summary"))
+                    .to_contain_text("Synthetic minor")
+                    .await
+                    .unwrap();
+                let gp = page.locator("form[action$='/reports/health-history'] select");
+                expect(gp).to_have_value("").await.unwrap();
+                native_context.close().await.unwrap();
+            })
+        },
+    )
+    .await;
+}

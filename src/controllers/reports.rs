@@ -5,7 +5,7 @@ use super::medications::{
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
-    care::{report_pdf, reports as report_data},
+    care::{person_selector, report_pdf, reports as report_data},
     entities::person,
     errors::OperationError,
 };
@@ -23,6 +23,7 @@ use loco_rs::{controller::middleware::request_id::LocoRequestId, prelude::*};
 use sea_orm::{ColumnTrait, QueryFilter};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 #[derive(Default, Deserialize)]
 struct Filters {
@@ -104,6 +105,48 @@ fn page(
     }
 }
 
+fn selected_person<'a>(
+    people: &'a [person::Model],
+    person_id: Option<&str>,
+) -> Result<Option<&'a person::Model>, OperationError> {
+    match person_id.filter(|id| !id.is_empty()) {
+        Some(id) => people
+            .iter()
+            .find(|person| person.id.to_string() == id)
+            .map(Some)
+            .ok_or(OperationError::NotFound),
+        None => Ok(None),
+    }
+}
+
+async fn selector(
+    tenant: &TenantTransaction,
+    people: &[person::Model],
+    selected: Option<&person::Model>,
+) -> Result<Value, OperationError> {
+    let choices = person_selector::options(tenant, people).await?;
+    let current =
+        selected.and_then(|person| choices.iter().find(|choice| choice.id.get() == person.id));
+    Ok(json!({
+        "people": choices,
+        "selected": current.map(|person| person.id),
+        "selected_name": current.map(|person| &person.name),
+        "selected_initials": current.map(|person| &person.initials),
+        "selected_avatar": current.is_some_and(|person| person.avatar),
+        "selected_gravatar_url": current.and_then(|person| person.gravatar_url.as_deref()),
+    }))
+}
+
+fn view_people(rows: &[person::Model]) -> Vec<report_data::ReportPerson> {
+    rows.iter()
+        .map(|row| report_data::ReportPerson {
+            id: row.id,
+            id_string: row.id.to_string(),
+            name: row.name.clone(),
+        })
+        .collect()
+}
+
 async fn invalid_page(
     view: &TeraView,
     token: &CsrfToken,
@@ -121,6 +164,14 @@ async fn invalid_page(
         Ok(people) => people,
         Err(error) => return operation_error(error),
     };
+    let selected = match selected_person(&people, filters.person_id.as_deref()) {
+        Ok(value) => value,
+        Err(error) => return operation_error(error),
+    };
+    let selector = match selector(&tenant, &people, selected).await {
+        Ok(value) => value,
+        Err(error) => return operation_error(error),
+    };
     if tenant.commit().await.is_err() {
         return unavailable();
     }
@@ -128,7 +179,14 @@ async fn invalid_page(
         view,
         token,
         slug,
-        json!({"error_key":error_key,"people":people.iter().map(|person| json!({"id":person.id,"id_string":person.id.to_string(),"name":person.name})).collect::<Vec<_>>(),"manageable_people":manageable.iter().map(|person| json!({"id":person.id,"id_string":person.id.to_string(),"name":person.name})).collect::<Vec<_>>(),"start_date":filters.start_date,"end_date":filters.end_date,"selected_person_id":filters.person_id,"include_medication_takes":filters.include_medication_takes.as_deref()==Some("1")}),
+        json!({
+            "error_key": error_key,
+            "selector": selector,
+            "manageable_people": view_people(&manageable),
+            "start_date": filters.start_date,
+            "end_date": filters.end_date,
+            "include_medication_takes": filters.include_medication_takes.as_deref() == Some("1"),
+        }),
         StatusCode::UNPROCESSABLE_ENTITY,
         language,
     )
@@ -198,43 +256,41 @@ async fn index(
         if !allowed {
             return Err(OperationError::Forbidden);
         }
+        let people = report_data::accessible_people(&tenant, PersonAccess::View).await?;
+        let selected = selected_person(&people, filters.person_id.as_deref())?;
         let (start, end) = ordinary_dates(&filters, today).ok_or(OperationError::Validation {
             details: json!({"error":"Report date range is invalid"}),
         })?;
-        let people = report_data::accessible_people(&tenant, PersonAccess::View).await?;
         let manageable = report_data::accessible_people(&tenant, PersonAccess::Manage).await?;
-        let selected: Vec<person::Model> = match filters.person_id.as_deref() {
-            Some(id) if !id.is_empty() => people
-                .iter()
-                .filter(|person| person.id.to_string() == id)
-                .cloned()
-                .collect(),
-            _ => people.clone(),
-        };
+        let selected_rows = selected.map_or(people.as_slice(), std::slice::from_ref);
         let mut data = report_data::ordinary_history(
             &tenant,
-            &selected,
+            selected_rows,
             start,
             end,
             Utc::now(),
             principal.time_zone(),
         )
         .await?;
-        let view_people = |rows: &[person::Model]| {
-            rows.iter()
-                .map(|row| report_data::ReportPerson {
-                    id: row.id,
-                    id_string: row.id.to_string(),
-                    name: row.name.clone(),
-                })
-                .collect()
-        };
-        data.people = report_data::OrdinaryPeople::Browser(view_people(&people));
+        let selector = selector(&tenant, &people, selected).await?;
         data.manageable_people = Some(view_people(&manageable));
-        data.selected_person_id = Some(filters.person_id.clone());
         data.include_medication_takes =
             Some(filters.include_medication_takes.as_deref() == Some("1"));
-        Ok::<_, OperationError>(data)
+        let membership = tenant.membership();
+        let viewer = hex::encode(Sha256::digest(format!(
+            "reports-view:{}:{}:{}:{}:{}:{}",
+            principal.provenance().reference,
+            membership.household_id,
+            membership.id,
+            membership.person_id,
+            membership.permissions_version,
+            membership.role
+        )));
+        access::recheck(&tenant).await?;
+        let mut page = json!(data);
+        page["selector"] = selector;
+        page["viewer"] = json!(viewer);
+        Ok::<_, OperationError>(page)
     }
     .await;
     let data = match result {
@@ -261,7 +317,7 @@ async fn index(
     if tenant.commit().await.is_err() {
         return unavailable();
     }
-    page(&view, &token, &slug, json!(data), StatusCode::OK, language)
+    page(&view, &token, &slug, data, StatusCode::OK, language)
 }
 
 async fn gp_download(
