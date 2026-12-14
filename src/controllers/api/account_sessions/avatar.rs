@@ -160,6 +160,7 @@ pub(super) async fn upload(
             key.clone(),
             &image,
             storage.bucket(),
+            avatar::UploadOrigin::AccountApi,
         )
         .await?;
         self_account::read(&transaction, account_id, ctx.config.settings.as_ref()).await

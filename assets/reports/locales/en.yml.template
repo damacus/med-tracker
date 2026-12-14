@@ -2633,6 +2633,9 @@ en:
         title: Personal Information
         description: Your basic profile information
     avatar:
+      managed_description: "This avatar follows the person across households."
+      managed_saved: "Avatar saved for %{person}."
+      managed_failed: "Could not confirm the avatar for %{person}. Check the current avatar and try again."
       catalogue:
         nature: Nature
         animals: Animals
@@ -2648,15 +2651,23 @@ en:
         bicycle: Bicycle
       invalid_image: "Avatar image is invalid. Choose a PNG, JPEG or WebP image up to 5 MB."
       storage_unavailable: "The avatar could not be saved. Try again."
-      title: Profile photo
-      description: Upload an avatar for places where your name appears.
+      save_uncertain: "We could not confirm the avatar change. Check your profile before trying again."
+      title: Avatar
+      description: "Choose what appears next to your name."
+      choose: "Choose an avatar"
+      preview: "Preview"
+      save: "Save avatar"
+      cancel: "Cancel"
+      use_photo: "Use uploaded photo"
+      saved: "Avatar saved"
+      invalid_choice: "Choose an available avatar and try again."
       supported_formats: PNG, JPEG, or WebP up to 5 MB.
       upload_label: Upload a custom avatar
       upload: Upload avatar
-      remove: Remove avatar
+      remove: "Remove uploaded photo"
       removed: Profile photo removed.
       gravatar_label: Use Gravatar
-      gravatar_description: Show your Gravatar when no custom photo is uploaded. This shares a hash of your email address and the viewer's IP address with Gravatar whenever your photo is displayed. You can turn this off at any time.
+      gravatar_description: "Show your Gravatar next to your name. This shares a hash of your email address and the viewer's IP address with Gravatar whenever your photo is displayed. You can turn this off at any time."
       save_gravatar: Save Gravatar choice
     time_zone:
       title: Time Zone

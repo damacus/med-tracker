@@ -5,12 +5,146 @@ use med_tracker::models::_entities::{
     schedules,
 };
 use playwright_rs::expect;
-use playwright_rs::protocol::{AriaRole, ScreenshotOptions, Viewport};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use playwright_rs::protocol::{Animations, AriaRole, ScreenshotOptions, Viewport};
+use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 
 const GUARDIAN_NOTE: &str = "Guardian private note Q7Z";
 const PRIVATE_TAKE: &str = "7.77";
 const DIRECTORY: &str = "docs/screenshots/care-sharing";
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn guardian_avatar_picker_names_the_dependent_and_updates_other_households() {
+    harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {
+        Box::pin(async move {
+            crate::fixtures::browser::seed_dependent_sharing(&journey.admin).await;
+            let name = "Jordan Alexandra Morgan-Fernández of the Synthetic Care Household";
+            for (id, key) in [(73001, 2), (73003, 7), (73005, 5)] {
+                let mut model = people::ActiveModel { id: Set(id), avatar_key: Set(key), ..Default::default() };
+                if id == 73003 { model.name = Set(name.into()); }
+                model.update(&journey.admin).await.unwrap();
+            }
+            crate::dashboard_timeline::seed_medication(journey, 80701, "Synthetic avatar journey tablets").await;
+            let self_dose = crate::dashboard_timeline::seed_schedule(journey, 80701, 73001, &["00:00".into()]).await;
+            crate::dashboard_timeline::seed_medication(journey, 80702, "Synthetic dependent tablets").await;
+            let dependent_dose = crate::dashboard_timeline::seed_schedule(journey, 80702, 73003, &["00:00".into()]).await;
+            harness::sign_in(journey).await;
+            accept_dependent_sharing(journey).await;
+
+            let page = &journey.page;
+            let detail = format!("{}/households/persistence-fixture/people/73003", journey.origin);
+            page.goto(&detail, None).await.unwrap();
+            expect(page.get_by_role(AriaRole::Heading, named(name))).to_be_visible().await.unwrap();
+            let own_avatar = page.locator("main h1").locator("xpath=../..").locator("svg use").first();
+            expect(own_avatar.clone()).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap();
+            let chooser = page.get_by_text("Choose an avatar", true);
+            if chooser.count().await.unwrap() == 0 {
+                let before = std::path::Path::new("target/guardian-avatar-before");
+                std::fs::create_dir_all(before).unwrap();
+                for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+                    page.set_viewport_size(Viewport {width, height}).await.unwrap();
+                    page.screenshot_to_file(&before.join(format!("{size}.png")), ScreenshotOptions::builder().full_page(true).build()).await.unwrap();
+                }
+            }
+            chooser.press("Enter", None).await.unwrap();
+            let picker = page.locator("[data-avatar-picker]");
+            expect(picker.get_by_text(name, true)).to_be_visible().await.unwrap();
+            let radio = |name| picker.get_by_role(AriaRole::Radio, named(name));
+            let preview = picker.locator("[data-avatar-preview] svg use");
+            radio("Rocket").press("ArrowRight", None).await.unwrap();
+            expect(radio("Sailing boat")).to_be_focused().await.unwrap();
+            expect(preview.clone()).to_have_attribute("href", "/static/person-avatars.svg#sailing-boat").await.unwrap();
+            expect(own_avatar.clone()).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap();
+            picker.get_by_role(AriaRole::Button, named("Cancel")).press("Enter", None).await.unwrap();
+            expect(chooser.clone()).to_be_focused().await.unwrap();
+            expect(own_avatar.clone()).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap();
+            chooser.press("Enter", None).await.unwrap();
+            expect(radio("Rocket")).to_be_checked().await.unwrap();
+            radio("Flower").press("Space", None).await.unwrap();
+            expect(preview).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
+
+            let screenshots = std::path::Path::new("docs/screenshots/guardian-avatar-picker");
+            std::fs::create_dir_all(screenshots).unwrap();
+            for (size, width, height, appearance) in [("desktop", 1440, 1000, "light"), ("desktop", 1440, 1000, "dark"), ("mobile", 390, 844, "light"), ("mobile", 390, 844, "dark")] {
+                page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                harness::device_appearance(page, appearance).await;
+                assert!(picker.evaluate::<bool>("form => form.scrollWidth === form.clientWidth && document.documentElement.scrollWidth <= innerWidth", None::<()>).await.unwrap());
+                page.screenshot_to_file(&screenshots.join(format!("preview-{size}-{appearance}.png")), ScreenshotOptions::builder().animations(Animations::Disabled).full_page(true).build()).await.unwrap();
+            }
+            assert_no_violations(&[audit(page, "guardian-avatar-picker").await]);
+            let visible_between_bars = r#"notice => {
+                const box = notice.getBoundingClientRect();
+                const top = document.querySelector('.shell-header').getBoundingClientRect().bottom;
+                const bottom = document.querySelector('[data-mobile-shortcuts]').getBoundingClientRect().top;
+                return box.top >= top && box.bottom <= bottom;
+            }"#;
+            // SeaORM and SeaQuery do not build trigger DDL; the harness clones this test's database.
+            journey.admin.execute_unprepared("CREATE FUNCTION reject_browser_avatar_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.item_type='Person' AND NEW.object_changes::jsonb ? 'avatar_source' THEN RAISE EXCEPTION 'Synthetic browser avatar audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER reject_browser_avatar_audit BEFORE INSERT ON versions FOR EACH ROW EXECUTE FUNCTION reject_browser_avatar_audit()").await.unwrap();
+            picker.get_by_role(AriaRole::Button, named("Save avatar")).press("Enter", None).await.unwrap();
+            let error = page.locator("[data-managed-avatar-feedback][role=alert]");
+            expect(error.clone()).to_be_focused().await.unwrap();
+            expect(error.clone()).to_contain_text(name).await.unwrap();
+            assert!(error.evaluate::<bool>(visible_between_bars, None::<()>).await.unwrap());
+            expect(own_avatar.clone()).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap();
+            page.screenshot_to_file(&screenshots.join("retry-mobile-dark.png"), ScreenshotOptions::builder().full_page(true).build()).await.unwrap();
+            journey.admin.execute_unprepared("DROP TRIGGER reject_browser_avatar_audit ON versions; DROP FUNCTION reject_browser_avatar_audit()").await.unwrap();
+            radio("Flower").press("Space", None).await.unwrap();
+            picker.get_by_role(AriaRole::Button, named("Save avatar")).press("Enter", None).await.unwrap();
+            let confirmation = page.get_by_text(&format!("Avatar saved for {name}."), true);
+            expect(confirmation.clone()).to_be_focused().await.unwrap();
+            assert!(confirmation.evaluate::<bool>(visible_between_bars, None::<()>).await.unwrap());
+            expect(own_avatar.clone()).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
+            page.screenshot_to_file(&screenshots.join("saved-mobile-dark.png"), ScreenshotOptions::builder().full_page(true).build()).await.unwrap();
+            page.reload(None).await.unwrap();
+            expect(own_avatar).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
+            page.goto(&format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=all", journey.origin), None).await.unwrap();
+            let everyone = page.locator("[data-testid=dashboard-person-selector-disclosure]");
+            everyone.locator("summary").press("Enter", None).await.unwrap();
+            for (id, recipient) in [(73001, "Synthetic adult"), (73003, name)] {
+                let option = everyone.locator(format!("[data-person-id='{id}']"));
+                expect(option.clone()).to_contain_text(recipient).await.unwrap();
+                let target = option.evaluate::<String>("link => link.href", None::<()>).await.unwrap();
+                assert!(url::Url::parse(&target).unwrap().query_pairs()
+                    .any(|(key, value)| key == "dashboard_person_id" && value == id.to_string()));
+                expect(option.locator("svg use")).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
+            }
+            let selected = everyone.locator("summary");
+            let dependent = everyone.locator("[data-person-id='73003']");
+            dependent.press("Enter", None).await.unwrap();
+            expect(selected.clone()).to_contain_text(name).await.unwrap();
+            expect(selected.clone()).to_be_focused().await.unwrap();
+            expect(dependent).to_have_attribute("aria-current", "true").await.unwrap();
+            page.evaluate::<()>("() => history.back()", None::<()>).await.unwrap();
+            expect(selected).to_contain_text("Everyone").await.unwrap();
+            for (id, recipient, schedule) in [(73001, "Synthetic adult", self_dose.id), (73003, name, dependent_dose.id)] {
+                let action = page.locator(format!("a[data-dashboard-action][href*='record_source_id={schedule}&']:visible")).first();
+                let href = action.get_attribute("href").await.unwrap().unwrap();
+                assert!(href.contains(&format!("record_person_id={id}&")));
+                action.press("Enter", None).await.unwrap();
+                let dialog = page.locator("#record-dose-dialog");
+                expect(dialog.clone()).to_contain_text(recipient).await.unwrap();
+                expect(dialog.locator("[name=source_id]")).to_have_value(&schedule.to_string()).await.unwrap();
+                page.keyboard().press("Escape", None).await.unwrap();
+                expect(dialog).to_be_hidden().await.unwrap();
+            }
+            page.goto(&format!("{}/profile", journey.origin), None).await.unwrap();
+            expect(page.locator("main [data-profile-avatar] svg use").first()).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
+            assert_eq!(people::Entity::find_by_id(73005).one(&journey.admin).await.unwrap().unwrap().avatar_key, 5);
+
+            foreign_sign_in(journey).await;
+            page.goto(&format!("{}/households/foreign-fixture/people/73003", journey.origin), None).await.unwrap();
+            expect(page.get_by_role(AriaRole::Heading, named(name))).to_be_visible().await.unwrap();
+            expect(page.locator("main h1").locator("xpath=../..").locator("svg use").first()).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
+            expect(page.get_by_text("Choose an avatar", true)).to_have_count(0).await.unwrap();
+            page.goto(&format!("{}/households/foreign-fixture/dashboard?dashboard_person_id=all", journey.origin), None).await.unwrap();
+            let option = page.locator("[data-testid=dashboard-person-selector-disclosure]");
+            option.locator("summary").press("Enter", None).await.unwrap();
+            let target = option.locator("[data-person-id='73003']");
+            expect(target.clone()).to_contain_text(name).await.unwrap();
+            expect(target.locator("svg use")).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
+        })
+    }).await;
+}
 
 async fn create_dependent_plan(
     journey: &harness::Journey,

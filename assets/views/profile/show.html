@@ -1,10 +1,10 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 {% set profile_path = '/profile' %}{% set sections = ['profile', 'look-and-feel', 'security', 'notifications', 'advanced'] %}
-<div class="profile-page grid gap-6" data-profile-dialog-host data-flow-close="{{ labels.profiles.dialogs.close | default(value='Close setting') }}" data-flow-loading="{{ labels.profiles.dialogs.loading | default(value='Loading setting…') }}" data-flow-failed="{{ labels.profiles.dialogs.failed | default(value='The setting could not be loaded. Try again or open it inline.') }}" data-flow-uncertain="{{ labels.profiles.dialogs.uncertain | default(value='The request may have completed. Check the current setting before trying again.') }}" data-flow-inline="{{ labels.profiles.dialogs.inline | default(value='Open setting inline') }}" data-flow-title="{{ labels.profiles.dialogs.title | default(value='Profile setting') }}" data-profile-url="{{ profile_path }}" data-profile-household="{{ slug }}">
+<div class="profile-page grid gap-6" data-profile-dialog-host data-avatar-profile-session="{{ avatar_form_token }}" data-flow-close="{{ labels.profiles.dialogs.close | default(value='Close setting') }}" data-flow-loading="{{ labels.profiles.dialogs.loading | default(value='Loading setting…') }}" data-flow-failed="{{ labels.profiles.dialogs.failed | default(value='The setting could not be loaded. Try again or open it inline.') }}" data-flow-uncertain="{{ labels.profiles.dialogs.uncertain | default(value='The request may have completed. Check the current setting before trying again.') }}" data-flow-inline="{{ labels.profiles.dialogs.inline | default(value='Open setting inline') }}" data-flow-title="{{ labels.profiles.dialogs.title | default(value='Profile setting') }}" data-profile-url="{{ profile_path }}" data-profile-household="{{ slug }}">
   {% if not shell %}{% include "profile/navigation.html" %}{% endif %}
   <noscript><link rel="stylesheet" href="/static/css/profile-no-script.css?v={{ asset_version }}"><nav class="profile-summary flex flex-wrap gap-2 mt-2 text-sm text-base-content/70" aria-label="{{ labels.profiles.sections.profile.title }}"><a class="link" href="#profile-avatar">{{ labels.profiles.avatar.title }}</a><a class="link" href="#profile-timezone">{{ labels.profiles.time_zone.title }}</a><a class="link" href="#profile-shortcuts">{{ labels.profiles.mobile_shortcuts.title }}</a></nav></noscript>
-  <p role="status" aria-live="polite" data-profile-status data-saved-label="{{ labels.profiles.updated }}" data-failure-label="{{ labels.profiles.browser.failure }}"></p>
+  <p role="status" aria-live="polite" data-profile-status data-saved-label="{{ labels.profiles.updated }}" data-failure-label="{{ labels.profiles.browser.failure }}" data-avatar-uncertain="{{ labels.profiles.avatar.save_uncertain }}"></p>
   <header class="profile-hero grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 border-b border-base-300 pb-6">
     {% include "profile/avatar-image.html" %}
     <div><p class="text-sm text-base-content/70">{{ labels.profiles.show.eyebrow }}</p>
@@ -47,24 +47,39 @@
         <a class="link" href="/profile/guardian-declarations">{{ labels.guardian_declarations.title }}</a>
       </section>
       <div class="profile-settings grid gap-3">
-<details id="profile-avatar" name="profile-settings" class="profile-setting collapse collapse-arrow bg-base-100 border border-base-300" {% if avatar_error or gravatar_error %}open{% endif %}><summary class="collapse-title"><strong>{{ labels.profiles.avatar.title }}</strong><span>{{ labels.profiles.avatar.description }}</span>{% include "profile/avatar-image.html" %}</summary>  <div class="collapse-content"><h2 class="text-2xl font-semibold" id="profile-avatar-title">{{ labels.profiles.avatar.title }}</h2><p>{{ labels.profiles.avatar.description }}</p>
-    <div class="flex items-center gap-4 my-6">{% include "profile/avatar-image.html" %}<strong>{{ name }}</strong></div>
-    <p>{{ labels.profiles.avatar.supported_formats }}</p>
+<details id="profile-avatar" name="profile-settings" class="profile-setting collapse collapse-arrow bg-base-100 border border-base-300" {% if avatar_error or gravatar_error or avatar_saved %}open{% endif %}><summary class="collapse-title"><strong>{{ labels.profiles.avatar.title }}</strong><span>{{ labels.profiles.avatar.description }}</span>{% include "profile/avatar-image.html" %}</summary>  <div class="collapse-content">
+    <p class="mb-3" role="status" data-avatar-save-status>{% if avatar_saved %}{{ labels.profiles.avatar.saved }}{% endif %}</p>
     <div id="profile-avatar-controls" data-profile-form-region>
       {% if avatar_error %}<p role="alert" tabindex="-1" data-dialog-error-focus>{{ avatar_error }}</p>{% endif %}
-      {% if can_edit_profile %}<form method="post" action="{{ profile_path }}/avatar{{ profile_query }}" enctype="multipart/form-data" class="grid gap-3 mt-6" data-profile-form>
+      {% if can_edit_profile %}
+      {% set avatar_choice_action = profile_path ~ "/avatar/choice" ~ profile_query %}
+      {% set avatar_group_names = [labels.profiles.avatar.catalogue.nature, labels.profiles.avatar.catalogue.animals, labels.profiles.avatar.catalogue.adventure] %}
+      {% set cancel_url = "" %}{% if avatar_picker_retry %}{% set cancel_url = profile_path ~ profile_query %}{% endif %}
+      {{ <AvatarPicker library_id={"profile-avatar-library"} form_id={"profile-avatar-picker-form"} action={avatar_choice_action} token={authenticity_token} form_token={avatar_form_token} groups={avatar_groups} catalogue={labels.profiles.avatar.catalogue} group_names={avatar_group_names} selected={avatar_picker_key} title={labels.profiles.avatar.choose} preview={labels.profiles.avatar.preview} person={""} description={""} save={labels.profiles.avatar.save} cancel={labels.profiles.avatar.cancel} cancel_url={cancel_url} opened={avatar_picker_open} /> }}
+      {% if avatar_attached and not avatar_photo %}
+      <form id="profile-avatar-photo-form" method="post" action="{{ avatar_choice_action }}" class="mt-4" data-profile-form>
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
-        <label for="profile-avatar-file">{{ labels.profiles.avatar.upload_label }}</label><input id="profile-avatar-file" class="file-input w-full" type="file" name="avatar" accept="image/png,image/jpeg,image/webp" required>
-        <button class="btn btn-primary" type="submit">{{ labels.profiles.avatar.upload }}</button>
+        <input type="hidden" name="avatar_form_token" value="{{ avatar_form_token }}">
+        <input type="hidden" name="source" value="photo">
+        <button type="submit" class="btn btn-outline">{{ labels.profiles.avatar.use_photo }}</button>
       </form>
-      {% if avatar_attached %}<form method="post" action="{{ profile_path }}/avatar/remove{{ profile_query }}" class="grid gap-3 mt-6" data-profile-form><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><button type="submit" class="btn btn-error">{{ labels.profiles.avatar.remove }}</button></form>{% endif %}{% endif %}
-      {% if can_edit_profile %}<form method="post" action="{{ profile_path }}{{ profile_query }}" class="grid gap-3 mt-6" data-profile-form>
+      {% endif %}
+      <form id="profile-avatar-upload-form" method="post" action="{{ profile_path }}/avatar{{ profile_query }}" enctype="multipart/form-data" class="grid gap-3 mt-6" data-profile-form>
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="avatar_form_token" value="{{ avatar_form_token }}">
+        <label for="profile-avatar-file">{{ labels.profiles.avatar.upload_label }}</label><input id="profile-avatar-file" class="file-input w-full" type="file" name="avatar" accept="image/png,image/jpeg,image/webp" aria-describedby="profile-avatar-formats" required>
+        <p id="profile-avatar-formats">{{ labels.profiles.avatar.supported_formats }}</p>
+        <button class="btn btn-outline justify-self-start" type="submit">{{ labels.profiles.avatar.upload }}</button>
+      </form>
+      {% if avatar_attached %}<form id="profile-avatar-remove-form" method="post" action="{{ profile_path }}/avatar/remove{{ profile_query }}" class="mt-4" data-profile-form><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><input type="hidden" name="avatar_form_token" value="{{ avatar_form_token }}"><button type="submit" class="btn btn-outline btn-error">{{ labels.profiles.avatar.remove }}</button></form>{% endif %}
+      <form id="profile-avatar-gravatar-form" method="post" action="{{ profile_path }}{{ profile_query }}" class="grid gap-3 mt-6" data-profile-form>
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="avatar_form_token" value="{{ avatar_form_token }}">
         <input type="hidden" name="setting" value="gravatar">
         {% if gravatar_error %}<p role="alert" tabindex="-1" data-dialog-error-focus>{{ labels.profiles.browser.failure }}</p>{% endif %}
         <label class="flex items-center gap-3" for="profile-gravatar"><input id="profile-gravatar" class="checkbox" type="checkbox" name="gravatar_enabled" value="true" aria-describedby="profile-gravatar-description" {% if selected_gravatar %}checked{% endif %}>{{ labels.profiles.avatar.gravatar_label }}</label>
         <p id="profile-gravatar-description">{{ labels.profiles.avatar.gravatar_description }}</p>
-        <button class="btn btn-primary" type="submit">{{ labels.profiles.avatar.save_gravatar }}</button>
+        <button class="btn btn-outline justify-self-start" type="submit">{{ labels.profiles.avatar.save_gravatar }}</button>
       </form>{% endif %}
     </div>
   </div>
@@ -176,6 +191,7 @@
 </div>
 
 {% include "profile/flow-dialog.html" %}
+<script src="/static/js/avatar-picker.js?v={{ asset_version }}" defer></script>
 <script src="/static/js/profile.js?v={{ asset_version }}" defer></script>
 <script type="module" src="/static/js/profile-dialogs.js?v={{ asset_version }}"></script>
 <script src="/static/js/profile-push.js?v={{ asset_version }}" defer></script>

@@ -174,7 +174,7 @@ async fn native_browser_session_fixture_uses_real_routes_without_consuming_sourc
     )
     .unwrap();
     let quota_before = persisted_identity_quota(&own.admin).await;
-    let cookie = session_fixture::browser_cookie(context, own.account.id).await;
+    let cookie = session_fixture::browser_cookie(context, own.account.id, false).await;
     assert!(!cookie.is_empty());
     let service = context
         .shared_store

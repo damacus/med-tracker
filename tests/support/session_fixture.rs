@@ -2,7 +2,7 @@ use better_auth_core::{AuthRecordFields, AuthRequest, HttpMethod, session::Nativ
 use loco_rs::app::AppContext;
 use med_tracker::models::identity::better_auth::IdentityService;
 
-pub async fn browser_cookie(context: &AppContext, account_id: i64) -> String {
+pub async fn browser_cookie(context: &AppContext, account_id: i64, dont_remember: bool) -> String {
     let service = context.shared_store.get::<IdentityService>().unwrap();
     let auth = service.context();
     let account_id = account_id.to_string();
@@ -22,7 +22,7 @@ pub async fn browser_cookie(context: &AppContext, account_id: i64) -> String {
         .set_native_session_cookie(
             &request,
             NativeSessionData::new(session, user.field_values().unwrap().into()),
-            Some(false),
+            Some(dont_remember),
         )
         .await
         .unwrap();

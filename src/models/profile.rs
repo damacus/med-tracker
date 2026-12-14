@@ -1,5 +1,6 @@
 pub(crate) mod account_access;
 pub mod avatar;
+pub(crate) mod avatar_choice;
 pub(crate) mod builtin_avatar;
 pub mod gravatar;
 pub(crate) mod personal_history;
@@ -267,24 +268,38 @@ async fn save_preferences(
     if let Some(zone) = changes.time_zone {
         preferences.insert("time_zone".into(), json!(zone));
     }
-    if let Some(enabled) = changes.gravatar_enabled {
+    let source_change = if let Some(enabled) = changes.gravatar_enabled {
         preferences.insert("gravatar_enabled".into(), json!(enabled));
-    }
+        avatar_choice::apply_api_display_change(
+            tenant.transaction(),
+            crate::models::ids::AccountId::from_database(account_id),
+            avatar_choice::ApiDisplayChange::Gravatar(enabled),
+        )
+        .await?
+    } else {
+        None
+    };
     if let Some(shortcuts) = changes.mobile_shortcuts {
         preferences.insert("mobile_shortcuts".into(), json!(shortcuts));
     }
-    if Value::Object(preferences.clone()) != account.preferences {
+    if Value::Object(preferences.clone()) != account.preferences || source_change.is_some() {
         let before = account.preferences.clone();
         let mut active: account::ActiveModel = account.into();
         active.preferences = Set(Value::Object(preferences));
         active.updated_at = Set(Utc::now());
         account = active.update(tenant.transaction()).await?;
+        let mut object = json!({"preferences":before});
+        let mut object_changes = json!({"preferences":[before,account.preferences]});
+        if let Some(change) = source_change {
+            object["avatar_source"] = json!(change[0]);
+            object_changes["avatar_source"] = json!(change);
+        }
         version::ActiveModel {
             item_type: Set("Account".into()),
             item_id: Set(account.id),
             event: Set("update".into()),
-            object: Set(Some(json!({"preferences": before.clone()}).to_string())),
-            object_changes: Set(Some(json!({"preferences": [before, account.preferences.clone()]}).to_string())),
+            object: Set(Some(object.to_string())),
+            object_changes: Set(Some(object_changes.to_string())),
         whodunnit: Set(Some(tenant.scope().actor.account_id.to_string())),
             request_id: Set(Some(tenant.scope().request_id.clone())),
             household_id: Set(Some(tenant.scope().household_id)),

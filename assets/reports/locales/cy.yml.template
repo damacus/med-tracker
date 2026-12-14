@@ -2328,6 +2328,9 @@ cy:
         title: Gwybodaeth Bersonol
         description: Eich gwybodaeth broffil sylfaenol
     avatar:
+      managed_description: "Mae'r avatar hwn yn dilyn y person ar draws aelwydydd."
+      managed_saved: "Cadwyd yr avatar ar gyfer %{person}."
+      managed_failed: "Methu cadarnhau'r avatar ar gyfer %{person}. Edrychwch ar yr avatar presennol a rhowch gynnig arall arni."
       catalogue:
         nature: Natur
         animals: Anifeiliaid
@@ -2343,15 +2346,23 @@ cy:
         bicycle: Beic
       invalid_image: "Mae delwedd yr avatar yn annilys. Dewiswch ddelwedd PNG, JPEG neu WebP hyd at 5 MB."
       storage_unavailable: "Ni ellir cadw'r avatar ar hyn o bryd. Rhowch gynnig arall arni."
-      title: Llun proffil
-      description: Uwchlwythwch avatar ar gyfer y mannau lle mae eich enw'n ymddangos.
+      save_uncertain: "Ni allem gadarnhau’r newid i’r avatar. Gwiriwch eich proffil cyn rhoi cynnig arall arni."
+      title: Avatar
+      description: "Dewiswch beth sy'n ymddangos wrth ymyl eich enw."
+      choose: "Dewis avatar"
+      preview: "Rhagolwg"
+      save: "Cadw'r avatar"
+      cancel: "Canslo"
+      use_photo: "Defnyddio'r llun a uwchlwythwyd"
+      saved: "Cadwyd yr avatar"
+      invalid_choice: "Dewiswch avatar sydd ar gael a rhowch gynnig arall arni."
       supported_formats: PNG, JPEG, neu WebP hyd at 5 MB.
       upload_label: Uwchlwytho avatar personol
       upload: Uwchlwytho avatar
-      remove: Tynnu avatar
+      remove: "Tynnu'r llun a uwchlwythwyd"
       removed: Tynnwyd y llun proffil.
       gravatar_label: Defnyddio Gravatar
-      gravatar_description: Dangos eich Gravatar pan nad oes llun personol wedi'i uwchlwytho. Mae hyn yn rhannu hash o'ch cyfeiriad e-bost a chyfeiriad IP y sawl sy'n edrych gyda Gravatar bob tro y dangosir eich llun. Gallwch ddiffodd hyn unrhyw bryd.
+      gravatar_description: "Dangos eich Gravatar wrth ymyl eich enw. Mae hyn yn rhannu hash o'ch cyfeiriad e-bost a chyfeiriad IP y sawl sy'n edrych gyda Gravatar bob tro y dangosir eich llun. Gallwch ddiffodd hyn unrhyw bryd."
       save_gravatar: Cadw dewis Gravatar
     time_zone:
       title: Parth Amser

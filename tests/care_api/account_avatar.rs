@@ -537,6 +537,7 @@ async fn account_avatar_has_no_household_or_clinical_actor_prerequisite() {
     let now = chrono::Utc::now().naive_utc();
     let person = people::ActiveModel {
         name: Set("Account-only avatar owner".into()),
+        avatar_source: Set(1),
         person_type: Set(0),
         has_capacity: Set(true),
         created_at: Set(now),
@@ -575,6 +576,25 @@ async fn account_avatar_has_no_household_or_clinical_actor_prerequisite() {
         .add_header("authorization", format!("Bearer {token}"))
         .await;
     assert_eq!(clinical.status_code(), 403);
+    let profile = server
+        .patch("/api/v1/auth/profile")
+        .add_header("authorization", format!("Bearer {token}"))
+        .json(&json!({"profile":{"gravatar_enabled":true}}))
+        .await;
+    assert_eq!(profile.status_code(), 200, "{}", profile.text());
+    let source = || async {
+        people::Entity::find_by_id(person.id)
+            .one(&app.fixture.admin)
+            .await
+            .unwrap()
+            .unwrap()
+            .avatar_source
+    };
+    assert_eq!(
+        source().await,
+        3,
+        "Account-only API opt-in must restore Gravatar from the built-in source"
+    );
     for _ in 0..2 {
         let uploaded = server
             .put(ENDPOINT)
@@ -584,6 +604,11 @@ async fn account_avatar_has_no_household_or_clinical_actor_prerequisite() {
             .await;
         assert_eq!(uploaded.status_code(), 200, "{}", uploaded.text());
         assert_eq!(uploaded.json::<Value>()["data"]["avatar_attached"], true);
+        assert_eq!(
+            source().await,
+            0,
+            "A new API upload must appear ahead of a consented Gravatar"
+        );
         let read = server
             .get(ENDPOINT)
             .add_header("authorization", format!("Bearer {token}"))

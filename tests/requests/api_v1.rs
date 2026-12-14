@@ -20,6 +20,8 @@ mod favicon;
 mod household_selection;
 #[path = "household_settings.rs"]
 mod household_settings;
+#[path = "managed_avatars.rs"]
+mod managed_avatars;
 #[path = "me_ui.rs"]
 mod me_ui;
 mod nhs_dmd_admin;
@@ -50,7 +52,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 async fn install_browser_session(request: &mut TestServer, boot: &BootResult, account_id: i64) {
-    let cookies = crate::session_fixture::browser_cookie(&boot.app_context, account_id).await;
+    let cookies =
+        crate::session_fixture::browser_cookie(&boot.app_context, account_id, false).await;
     assert!(
         !cookies.is_empty(),
         "native browser fixture must issue cookies"

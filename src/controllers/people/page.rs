@@ -10,6 +10,7 @@ pub(super) struct Page<'a> {
     request_id: String,
     form_language: &'static str,
     explicit_language: bool,
+    avatar_error: bool,
 }
 
 impl<'a> Page<'a> {
@@ -30,6 +31,7 @@ impl<'a> Page<'a> {
             request_id: request_id(request),
             form_language: "en",
             explicit_language: false,
+            avatar_error: false,
         }
     }
 
@@ -77,8 +79,17 @@ impl<'a> Page<'a> {
         Ok(self)
     }
 
-    fn language_suffix(&self) -> String {
+    pub(super) fn language_suffix(&self) -> String {
         super::super::administration::language_suffix(self.form_language, self.explicit_language)
+    }
+
+    pub(super) async fn avatar_failure(mut self, id: i64) -> Response {
+        self.avatar_error = true;
+        let mut response = self.show(&id.to_string()).await;
+        if response.status().is_success() {
+            *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+        }
+        response
     }
 
     pub(super) async fn index(self, pagination: people::Pagination) -> Response {
@@ -154,6 +165,24 @@ impl<'a> Page<'a> {
             data["can_read_carers"] =
                 json!(crate::models::care::person_carers::can_read(&tenant, person_id).await?);
             data["avatar_key"] = json!(avatar_key);
+            data["own_avatar"] = json!(person_id == tenant.membership().person_id);
+            if can_manage
+                && let Some(authority) =
+                    crate::models::profile::avatar_choice::managed::visible_authority(
+                        &tenant,
+                        crate::models::ids::PersonId::from_database(person_id),
+                    )
+                    .await?
+            {
+                data["managed_avatar"] = super::managed_avatar::form(
+                    &tenant,
+                    &principal,
+                    self.session,
+                    person_id,
+                    authority,
+                    self.avatar_error,
+                );
+            }
             data["avatar_attached"] = json!(
                 crate::models::profile::avatar::person_attachment(&tenant, person_id)
                     .await?

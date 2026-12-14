@@ -107,16 +107,21 @@ async fn show_image(
 pub(super) async fn uploaded(
     mut form: Multipart,
     token: &CsrfToken,
+    form_token: uuid::Uuid,
 ) -> std::result::Result<avatar::Image, OperationError> {
     let invalid = || OperationError::Validation {
         details: json!({"avatar":["is invalid"]}),
     };
     let mut authenticity_token = None;
+    let mut avatar_form_token = None;
     let mut image = None;
     while let Some(field) = form.next_field().await.map_err(|_| invalid())? {
         match field.name() {
             Some("authenticity_token") if authenticity_token.is_none() => {
                 authenticity_token = Some(field.text().await.map_err(|_| invalid())?);
+            }
+            Some("avatar_form_token") if avatar_form_token.is_none() => {
+                avatar_form_token = Some(field.text().await.map_err(|_| invalid())?);
             }
             Some("avatar") if image.is_none() => {
                 let content_type = field.content_type().unwrap_or_default().to_owned();
@@ -129,6 +134,13 @@ pub(super) async fn uploaded(
     token
         .verify(authenticity_token.as_deref().unwrap_or_default())
         .map_err(|_| OperationError::Forbidden)?;
+    if avatar_form_token
+        .as_deref()
+        .and_then(|value| uuid::Uuid::parse_str(value).ok())
+        != Some(form_token)
+    {
+        return Err(OperationError::Forbidden);
+    }
     let (bytes, content_type) = image.ok_or_else(invalid)?;
     avatar::decode(&bytes, &content_type)
 }

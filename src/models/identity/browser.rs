@@ -130,6 +130,25 @@ impl BrowserPrincipal {
     pub fn account_id(&self) -> i64 {
         self.identity.account_id
     }
+
+    pub(crate) async fn revalidate_account_person(
+        &self,
+        transaction: &DatabaseTransaction,
+        person_id: crate::models::ids::PersonId,
+    ) -> Result<(), crate::models::errors::OperationError> {
+        use crate::models::errors::OperationError;
+        let account = validate(transaction, &self.identity, false)
+            .await
+            .map_err(|error| match error {
+                AuthenticationError::Unauthenticated => OperationError::Unauthenticated,
+                AuthenticationError::Unavailable => OperationError::Unavailable,
+                _ => OperationError::Forbidden,
+            })?;
+        if account.person_id != person_id.get() {
+            return Err(OperationError::Unauthenticated);
+        }
+        Ok(())
+    }
     pub(crate) fn session_token(&self) -> &str {
         &self.identity.registry_key
     }

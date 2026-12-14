@@ -2320,6 +2320,9 @@ es:
         title: Información personal
         description: Tu información básica de perfil
     avatar:
+      managed_description: "Este avatar acompaña a la persona en todos sus hogares."
+      managed_saved: "Avatar guardado para %{person}."
+      managed_failed: "No se pudo confirmar el avatar de %{person}. Comprueba el avatar actual y vuelve a intentarlo."
       catalogue:
         nature: Naturaleza
         animals: Animales
@@ -2335,15 +2338,23 @@ es:
         bicycle: Bicicleta
       invalid_image: "La imagen del avatar no es válida. Elige una imagen PNG, JPEG o WebP de hasta 5 MB."
       storage_unavailable: "No se pudo guardar el avatar. Inténtalo de nuevo."
-      title: Foto de perfil
-      description: Sube un avatar para los lugares donde aparece tu nombre.
+      save_uncertain: "No pudimos confirmar el cambio de avatar. Revisa tu perfil antes de volver a intentarlo."
+      title: Avatar
+      description: "Elige qué aparece junto a tu nombre."
+      choose: "Elegir un avatar"
+      preview: "Vista previa"
+      save: "Guardar avatar"
+      cancel: "Cancelar"
+      use_photo: "Usar la foto subida"
+      saved: "Avatar guardado"
+      invalid_choice: "Elige un avatar disponible y vuelve a intentarlo."
       supported_formats: PNG, JPEG o WebP hasta 5 MB.
       upload_label: Subir un avatar personalizado
       upload: Subir avatar
-      remove: Eliminar avatar
+      remove: "Eliminar la foto subida"
       removed: Foto de perfil eliminada.
       gravatar_label: Usar Gravatar
-      gravatar_description: Muestra tu Gravatar cuando no hayas subido una foto personalizada. Esto comparte un hash de tu dirección de correo electrónico y la dirección IP de quien la ve con Gravatar cada vez que se muestra tu foto. Puedes desactivarlo en cualquier momento.
+      gravatar_description: "Muestra tu Gravatar junto a tu nombre. Esto comparte un hash de tu dirección de correo electrónico y la dirección IP de quien la ve con Gravatar cada vez que se muestra tu foto. Puedes desactivarlo en cualquier momento."
       save_gravatar: Guardar elección de Gravatar
     time_zone:
       title: Zona horaria

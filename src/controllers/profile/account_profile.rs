@@ -4,7 +4,7 @@ use crate::models::{
     access::{self, Actor},
     identity::{browser, resource::AuthenticationError},
     ids::AccountId,
-    profile::self_account,
+    profile::{avatar_choice, self_account},
 };
 use axum::extract::{Form, Query};
 use sea_orm::DatabaseTransaction;
@@ -34,6 +34,7 @@ pub fn routes() -> Routes {
                 .layer(axum::extract::DefaultBodyLimit::max(6 * 1024 * 1024)),
         )
         .add("/avatar/remove", post(avatar::remove))
+        .add("/avatar/choice", post(avatar::save_choice))
 }
 
 async fn begin(
@@ -111,7 +112,7 @@ async fn save(
     token: CsrfToken,
     ViewEngine(view): ViewEngine<TeraView>,
     (Query(query), request): (Query<ProfileQuery>, Option<Extension<LocoRequestId>>),
-    Form(draft): Form<HashMap<String, String>>,
+    Form(mut draft): Form<HashMap<String, String>>,
 ) -> Response {
     if token
         .verify(draft.get("authenticity_token").map_or("", String::as_str))
@@ -137,6 +138,26 @@ async fn save(
         .is_some_and(|setting| setting == "identity")
     {
         update_identity(&transaction, &principal, &page.request_id, &draft).await
+    } else if draft
+        .get("setting")
+        .is_some_and(|setting| setting == "gravatar")
+    {
+        let form_token = draft
+            .remove("avatar_form_token")
+            .and_then(|token| uuid::Uuid::parse_str(&token).ok());
+        async {
+            let person_id = avatar::verified_form(&session, &principal, form_token)?;
+            let parsed = super::parse_preferences(&draft)?;
+            avatar::choose_self(
+                &transaction,
+                &principal,
+                person_id,
+                &page.request_id,
+                avatar_choice::Choice::Gravatar(parsed.gravatar_enabled.unwrap_or(false)),
+            )
+            .await
+        }
+        .await
     } else {
         match changes(&draft) {
             Ok(changes) => {
@@ -236,25 +257,26 @@ fn redirect(household: Option<&str>, tab: &str) -> Response {
 
 impl AccountPage<'_> {
     pub(super) async fn render(&self, draft: Option<HashMap<String, String>>) -> Response {
+        self.render_with_avatar_retry(draft, None).await
+    }
+
+    async fn render_with_avatar_retry(
+        &self,
+        draft: Option<HashMap<String, String>>,
+        retry: Option<(uuid::Uuid, profile::builtin_avatar::BuiltInAvatar)>,
+    ) -> Response {
         let (principal, transaction) = match begin(self.ctx, self.session, false).await {
             Ok(value) => value,
             Err(error) => return authentication_error(error),
         };
         let account_id = AccountId::from_database(principal.account_id());
-        let snapshot =
-            match self_account::read(&transaction, account_id, self.ctx.config.settings.as_ref())
-                .await
-            {
-                Ok(value) => value,
-                Err(error) => return operation_error(error),
-            };
-        let person = match access::person_queries::account_person(Actor {
+        let original_person = match access::person_queries::account_person(Actor {
             account_id: account_id.get(),
         })
         .one(&transaction)
         .await
         {
-            Ok(Some(value)) => value,
+            Ok(Some(value)) => value.id,
             Ok(None) => return operation_error(OperationError::Unauthenticated),
             Err(error) => return operation_error(error.into()),
         };
@@ -279,22 +301,32 @@ impl AccountPage<'_> {
             Ok(_) => return operation_error(OperationError::Forbidden),
             Err(_) => return unavailable(),
         };
-        let (_, transaction) = match begin(self.ctx, self.session, false).await {
+        let (principal, transaction) = match begin(self.ctx, self.session, false).await {
             Ok(value) => value,
             Err(error) => return authentication_error(error),
         };
-        let avatar_key = match access::person_queries::account_person(Actor {
+        if principal.account_id() != account_id.get() {
+            return operation_error(OperationError::Forbidden);
+        }
+        let person = match access::person_queries::account_person(Actor {
             account_id: account_id.get(),
         })
         .one(&transaction)
         .await
         {
-            Ok(Some(current)) if current.id == person.id => {
-                profile::builtin_avatar::key(current.avatar_key)
-            }
+            Ok(Some(value)) if value.id == original_person => value,
             Ok(_) => return operation_error(OperationError::Forbidden),
             Err(error) => return operation_error(error.into()),
         };
+        let snapshot =
+            match self_account::read(&transaction, account_id, self.ctx.config.settings.as_ref())
+                .await
+            {
+                Ok(value) => value,
+                Err(error) => return operation_error(error),
+            };
+        let avatar_key = profile::builtin_avatar::key(person.avatar_key);
+        let avatar_source = avatar_choice::Source::from_code(person.avatar_source);
         if let Err(error) = transaction.commit().await {
             return operation_error(error.into());
         }
@@ -460,9 +492,27 @@ impl AccountPage<'_> {
         data["person_type"] = json!(person.person_type);
         data["has_capacity"] = json!(person.has_capacity);
         data["avatar_key"] = json!(avatar_key);
+        let avatar_form_token = avatar::form_token(self.session, &principal, person.id);
+        let retry_key = retry
+            .filter(|(token, _)| *token == avatar_form_token)
+            .and_then(|(_, avatar)| profile::builtin_avatar::key(avatar.code()));
+        data["avatar_picker_key"] = json!(retry_key.or(avatar_key));
+        data["avatar_picker_retry"] = json!(retry_key.is_some());
+        data["avatar_form_token"] = json!(avatar_form_token);
         data["avatar_attached"] = json!(snapshot.avatar_attached);
+        data["avatar_photo"] = json!(snapshot.avatar_attached && avatar_source.shows_photo());
+        data["avatar_groups"] = json!(profile::builtin_avatar::KEYS.chunks(3).collect::<Vec<_>>());
+        let avatar_saved = self
+            .session
+            .get_remove::<uuid::Uuid>("profile_avatar_saved")
+            == Some(avatar_form_token)
+            && setting != Some("avatar");
+        data["avatar_saved"] = json!(avatar_saved);
+        data["avatar_picker_open"] = json!(avatar_saved || setting == Some("avatar"));
         data["can_edit_profile"] = json!(true);
-        data["gravatar_url"] = json!(if snapshot.gravatar_enabled && !snapshot.avatar_attached {
+        data["gravatar_url"] = json!(if snapshot.gravatar_enabled
+            && avatar_source.can_show_gravatar(snapshot.avatar_attached)
+        {
             profile::gravatar::image_url(&snapshot.email)
         } else {
             None
@@ -475,6 +525,10 @@ impl AccountPage<'_> {
                 .is_some_and(|value| value == "true")
         } else {
             snapshot.gravatar_enabled
+                && matches!(
+                    avatar_source,
+                    avatar_choice::Source::Gravatar | avatar_choice::Source::Automatic
+                )
         });
         data["time_zone"] = json!(snapshot.time_zone.name());
         data["selected_zone"] = json!(selected_zone);

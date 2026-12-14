@@ -1,12 +1,153 @@
 use crate::harness::{self, named};
 use base64::Engine as _;
 use med_tracker::models::_entities::{
-    accounts, household_memberships, medication_dose_occurrences, medication_takes,
+    accounts, household_memberships, medication_dose_occurrences, medication_takes, people,
     person_medications,
 };
 use playwright_rs::expect;
-use playwright_rs::protocol::{Animations, AriaRole, FilePayload, ScreenshotOptions, Viewport};
+use playwright_rs::protocol::{
+    Animations, AriaRole, FilePayload, FulfillOptions, ScreenshotOptions, Viewport,
+};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, sea_query::Expr};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn profile_avatar_picker_previews_cancels_and_restores_retained_photo() {
+    harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {
+        Box::pin(async move {
+            crate::polish_followups::prepare_avatar_storage().await;
+            people::ActiveModel { id: Set(73001), avatar_key: Set(2), ..Default::default() }
+                .update(&journey.admin).await.unwrap();
+            harness::sign_in(journey).await;
+            let page = &journey.page;
+            let profile = format!("{}/profile", journey.origin);
+            let household_avatar = format!("{}/households/persistence-fixture/people/73001/avatar", journey.origin);
+            let gravatar_requests = Arc::new(AtomicUsize::new(0));
+            let requests = gravatar_requests.clone();
+            page.route("https://www.gravatar.com/avatar/**", move |route| {
+                let requests = requests.clone();
+                async move {
+                    requests.fetch_add(1, Ordering::Relaxed);
+                    route.fulfill(FulfillOptions::builder()
+                        .content_type("image/svg+xml")
+                        .body_string("<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><circle cx='20' cy='20' r='20'/></svg>")
+                        .build()).await
+                }
+            }).await.unwrap();
+            page.goto(&profile, None).await.unwrap();
+            let hero = page.locator("main [data-profile-avatar]").first();
+            expect(hero.locator("svg use")).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
+            let controls = page.locator("#profile-avatar > summary");
+            controls.press("Enter", None).await.unwrap();
+            let bytes = base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEX/AAAZ4gk3AAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==").unwrap();
+            page.locator("#profile-avatar-file").set_input_files_payload(FilePayload::new("synthetic.png", "image/png", bytes), None).await.unwrap();
+            page.locator("#profile-avatar-upload-form button[type=submit]").click(None).await.unwrap();
+            expect(hero.locator("img")).to_be_visible().await.unwrap();
+            let request = page.context().unwrap().request().await.unwrap();
+            assert_eq!(request.get(&household_avatar, None).await.unwrap().status(), 200);
+
+            let chooser = page.get_by_text("Choose an avatar", true);
+            chooser.press("Enter", None).await.unwrap();
+            let picker = page.locator("[data-avatar-picker]");
+            let preview = picker.locator("[data-avatar-preview] svg use");
+            let select = |name| picker.get_by_role(AriaRole::Radio, named(name));
+            expect(select("Flower")).to_be_checked().await.unwrap();
+            select("Flower").press("ArrowRight", None).await.unwrap();
+            expect(select("Sun")).to_be_focused().await.unwrap();
+            expect(preview.clone()).to_have_attribute("href", "/static/person-avatars.svg#sun").await.unwrap();
+            select("Rocket").press("Space", None).await.unwrap();
+            expect(preview.clone()).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap();
+            expect(hero.locator("img")).to_be_visible().await.unwrap();
+
+            let directory = std::path::Path::new("docs/screenshots/avatar-picker");
+            std::fs::create_dir_all(directory).unwrap();
+            for (size, width, height, appearance) in [("desktop", 1440, 1000, "light"), ("desktop", 1440, 1000, "dark"), ("mobile", 390, 844, "light"), ("mobile", 390, 844, "dark")] {
+                page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                harness::device_appearance(page, appearance).await;
+                assert!(picker.evaluate::<bool>("form => form.scrollWidth === form.clientWidth", None::<()>).await.unwrap());
+                page.screenshot_to_file(&directory.join(format!("preview-{size}-{appearance}.png")), ScreenshotOptions::builder().animations(Animations::Disabled).full_page(true).build()).await.unwrap();
+            }
+            let report = crate::accessibility_level_a::audit(page, "profile-avatar-picker").await;
+            assert_eq!(report["violations"], serde_json::json!([]), "{report}");
+
+            let save = picker.get_by_role(AriaRole::Button, named("Save avatar"));
+            let choice_route = "**/profile/avatar/choice*";
+            page.route(choice_route, |route| async move {
+                route.fulfill(FulfillOptions::builder().status(503).body_string("Synthetic save failure").build()).await
+            }).await.unwrap();
+            save.press("Enter", None).await.unwrap();
+            expect(picker.locator("[data-profile-submit-error]")).to_be_focused().await.unwrap();
+            expect(select("Rocket")).to_be_checked().await.unwrap();
+            expect(hero.locator("img")).to_be_visible().await.unwrap();
+            page.unroute(choice_route).await.unwrap();
+            save.press("Enter", None).await.unwrap();
+            expect(hero.locator("img")).to_have_count(0).await.unwrap();
+            expect(hero.locator("svg use")).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap();
+            let notice = page.locator("[data-avatar-inline-status]");
+            expect(notice.clone()).to_have_text("Avatar saved").await.unwrap();
+            assert!(notice.evaluate::<bool>("notice => { const box = notice.getBoundingClientRect(); return box.top >= 0 && box.bottom <= window.innerHeight; }", None::<()>).await.unwrap());
+            page.screenshot_to_file(&directory.join("saved-mobile-dark.png"), ScreenshotOptions::builder().animations(Animations::Disabled).full_page(true).build()).await.unwrap();
+            assert_eq!(request.get(&household_avatar, None).await.unwrap().status(), 404);
+            select("Sun").press("Space", None).await.unwrap();
+            expect(preview).to_have_attribute("href", "/static/person-avatars.svg#sun").await.unwrap();
+            expect(notice).to_have_text("").await.unwrap();
+            picker.get_by_role(AriaRole::Button, named("Cancel")).press("Enter", None).await.unwrap();
+            expect(chooser).to_be_focused().await.unwrap();
+            expect(hero.locator("svg use")).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap();
+            page.reload(None).await.unwrap();
+            expect(hero.locator("svg use")).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap();
+            let dashboard = format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73001", journey.origin);
+            let reports = format!("{}/households/persistence-fixture/reports?person_id=73001", journey.origin);
+            let photo_markup = scraper::Selector::parse("[data-dashboard-selector] summary img, [data-dashboard-selector] a[data-person-id='73001'] img").unwrap();
+            for url in [&dashboard, &reports] {
+                let html = request.get(url, None).await.unwrap().text().await.unwrap();
+                let document = scraper::Html::parse_document(&html);
+                assert_eq!(document.select(&photo_markup).count(), 0, "{url} must not ask the browser to load the dormant photo");
+            }
+            page.goto(&dashboard, None).await.unwrap();
+            let selected = page.locator("[data-testid=dashboard-person-selector-summary]");
+            expect(selected.locator("svg use")).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap();
+            expect(selected.locator("img")).to_have_count(0).await.unwrap();
+
+            page.context().unwrap().clear_cookies(None).await.unwrap();
+            harness::sign_in(journey).await;
+            page.goto(&profile, None).await.unwrap();
+            expect(hero.locator("svg use")).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap();
+            controls.press("Enter", None).await.unwrap();
+            page.get_by_role(AriaRole::Button, named("Use uploaded photo")).press("Enter", None).await.unwrap();
+            expect(hero.locator("img")).to_be_visible().await.unwrap();
+            assert_eq!(request.get(&household_avatar, None).await.unwrap().status(), 200);
+            assert_eq!(gravatar_requests.load(Ordering::Relaxed), 0);
+
+            let opt_in = page.locator("#profile-gravatar");
+            let save_gravatar = page.get_by_role(AriaRole::Button, named("Save Gravatar choice"));
+            let gravatar = hero.locator("img[src*='gravatar.com/avatar/']");
+            opt_in.check(None).await.unwrap();
+            save_gravatar.press("Enter", None).await.unwrap();
+            expect(gravatar.clone()).to_be_visible().await.unwrap();
+            assert!(gravatar.evaluate::<bool>("async image => { await image.decode(); return true; }", None::<()>).await.unwrap());
+            let consented_requests = gravatar_requests.load(Ordering::Relaxed);
+            assert!(consented_requests > 0);
+            select("Flower").press("Space", None).await.unwrap();
+            save.press("Enter", None).await.unwrap();
+            expect(gravatar.clone()).to_have_count(0).await.unwrap();
+            page.reload(None).await.unwrap();
+            expect(hero.locator("svg use")).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
+            assert_eq!(gravatar_requests.load(Ordering::Relaxed), consented_requests);
+            controls.press("Enter", None).await.unwrap();
+            expect(opt_in.clone()).not().to_be_checked().await.unwrap();
+            opt_in.check(None).await.unwrap();
+            save_gravatar.press("Enter", None).await.unwrap();
+            expect(gravatar.clone()).to_be_visible().await.unwrap();
+            assert!(gravatar.evaluate::<bool>("async image => { await image.decode(); return true; }", None::<()>).await.unwrap());
+            assert!(gravatar_requests.load(Ordering::Relaxed) > consented_requests);
+        })
+    }).await;
+}
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]

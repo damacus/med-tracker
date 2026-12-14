@@ -8,6 +8,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
+use super::avatar_choice::Source;
+
 pub(crate) fn enabled(preferences: &Value) -> bool {
     preferences["gravatar_enabled"]
         .as_bool()
@@ -24,14 +26,14 @@ pub async fn for_person(
     uploaded: bool,
 ) -> Result<Option<String>, OperationError> {
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
-    if uploaded {
-        return Ok(None);
-    }
     let person = access::person_queries::household_people(tenant.scope())
         .filter(person::Column::Id.eq(person_id))
         .one(tenant.transaction())
         .await?
         .ok_or(OperationError::NotFound)?;
+    if !Source::from_code(person.avatar_source).can_show_gravatar(uploaded) {
+        return Ok(None);
+    }
     let Some(account) = account::Entity::find()
         .filter(account::Column::PersonId.eq(person.id))
         .one(tenant.transaction())
@@ -57,7 +59,9 @@ pub async fn for_visible_people(
 ) -> Result<HashMap<i64, String>, OperationError> {
     let eligible: Vec<_> = people
         .iter()
-        .filter(|person| !uploaded.contains(&person.id))
+        .filter(|person| {
+            Source::from_code(person.avatar_source).can_show_gravatar(uploaded.contains(&person.id))
+        })
         .collect();
     if eligible.is_empty() {
         return Ok(HashMap::new());

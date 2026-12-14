@@ -1,5 +1,6 @@
 - id: 73001
   avatar_key: 2
+  avatar_source: 0
   name: "Synthetic adult"
   date_of_birth: "1985-02-03"
   person_type: 0
@@ -9,6 +10,7 @@
   portable_id: "00000000-0000-4000-8000-000000073001"
 - id: 73002
   avatar_key: 7
+  avatar_source: 0
   name: "Synthetic platform administrator"
   date_of_birth: "1985-02-03"
   person_type: 0

@@ -9,6 +9,7 @@ pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i64,
     pub avatar_key: i32,
+    pub avatar_source: i32,
     pub created_at: DateTime,
     pub date_of_birth: Option<Date>,
     pub email: Option<String>,
