@@ -2,7 +2,7 @@ use crate::{
     dashboard_timeline::{seed_medication, seed_schedule},
     harness::{self, Journey},
 };
-use med_tracker::models::_entities::{household_memberships, medication_takes};
+use med_tracker::models::_entities::{household_memberships, medication_takes, people};
 use playwright_rs::{
     expect, expect_page,
     protocol::{
@@ -317,16 +317,41 @@ async fn dashboard_person_selector_history_cannot_replay_a_native_rejected_post(
 async fn dashboard_person_selector_latest_response_wins_through_history_and_retry() {
     harness::journey(MOBILE, |journey| {
         Box::pin(async move {
+            for id in [73001, 73002] {
+                people::ActiveModel {
+                    id: Set(id),
+                    avatar_key: Set(2),
+                    ..Default::default()
+                }.update(&journey.admin).await.unwrap();
+            }
             seed_medication(journey, 80051, ALPHA_MEDICINE).await;
             seed_medication(journey, 80052, BETA_MEDICINE).await;
             seed_schedule(journey, 80051, 73001, &["00:00".into()]).await;
-            seed_schedule(journey, 80052, 73002, &["00:00".into()]).await;
+            let beta_schedule = seed_schedule(journey, 80052, 73002, &["00:00".into()]).await;
             harness::sign_in(journey).await;
             let page = &journey.page;
             let everyone = url(journey, "all");
             let alpha = url(journey, ALPHA);
             let beta = url(journey, BETA);
             page.goto(&everyone, None).await.unwrap();
+            let selector = chooser(page);
+            let trigger = selector.locator("summary");
+            let artwork = |symbol: &str| format!("[data-avatar-key='{symbol}']");
+            expect(trigger.locator(artwork("everyone")))
+                .to_be_visible()
+                .await
+                .unwrap();
+            for (person, name, medicine) in [
+                (ALPHA, "Synthetic adult", ALPHA_MEDICINE),
+                (BETA, "Synthetic minor", BETA_MEDICINE),
+            ] {
+                expect(selector.locator(format!("a[data-person-id='{person}']"))
+                    .locator(artwork("flower")))
+                    .to_have_count(1).await.unwrap();
+                let rows = page.locator("#dashboard article")
+                    .filter(FilterOptions::default().has_text(medicine));
+                expect(rows.first().get_by_text(name, true)).to_be_visible().await.unwrap();
+            }
             install_fetch_gates(page).await;
 
             let as_needed = page.locator("details[data-dashboard-disclosure=as-needed]");
@@ -361,14 +386,22 @@ async fn dashboard_person_selector_latest_response_wins_through_history_and_retr
             choose(page, BETA).await;
             release(page, "heldReads", 2, "ok").await;
             selected(page, BETA).await;
+            expect(trigger.locator(artwork("flower"))).to_be_visible().await.unwrap();
+            expect(trigger.clone()).to_be_focused().await.unwrap();
             assert_eq!(page.url(), beta);
             release(page, "heldReads", 1, "denied").await;
             selected(page, BETA).await;
+            let tray = page.locator("[data-dashboard-next-action]");
+            let target = tray.locator("[data-dashboard-action]").get_attribute("href")
+                .await.unwrap().unwrap();
+            assert!(target.contains(&format!("record_person_id={BETA}&")));
+            assert!(target.contains(&format!("record_source_id={}&", beta_schedule.id)));
             assert_same_document(page).await;
 
             choose(page, ALPHA).await;
             release(page, "heldReads", 3, "ok").await;
             selected(page, ALPHA).await;
+            expect(trigger.locator(artwork("flower"))).to_be_visible().await.unwrap();
             assert_eq!(page.url(), alpha);
             assert!(as_needed.get_attribute("open").await.unwrap().is_none());
 

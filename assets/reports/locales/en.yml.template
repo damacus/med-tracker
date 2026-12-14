@@ -2633,6 +2633,19 @@ en:
         title: Personal Information
         description: Your basic profile information
     avatar:
+      catalogue:
+        nature: Nature
+        animals: Animals
+        adventure: Adventure
+        forest: Forest
+        flower: Flower
+        sun: Sun
+        paw: Paw
+        rabbit: Rabbit
+        bird: Bird
+        rocket: Rocket
+        sailing-boat: Sailing boat
+        bicycle: Bicycle
       invalid_image: "Avatar image is invalid. Choose a PNG, JPEG or WebP image up to 5 MB."
       storage_unavailable: "The avatar could not be saved. Try again."
       title: Profile photo

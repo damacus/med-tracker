@@ -48,6 +48,7 @@ mod m20261206_000043_schedule_reminder_overrides;
 mod m20261210_000042_care_outcome_dates;
 mod m20261212_000044_named_slot_history;
 mod m20261212_000045_shared_named_slot_cap;
+mod m20261214_000046_person_avatar_keys;
 mod native_authentication;
 pub mod provision;
 pub use m20261006_000003_canonical_take_identity::CANONICAL_CLIENT_UUID_SQL;
@@ -105,6 +106,7 @@ impl MigratorTrait for StandardMigrator {
             Box::new(m20261206_000043_schedule_reminder_overrides::Migration),
             Box::new(m20261212_000044_named_slot_history::Migration),
             Box::new(m20261212_000045_shared_named_slot_cap::Migration),
+            Box::new(m20261214_000046_person_avatar_keys::Migration),
         ]
     }
 }

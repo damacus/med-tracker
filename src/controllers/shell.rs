@@ -35,6 +35,7 @@ pub(super) struct NavigationLink {
 pub(super) struct ShellContext {
     pub name: String,
     pub initials: String,
+    pub avatar_key: Option<&'static str>,
     pub avatar_attached: bool,
     pub gravatar_url: Option<String>,
     pub authenticity_token: String,
@@ -251,6 +252,9 @@ async fn load_authorized(
     Ok(ShellContext {
         name,
         initials,
+        avatar_key: person
+            .as_ref()
+            .and_then(|person| profile::builtin_avatar::key(person.avatar_key)),
         avatar_attached,
         gravatar_url,
         authenticity_token,

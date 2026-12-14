@@ -1,6 +1,6 @@
 use crate::harness::{self, named};
 use playwright_rs::expect;
-use playwright_rs::protocol::{AriaRole, FulfillOptions, ScreenshotOptions, Viewport};
+use playwright_rs::protocol::{Animations, AriaRole, FulfillOptions, ScreenshotOptions, Viewport};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, ConnectionTrait};
 
 async fn capture(page: &playwright_rs::protocol::Page, name: &str) {
@@ -187,6 +187,12 @@ async fn people_polish_counts_consent_and_visibility() {
     harness::journey(Viewport {width:1440,height:1000}, |journey| {
         Box::pin(async move {
             let page=&journey.page;
+            let gravatar_requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let counter = gravatar_requests.clone();
+            page.route("https://www.gravatar.com/**", move |route| {
+                counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                async move {route.fulfill(FulfillOptions::builder().content_type("image/svg+xml").body_string("<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect width='48' height='48' fill='#86a998'/></svg>").build()).await}
+            }).await.unwrap();
             journey.admin.execute_unprepared("INSERT INTO medications(id,household_id,location_id,name,created_at,updated_at) VALUES(80011,72001,79001,'Synthetic paused medicine',now(),now()); UPDATE people SET date_of_birth='1990-02-03',email='synthetic@example.test' WHERE id=73001; UPDATE people SET email='accountless@example.test' WHERE id=73002; INSERT INTO person_medications(household_id,person_id,medication_id,position,active,retired_at,created_at,updated_at) VALUES(72001,73001,80011,1,false,NULL,now(),now()),(72001,73001,80001,2,true,now(),now(),now()); INSERT INTO schedules(household_id,person_id,medication_id,active,start_date,end_date,created_at,updated_at) VALUES(72001,73001,80001,true,current_date-1,current_date+1,now(),now()),(72001,73001,80001,true,current_date+1,current_date+5,now(),now()),(72001,73001,80001,true,current_date-5,current_date-1,now(),now()),(72001,73001,80001,false,current_date-1,current_date+1,now(),now());").await.unwrap();
             harness::sign_in(journey).await;
             page.goto(&format!("{}/households/persistence-fixture/people",journey.origin),None).await.unwrap();
@@ -196,8 +202,8 @@ async fn people_polish_counts_consent_and_visibility() {
             assert_eq!(page.locator("[data-person-card='73005']").count().await.unwrap(),0);
             assert_eq!(page.locator("[data-person-card='73002'] a[href*='add-medication']").count().await.unwrap(),0);
             assert_eq!(page.locator("main img[src*='gravatar']").count().await.unwrap(),0);
+            assert_eq!(gravatar_requests.load(std::sync::atomic::Ordering::Relaxed), 0);
             journey.admin.execute_unprepared("UPDATE accounts SET preferences=jsonb_set(preferences,'{gravatar_enabled}','true') WHERE id=71001").await.unwrap();
-            page.route("https://www.gravatar.com/**",|route|async move {route.fulfill(FulfillOptions::builder().content_type("image/svg+xml").body_string("<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect width='48' height='48' fill='#86a998'/></svg>").build()).await}).await.unwrap();
             page.reload(None).await.unwrap();
             expect(page.locator("[data-person-card='73001'] img[src*='gravatar']")).to_be_visible().await.unwrap();
             assert_eq!(page.locator("[data-person-card='73002'] img[src*='gravatar']").count().await.unwrap(),0);
@@ -229,6 +235,20 @@ async fn people_polish_counts_consent_and_visibility() {
             expect(page.locator("[data-person-card='73001'] img[src$='/73001/avatar']")).to_be_visible().await.unwrap();
             expect(page.locator("[data-person-card='73002'] img[src$='/73002/avatar']")).to_be_visible().await.unwrap();
             assert_eq!(page.locator("main img[src*='gravatar']").count().await.unwrap(),0);
+            let own_card = page.locator("[data-person-card='73001']");
+            let artwork = own_card.locator("svg use[href^='/static/person-avatars.svg#']");
+            let saved_icon = artwork.get_attribute("href").await.unwrap().unwrap();
+            let request_count_before_failure = gravatar_requests.load(std::sync::atomic::Ordering::Relaxed);
+            page.unroute("**/people/73001/avatar").await.unwrap();
+            page.route("**/people/73001/avatar", |route| async move { route.abort(None).await }).await.unwrap();
+            page.reload(None).await.unwrap();
+            expect(own_card.locator("img")).to_have_count(0).await.unwrap();
+            expect(artwork).to_have_attribute("href", &saved_icon).await.unwrap();
+            assert_eq!(gravatar_requests.load(std::sync::atomic::Ordering::Relaxed), request_count_before_failure);
+            expect(own_card.get_by_role(AriaRole::Heading, named("Synthetic adult"))).to_be_visible().await.unwrap();
+            let directory = std::path::Path::new("docs/screenshots/person-avatars");
+            std::fs::create_dir_all(directory).unwrap();
+            page.screenshot_to_file(&directory.join("people-photo-fallback.png"), ScreenshotOptions::builder().animations(Animations::Disabled).build()).await.unwrap();
             page.goto(&format!("{}/households/persistence-fixture/people?per_page=1",journey.origin),None).await.unwrap();
             page.get_by_role(AriaRole::Link,named("Next page")).click(None).await.unwrap();
             expect(page.locator("[data-person-card='73002']")).to_be_visible().await.unwrap();
@@ -323,6 +343,28 @@ async fn people_polish_render_locales() {
     ] {
         let all: serde_json::Value = serde_yaml_ng::from_str(source).unwrap();
         let labels = &all[lang];
+        let catalogue = &labels["profiles"]["avatar"]["catalogue"];
+        for key in [
+            "nature",
+            "animals",
+            "adventure",
+            "forest",
+            "flower",
+            "sun",
+            "paw",
+            "rabbit",
+            "bird",
+            "rocket",
+            "sailing-boat",
+            "bicycle",
+        ] {
+            assert!(
+                catalogue[key]
+                    .as_str()
+                    .is_some_and(|label| !label.is_empty()),
+                "{lang}: missing avatar label {key}"
+            );
+        }
         let data = serde_json::json!({"wordmark":med_tracker::WORDMARK,"asset_version":env!("MEDTRACKER_BUILD_VERSION"),"slug":"synthetic","title":"People","lang":lang,"labels":labels,"care_warning_labels":labels["care_warning"],"authenticity_token":"synthetic","allow_palette":true,"appearances":[],"palettes":[],"can_create":true,"people":[{"id":1,"name":"Synthetic adult","care_warning":null,"age_present":false,"date_of_birth_display":null,"avatar_initials":"SA","avatar_attached":false,"gravatar_url":null,"can_manage":true,"active_medication_label":"1 active medication"}],"previous_page":null,"next_page":null,"per_page":20});
         view.render("people/index.html", data)
             .unwrap_or_else(|error| panic!("{lang}: {error:?}"));

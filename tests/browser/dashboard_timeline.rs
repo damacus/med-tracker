@@ -384,16 +384,23 @@ async fn dashboard_everyone_distinguishes_shared_initials_and_stock_levels() {
             use med_tracker::models::_entities::people;
             for (id, name) in [(73001, "Alex Stone"), (73002, "Avery Stone")] {
                 people::ActiveModel {
-                    id: Set(id), name: Set(name.into()), ..Default::default()
+                    id: Set(id), name: Set(name.into()), avatar_key: Set(2), ..Default::default()
                 }.update(&journey.admin).await.unwrap();
             }
             seed_medication(journey, 80012, "Synthetic capsules").await;
             seed_medication(journey, 80013, "Synthetic liquid").await;
-            seed_schedule(journey, 80012, 73002, &["00:00".into()]).await;
-            seed_schedule(journey, 80012, 73001, &["00:00".into()]).await;
+            let avery_schedule = seed_schedule(journey, 80012, 73002, &["00:00".into()]).await;
+            let alex_schedule = seed_schedule(journey, 80012, 73001, &["00:00".into()]).await;
             let mut liquid = seed_schedule(journey, 80013, 73002, &["00:01".into()]).await.into_active_model();
             liquid.dose_unit = Set(Some("ml".into()));
             liquid.update(&journey.admin).await.unwrap();
+            seed_medication(journey, 80014, "Synthetic as-needed drops").await;
+            let mut prn_sources = Vec::new();
+            for (person_id, name) in [(73001, "Alex Stone"), (73002, "Avery Stone")] {
+                let mut source = seed_schedule(journey, 80014, person_id, &[]).await.into_active_model();
+                source.schedule_type = Set(4);
+                prn_sources.push((person_id, name, source.update(&journey.admin).await.unwrap().id));
+            }
             for (id, supply, baseline, unit) in [
                 (80001, 0, None, "tablet"),
                 (80012, 10, None, "tablet"),
@@ -410,7 +417,7 @@ async fn dashboard_everyone_distinguishes_shared_initials_and_stock_levels() {
             let page = &journey.page;
             let url = format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=", journey.origin);
             let mut missing = Vec::new();
-            for (size, width, height, appearance) in [("desktop", 1440, 1000, "light"), ("mobile", 390, 844, "dark")] {
+            for (size, width, height, appearance) in [("desktop", 1440, 1000, "light"), ("desktop", 1440, 1000, "dark"), ("mobile", 390, 844, "light"), ("mobile", 390, 844, "dark")] {
                 page.set_viewport_size(Viewport { width, height }).await.unwrap();
                 page.goto(&format!("{url}all"), None).await.unwrap();
                 expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
@@ -420,16 +427,23 @@ async fn dashboard_everyone_distinguishes_shared_initials_and_stock_levels() {
                 for name in ["Alex Stone", "Avery Stone"] {
                     expect(chooser.get_by_text(name, true)).to_be_visible().await.unwrap();
                 }
+                for (target, symbol) in [("summary", "everyone"), ("[data-person-id=all]", "everyone"), ("[data-person-id='73001']", "flower"), ("[data-person-id='73002']", "flower")] {
+                    let icon = chooser.locator(target).locator("svg use");
+                    let href = format!("/static/person-avatars.svg#{symbol}");
+                    expect(icon).to_have_attribute("href", &href).await.unwrap();
+                }
                 page.keyboard().press("Escape", None).await.unwrap();
-                let (file, options) = screenshot(&format!("everyone-{size}.png"));
-                page.screenshot_to_file(&file, options).await.unwrap();
-                for (name, verb) in [("Alex Stone", "Take"), ("Avery Stone", "Give")] {
-                    let card = page.locator(format!("article:has(h3 a:text-is('Synthetic capsules')):has([aria-label='{name}'])"));
+                let directory = std::path::Path::new("docs/screenshots/person-avatars");
+                std::fs::create_dir_all(directory).unwrap();
+                page.screenshot_to_file(&directory.join(format!("everyone-{size}-{appearance}.png")), ScreenshotOptions::builder().animations(Animations::Disabled).build()).await.unwrap();
+                for (person_id, name, verb, source) in [(73001, "Alex Stone", "Take", alex_schedule.id), (73002, "Avery Stone", "Give", avery_schedule.id)] {
+                    let card = page.locator(format!("article:has(h3 a:text-is('Synthetic capsules')):has(:text-is('{name}'))"));
                     assert_eq!(card.count().await.unwrap(), 1);
                     let visible = card.get_by_text(name, true);
                     if visible.count().await.unwrap() != 1 || !visible.is_visible().await.unwrap() {
                         missing.push(format!("{size} {name}"));
                     }
+                    expect(card.locator("svg use[href^='/static/person-avatars.svg#']")).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
                     let status = card.get_by_text("Now", true);
                     expect(status.clone()).to_be_visible().await.unwrap();
                     assert!(status.evaluate::<bool>("s => s.tabIndex < 0 && !s.closest('a,button,summary')", None::<()>).await.unwrap());
@@ -437,22 +451,36 @@ async fn dashboard_everyone_distinguishes_shared_initials_and_stock_levels() {
                     let action = if size == "mobile" && verb == "Take" {
                         let tray = page.locator("[data-dashboard-next-action]");
                         expect(tray.get_by_text(name, true)).to_be_visible().await.unwrap();
+                        expect(tray.locator("svg use[href^='/static/person-avatars.svg#']")).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
                         tray
                     } else {
                         card
                     };
+                    let href = action.locator("[data-dashboard-action]").get_attribute("href").await.unwrap().unwrap();
+                    assert!(href.contains(&format!("record_person_id={person_id}&")));
+                    assert!(href.contains(&format!("record_source_id={source}&")));
                     assert!(action.evaluate::<bool>(r#"card => {
                         const primary = card.querySelector('[data-dashboard-action]');
                         return primary.getBoundingClientRect().height >= 44 &&
                             !card.querySelector('summary') && !!card.querySelector('h2 a[href*="/doses?"], h3 a[href*="/doses?"]');
                     }"#, None::<()>).await.unwrap());
                 }
+                for (person_id, name, source) in &prn_sources {
+                    let card = page.locator(format!("[data-dashboard-task]:has(h3 a:text-is('Synthetic as-needed drops')):has(:text-is('{name}'))"));
+                    expect(card.get_by_text(name, true)).to_be_visible().await.unwrap();
+                    expect(card.locator("svg use[href^='/static/person-avatars.svg#']")).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
+                    let href = card.locator("[data-dashboard-action]").get_attribute("href").await.unwrap().unwrap();
+                    assert!(href.contains(&format!("record_person_id={person_id}&")));
+                    assert!(href.contains(&format!("record_source_id={source}&")));
+                }
                 let stock = page.locator("[data-dashboard-disclosure=stock]");
                 if size == "mobile" {
                     stock.locator("summary").press("Enter", None).await.unwrap();
                     stock.evaluate::<()>("async node => { await Promise.all(node.getAnimations({subtree:true}).map(a => a.finished)); node.scrollIntoView({block:'center', behavior:'instant'}); }", None::<()>).await.unwrap();
-                    let (file, options) = screenshot("stock-mobile.png");
-                    page.screenshot_to_file(&file, options).await.unwrap();
+                    if appearance == "dark" {
+                        let (file, options) = screenshot("stock-mobile.png");
+                        page.screenshot_to_file(&file, options).await.unwrap();
+                    }
                 }
                 for (id, count, label) in [(80001, "0 units", "Out of stock"), (80012, "10 units", "Low stock"), (80013, "15 ml", "In stock")] {
                     let item = stock.locator(format!("li:has(a[href$='/{id}'])"));
@@ -525,8 +553,9 @@ async fn dashboard_compact_cards_keep_identity_and_keyboard_secondary_actions() 
                 let timeline_line: serde_json::Value = page.evaluate("() => { const timeline = document.querySelector('.dashboard-timeline'); const row = timeline.querySelector('.dashboard-timeline-row .timeline-middle').getBoundingClientRect(); const axis = row.x + row.width / 2; const offsets = [...timeline.querySelectorAll('.timeline-middle, li > hr')].map(node => { const r = node.getBoundingClientRect(); return Math.abs(r.x + r.width / 2 - axis); }); return { hasNow: !!timeline.querySelector('.dashboard-timeline-now'), maxOffset: Math.max(...offsets) }; }", None::<&()>).await.unwrap();
                 assert_eq!(timeline_line["hasNow"], true, "fixture must include the Now marker");
                 assert!(timeline_line["maxOffset"].as_f64().unwrap() < 1.0, "all markers and vertical rails must share one timeline axis at {width}px: {timeline_line}");
-                let identified: bool = compact.first().evaluate("row => [...row.querySelectorAll('[aria-label], img[alt]')].some(node => (node.getAttribute('aria-label') || node.getAttribute('alt')) === 'Alexandra Synthetic Person With A Long Readable Name')", None::<&()>).await.unwrap();
-                assert!(identified, "avatar must expose the complete person name");
+                let name = compact.first().get_by_text(person_name, true);
+                expect(name.clone()).to_be_visible().await.unwrap();
+                assert!(name.evaluate::<bool>("node => !node.closest('[aria-hidden=true]')", None::<()>).await.unwrap(), "the complete person name must be available to assistive technology");
                 let corner: bool = compact.first().evaluate("row => { const card = row.querySelector('.dashboard-timeline-card').getBoundingClientRect(); const avatar = row.querySelector('.dashboard-identity').getBoundingClientRect(); return avatar.top >= card.top && avatar.top - card.top <= 24 && avatar.right <= card.right && card.right - avatar.right <= 24; }", None::<&()>).await.unwrap();
                 assert!(corner, "patient avatar must stay in the card's top-right corner at {width}px");
                 let taken = page.locator(".dashboard-timeline-row:has(h3 a:text-is('Synthetic completed medicine'))");

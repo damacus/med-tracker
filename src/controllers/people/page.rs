@@ -120,8 +120,8 @@ impl<'a> Page<'a> {
             };
         let result = async {
             let locale = self.form_language;
-            let (projection, _) = people::read(&tenant, id, principal.time_zone()).await?;
-            let person = projection.data;
+            let (person, avatar_key) =
+                people::browser::detail(&tenant, id, principal.time_zone()).await?;
             let person_id = person.id;
             let can_manage = people::can_manage(&tenant, person_id).await?;
             let can_manage_household = administration::can_manage(&tenant).await?;
@@ -153,6 +153,7 @@ impl<'a> Page<'a> {
                 labels["people"]["carer_relationships"]["browser"]["relationships"].clone();
             data["can_read_carers"] =
                 json!(crate::models::care::person_carers::can_read(&tenant, person_id).await?);
+            data["avatar_key"] = json!(avatar_key);
             data["avatar_attached"] = json!(
                 crate::models::profile::avatar::person_attachment(&tenant, person_id)
                     .await?

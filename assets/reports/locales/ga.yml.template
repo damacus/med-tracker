@@ -2301,6 +2301,19 @@ ga:
         title: Faisnéis Phearsanta
         description: Eolas bunúsach do phróifíle
     avatar:
+      catalogue:
+        nature: An dúlra
+        animals: Ainmhithe
+        adventure: Eachtra
+        forest: Foraois
+        flower: Bláth
+        sun: Grian
+        paw: Lapa
+        rabbit: Coinín
+        bird: Éan
+        rocket: Roicéad
+        sailing-boat: Bád seoil
+        bicycle: Rothar
       invalid_image: "Tá íomhá an abhatár neamhbhailí. Roghnaigh íomhá PNG, JPEG nó WebP suas le 5 MB."
       storage_unavailable: "Níorbh fhéidir an t-abhatár a shábháil. Bain triail eile as."
       title: Grianghraf próifíle

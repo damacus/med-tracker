@@ -1,0 +1,26 @@
+.person-avatar-artwork {
+  display: grid;
+  position: relative;
+  place-items: center;
+  flex-shrink: 0;
+  inline-size: var(--avatar-size, 2rem);
+  block-size: var(--avatar-size, 2rem);
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--avatar-background, var(--secondary-container));
+  color: var(--avatar-foreground, var(--on-secondary-container));
+  font-weight: 700;
+}
+.person-avatar-artwork svg { inline-size: 65.625%; block-size: 65.625%; fill: currentColor; }
+.person-avatar-artwork img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: cover; }
+
+[data-avatar-key="forest"] { --avatar-background: #c5f2e2; --avatar-foreground: #105746; }
+[data-avatar-key="flower"] { --avatar-background: #ffdae5; --avatar-foreground: #902456; }
+[data-avatar-key="sun"] { --avatar-background: #ffe6af; --avatar-foreground: #834500; }
+[data-avatar-key="paw"] { --avatar-background: #d9eaff; --avatar-foreground: #194a85; }
+[data-avatar-key="rabbit"] { --avatar-background: #e8dfff; --avatar-foreground: #5e3495; }
+[data-avatar-key="bird"] { --avatar-background: #ffdfcb; --avatar-foreground: #90391b; }
+[data-avatar-key="rocket"] { --avatar-background: #e8dfff; --avatar-foreground: #5e3495; }
+[data-avatar-key="sailing-boat"] { --avatar-background: #d2f1fa; --avatar-foreground: #09596d; }
+[data-avatar-key="bicycle"] { --avatar-background: #d9f0c7; --avatar-foreground: #315921; }
+[data-avatar-key="everyone"] { --avatar-background: #e9edf1; --avatar-foreground: #3d4c5c; }

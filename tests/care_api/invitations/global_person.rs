@@ -1272,6 +1272,8 @@ async fn existing_account_invitation_reuses_its_person_across_households() -> Re
         let original_person = app.fixture.admin.query_one_raw(app.fixture.admin.get_database_backend().build(&Query::select().expr_as(Expr::expr(Func::cust("to_jsonb").args([Expr::col("p")])),"state").from_as("people","p").and_where(Expr::col(("p","id")).eq(Expr::val(app.fixture.adult.id))).to_owned()))
             .await?.ok_or_else(|| DbErr::Custom("Expected original Person".to_owned()))?
             .try_get::<Value>("", "state")?;
+        require(original_person["avatar_key"].as_i64().is_some_and(|key| (1..=9).contains(&key)),
+            "The original Person has a persisted catalogue avatar before joining")?;
         let (status, first) = accept(&app,access,&acceptance.token).await?;
         require(status == 200, "Valid existing-account invitation must be accepted")?;
         require(first["data"]["person_id"] == app.fixture.adult.id.to_string().as_str(),
@@ -1292,7 +1294,7 @@ async fn existing_account_invitation_reuses_its_person_across_households() -> Re
             .bearer_auth(&mobile).send().await.map_err(|_| DbErr::Custom("Expected joined household Person request".to_owned()))?;
         let visible_status = visible.status().as_u16();
         let visible: Value = visible.json().await.map_err(|_| DbErr::Custom("Expected joined Person response".to_owned()))?;
-        require(visible_status == 200 && visible["data"]["id"] == app.fixture.adult.id,
+        require(visible_status == 200 && visible["data"]["id"] == app.fixture.adult.id && visible["data"].get("avatar_key").is_none(),
             "The new household must resolve the original Person through the maintained HTTP contract")?;
         let membership = first["data"]["membership_id"].as_str()
             .and_then(|value| value.parse::<i64>().ok())
@@ -1580,9 +1582,10 @@ let result=app.fixture.admin.execute_raw(app.fixture.admin.get_database_backend(
             && after.oauth_grants == before.oauth_grants && after.passkeys == before.passkeys
             && after.providers == before.providers,
             "Passkey enrolment signup must not mint unrelated clinical credentials or provider links")?;
-        let row = app.fixture.admin.query_one_raw(app.fixture.admin.get_database_backend().build(&Query::select().expr_as(Expr::col(("p","id")).ne(Expr::val(acceptance.invited_child.id)),"distinct_person").from_as("accounts","a").join_as(sea_orm::sea_query::JoinType::InnerJoin,"people","p",Expr::col(("p","id")).eq(Expr::col(("a","person_id")))).and_where(Expr::col(("a","email")).eq(Expr::val(case_email(&app,"synthetic-claim-signup@example.test").to_string())).and(Expr::col(("a","status")).eq(Expr::val(1)))).to_owned()))
+        let row = app.fixture.admin.query_one_raw(app.fixture.admin.get_database_backend().build(&Query::select().expr_as(Expr::col(("p","id")).ne(Expr::val(acceptance.invited_child.id)),"distinct_person").column(("p","avatar_key")).from_as("accounts","a").join_as(sea_orm::sea_query::JoinType::InnerJoin,"people","p",Expr::col(("p","id")).eq(Expr::col(("a","person_id")))).and_where(Expr::col(("a","email")).eq(Expr::val(case_email(&app,"synthetic-claim-signup@example.test").to_string())).and(Expr::col(("a","status")).eq(Expr::val(1)))).to_owned()))
             .await?.ok_or_else(|| DbErr::Custom("Expected new signup identity".to_owned()))?;
         require(row.try_get("", "distinct_person")?, "Signup must have a distinct new Person")?;
+        require((1..=9).contains(&row.try_get::<i32>("", "avatar_key")?), "The newly created Person must have a catalogue avatar")?;
         Ok(())
     }.await;
     app.close().await;
