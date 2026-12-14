@@ -140,15 +140,8 @@ async fn login_images_follow_viewport_and_selected_appearance() {
             page.get_by_role(AriaRole::Button, harness::named("Sign in")).press("Enter", None).await.unwrap();
             expect(page.get_by_role(AriaRole::Button, harness::named("Open household: Synthetic household")))
                 .to_be_visible().await.unwrap();
-            let security = page.get_by_role(AriaRole::Link, harness::named("Security settings"));
-            expect(security.clone()).to_have_attribute("href", "/profile#security").await.unwrap();
-            security.press("Enter", None).await.unwrap();
-            expect(page.get_by_role(AriaRole::Heading, harness::named("My Profile")))
-                .to_be_visible().await.unwrap();
-            expect(page.locator("#profile-tab-security")).to_have_attribute("aria-selected", "true").await.unwrap();
-            expect(page.locator("#security [data-profile-security-content]")).to_be_visible().await.unwrap();
-            expect(page.locator("#profile")).to_be_hidden().await.unwrap();
-            page.goto(&format!("{}/households/choose", journey.origin), None).await.unwrap();
+            expect(page.locator("a[href='/profile#security']")).to_have_count(0).await.unwrap();
+            expect(page.get_by_role(AriaRole::Link, harness::named("Profile"))).to_be_visible().await.unwrap();
             page.get_by_role(AriaRole::Button, harness::named("Open household: Synthetic household"))
                 .click(None).await.unwrap();
             page.goto(&format!("{}/profile#look-and-feel", journey.origin), None).await.unwrap();
@@ -169,4 +162,124 @@ async fn login_images_follow_viewport_and_selected_appearance() {
             assert_eq!(saved, "light");
         })
     }).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn sign_in_household_chooser_opens_the_focused_household() {
+    use med_tracker::models::_entities::household_memberships;
+    use sea_orm::{ActiveValue::Set, EntityTrait};
+
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                crate::fixtures::seed_foreign_household(&journey.admin, 72050).await;
+                let now = chrono::Utc::now().naive_utc();
+                household_memberships::Entity::insert(household_memberships::ActiveModel {
+                    id: Set(74050),
+                    household_id: Set(72050),
+                    person_id: Set(73001),
+                    role: Set("administrator".into()),
+                    joined_at: Set(now),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                })
+                .exec(&journey.admin)
+                .await
+                .unwrap();
+
+                let page = &journey.page;
+                page.goto(&format!("{}/login", journey.origin), None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Email address", true)
+                    .fill("persistence@example.test", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Password", true)
+                    .fill("password", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, harness::named("Sign in"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+
+                let name = "Open household: Other care household";
+                expect(page.get_by_role(AriaRole::Button, harness::named(name)))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(
+                    AriaRole::Button,
+                    harness::named("Open household: Synthetic household"),
+                ))
+                .to_be_visible()
+                .await
+                .unwrap();
+
+                let directory = std::path::Path::new("docs/screenshots/sign-in-household-chooser");
+                std::fs::create_dir_all(directory).unwrap();
+                for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    for appearance in ["light", "dark"] {
+                        harness::device_appearance(page, appearance).await;
+                        assert!(
+                            page.evaluate::<bool>(
+                                "() => document.documentElement.scrollWidth <= innerWidth",
+                                None::<&()>
+                            )
+                            .await
+                            .unwrap()
+                        );
+                        page.screenshot_to_file(
+                            &directory.join(format!("{size}-{appearance}.png")),
+                            ScreenshotOptions::builder()
+                                .animations(Animations::Disabled)
+                                .full_page(true)
+                                .build(),
+                        )
+                        .await
+                        .unwrap();
+                    }
+                }
+
+                page.locator("#main").focus().await.unwrap();
+                page.keyboard().press("Tab", None).await.unwrap();
+                let focused: String = page
+                    .evaluate(
+                        "() => document.activeElement.getAttribute('aria-label') ?? ''",
+                        None::<&()>,
+                    )
+                    .await
+                    .unwrap();
+                page.screenshot_to_file(&directory.join("mobile-dark-keyboard.png"), None)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    focused, name,
+                    "the first tab stop within main should open the first household"
+                );
+                page.keyboard().press("Enter", None).await.unwrap();
+                expect(page.locator("#dashboard"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                assert!(
+                    page.url()
+                        .ends_with("/households/other-care-72050/dashboard"),
+                    "{}",
+                    page.url()
+                );
+            })
+        },
+    )
+    .await;
 }
