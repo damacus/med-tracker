@@ -28,28 +28,30 @@ test('location stock distinguishes zero from untracked and retains authorised mo
   assert.match(location, /if can_manage[^]*?\/move\?filter_location_id/);
 });
 
-function picker() {
+function picker(onSelect) {
   const listeners = {};
   const selector = { open: true, dataset: { selectedPerson: '1' }, contains() { return true; } };
   const document = { querySelectorAll() { return [selector]; }, addEventListener(name, fn) { listeners[name] = fn; } };
-  runInNewContext(source, { document });
+  runInNewContext(source + (onSelect ? '\nselectDashboardPerson = onSelect;' : ''), { document, onSelect });
   return { selector, listeners };
 }
 
 test('people and Everyone are native links with no Show button or script-only fallback', () => {
-  assert.match(template, /href="\?dashboard_person_id={{ person.id }}&amp;dashboard_grouping={{ grouping }}"/);
-  assert.match(template, /href="\?dashboard_person_id=all&amp;dashboard_grouping={{ grouping }}"/);
+  assert.match(template, /href="\/households\/{{ slug }}\/dashboard\?dashboard_person_id={{ person.id }}&amp;dashboard_grouping={{ grouping }}"/);
+  assert.match(template, /href="\/households\/{{ slug }}\/dashboard\?dashboard_person_id=all&amp;dashboard_grouping={{ grouping }}"/);
   assert.doesNotMatch(template, /data-selector-fallback|role="radio"|data-dashboard-selector[^>]*hidden/);
-  assert.doesNotMatch(template, /person_selector\.show|<select/);
-  assert.doesNotMatch(source.split('function todayUrl()')[0], /requestSubmit|location\.(?:reload|assign)|hidden\s*=/);
+  assert.doesNotMatch(template, /person_selector\.show\b|<select\b/);
 });
 
-test('selecting another person uses ordinary document navigation without interception', () => {
-  const { selector, listeners } = picker();
+test('selecting another person intercepts ordinary navigation for an in-place switch', () => {
+  const choices = [];
+  const { selector, listeners } = picker(option => { choices.push(option.dataset.personId); return true; });
+  selector.querySelector = () => ({ focus() {} });
   const option = { dataset: { personId: 'all' }, closest() { return selector; } };
   let prevented = false;
-  listeners.click({ target: { closest() { return option; } }, preventDefault() { prevented = true; } });
-  assert.equal(prevented, false);
+  listeners.click({ target: { closest(query) { return query === '[data-person-id]' ? option : null; } }, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.deepEqual(choices, ['all']);
 });
 
 test('selecting the current person closes the menu and restores summary focus without a reload', () => {
@@ -58,7 +60,7 @@ test('selecting the current person closes the menu and restores summary focus wi
   selector.querySelector = () => ({ focus() { focused = true; } });
   const option = { dataset: { personId: '1' }, closest() { return selector; } };
   let prevented = false;
-  listeners.click({ target: { closest() { return option; } }, preventDefault() { prevented = true; } });
+  listeners.click({ target: { closest(query) { return query === '[data-person-id]' ? option : null; } }, preventDefault() { prevented = true; } });
   assert.equal(prevented, true);
   assert.equal(selector.open, false);
   assert.equal(focused, true);
@@ -129,7 +131,7 @@ function trayLayout(observed = true) {
     constructor(callback) { resized = callback; }
     observe() {}
   }
-  runInNewContext(source, { document, window, ResizeObserver: observed ? Observer : undefined });
+  runInNewContext(source, { document, window, location: new URL('https://example.test/households/fixture/dashboard'), URL, ResizeObserver: observed ? Observer : undefined });
   listeners.DOMContentLoaded?.();
   return { values, panel, media, listeners, grow() { trayHeight = 248; resized?.(); }, change() { changed?.(); }, focusPanel() { focusedInside = true; document.activeElement = {}; } };
 }

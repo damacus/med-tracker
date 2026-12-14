@@ -74,6 +74,9 @@ mod dashboard_cancellation;
 #[path = "browser/dashboard_accessibility.rs"]
 mod dashboard_accessibility;
 
+#[path = "browser/dashboard_selector.rs"]
+mod dashboard_selector;
+
 #[path = "browser/dashboard_timeline.rs"]
 mod dashboard_timeline;
 #[path = "browser/dose_occurrences.rs"]

@@ -2713,6 +2713,9 @@ es:
     subtitle: El horario de medicamentos de su familia para hoy.
     timeline:
       dose_recorded: "Dosis registrada."
+      dose_rejected: "No se pudo registrar la dosis."
+      previous_dose_unconfirmed: "No pudimos confirmar una dosis de la vista anterior. Compruébala antes de registrar otra dosis."
+      refresh_previous: "Actualizar el panel anterior"
       dose_refresh_required: "Dosis registrada. Actualiza Hoy para ver los cambios en la cronología."
       dose_unconfirmed: "No pudimos confirmar si se registró la dosis. Actualiza Hoy y compruébalo antes de volver a intentarlo."
       refresh_today: "Actualizar Hoy"
@@ -2727,6 +2730,10 @@ es:
       all_family: "Todos"
       all_family_initials: TO
       change_person: Cambiar de persona
+      switching: Cambiando…
+      shown: "Mostrando a %{name}."
+      failed: No se pudo cambiar de persona.
+      retry: Reintentar
       more_people: Más personas
     as_needed:
       title: Tomar según sea necesario
