@@ -99,6 +99,7 @@ mod tests {
             email: Some("existing@example.test".into()),
             id: 1,
             avatar_key: 1,
+            avatar_source: 0,
             created_at: Utc::now().naive_utc(),
             updated_at: Utc::now().naive_utc(),
             date_of_birth: None,
@@ -156,6 +157,7 @@ mod tests {
             let mut record = person::Model {
                 id: 1,
                 avatar_key: 1,
+                avatar_source: 0,
                 created_at: Utc::now().naive_utc(),
                 updated_at: Utc::now().naive_utc(),
                 name: "Existing".into(),

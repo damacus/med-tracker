@@ -69,11 +69,9 @@ pub(crate) async fn index_records(
     uploaded.extend(profile::avatar::account_avatar_people(tenant, &ids).await?);
     let gravatars =
         profile::gravatar::for_visible_people(tenant, &visible_people, &uploaded).await?;
-    let avatar_keys: HashMap<_, _> = visible_people
+    let visible_people: HashMap<_, _> = visible_people
         .into_iter()
-        .filter_map(|person| {
-            profile::builtin_avatar::key(person.avatar_key).map(|key| (person.id, key))
-        })
+        .map(|person| (person.id, person))
         .collect();
     let counts = active_source_counts(tenant, &ids).await?;
     Ok(people
@@ -95,8 +93,17 @@ pub(crate) async fn index_records(
                 )
             };
             row["can_manage"] = json!(manageable.contains(&id));
-            row["avatar_key"] = json!(avatar_keys.get(&id));
-            row["avatar_attached"] = json!(uploaded.contains(&id));
+            let identity = visible_people.get(&id);
+            row["avatar_key"] = json!(
+                identity.and_then(|identity| profile::builtin_avatar::key(identity.avatar_key))
+            );
+            row["avatar_attached"] = json!(
+                uploaded.contains(&id)
+                    && identity.is_some_and(|identity| {
+                        profile::avatar_choice::Source::from_code(identity.avatar_source)
+                            .shows_photo()
+                    })
+            );
             row["gravatar_url"] = json!(gravatars.get(&id));
             row["avatar_initials"] = json!(
                 person

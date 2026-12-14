@@ -537,6 +537,14 @@ async fn simultaneous_profile_preferences_updates_preserve_both_supplied_fields(
     let app = profile_application().await;
     let household_id = app.fixture.household.id;
     let token = app.token().await;
+    people::ActiveModel {
+        id: Set(app.fixture.adult.id),
+        avatar_source: Set(1),
+        ..Default::default()
+    }
+    .update(&app.fixture.admin)
+    .await
+    .unwrap();
     let endpoint = format!("{}/api/v1/households/{household_id}/profile", app.origin);
     let zone = app
         .client
@@ -565,6 +573,15 @@ async fn simultaneous_profile_preferences_updates_preserve_both_supplied_fields(
         .unwrap();
     assert_eq!(read["data"]["time_zone"], "Europe/London");
     assert_eq!(read["data"]["gravatar_enabled"], true);
+    let person = people::Entity::find_by_id(app.fixture.adult.id)
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        person.avatar_source, 3,
+        "An explicit API opt-in must restore Gravatar from the built-in source"
+    );
     app.close().await;
 }
 

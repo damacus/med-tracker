@@ -1,7 +1,74 @@
 use super::*;
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
-use crate::models::profile::avatar;
-use axum::extract::{Multipart, multipart::MultipartRejection};
+use crate::models::{
+    entities::person,
+    ids::PersonId,
+    profile::{avatar, builtin_avatar::BuiltInAvatar},
+};
+use axum::extract::{Multipart, multipart::MultipartRejection, rejection::FormRejection};
+use serde::Serialize;
+use uuid::Uuid;
+
+const AVATAR_FORM: &str = "profile_avatar_form";
+
+#[derive(Deserialize, Serialize)]
+struct AvatarForm {
+    token: Uuid,
+    account_id: i64,
+    person_id: i64,
+    session_reference: String,
+}
+
+impl AvatarForm {
+    fn belongs_to(&self, principal: &browser::BrowserPrincipal) -> bool {
+        self.account_id == principal.account_id()
+            && self.session_reference == principal.provenance().reference
+    }
+}
+
+pub(super) fn form_token(
+    session: &Session<SessionPgPool>,
+    principal: &browser::BrowserPrincipal,
+    person_id: i64,
+) -> Uuid {
+    if let Some(form) = session
+        .get::<AvatarForm>(AVATAR_FORM)
+        .filter(|form| form.belongs_to(principal) && form.person_id == person_id)
+    {
+        return form.token;
+    }
+    let token = Uuid::new_v4();
+    session.set(
+        AVATAR_FORM,
+        AvatarForm {
+            token,
+            account_id: principal.account_id(),
+            person_id,
+            session_reference: principal.provenance().reference.clone(),
+        },
+    );
+    token
+}
+
+pub(super) fn verified_form(
+    session: &Session<SessionPgPool>,
+    principal: &browser::BrowserPrincipal,
+    token: Option<Uuid>,
+) -> std::result::Result<PersonId, OperationError> {
+    current_form(session, principal)
+        .filter(|form| Some(form.token) == token)
+        .map(|form| PersonId::from_database(form.person_id))
+        .ok_or(OperationError::Forbidden)
+}
+
+fn current_form(
+    session: &Session<SessionPgPool>,
+    principal: &browser::BrowserPrincipal,
+) -> Option<AvatarForm> {
+    session
+        .get::<AvatarForm>(AVATAR_FORM)
+        .filter(|form| form.belongs_to(principal))
+}
 
 fn private(mut response: Response) -> Response {
     response.headers_mut().insert(
@@ -24,7 +91,7 @@ pub(super) async fn show(
         Err(error) => return private(authentication_error(error)),
     };
     let account_id = AccountId::from_database(principal.account_id());
-    let attachment = match avatar::account_attachment(&transaction, account_id).await {
+    let attachment = match displayed_attachment(&transaction, account_id).await {
         Ok(Some(value)) => value,
         Ok(None) => return private(operation_error(OperationError::NotFound)),
         Err(error) => return private(operation_error(error)),
@@ -48,7 +115,7 @@ pub(super) async fn show(
         Ok(value) => value,
         Err(error) => return private(authentication_error(error)),
     };
-    match avatar::account_attachment(&transaction, account_id).await {
+    match displayed_attachment(&transaction, account_id).await {
         Ok(Some(current)) if current.key == attachment.key => {}
         Ok(_) => return private(operation_error(OperationError::NotFound)),
         Err(error) => return private(operation_error(error)),
@@ -59,12 +126,197 @@ pub(super) async fn show(
     private(([(header::CONTENT_TYPE, image.content_type)], image.bytes).into_response())
 }
 
+async fn displayed_attachment(
+    transaction: &DatabaseTransaction,
+    account_id: AccountId,
+) -> std::result::Result<Option<avatar::Attachment>, OperationError> {
+    let person = access::person_queries::account_person(Actor {
+        account_id: account_id.get(),
+    })
+    .one(transaction)
+    .await?
+    .ok_or(OperationError::Unauthenticated)?;
+    if !avatar_choice::Source::from_code(person.avatar_source).shows_photo() {
+        return Ok(None);
+    }
+    avatar::account_attachment(transaction, account_id).await
+}
+
+async fn lock_person(
+    transaction: &DatabaseTransaction,
+    principal: &browser::BrowserPrincipal,
+    expected: PersonId,
+) -> std::result::Result<person::Model, OperationError> {
+    let person = avatar_choice::lock_self(
+        transaction,
+        AccountId::from_database(principal.account_id()),
+    )
+    .await?;
+    if person.id != expected.get() {
+        return Err(OperationError::Forbidden);
+    }
+    principal
+        .revalidate_account_person(transaction, expected)
+        .await?;
+    Ok(person)
+}
+
+async fn write_choice(
+    transaction: &DatabaseTransaction,
+    principal: &browser::BrowserPrincipal,
+    person: person::Model,
+    request_id: &str,
+    choice: avatar_choice::Choice,
+) -> std::result::Result<(), OperationError> {
+    let person_id = PersonId::from_database(person.id);
+    avatar_choice::write_self(
+        transaction,
+        AccountId::from_database(principal.account_id()),
+        person,
+        choice,
+        request_id,
+        principal.provenance(),
+    )
+    .await?;
+    principal
+        .revalidate_account_person(transaction, person_id)
+        .await
+}
+
+pub(super) async fn choose_self(
+    transaction: &DatabaseTransaction,
+    principal: &browser::BrowserPrincipal,
+    expected: PersonId,
+    request_id: &str,
+    choice: avatar_choice::Choice,
+) -> std::result::Result<(), OperationError> {
+    let person = lock_person(transaction, principal, expected).await?;
+    write_choice(transaction, principal, person, request_id, choice).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ChoiceSource {
+    BuiltIn,
+    Photo,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ChoiceForm {
+    authenticity_token: String,
+    avatar_form_token: Option<Uuid>,
+    source: ChoiceSource,
+    key: Option<String>,
+}
+
+pub(super) async fn save_choice(
+    State(ctx): State<AppContext>,
+    session: Session<SessionPgPool>,
+    headers: HeaderMap,
+    token: CsrfToken,
+    ViewEngine(view): ViewEngine<TeraView>,
+    (Query(query), request): (Query<ProfileQuery>, Option<Extension<LocoRequestId>>),
+    form: std::result::Result<Form<ChoiceForm>, FormRejection>,
+) -> Response {
+    let page = AccountPage {
+        ctx: &ctx,
+        session: &session,
+        headers: &headers,
+        token: &token,
+        view: &view,
+        request_id: request_id(request),
+        household: query.household.as_deref(),
+    };
+    let Ok(Form(form)) = form else {
+        return failure(&page, "invalid_choice", StatusCode::UNPROCESSABLE_ENTITY).await;
+    };
+    if token.verify(&form.authenticity_token).is_err() {
+        return private(operation_error(OperationError::Forbidden));
+    }
+    let choice = match (form.source, form.key.as_deref()) {
+        (ChoiceSource::BuiltIn, Some(key)) => {
+            BuiltInAvatar::parse(key).map(avatar_choice::Choice::BuiltIn)
+        }
+        (ChoiceSource::Photo, None) => Some(avatar_choice::Choice::Photo),
+        _ => None,
+    };
+    let Some(choice) = choice else {
+        return failure(&page, "invalid_choice", StatusCode::UNPROCESSABLE_ENTITY).await;
+    };
+    let retry = match &choice {
+        avatar_choice::Choice::BuiltIn(avatar) => {
+            form.avatar_form_token.map(|token| (token, *avatar))
+        }
+        _ => None,
+    };
+    let (principal, transaction) = match begin(&ctx, &session, true).await {
+        Ok(value) => value,
+        Err(error) => return private(authentication_error(error)),
+    };
+    let result = match verified_form(&session, &principal, form.avatar_form_token) {
+        Ok(person_id) => {
+            choose_self(
+                &transaction,
+                &principal,
+                person_id,
+                &page.request_id,
+                choice,
+            )
+            .await
+        }
+        Err(error) => Err(error),
+    };
+    if let Err(error) = result {
+        if let Err(rollback) = transaction.rollback().await {
+            return private(operation_error(rollback.into()));
+        }
+        return match error {
+            OperationError::Validation { .. } => {
+                failure(&page, "invalid_choice", StatusCode::UNPROCESSABLE_ENTITY).await
+            }
+            OperationError::Unavailable => {
+                failure_with_retry(
+                    &page,
+                    "storage_unavailable",
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    retry,
+                )
+                .await
+            }
+            error => private(operation_error(error)),
+        };
+    }
+    match transaction.commit().await {
+        Ok(()) => {
+            session.set("profile_avatar_saved", form.avatar_form_token);
+            private(redirect(page.household, "profile"))
+        }
+        Err(error) => {
+            let _ = OperationError::from(error);
+            failure(&page, "save_uncertain", StatusCode::SERVICE_UNAVAILABLE).await
+        }
+    }
+}
+
 async fn failure(page: &AccountPage<'_>, key: &str, status: StatusCode) -> Response {
+    failure_with_retry(page, key, status, None).await
+}
+
+async fn failure_with_retry(
+    page: &AccountPage<'_>,
+    key: &str,
+    status: StatusCode,
+    retry: Option<(Uuid, BuiltInAvatar)>,
+) -> Response {
     let mut response = page
-        .render(Some(HashMap::from([
-            ("setting".into(), "avatar".into()),
-            ("avatar_error".into(), key.into()),
-        ])))
+        .render_with_avatar_retry(
+            Some(HashMap::from([
+                ("setting".into(), "avatar".into()),
+                ("avatar_error".into(), key.into()),
+            ])),
+            retry,
+        )
         .await;
     if response.status() == StatusCode::UNPROCESSABLE_ENTITY {
         *response.status_mut() = status;
@@ -94,11 +346,21 @@ pub(super) async fn upload(
         Ok(value) => value,
         Err(error) => return private(authentication_error(error)),
     };
+    let Some(current) = current_form(&session, &principal) else {
+        return private(operation_error(OperationError::Forbidden));
+    };
+    let person_id = PersonId::from_database(current.person_id);
+    if let Err(error) = principal
+        .revalidate_account_person(&transaction, person_id)
+        .await
+    {
+        return private(operation_error(error));
+    }
     if let Err(error) = transaction.commit().await {
         return private(operation_error(error.into()));
     }
     let image = match form {
-        Ok(form) => super::super::avatar::uploaded(form, &token).await,
+        Ok(form) => super::super::avatar::uploaded(form, &token, current.token).await,
         Err(_) => Err(profile::validation("avatar", "is invalid")),
     };
     let image = match image {
@@ -140,16 +402,29 @@ pub(super) async fn upload(
             return private(authentication_error(error));
         }
     };
-    match avatar::replace_account(
-        &transaction,
-        account_id,
-        &page.request_id,
-        key.clone(),
-        &image,
-        storage.bucket(),
-    )
-    .await
-    {
+    let updated = async {
+        let person = lock_person(&transaction, &principal, person_id).await?;
+        avatar::replace_account(
+            &transaction,
+            account_id,
+            &page.request_id,
+            key.clone(),
+            &image,
+            storage.bucket(),
+            avatar::UploadOrigin::Profile,
+        )
+        .await?;
+        write_choice(
+            &transaction,
+            &principal,
+            person,
+            &page.request_id,
+            avatar_choice::Choice::Photo,
+        )
+        .await
+    }
+    .await;
+    match updated {
         Ok(_) => match transaction.commit().await {
             Ok(()) => private(redirect(page.household, "profile")),
             Err(_) => {
@@ -195,14 +470,31 @@ pub(super) async fn remove(
         Ok(value) => value,
         Err(error) => return private(operation_error(error)),
     };
-    match avatar::remove_account(
-        &transaction,
-        AccountId::from_database(principal.account_id()),
-        &request_id(request),
-        storage.bucket(),
-    )
-    .await
-    {
+    let request_id = request_id(request);
+    let updated = async {
+        let form_token = fields
+            .get("avatar_form_token")
+            .and_then(|token| Uuid::parse_str(token).ok());
+        let person_id = verified_form(&session, &principal, form_token)?;
+        let person = lock_person(&transaction, &principal, person_id).await?;
+        avatar::remove_account(
+            &transaction,
+            AccountId::from_database(principal.account_id()),
+            &request_id,
+            storage.bucket(),
+        )
+        .await?;
+        write_choice(
+            &transaction,
+            &principal,
+            person,
+            &request_id,
+            avatar_choice::Choice::PhotoRemoved,
+        )
+        .await
+    }
+    .await;
+    match updated {
         Ok(_) => match transaction.commit().await {
             Ok(()) => private(redirect(query.household.as_deref(), "profile")),
             Err(error) => private(operation_error(error.into())),

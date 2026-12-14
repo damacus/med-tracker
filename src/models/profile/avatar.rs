@@ -371,10 +371,13 @@ pub async fn person_attachment(
     person_id: i64,
 ) -> Result<Option<Attachment>, OperationError> {
     crate::models::access::require_person_access(tenant, person_id, PersonAccess::View).await?;
-    person::Entity::find_by_id(person_id)
+    let person = person::Entity::find_by_id(person_id)
         .one(tenant.transaction())
         .await?
         .ok_or(OperationError::NotFound)?;
+    if !super::avatar_choice::Source::from_code(person.avatar_source).shows_photo() {
+        return Ok(None);
+    }
     if let Some(owner) = account::Entity::find()
         .filter(account::Column::PersonId.eq(person_id))
         .one(tenant.transaction())
@@ -450,19 +453,33 @@ async fn lock_account(
     crate::models::access::verify_account(transaction, account_id.get()).await
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum UploadOrigin<'a> {
+    Profile,
+    AccountApi,
+    HouseholdApi(&'a TenantTransaction),
+}
+
 async fn audit_account(
     transaction: &sea_orm::DatabaseTransaction,
     account_id: crate::models::ids::AccountId,
     request_id: &str,
     before: bool,
     after: bool,
+    source_change: Option<[&'static str; 2]>,
 ) -> Result<(), OperationError> {
+    let mut object = json!({"avatar_attached":before});
+    let mut changes = json!({"avatar_attached":[before,after]});
+    if let Some(change) = source_change {
+        object["avatar_source"] = json!(change[0]);
+        changes["avatar_source"] = json!(change);
+    }
     version::ActiveModel {
         item_type: Set("Account".into()),
         item_id: Set(account_id.get()),
         event: Set("update".into()),
-        object: Set(Some(json!({"avatar_attached":before}).to_string())),
-        object_changes: Set(Some(json!({"avatar_attached":[before,after]}).to_string())),
+        object: Set(Some(object.to_string())),
+        object_changes: Set(Some(changes.to_string())),
         whodunnit: Set(None),
         request_id: Set(Some(request_id.to_owned())),
         audit_context: Set(json!({"actor_account_id":account_id.get(),"request_id":request_id,"server_trace_id":uuid::Uuid::new_v4().to_string(),"policy_query":"update_own_account_avatar"})),
@@ -503,7 +520,7 @@ pub async fn replace(
         key,
         image,
         bucket,
-        Some(tenant),
+        UploadOrigin::HouseholdApi(tenant),
     )
     .await
 }
@@ -531,6 +548,7 @@ pub(crate) async fn replace_account(
     key: String,
     image: &Image,
     bucket: &str,
+    origin: UploadOrigin<'_>,
 ) -> Result<Option<String>, OperationError> {
     replace_account_guarded(
         transaction,
@@ -539,7 +557,7 @@ pub(crate) async fn replace_account(
         key,
         image,
         bucket,
-        None,
+        origin,
     )
     .await
 }
@@ -561,9 +579,19 @@ async fn replace_account_guarded(
     key: String,
     image: &Image,
     bucket: &str,
-    household: Option<&TenantTransaction>,
+    origin: UploadOrigin<'_>,
 ) -> Result<Option<String>, OperationError> {
     lock_account(transaction, account_id).await?;
+    let source_change = if matches!(origin, UploadOrigin::Profile) {
+        None
+    } else {
+        super::avatar_choice::apply_api_display_change(
+            transaction,
+            account_id,
+            super::avatar_choice::ApiDisplayChange::Upload,
+        )
+        .await?
+    };
     let previous = account_attachment(transaction, account_id).await?;
     let mut keys = vec![key.as_str()];
     if let Some(old) = &previous {
@@ -574,7 +602,9 @@ async fn replace_account_guarded(
     for key in keys {
         lock_avatar_key(transaction, key).await?;
     }
-    recheck_household(household, account_id).await?;
+    if let UploadOrigin::HouseholdApi(tenant) = origin {
+        recheck_household(Some(tenant), account_id).await?;
+    }
     transaction.execute_raw(Statement::from_sql_and_values(DbBackend::Postgres,
         "INSERT INTO account_avatars(account_id,key,content_type,service_name,byte_size,checksum) VALUES($1,$2,$3,'s3',$4,$5) ON CONFLICT(account_id) DO UPDATE SET key=EXCLUDED.key,content_type=EXCLUDED.content_type,service_name=EXCLUDED.service_name,byte_size=EXCLUDED.byte_size,checksum=EXCLUDED.checksum,updated_at=clock_timestamp()",
         [account_id.get().into(),key.into(),image.content_type.into(),(image.bytes.len() as i64).into(),image.checksum.clone().into()]
@@ -585,6 +615,7 @@ async fn replace_account_guarded(
         request_id,
         previous.is_some(),
         true,
+        source_change,
     )
     .await?;
     if let Some(old) = &previous {
@@ -623,7 +654,7 @@ async fn remove_account_guarded(
                 [account_id.get().into()],
             ))
             .await?;
-        audit_account(transaction, account_id, request_id, true, false).await?;
+        audit_account(transaction, account_id, request_id, true, false, None).await?;
         enqueue_retirement(transaction, bucket, &old.key).await?;
     }
     Ok(previous.map(|old| old.key))

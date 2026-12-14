@@ -235,9 +235,17 @@ pub(crate) async fn update(
             }
         }
     }
-    if let Some(enabled) = changes.gravatar_enabled {
+    let source_change = if let Some(enabled) = changes.gravatar_enabled {
         preferences.insert("gravatar_enabled".into(), json!(enabled));
-    }
+        super::avatar_choice::apply_api_display_change(
+            transaction,
+            account_id,
+            super::avatar_choice::ApiDisplayChange::Gravatar(enabled),
+        )
+        .await?
+    } else {
+        None
+    };
     if let Some(shortcuts) = changes.mobile_shortcuts {
         preferences.insert("mobile_shortcuts".into(), json!(shortcuts));
     }
@@ -252,11 +260,15 @@ pub(crate) async fn update(
         .name
         .map(|name| name.0)
         .or_else(|| account.name.clone());
-    if account.name == name && account.preferences == preferences {
+    if account.name == name && account.preferences == preferences && source_change.is_none() {
         return Ok(());
     }
-    let object = json!({"name":account.name,"preferences":account.preferences}).to_string();
+    let mut object = json!({"name":account.name,"preferences":account.preferences});
     let mut audit_changes = serde_json::Map::new();
+    if let Some(change) = source_change {
+        object["avatar_source"] = json!(change[0]);
+        audit_changes.insert("avatar_source".into(), json!(change));
+    }
     if account.name != name {
         audit_changes.insert("name".into(), json!([account.name, name]));
     }
@@ -275,7 +287,7 @@ pub(crate) async fn update(
         item_type: Set("Account".into()),
         item_id: Set(account_id.get()),
         event: Set("update".into()),
-        object: Set(Some(object)),
+        object: Set(Some(object.to_string())),
         object_changes: Set(Some(serde_json::Value::Object(audit_changes).to_string())),
         whodunnit: Set(None),
         request_id: Set(Some(request_id.to_owned())),

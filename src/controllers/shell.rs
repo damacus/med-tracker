@@ -150,7 +150,9 @@ async fn load_authorized(
         .take(2)
         .flat_map(char::to_uppercase)
         .collect();
-    let avatar_attached = if person.is_some() {
+    let avatar_attached = if person.as_ref().is_some_and(|person| {
+        profile::avatar_choice::Source::from_code(person.avatar_source).shows_photo()
+    }) {
         profile::avatar::attachment(&tenant, principal.account_id(), PersonAccess::View)
             .await
             .map_err(operation_error)?

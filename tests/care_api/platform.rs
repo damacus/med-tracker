@@ -147,7 +147,7 @@ async fn seed_onboarding(app: &Application, account_id: i64) {
 
 pub(super) async fn fixture_session(app: &Application, account_id: i64) -> String {
     seed_onboarding(app, account_id).await;
-    crate::session_fixture::browser_cookie(&app.context, account_id).await
+    crate::session_fixture::browser_cookie(&app.context, account_id, false).await
 }
 
 pub(super) async fn sign_in(app: &Application, account_id: i64, email: &str) -> String {

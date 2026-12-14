@@ -25,7 +25,7 @@ async fn personal_history_missing_and_revoked_identity_refusals_do_not_write_aud
             .into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )?;
     let cookie =
-        crate::session_fixture::browser_cookie(&boot.app_context, fixture.account.id).await;
+        crate::session_fixture::browser_cookie(&boot.app_context, fixture.account.id, false).await;
     let native_token = cookie
         .split("; ")
         .find_map(|pair| {

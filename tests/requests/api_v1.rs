@@ -50,7 +50,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 async fn install_browser_session(request: &mut TestServer, boot: &BootResult, account_id: i64) {
-    let cookies = crate::session_fixture::browser_cookie(&boot.app_context, account_id).await;
+    let cookies =
+        crate::session_fixture::browser_cookie(&boot.app_context, account_id, false).await;
     assert!(
         !cookies.is_empty(),
         "native browser fixture must issue cookies"

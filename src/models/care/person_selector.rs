@@ -65,7 +65,8 @@ pub(crate) async fn options(
             initials: initials(&person.name),
             name: person.name.clone(),
             avatar_key: profile::builtin_avatar::key(person.avatar_key),
-            avatar: attachments.contains(&person.id),
+            avatar: profile::avatar_choice::Source::from_code(person.avatar_source).shows_photo()
+                && attachments.contains(&person.id),
             gravatar_url: gravatars.get(&person.id).cloned(),
         })
         .collect())

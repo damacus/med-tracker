@@ -5,10 +5,10 @@ use med_tracker::models::_entities::{
     security_audit_events, versions,
 };
 use med_tracker::models::entities::identity_session;
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::{Expr, ExprTrait};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter,
-    QuerySelect, Set,
+    QuerySelect, Set, TransactionTrait,
 };
 use sha2::Digest as _;
 
@@ -820,6 +820,13 @@ fn authenticity_token(html: &str) -> Option<&str> {
         .next()
 }
 
+fn avatar_form_token(html: &str) -> &str {
+    html.split("name=\"avatar_form_token\" value=\"")
+        .nth(1)
+        .and_then(|value| value.split('"').next())
+        .expect("avatar form token")
+}
+
 #[tokio::test]
 async fn signed_in_without_active_household_reaches_initial_selection() -> TestResult {
     let (fixture, boot) = boot_browser_fixture().await;
@@ -1252,6 +1259,496 @@ async fn household_free_landing_keeps_the_opened_invitation_available() -> TestR
     );
     assert!(landing.text().contains("href=\"/profile\""));
     assert!(landing.text().contains("action=\"/households\""));
+    drop(request);
+    close_request(fixture, boot).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn household_free_avatar_picker_saves_only_the_authenticated_person() -> TestResult {
+    let (fixture, boot) = boot_browser_fixture().await;
+    entrant(&fixture).await?;
+    let owner = fixture.foreign.account.person_id;
+    let unrelated = fixture.account.person_id;
+    for id in [owner, unrelated] {
+        people::ActiveModel {
+            id: Set(id),
+            avatar_key: Set(2),
+            ..Default::default()
+        }
+        .update(&fixture.admin)
+        .await?;
+    }
+    let photo_key = format!("synthetic-existing-photo-{owner}");
+    accounts::ActiveModel {
+        id: Set(fixture.foreign.account.id),
+        preferences: Set(json!({"gravatar_enabled": true, "time_zone": "Europe/London"})),
+        ..Default::default()
+    }
+    .update(&fixture.admin)
+    .await?;
+    let photo = sea_orm::sea_query::Query::insert()
+        .into_table("account_avatars")
+        .columns([
+            "account_id",
+            "key",
+            "content_type",
+            "service_name",
+            "byte_size",
+            "checksum",
+        ])
+        .values_panic([
+            fixture.foreign.account.id.into(),
+            photo_key.clone().into(),
+            "image/png".into(),
+            "s3".into(),
+            1.into(),
+            "synthetic".into(),
+        ])
+        .to_owned();
+    fixture
+        .admin
+        .execute_raw(fixture.admin.get_database_backend().build(&photo))
+        .await?;
+    let mut request = server(&boot);
+    request.save_cookies();
+    entrant_browser_session(&fixture, &mut request, &boot).await;
+    let page = request.get("/profile").await;
+    assert_eq!(page.status_code(), 200, "{}", page.text());
+    let html = page.text();
+    let csrf = authenticity_token(&html).ok_or("profile token missing")?;
+    let binding = avatar_form_token(&html);
+
+    for (token, source, key, expected) in [
+        ("invalid", "built_in", "rocket", 403),
+        (csrf, "built_in", "everyone", 422),
+        (csrf, "built_in", "https://example.test/avatar", 422),
+    ] {
+        let refused = request
+            .post("/profile/avatar/choice")
+            .add_header("sec-fetch-site", "same-origin")
+            .form(&[
+                ("authenticity_token", token),
+                ("avatar_form_token", binding),
+                ("source", source),
+                ("key", key),
+            ])
+            .await;
+        assert_eq!(refused.status_code(), expected, "{}", refused.text());
+    }
+    let forged = request
+        .post("/profile/avatar/choice")
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&[
+            ("authenticity_token", csrf),
+            ("avatar_form_token", binding),
+            ("source", "built_in"),
+            ("key", "rocket"),
+            ("person_id", &unrelated.to_string()),
+        ])
+        .await;
+    assert_eq!(forged.status_code(), 422, "{}", forged.text());
+    let duplicated = request
+        .post("/profile/avatar/choice")
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&[
+            ("authenticity_token", csrf),
+            ("avatar_form_token", binding),
+            ("source", "built_in"),
+            ("key", "rocket"),
+            ("key", "sun"),
+        ])
+        .await;
+    assert_eq!(duplicated.status_code(), 422, "{}", duplicated.text());
+    let before = people::Entity::find_by_id(owner)
+        .one(&fixture.admin)
+        .await?
+        .unwrap();
+    assert_eq!(before.avatar_key, 2);
+
+    let save = || async {
+        request
+            .post("/profile/avatar/choice")
+            .add_header("sec-fetch-site", "same-origin")
+            .form(&[
+                ("authenticity_token", csrf),
+                ("avatar_form_token", binding),
+                ("source", "built_in"),
+                ("key", "rocket"),
+            ])
+            .await
+    };
+    let attachment = sea_orm::sea_query::Query::select()
+        .column("key")
+        .from("account_avatars")
+        .and_where(Expr::col("account_id").eq(fixture.foreign.account.id))
+        .to_owned();
+    // SeaORM's SchemaManager and SeaQuery have no CREATE TRIGGER builder for the synthetic audit failure.
+    fixture.admin.execute_unprepared("CREATE FUNCTION reject_avatar_choice_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.item_type='Person' AND NEW.audit_context->>'policy_query'='update_own_avatar_choice' THEN RAISE EXCEPTION 'Synthetic avatar audit rejection'; END IF; RETURN NEW; END $$; CREATE TRIGGER reject_avatar_choice_audit BEFORE INSERT ON versions FOR EACH ROW EXECUTE FUNCTION reject_avatar_choice_audit()").await?;
+    let failed = save().await;
+    fixture
+        .admin
+        .execute_unprepared("DROP TRIGGER reject_avatar_choice_audit ON versions; DROP FUNCTION reject_avatar_choice_audit()")
+        .await?;
+    assert_eq!(failed.status_code(), 503, "{}", failed.text());
+    assert_eq!(failed.header("cache-control"), "no-store");
+    let failed_page = scraper::Html::parse_document(&failed.text());
+    let retry = scraper::Selector::parse(
+        "#profile-avatar[open] #profile-avatar-library[open] button[type='submit']",
+    )
+    .unwrap();
+    assert!(
+        failed_page
+            .select(&retry)
+            .any(|button| button.text().collect::<String>() == "Save avatar")
+    );
+    let alert = scraper::Selector::parse("#profile-avatar [role='alert']").unwrap();
+    assert!(
+        failed_page
+            .select(&alert)
+            .any(|alert| alert.text().collect::<String>().contains("Try again"))
+    );
+    let selected =
+        scraper::Selector::parse("#profile-avatar-picker-form input[name='key'][checked]").unwrap();
+    let retry_key = failed_page
+        .select(&selected)
+        .next()
+        .and_then(|input| input.attr("value"))
+        .ok_or("The retry form must check an avatar")?;
+    assert_eq!(retry_key, "rocket");
+    assert_eq!(
+        people::Entity::find_by_id(owner)
+            .one(&fixture.admin)
+            .await?,
+        Some(before.clone())
+    );
+    let settings = accounts::Entity::find_by_id(fixture.foreign.account.id)
+        .one(&fixture.admin)
+        .await?
+        .unwrap();
+    assert_eq!(
+        settings.preferences,
+        json!({"gravatar_enabled": true, "time_zone": "Europe/London"})
+    );
+    assert_eq!(
+        fixture
+            .admin
+            .query_one_raw(fixture.admin.get_database_backend().build(&attachment))
+            .await?
+            .unwrap()
+            .try_get::<String>("", "key")?,
+        photo_key
+    );
+
+    let failed_html = failed.text();
+    let saved = request
+        .post("/profile/avatar/choice")
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&[
+            (
+                "authenticity_token",
+                authenticity_token(&failed_html).ok_or("retry token missing")?,
+            ),
+            ("avatar_form_token", avatar_form_token(&failed_html)),
+            ("source", "built_in"),
+            ("key", retry_key),
+        ])
+        .await;
+    assert_eq!(saved.status_code(), 303, "{}", saved.text());
+    assert_eq!(saved.header("cache-control"), "no-store");
+    let refreshed = request.get("/profile").await;
+    assert!(
+        refreshed
+            .text()
+            .contains("/static/person-avatars.svg#rocket")
+    );
+    assert!(refreshed.text().contains("Avatar saved"));
+    assert_eq!(save().await.status_code(), 303);
+    let invalid_after_save = request
+        .post("/profile/avatar/choice")
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&[
+            ("authenticity_token", csrf),
+            ("avatar_form_token", binding),
+            ("source", "built_in"),
+            ("key", "everyone"),
+        ])
+        .await;
+    assert_eq!(invalid_after_save.status_code(), 422);
+    let invalid_page = scraper::Html::parse_document(&invalid_after_save.text());
+    let status = scraper::Selector::parse("[data-avatar-save-status]").unwrap();
+    assert!(
+        invalid_page.select(&status).all(|notice| notice
+            .text()
+            .collect::<String>()
+            .trim()
+            .is_empty())
+    );
+    assert!(
+        !refreshed
+            .text()
+            .contains("https://www.gravatar.com/avatar/")
+    );
+    let account = accounts::Entity::find_by_id(fixture.foreign.account.id)
+        .one(&fixture.admin)
+        .await?
+        .unwrap();
+    assert_eq!(account.preferences["gravatar_enabled"], false);
+    assert_eq!(account.preferences["time_zone"], "Europe/London");
+    let retained = fixture
+        .admin
+        .query_one_raw(fixture.admin.get_database_backend().build(&attachment))
+        .await?
+        .unwrap();
+    assert_eq!(retained.try_get::<String>("", "key")?, photo_key);
+    for (id, key) in [(owner, 7), (unrelated, 2)] {
+        let person = people::Entity::find_by_id(id)
+            .one(&fixture.admin)
+            .await?
+            .unwrap();
+        assert_eq!(person.avatar_key, key);
+        if id == owner {
+            assert_eq!(person.updated_at, before.updated_at);
+        }
+    }
+    let audit = versions::Entity::find()
+        .filter(versions::Column::ItemType.eq("Person"))
+        .filter(versions::Column::ItemId.eq(owner))
+        .all(&fixture.admin)
+        .await?;
+    assert_eq!(audit.len(), 1);
+    assert!(audit.iter().any(|entry| {
+        entry.audit_context["actor_account_id"] == fixture.foreign.account.id
+            && entry.audit_context["policy_query"] == "update_own_avatar_choice"
+            && entry.object_changes.as_deref().is_some_and(|changes| {
+                serde_json::from_str::<Value>(changes).ok()
+                    == Some(json!({
+                        "avatar_key": ["flower", "rocket"],
+                        "avatar_source": ["automatic", "built_in"],
+                        "gravatar_enabled": [true, false],
+                    }))
+            })
+    }));
+    for consent in [Some("true"), None] {
+        let mut fields = vec![
+            ("authenticity_token", csrf),
+            ("avatar_form_token", binding),
+            ("setting", "gravatar"),
+        ];
+        if let Some(value) = consent {
+            fields.push(("gravatar_enabled", value));
+        }
+        let update = request
+            .post("/profile")
+            .add_header("sec-fetch-site", "same-origin")
+            .form(&fields)
+            .await;
+        assert_eq!(update.status_code(), 303, "{}", update.text());
+        let page = request.get("/profile").await;
+        assert_eq!(
+            page.text().contains("https://www.gravatar.com/avatar/"),
+            consent.is_some()
+        );
+        assert_eq!(request.get("/profile/avatar").await.status_code(), 404);
+    }
+    identity_session::Entity::update_many()
+        .col_expr(identity_session::Column::Active, Expr::value(false))
+        .filter(identity_session::Column::UserId.eq(fixture.foreign.account.id))
+        .exec(&fixture.admin)
+        .await?;
+    let stale = request
+        .post("/profile/avatar/choice")
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&[
+            ("authenticity_token", csrf),
+            ("avatar_form_token", binding),
+            ("source", "built_in"),
+            ("key", "sun"),
+        ])
+        .await;
+    assert!(
+        matches!(stale.status_code().as_u16(), 303 | 401),
+        "{}",
+        stale.text()
+    );
+    assert_eq!(
+        people::Entity::find_by_id(owner)
+            .one(&fixture.admin)
+            .await?
+            .unwrap()
+            .avatar_key,
+        7
+    );
+    drop(request);
+    close_request(fixture, boot).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn stale_avatar_forms_cannot_change_the_next_signed_in_account() -> TestResult {
+    let (fixture, boot) = boot_browser_fixture().await;
+    let mut request = server(&boot);
+    request.save_cookies();
+    browser_session(&fixture, &mut request, &boot).await;
+    let first = request.get("/profile").await;
+    assert_eq!(first.status_code(), 200, "{}", first.text());
+    let html = first.text();
+    let csrf = authenticity_token(&html).ok_or("profile token missing")?;
+    let binding = avatar_form_token(&html);
+    let same_session = request.get("/profile").await.text();
+    assert_eq!(avatar_form_token(&same_session), binding);
+    entrant_browser_session(&fixture, &mut request, &boot).await;
+    let next = request.get("/profile").await;
+    assert_eq!(next.status_code(), 200, "{}", next.text());
+    assert!(next.text().contains(&fixture.foreign.account.email));
+    assert_ne!(avatar_form_token(&next.text()), binding);
+    let person_id = fixture.foreign.account.person_id;
+    let before = people::Entity::find_by_id(person_id)
+        .one(&fixture.admin)
+        .await?
+        .ok_or("avatar owner missing")?;
+    let choice = if before.avatar_key == 7 {
+        "sun"
+    } else {
+        "rocket"
+    };
+    let gravatar_fields = [
+        ("authenticity_token", csrf),
+        ("avatar_form_token", binding),
+        ("setting", "gravatar"),
+        ("gravatar_enabled", "true"),
+    ];
+    let choice_fields = [
+        ("authenticity_token", csrf),
+        ("avatar_form_token", binding),
+        ("source", "built_in"),
+        ("key", choice),
+    ];
+    let stale_gravatar = request
+        .post("/profile")
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&gravatar_fields)
+        .await;
+    let stale_choice = request
+        .post("/profile/avatar/choice")
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&choice_fields)
+        .await;
+    let stale_remove = request
+        .post("/profile/avatar/remove")
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&choice_fields[..2])
+        .await;
+    let stale_upload = request
+        .post("/profile/avatar")
+        .add_header("sec-fetch-site", "same-origin")
+        .text(format!(
+            "--synthetic-form\r\nContent-Disposition: form-data; name=\"authenticity_token\"\r\n\r\n{csrf}\r\n\
+             --synthetic-form\r\nContent-Disposition: form-data; name=\"avatar_form_token\"\r\n\r\n{binding}\r\n\
+             --synthetic-form--\r\n"
+        ))
+        .content_type("multipart/form-data; boundary=synthetic-form")
+        .await;
+    assert_eq!(
+        stale_gravatar.status_code(),
+        403,
+        "{}",
+        stale_gravatar.text()
+    );
+    assert_eq!(stale_choice.status_code(), 403, "{}", stale_choice.text());
+    assert_eq!(stale_remove.status_code(), 403, "{}", stale_remove.text());
+    assert_eq!(stale_upload.status_code(), 403, "{}", stale_upload.text());
+    assert_eq!(
+        people::Entity::find_by_id(person_id)
+            .one(&fixture.admin)
+            .await?,
+        Some(before)
+    );
+    assert_eq!(
+        accounts::Entity::find_by_id(fixture.foreign.account.id)
+            .one(&fixture.admin)
+            .await?
+            .unwrap()
+            .preferences,
+        fixture.foreign.account.preferences
+    );
+    drop(request);
+    close_request(fixture, boot).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn avatar_picker_expires_while_waiting_for_the_person_lock() -> TestResult {
+    let (fixture, boot) = boot_browser_fixture().await;
+    let mut request = server(&boot);
+    request.save_cookies();
+    let cookies =
+        crate::session_fixture::browser_cookie(&boot.app_context, fixture.account.id, true).await;
+    for pair in cookies.split("; ") {
+        request.add_cookie(pair.parse().expect("native browser cookie pair"));
+    }
+    let html = request.get("/profile").await.text();
+    let csrf = authenticity_token(&html).ok_or("profile token missing")?;
+    let binding = avatar_form_token(&html);
+    let person_id = fixture.account.person_id;
+    let blocker = fixture.admin.begin().await?;
+    let before = people::Entity::find_by_id(person_id)
+        .lock_exclusive()
+        .one(&blocker)
+        .await?
+        .ok_or("avatar owner missing")?;
+    let choice = if before.avatar_key == 7 {
+        "sun"
+    } else {
+        "rocket"
+    };
+    let expiry = chrono::Utc::now() + chrono::Duration::seconds(3);
+    identity_session::Entity::update_many()
+        .col_expr(identity_session::Column::ExpiresAt, Expr::value(expiry))
+        .filter(identity_session::Column::UserId.eq(fixture.account.id))
+        .exec(&fixture.admin)
+        .await?;
+    let write = async {
+        request
+            .post("/profile/avatar/choice")
+            .add_header("sec-fetch-site", "same-origin")
+            .form(&[
+                ("authenticity_token", csrf),
+                ("avatar_form_token", binding),
+                ("source", "built_in"),
+                ("key", choice),
+            ])
+            .await
+    };
+    let release = async {
+        let waiting =
+            super::account_profile::query_waits_for_lock(&fixture, "%FROM \"people\"%FOR UPDATE%")
+                .await?;
+        let remaining = (expiry - chrono::Utc::now()).to_std().unwrap_or_default();
+        tokio::time::sleep(remaining + std::time::Duration::from_millis(100)).await;
+        blocker.commit().await?;
+        Ok::<_, Box<dyn std::error::Error>>(waiting)
+    };
+    let (response, waiting) = tokio::join!(write, release);
+    assert!(
+        waiting?,
+        "the authenticated write must reach the person lock"
+    );
+    assert_eq!(response.status_code(), 401, "{}", response.text());
+    assert_eq!(
+        people::Entity::find_by_id(person_id)
+            .one(&fixture.admin)
+            .await?,
+        Some(before)
+    );
+    assert_eq!(
+        versions::Entity::find()
+            .filter(versions::Column::ItemType.eq("Person"))
+            .filter(versions::Column::ItemId.eq(person_id))
+            .count(&fixture.admin)
+            .await?,
+        0
+    );
     drop(request);
     close_request(fixture, boot).await;
     Ok(())

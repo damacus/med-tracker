@@ -24,3 +24,29 @@
 [data-avatar-key="sailing-boat"] { --avatar-background: #d2f1fa; --avatar-foreground: #09596d; }
 [data-avatar-key="bicycle"] { --avatar-background: #d9f0c7; --avatar-foreground: #315921; }
 [data-avatar-key="everyone"] { --avatar-background: #e9edf1; --avatar-foreground: #3d4c5c; }
+
+.avatar-picker > summary {
+  display: list-item;
+  padding-block: .625rem;
+  cursor: pointer;
+  width: fit-content;
+}
+.avatar-picker-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .375rem;
+}
+.avatar-picker-option {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: .375rem;
+  padding: .5rem .25rem;
+  border: 1px solid var(--border-color);
+  border-radius: .625rem;
+  text-align: center;
+  cursor: pointer;
+}
+.avatar-picker-option:has(:checked) { background: var(--surface-container); border-color: var(--primary); }
+.avatar-picker-option:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.avatar-picker-option .radio { border-color: var(--on-surface-variant); }

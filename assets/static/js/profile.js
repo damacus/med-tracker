@@ -9,6 +9,24 @@ const displayNameToggle = document.getElementById('use-display-name');
 if (displayNameToggle) updateDisplayName(displayNameToggle);
 document.addEventListener('change', event => {
   if (event.target.id === 'use-display-name') updateDisplayName(event.target);
+  if (event.target.matches('[data-avatar-picker] input[name="key"]')) previewAvatar(event.target);
+});
+function previewAvatar(radio) {
+  const artwork = radio.closest('label').querySelector('.person-avatar-artwork');
+  radio.form.querySelector('[data-avatar-preview]').replaceChildren(artwork.cloneNode(true));
+  const inlineStatus = radio.form.querySelector('[data-avatar-inline-status]');
+  if (inlineStatus) inlineStatus.textContent = '';
+  const avatarStatus = document.querySelector('[data-avatar-save-status]');
+  if (avatarStatus) avatarStatus.textContent = '';
+}
+document.addEventListener('reset', event => {
+  const picker = event.target.closest('[data-avatar-picker]');
+  if (!picker) return;
+  const saved = picker.querySelector('input[name="key"][checked]');
+  if (saved) previewAvatar(saved);
+  const library = picker.closest('details');
+  library.open = false;
+  library.querySelector('summary').focus();
 });
 const appearanceSummaries = document.querySelectorAll('[data-profile-appearance]');
 if (appearanceSummaries.length) {
@@ -69,12 +87,21 @@ document.addEventListener('submit', async event => {
   if (!form) return;
   event.preventDefault();
   const region = form.closest('[data-profile-form-region]');
+  const avatarForm = region?.id === 'profile-avatar-controls';
+  const profileStatus = document.querySelector('[data-profile-status]');
+  const profileSession = document.querySelector('[data-avatar-profile-session]')?.dataset.avatarProfileSession;
   const pendingRegion = region || form;
   if (pendingRegion.dataset.submitting === 'true') return;
+  if (avatarForm) {
+    for (const notice of [profileStatus, document.querySelector('[data-avatar-save-status]'), region.querySelector('[data-avatar-inline-status]')]) {
+      if (notice) notice.textContent = '';
+    }
+  }
   pendingRegion.dataset.submitting = 'true';
   const body = form.enctype === 'multipart/form-data' ? new FormData(form) : new URLSearchParams(new FormData(form));
   const controls = [...pendingRegion.querySelectorAll('button, input, select, textarea')].filter(control => !control.disabled);
   controls.forEach(control => { control.disabled = true; });
+  let avatarError;
   try {
     const response = await fetch(form.action, { method: 'POST', body, headers: { Accept: 'text/html' }, cache: 'no-store' });
     const destination = new URL(response.url);
@@ -87,8 +114,27 @@ document.addEventListener('submit', async event => {
       location.reload();
       return;
     }
-    if (!response.ok && response.status !== 422) throw new Error('Setting unavailable');
-    const documentResult = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const avatarUnavailable = avatarForm && response.status === 503
+      && ['profile-avatar-picker-form', 'profile-avatar-photo-form'].includes(form.id);
+    if (!response.ok && response.status !== 422 && !avatarUnavailable) throw new Error('Setting unavailable');
+    const responseTemplate = document.createElement('template');
+    responseTemplate.innerHTML = await response.text();
+    const documentResult = responseTemplate.content;
+    const responseSession = documentResult.querySelector('[data-avatar-profile-session]')?.dataset.avatarProfileSession;
+    if (avatarUnavailable) {
+      if (profileSession && responseSession && responseSession !== profileSession) {
+        location.reload();
+        return;
+      }
+      if (profileSession && responseSession === profileSession && /(?:^|,)\s*no-store\s*(?:,|$)/i.test(response.headers.get('cache-control') || '')) {
+        avatarError = documentResult.getElementById(region.id)?.querySelector('[data-dialog-error-focus][role="alert"]')?.textContent.trim();
+      }
+      throw new Error('Avatar setting unavailable');
+    }
+    if (profileSession && responseSession !== profileSession) {
+      location.reload();
+      return;
+    }
     const replacement = (region ? documentResult.getElementById(region.id) : documentResult.getElementById(dialog?.id)?.querySelector('form'))?.cloneNode(true);
     if (!replacement) throw new Error('Missing setting response');
     const expanded = [...(region || form).querySelectorAll('details[open][id]')].map(element => element.id);
@@ -107,12 +153,23 @@ document.addEventListener('submit', async event => {
       const toggle = document.getElementById('use-display-name');
       if (toggle) updateDisplayName(toggle);
     }
-    const avatar = documentResult.querySelector('main [data-profile-avatar]');
-    if (avatar) for (const current of document.querySelectorAll('[data-profile-avatar], [data-sidebar-avatar]')) current.replaceChildren(...avatar.cloneNode(true).childNodes);
-    if (dialog) dialog.close();
+    let avatarNotice = '';
+    if (avatarForm) {
+      const avatar = documentResult.querySelector('main [data-profile-avatar]');
+      if (avatar) for (const current of document.querySelectorAll('[data-profile-avatar], [data-sidebar-avatar]')) current.replaceChildren(...avatar.cloneNode(true).childNodes);
+      const submit = form.id && replacement.querySelector(`#${CSS.escape(form.id)} [type="submit"]`);
+      (submit || replacement.querySelector('.avatar-picker > summary'))?.focus();
+      avatarNotice = documentResult.querySelector('[data-avatar-save-status]')?.textContent.trim() || '';
+      const inlineStatus = form.id === 'profile-avatar-picker-form' && replacement.querySelector('[data-avatar-inline-status]');
+      if (inlineStatus) inlineStatus.textContent = avatarNotice;
+      const avatarStatus = document.querySelector('[data-avatar-save-status]');
+      if (avatarStatus) {
+        avatarStatus.classList.toggle('sr-only', Boolean(avatarNotice && inlineStatus));
+        avatarStatus.textContent = avatarNotice;
+      }
+    } else if (dialog) dialog.close();
     else (region ? document.getElementById(region.id) : replacement)?.querySelector('[type="submit"]')?.focus();
-    const status = document.querySelector('[data-profile-status]');
-    if (status) status.textContent = status.dataset.savedLabel;
+    if (profileStatus) profileStatus.textContent = avatarNotice ? '' : profileStatus.dataset.savedLabel;
     document.dispatchEvent(new Event('profile-saved'));
   } catch {
     let error = form.querySelector('[data-profile-submit-error]');
@@ -123,7 +180,8 @@ document.addEventListener('submit', async event => {
       error.tabIndex = -1;
       form.prepend(error);
     }
-    error.textContent = document.querySelector('[data-profile-status]')?.dataset.failureLabel || '';
+    const labels = profileStatus?.dataset;
+    error.textContent = (avatarForm ? avatarError || labels?.avatarUncertain : labels?.failureLabel) || '';
     error.focus();
   } finally {
     delete pendingRegion.dataset.submitting;

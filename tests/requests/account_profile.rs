@@ -14,7 +14,7 @@ async fn stored_session(
     Ok(fixture.session(&fixture.credential(token)).await.id)
 }
 
-async fn query_waits_for_lock(
+pub(super) async fn query_waits_for_lock(
     fixture: &RequestFixture,
     pattern: &str,
 ) -> Result<bool, Box<dyn std::error::Error>> {

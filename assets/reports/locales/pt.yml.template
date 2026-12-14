@@ -2653,15 +2653,23 @@ pt:
         bicycle: Bicicleta
       invalid_image: "A imagem do avatar é inválida. Escolha uma imagem PNG, JPEG ou WebP até 5 MB."
       storage_unavailable: "Não foi possível guardar o avatar. Tente novamente."
-      title: Foto de perfil
-      description: Carregue um avatar para os locais onde o seu nome aparece.
+      save_uncertain: "Não foi possível confirmar a alteração do avatar. Verifique o seu perfil antes de tentar novamente."
+      title: Avatar
+      description: "Escolha o que aparece junto ao seu nome."
+      choose: "Escolher um avatar"
+      preview: "Pré-visualização"
+      save: "Guardar avatar"
+      cancel: "Cancelar"
+      use_photo: "Usar a fotografia carregada"
+      saved: "Avatar guardado"
+      invalid_choice: "Escolha um avatar disponível e tente novamente."
       supported_formats: PNG, JPEG ou WebP até 5 MB.
       upload_label: Carregar um avatar personalizado
       upload: Carregar avatar
-      remove: Remover avatar
+      remove: "Remover a fotografia carregada"
       removed: Foto de perfil removida.
       gravatar_label: Usar Gravatar
-      gravatar_description: Mostrar o seu Gravatar quando não existir uma fotografia personalizada carregada. Isto partilha um hash do seu endereço de email e o endereço IP de quem vê a fotografia com o Gravatar sempre que a sua fotografia é apresentada. Pode desativar esta opção a qualquer momento.
+      gravatar_description: "Mostra o seu Gravatar junto ao seu nome. Isto partilha um hash do seu endereço de email e o endereço IP de quem vê a fotografia com o Gravatar sempre que a sua fotografia é apresentada. Pode desativar esta opção a qualquer momento."
       save_gravatar: Guardar escolha de Gravatar
     time_zone:
       title: Fuso horário

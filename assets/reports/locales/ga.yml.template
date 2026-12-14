@@ -2316,15 +2316,23 @@ ga:
         bicycle: Rothar
       invalid_image: "Tá íomhá an abhatár neamhbhailí. Roghnaigh íomhá PNG, JPEG nó WebP suas le 5 MB."
       storage_unavailable: "Níorbh fhéidir an t-abhatár a shábháil. Bain triail eile as."
-      title: Grianghraf próifíle
-      description: Uaslódáil avatar do na háiteanna ina dtaispeántar d'ainm.
+      save_uncertain: "Níorbh fhéidir linn an t-athrú ar an abhatár a dheimhniú. Seiceáil do phróifíl sula ndéanann tú iarracht eile."
+      title: Abhatár
+      description: "Roghnaigh a bhfeictear in aice le d’ainm."
+      choose: "Roghnaigh abhatár"
+      preview: "Réamhamharc"
+      save: "Sábháil an t-abhatár"
+      cancel: "Cealaigh"
+      use_photo: "Úsáid an grianghraf uaslódáilte"
+      saved: "Sábháladh an t-abhatár"
+      invalid_choice: "Roghnaigh abhatár atá ar fáil agus bain triail eile as."
       supported_formats: PNG, JPEG, nó WebP suas le 5 MB.
       upload_label: Uaslódáil avatar saincheaptha
       upload: Uaslódáil avatar
-      remove: Bain avatar
+      remove: "Bain an grianghraf uaslódáilte"
       removed: Baineadh an grianghraf próifíle.
       gravatar_label: Úsáid Gravatar
-      gravatar_description: Taispeáin do Gravatar nuair nach bhfuil grianghraf saincheaptha uaslódáilte agat. Roinneann sé seo hais de do sheoladh ríomhphoist agus seoladh IP an duine atá ag féachaint le Gravatar gach uair a thaispeántar do ghrianghraf. Is féidir leat é seo a mhúchadh am ar bith.
+      gravatar_description: "Taispeáin do Gravatar in aice le d’ainm. Roinneann sé seo hais de do sheoladh ríomhphoist agus seoladh IP an duine atá ag féachaint le Gravatar gach uair a thaispeántar do ghrianghraf. Is féidir leat é seo a mhúchadh am ar bith."
       save_gravatar: Sábháil rogha Gravatar
     time_zone:
       title: Crios Ama

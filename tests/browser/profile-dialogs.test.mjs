@@ -1,6 +1,118 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { FlowEvent, flowHarness, settle } from './profile-flow-harness.mjs';
+
+test('a delayed non-avatar profile response cannot replace the confirmed avatar', async () => {
+  const listeners = new Map();
+  const regions = new Map();
+  const pending = new Map();
+  const displayedAvatars = [];
+  const avatarStatus = { textContent: '', classList: { toggle() {} } };
+  const avatarInlineStatus = { textContent: '' };
+  const profileStatus = { textContent: '', dataset: { savedLabel: 'Profile saved', avatarUncertain: 'Check your current avatar.' } };
+  let errorNotice;
+  let reloads = 0;
+  const avatar = { replaceChildren(...nodes) { displayedAvatars.push(...nodes); } };
+  const origin = 'https://medtracker.example.test';
+  const document = {
+    addEventListener(name, listener) { listeners.set(name, listener); },
+    querySelector(selector) {
+      if (selector === '[data-avatar-save-status]') return avatarStatus;
+      if (selector === '[data-profile-status]') return profileStatus;
+      return selector === '[data-avatar-profile-session]' ? { dataset: { avatarProfileSession: 'first-session' } } : null;
+    },
+    querySelectorAll(selector) { return selector.includes('[data-sidebar-avatar]') ? [avatar] : []; },
+    getElementById(id) { return regions.get(id); },
+    dispatchEvent() {},
+    createElement(tag) {
+      if (tag === 'p') return { dataset: {}, setAttribute() {}, focus() {} };
+      return {
+        set innerHTML(content) {
+          const [id, displayedAvatar, session, error] = content.split(',');
+          this.content = {
+            getElementById(value) {
+              return value === id ? {
+                cloneNode: () => region(id),
+                querySelector: () => error ? { textContent: error } : null,
+              } : null;
+            },
+            querySelector(selector) {
+              if (selector === '[data-avatar-profile-session]') return { dataset: { avatarProfileSession: session } };
+              if (selector === '[data-avatar-save-status]') return { textContent: displayedAvatar === 'rocket' ? 'Avatar saved' : '' };
+              return selector === 'main [data-profile-avatar]' ? { cloneNode: () => ({ childNodes: [displayedAvatar] }) } : null;
+            },
+            querySelectorAll() { return []; },
+          };
+        },
+      };
+    },
+  };
+  function region(id) {
+    return {
+      id, dataset: {},
+      querySelector(selector) { return selector === '[data-avatar-inline-status]' ? avatarInlineStatus : null; },
+      querySelectorAll() { return []; },
+      replaceWith(replacement) { regions.set(id, replacement); },
+    };
+  }
+  function submit(id, path) {
+    const container = region(id);
+    regions.set(id, container);
+    const form = {
+      id: path === '/profile/avatar/choice' ? 'profile-avatar-picker-form' : '',
+      action: `${origin}${path}`,
+      closest(selector) { return selector === '[data-profile-form-region]' ? container : null; },
+      querySelector() { return null; },
+      prepend(notice) { errorNotice = notice; },
+    };
+    return listeners.get('submit')({ target: { closest: () => form }, preventDefault() {} });
+  }
+  function respond(path, id, displayedAvatar, session = 'first-session') {
+    pending.get(`${origin}${path}`)({ url: `${origin}/profile`, ok: true, text: async () => `${id},${displayedAvatar},${session}` });
+  }
+  runInNewContext(readFileSync('assets/static/js/profile.js', 'utf8'), {
+    document, location: { origin, reload() { reloads += 1; } }, URL, URLSearchParams, Event, CSS: { escape: value => value },
+    FormData: class extends Map { constructor() { super(); } },
+    fetch: url => new Promise(resolve => pending.set(url, resolve)),
+  });
+
+  const earlier = submit('profile-timezone-controls', '/profile');
+  const chosen = submit('profile-avatar-controls', '/profile/avatar/choice');
+  respond('/profile/avatar/choice', 'profile-avatar-controls', 'rocket');
+  await chosen;
+  respond('/profile', 'profile-timezone-controls', 'old uploaded photo');
+  await earlier;
+  assert.deepEqual(displayedAvatars, ['rocket']);
+  assert.equal(avatarStatus.textContent, 'Avatar saved', 'the existing live region announces the avatar save');
+  assert.equal(avatarInlineStatus.textContent, 'Avatar saved', 'the confirmation is displayed by the Save avatar button');
+  listeners.get('change')({ target: {
+    matches: () => true,
+    closest: () => ({ querySelector: () => ({ cloneNode: () => ({}) }) }),
+    form: { querySelector: selector => selector === '[data-avatar-inline-status]' ? avatarInlineStatus : { replaceChildren() {} } },
+  } });
+  assert.equal(avatarInlineStatus.textContent, '', 'a new preview clears the earlier save message');
+
+  const failed = submit('profile-avatar-controls', '/profile/avatar/choice');
+  pending.get(`${origin}/profile/avatar/choice`)({
+    url: `${origin}/profile/avatar/choice`,
+    ok: false,
+    status: 503,
+    headers: new Headers({ 'cache-control': 'no-store' }),
+    text: async () => 'profile-avatar-controls,,first-session,The avatar could not be saved. Try again.',
+  });
+  await failed;
+  assert.equal(profileStatus.textContent, '', 'the previous success is cleared before retry feedback');
+  assert.equal(errorNotice.textContent, 'The avatar could not be saved. Try again.');
+  assert.deepEqual(displayedAvatars, ['rocket']);
+
+  const switched = submit('profile-avatar-controls', '/profile/avatar/choice');
+  respond('/profile/avatar/choice', 'profile-avatar-controls', 'second account image', 'second-session');
+  await switched;
+  assert.deepEqual(displayedAvatars, ['rocket']);
+  assert.equal(reloads, 1);
+});
 
 test('profile enhancement uses the existing server-rendered dialog without constructing another', async () => {
   const { mountProfileDialogs } = await import('../../assets/static/js/profile-dialogs.js');

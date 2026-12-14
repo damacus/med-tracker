@@ -1,2 +1,2 @@
-{% set photo = "" %}{% if avatar_attached %}{% set photo = "/profile/avatar" %}{% endif %}
+{% set photo = "" %}{% if avatar_photo %}{% set photo = "/profile/avatar" %}{% endif %}
 <span class="[--avatar-size:4rem] shrink-0" data-profile-avatar>{{ <PersonAvatar key={avatar_key | default(value="")} initials={initials} photo={photo} gravatar={gravatar_url | default(value="")} /> }}</span>

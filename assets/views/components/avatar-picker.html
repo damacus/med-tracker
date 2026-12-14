@@ -1,0 +1,34 @@
+{% component AvatarPicker(action, token, form_token, groups, catalogue, group_names, selected, title, preview, save, cancel, cancel_url, opened) %}
+<details id="profile-avatar-library" class="avatar-picker" {% if opened %}open{% endif %}>
+  <summary class="link font-semibold">{{ title }}</summary>
+  <form id="profile-avatar-picker-form" method="post" action="{{ action }}" class="grid gap-4 mt-4" data-profile-form data-avatar-picker>
+    <input type="hidden" name="authenticity_token" value="{{ token }}">
+    <input type="hidden" name="avatar_form_token" value="{{ form_token }}">
+    <input type="hidden" name="source" value="built_in">
+    <div class="flex items-center gap-3 font-semibold">
+      <span class="[--avatar-size:3rem]" data-avatar-preview>{{ <PersonAvatar key={selected} initials={""} photo={""} gravatar={""} /> }}</span>
+      <span>{{ preview }}</span>
+    </div>
+    {% for group in groups %}
+      <fieldset>
+        <legend class="font-semibold mb-2">{{ group_names[loop.index0] }}</legend>
+        <div class="avatar-picker-options">
+          {% for key in group %}
+          <label class="avatar-picker-option">
+            <input class="radio radio-sm" type="radio" name="key" value="{{ key }}" {% if key == selected %}checked{% endif %} required>
+            {{ <PersonAvatar key={key} initials={""} photo={""} gravatar={""} /> }}
+            <span>{{ catalogue[key] }}</span>
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+    {% endfor %}
+    <div class="flex flex-wrap items-center gap-2">
+      <button class="btn btn-primary" type="submit">{{ save }}</button>
+      {% if cancel_url %}<a class="btn btn-ghost" href="{{ cancel_url }}">{{ cancel }}</a>
+      {% else %}<button class="btn btn-ghost" type="reset">{{ cancel }}</button>{% endif %}
+      <span class="font-semibold empty:hidden" data-avatar-inline-status aria-hidden="true"></span>
+    </div>
+  </form>
+</details>
+{% endcomponent AvatarPicker %}
