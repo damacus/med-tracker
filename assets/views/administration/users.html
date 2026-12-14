@@ -21,7 +21,7 @@
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
     {% for field in ["q","role","status","sort","direction"] %}<input type="hidden" name="{{ field }}" value="{{ query[field] }}">{% endfor %}
     <input type="hidden" name="page" value="{{ page }}">{% if language_suffix != "" %}<input type="hidden" name="lang" value="{{ lang }}">{% endif %}
-    <label class="flex items-center gap-2"><input type="checkbox" class="checkbox" data-bulk-select-all> {{ bulk_labels.select_page }}</label>
+    <label class="flex items-center gap-2"><input type="checkbox" class="checkbox" data-bulk-select-all disabled> {{ bulk_labels.select_page }}</label>
     <span class="text-sm">{{ bulk_labels.limit }}</span>
     <button class="btn btn-outline btn-sm" type="submit" name="action" value="suspend">{{ bulk_labels.suspend }}</button>
     <button class="btn btn-outline btn-sm" type="submit" name="action" value="revoke">{{ bulk_labels.revoke }}</button>

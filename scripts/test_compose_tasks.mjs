@@ -6,6 +6,13 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+test("browser CI configures dm+d storage on the provisioned RustFS port", () => {
+  const browser = read(".github/workflows/ci.yml").split("  loco_browser:")[1].split("NEXTEST_PROFILE: browser-ci")[0];
+  for (const variable of ["S3_BUCKET: scanner-fixture", "AWS_REGION: us-east-1", "AWS_ACCESS_KEY_ID: storage-smoke-access", "AWS_SECRET_ACCESS_KEY: storage-smoke-secret"]) {
+    assert.ok(browser.includes(variable), variable);
+  }
+  assert.ok(browser.includes('echo "S3_ENDPOINT=http://127.0.0.1:${STORAGE_PORT}" >> "$GITHUB_ENV"'));
+});
 test("Docker and host tests use the same pinned nextest release", () => {
   const release = read("mise.toml").match(/"cargo:cargo-nextest" = "([0-9.]+)"/)?.[1];
   assert.ok(release, "mise must pin nextest");

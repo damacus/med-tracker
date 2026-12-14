@@ -329,14 +329,19 @@ jobs:
           ACTIVE_STORAGE_S3_BUCKET: ""
           ACTIVE_STORAGE_S3_ACCESS_KEY_ID: ""
           ACTIVE_STORAGE_S3_SECRET_ACCESS_KEY: ""
-      - name: Start browser avatar storage
+      - name: Start browser avatar and dm+d storage
         run: |
           docker compose -f compose.yaml --env-file /dev/null -p mtloco-browser-ci --profile fixture-storage up -d --wait rustfs
           STORAGE_PORT=$(docker compose -f compose.yaml --env-file /dev/null -p mtloco-browser-ci --profile fixture-storage port rustfs 9000 | cut -d: -f2)
+          echo "S3_ENDPOINT=http://127.0.0.1:${STORAGE_PORT}" >> "$GITHUB_ENV"
           echo "ACTIVE_STORAGE_S3_ENDPOINT=http://127.0.0.1:${STORAGE_PORT}" >> "$GITHUB_ENV"
           task foundation:storage-init STORAGE_ENDPOINT="http://127.0.0.1:${STORAGE_PORT}"
       - run: task host:test:browser
         env:
+          S3_BUCKET: scanner-fixture
+          AWS_REGION: us-east-1
+          AWS_ACCESS_KEY_ID: storage-smoke-access
+          AWS_SECRET_ACCESS_KEY: storage-smoke-secret
           NEXTEST_PROFILE: browser-ci
       - name: Preserve browser screenshots
         if: always()

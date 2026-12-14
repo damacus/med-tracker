@@ -27,10 +27,10 @@ export function mountAdministration() {
   let sequence = 0;
   let cleanup;
   let sortable;
-  const mount = () => {
+  const mount = (options) => {
     cleanup?.();
     const audit = mountAuditDetail(main, url => location.assign(url));
-    const bulk = mountBulkMemberSelection(main);
+    const bulk = mountBulkMemberSelection(main, options);
     const lookup = mountLookupPriority(main);
     const importer = mountImporter(main);
     cleanup = () => { audit?.(); bulk?.(); lookup?.(); importer?.(); };
@@ -125,8 +125,8 @@ export function mountAdministration() {
     void navigate(location.href, true);
   });
   window.addEventListener('pagehide', () => { ++sequence; request?.abort(); cleanup?.(); cleanup = null; });
-  window.addEventListener('pageshow', event => { if (event.persisted) mount(); });
-  void prepare(document).then(mount, mount);
+  window.addEventListener('pageshow', event => { if (event.persisted) mount({ restored: true }); });
+  void prepare(document).then(() => mount(), () => mount());
 }
 
 if (typeof document !== 'undefined') mountAdministration();
