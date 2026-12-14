@@ -7,7 +7,10 @@ use crate::models::{
     identity::browser::BrowserPrincipal,
     ids::PersonId,
 };
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select};
+use sea_orm::{
+    ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select,
+    sea_query::{Alias, Expr, ExprTrait, Query},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -19,15 +22,24 @@ pub(crate) struct Authority {
     declaration_id: i64,
 }
 
-fn relationship(
+fn guardian_relationship(
     tenant: &TenantTransaction,
     target: PersonId,
 ) -> Select<carer_relationship::Entity> {
+    let declarations = Query::select()
+        .column("id")
+        .from((Alias::new("public"), Alias::new("guardian_declarations")))
+        .and_where(Expr::col("guardian_person_id").eq(tenant.membership().person_id))
+        .and_where(Expr::col("subject_person_id").eq(target.get()))
+        .and_where(Expr::col("withdrawn_at").is_null())
+        .and_where(Expr::col("superseded_at").is_null())
+        .to_owned();
     carer_relationship::Entity::find()
         .filter(carer_relationship::Column::HouseholdId.eq(tenant.scope().household_id))
         .filter(carer_relationship::Column::CarerId.eq(tenant.membership().person_id))
         .filter(carer_relationship::Column::PatientId.eq(target.get()))
         .filter(carer_relationship::Column::Active.eq(true))
+        .filter(carer_relationship::Column::GuardianDeclarationId.in_subquery(declarations))
 }
 
 pub(crate) async fn visible_authority(
@@ -49,7 +61,7 @@ pub(crate) async fn visible_authority(
     {
         return Ok(None);
     }
-    let Some(link) = relationship(tenant, target).one(db).await? else {
+    let Some(link) = guardian_relationship(tenant, target).one(db).await? else {
         return Ok(None);
     };
     let Some(declaration_id) = link.guardian_declaration_id else {
@@ -120,7 +132,7 @@ pub(crate) async fn write(
     if participations.len() != 2 {
         return Err(OperationError::Forbidden);
     }
-    relationship(tenant, target)
+    guardian_relationship(tenant, target)
         .filter(carer_relationship::Column::Id.eq(authority.relationship_id))
         .filter(carer_relationship::Column::GuardianDeclarationId.eq(authority.declaration_id))
         .lock_shared()

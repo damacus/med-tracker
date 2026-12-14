@@ -71,6 +71,26 @@ owner(&app).await?;
 let subject=minor(&app,"Synthetic browser orphan").await?;
 let guardian=guardian(&app,"Synthetic newly appointed adult").await?;
 let guardian_id=guardian.account.person_id.to_string();
+        let now = chrono::Utc::now().naive_utc();
+        let generic_link = carer_relationships::ActiveModel {
+            household_id: Set(app.fixture.household.id),
+            carer_id: Set(guardian.account.person_id),
+            patient_id: Set(subject),
+            relationship_type: Set(Some("family_member".into())),
+            active: Set(true),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&app.fixture.admin)
+        .await?;
+        let guardian_cookie = fixture_session(&app, guardian.account.id).await;
+        let detail = format!("/households/{slug}/people/{subject}");
+        let (_, generic_page) = form_page(&app, &guardian_cookie, &detail).await;
+        require(
+            hidden_field(&generic_page, "avatar_form_token").is_empty(),
+            "A generic care relationship alone must never open the avatar picker",
+        )?;
         let cookie=fixture_session(&app, app.fixture.account.id).await;
         let path=&format!("/households/{slug}/admin/carer_relationships/recover/{subject}");
         let (cookies,page)=form_page(&app,&cookie,path).await;
@@ -109,7 +129,8 @@ let guardian_id=guardian.account.person_id.to_string();
             ("confirm_recovery","true")]).await;
         require(stale.status().as_u16()==409,"Opaque stale confirmation must be rejected")?;
 require(declarations(&app,subject).await?==0
-    && carer_relationships::Entity::find().filter(carer_relationships::Column::PatientId.eq(subject)).count(&app.fixture.admin).await?==0
+    && carer_relationships::Entity::find().filter(carer_relationships::Column::PatientId.eq(subject))
+        .filter(carer_relationships::Column::GuardianDeclarationId.is_not_null()).count(&app.fixture.admin).await?==0
     && audits(&app,None).await?==0,
     "Missing confirmation, CSRF and stale snapshot must leave no authority or recovery audit")?;
         let valid=post_form(&app,&cookies,path,&[form[0],form[1],form[2],form[3],form[4],form[5],form[6],("confirm_recovery","true")]).await;
@@ -131,7 +152,31 @@ let audit=security_audit_events::Entity::find()
     .filter(Expr::expr(Func::cust("jsonb_extract_path_text").args([Expr::col(security_audit_events::Column::Metadata),Expr::val("subject_person_id")])).eq(subject.to_string()))
     .count(&app.fixture.admin).await?;
 require(links==1 && audit==1,"Appointment must persist exact authority and attributable audit")?;
-        let guardian_cookie=fixture_session(&app, guardian.account.id).await;
+        require(
+            carer_relationships::Entity::find_by_id(generic_link.id)
+                .one(&app.fixture.admin)
+                .await?
+                .is_some_and(|link| link.active && link.guardian_declaration_id.is_none()),
+            "The generic care relationship must remain active after appointment",
+        )?;
+        let (avatar_cookies, avatar_page) = form_page(&app, &guardian_cookie, &detail).await;
+        let avatar_token = hidden_field(&avatar_page, "avatar_form_token");
+        require(
+            !avatar_token.is_empty(),
+            "An appointed guardian with a generic care relationship must see the avatar picker",
+        )?;
+        let before = people::Entity::find_by_id(subject).one(&app.fixture.admin).await?
+            .ok_or_else(|| DbErr::Custom("Missing avatar subject".into()))?;
+        let (avatar, avatar_key) = if before.avatar_key == 7 { ("sun", 3) } else { ("rocket", 7) };
+        let avatar_csrf = hidden_field(&avatar_page, "authenticity_token");
+        let saved = post_form(&app, &avatar_cookies, &format!("{detail}/avatar/choice"), &[
+            ("authenticity_token", avatar_csrf.as_str()), ("avatar_form_token", avatar_token.as_str()),
+            ("source", "built_in"), ("key", avatar),
+        ]).await;
+        require(saved.status().as_u16() == 303 &&
+            people::Entity::find_by_id(subject).one(&app.fixture.admin).await?
+                .is_some_and(|person| person.avatar_key == avatar_key),
+            "The appointed guardian must save the avatar through the picker")?;
         let (guardian_cookies,history)=form_page(&app,&guardian_cookie,"/profile/guardian-declarations").await;
         require(history.contains("Household manager appointment") && history.contains(&format!("/{id}/withdraw")),
             "New guardian must see truthful manager provenance and own withdrawal")?;
@@ -144,6 +189,28 @@ require(links==1 && audit==1,"Appointment must persist exact authority and attri
         let (_,final_history)=form_page(&app,&guardian_cookie,"/profile/guardian-declarations").await;
         require(final_history.contains("Withdrawn") && !final_history.contains(&format!("/{id}/withdraw")),
             "Terminal withdrawal must be shown without a withdrawal action")?;
+        let (avatar_cookies, avatar_page) = form_page(&app, &guardian_cookie, &detail).await;
+        require(
+            hidden_field(&avatar_page, "avatar_form_token").is_empty(),
+            "A former guardian with a generic care relationship must lose the avatar picker",
+        )?;
+        let avatar_csrf = hidden_field(&avatar_page, "authenticity_token");
+        require(!avatar_csrf.is_empty(), "The stale avatar check needs a current CSRF token")?;
+        require(
+            carer_relationships::Entity::find_by_id(generic_link.id)
+                .one(&app.fixture.admin)
+                .await?
+                .is_some_and(|link| link.active && link.guardian_declaration_id.is_none()),
+            "The generic care relationship must survive withdrawal",
+        )?;
+        let stale_avatar = post_form(&app, &avatar_cookies, &format!("{detail}/avatar/choice"), &[
+            ("authenticity_token", avatar_csrf.as_str()), ("avatar_form_token", avatar_token.as_str()),
+            ("source", "built_in"), ("key", if avatar == "rocket" { "sun" } else { "rocket" }),
+        ]).await;
+        require(stale_avatar.status().as_u16() == 403 &&
+            people::Entity::find_by_id(subject).one(&app.fixture.admin).await?
+                .is_some_and(|person| person.avatar_key == avatar_key),
+            "Withdrawal must reject the old avatar form despite the generic care relationship")?;
         guardian.close().await;
         Ok(())
     }.await;
