@@ -10,8 +10,8 @@ Read the global `start` skill before new work. Discover and call Serena initial
 instructions before broad exploration; if unavailable, state that and use direct
 repository tools. Use Context7 for current dependency/API details when available.
 
-Loco 1.2 is the root application (`src/`, `migration/`, `config/`, `assets/`).
-Views use Tera and DaisyUI; PostgreSQL is version 18. The Rails application and
+Loco 1.4 is the root application (`src/`, `migration/`, `config/`, `assets/`).
+Views use Tera and DaisyUI. PostgreSQL 18 is the minimum. The Rails application and
 the earlier Axum port are archived in git history. Rust is fresh: no Rails data
 import, credential migration, schema parity or reverse migration. Never reset or
 silently adopt an existing populated database. No production deployment is
@@ -21,6 +21,9 @@ Read [the accepted decisions](docs/design.md#accepted-rust-direction). Architect
 acceptance is not proof of implemented behaviour. Preserve API/MCP contracts except
 explicitly superseded access/location semantics; update OpenAPI, clients and ADRs
 together for deliberate changes.
+
+See [MedTracker choices beyond stock Loco](docs/design.md#medtracker-choices-beyond-stock-loco)
+before changing domain jobs, identity, browser middleware, migrations or test setup.
 
 Use Fish syntax and prefix commands with RTK. Use `task` entry points; run
 `task ci` for application changes. For docs run `task docs:build` and
@@ -96,10 +99,6 @@ backend only when its specific functionality is the documented limitation.
 
 Use published release versions for package dependencies, never Git SHA or unreleased
 branch dependencies. Retain committed lockfiles and artifact integrity checksums.
-The owner-approved temporary exception is the exact `damacus/loco` revision in
-`Cargo.toml` for shell-free scheduler execution, based on the published 1.2.0 source.
-Keep the full revision and lockfile pinned; return to a published release when the
-scheduler correction is available. This exception does not cover other dependencies.
 
 Use maintained protocol and crypto libraries. Search dependencies before custom
 security code; document an exact limitation and interoperability/negative tests
