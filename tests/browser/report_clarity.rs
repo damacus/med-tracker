@@ -1,4 +1,4 @@
-use med_tracker::models::_entities::{medication_takes, schedules};
+use med_tracker::models::_entities::{medication_takes, people, schedules};
 use playwright_rs::{expect, protocol::Viewport};
 use sea_orm::{ActiveModelTrait, Set};
 use serde_json::{Value, json};
@@ -111,6 +111,13 @@ async fn reports_person_switch_keeps_applied_dates_and_explicit_gp_person() {
 
     harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {
         Box::pin(async move {
+            for (id, avatar_key) in [(73001, 2), (73002, 7)] {
+                people::ActiveModel {
+                    id: Set(id),
+                    avatar_key: Set(avatar_key),
+                    ..Default::default()
+                }.update(&journey.admin).await.unwrap();
+            }
             seed_medication(journey, 80051, "Synthetic report medicine").await;
             seed_schedule(journey, 80051, 73001, &["08:00".into()]).await;
             harness::sign_in(journey).await;
@@ -128,6 +135,7 @@ async fn reports_person_switch_keeps_applied_dates_and_explicit_gp_person() {
             let trigger = selector.locator("summary");
             let minor_link = selector.locator("a[data-person-id='73002']");
             expect(trigger.clone()).to_contain_text("Synthetic adult").await.unwrap();
+            expect(trigger.locator("[data-avatar-key='flower']")).to_be_visible().await.unwrap();
             assert_eq!(minor_link.evaluate::<String>("link => link.href", None::<()>).await.unwrap(), minor);
             page.evaluate::<()>(r#"() => {
                 window.reportDocument = document;
@@ -151,6 +159,7 @@ async fn reports_person_switch_keeps_applied_dates_and_explicit_gp_person() {
             minor_link.press("Enter", None).await.unwrap();
             expect_page(page).to_have_url(&minor).await.unwrap();
             expect(trigger.clone()).to_contain_text("Synthetic minor").await.unwrap();
+            expect(trigger.locator("[data-avatar-key='rocket']")).to_be_visible().await.unwrap();
             expect(trigger.clone()).to_be_focused().await.unwrap();
             expect(summary.clone()).to_contain_text("0/0").await.unwrap();
             let form_state: Value = page.evaluate(r#"() => {

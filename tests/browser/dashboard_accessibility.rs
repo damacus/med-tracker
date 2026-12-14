@@ -1,8 +1,10 @@
 use crate::harness;
+use med_tracker::models::_entities::people;
 use playwright_rs::{
     expect, expect_page,
     protocol::{Animations, EmulateMediaOptions, ReducedMotion, ScreenshotOptions, Viewport},
 };
+use sea_orm::{ActiveModelTrait, Set};
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
@@ -62,6 +64,16 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_the_same_document() {
         },
         |journey| {
             Box::pin(async move {
+                for (id, avatar_key) in [(73001, 2), (73002, 2), (73003, 7)] {
+                    people::ActiveModel {
+                        id: Set(id),
+                        avatar_key: Set(avatar_key),
+                        ..Default::default()
+                    }
+                    .update(&journey.admin)
+                    .await
+                    .unwrap();
+                }
                 harness::sign_in(journey).await;
                 let page = &journey.page;
                 let dashboard = format!(
@@ -92,12 +104,11 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_the_same_document() {
                     for appearance in ["light", "dark"] {
                         harness::device_appearance(page, appearance).await;
                         let photos = summary.evaluate::<Vec<bool>>(r#"async summary => {
-                            const avatar = summary.querySelector('.avatar > div');
-                            const initials = avatar.textContent;
+                            const avatar = summary.querySelector('.person-avatar-artwork');
+                            const fallback = avatar.querySelector('svg use').getAttribute('href');
                             async function image(src) {
                                 const photo = document.createElement('img');
                                 photo.dataset.avatarImage = '';
-                                photo.className = 'absolute inset-0 size-full object-cover';
                                 avatar.append(photo);
                                 photo.src = src;
                                 await Promise.race([
@@ -115,9 +126,10 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_the_same_document() {
                                 rect.width === imageRect.width && rect.height === imageRect.height;
                             valid.remove();
                             const broken = await image('data:image/gif;base64,broken');
-                            return [loaded, !broken.isConnected, avatar.textContent === initials];
+                            const glyph = avatar.querySelector('svg use');
+                            return [loaded, !broken.isConnected, glyph.getAttribute('href') === fallback && glyph.getBoundingClientRect().width > 0];
                         }"#, None::<()>).await.unwrap();
-                        assert_eq!(photos, [true, true, true], "photos load and failed photos reveal initials");
+                        assert_eq!(photos, [true, true, true], "photos load and failed photos reveal the saved illustration");
                         summary.hover(None).await.unwrap();
                         let contrasts = summary.evaluate::<Vec<f64>>(r#"summary => {
                             const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
@@ -134,15 +146,15 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_the_same_document() {
                                 const pair = [luminance(foreground), luminance(background)];
                                 return (Math.max(...pair) + 0.05) / (Math.min(...pair) + 0.05);
                             };
-                            const initials = [...summary.parentElement.querySelectorAll('.avatar > div')].map(initials => {
-                                const style = getComputedStyle(initials);
+                            const artwork = [...summary.parentElement.querySelectorAll('.person-avatar-artwork')].map(avatar => {
+                                const style = getComputedStyle(avatar);
                                 return contrast(style.color, style.backgroundColor);
                             });
                             const focus = getComputedStyle(summary.parentElement.querySelector('a:focus-visible'));
-                            return [...initials, contrast(focus.outlineColor, focus.backgroundColor)];
+                            return [...artwork, contrast(focus.outlineColor, focus.backgroundColor)];
                         }"#, None::<()>).await.unwrap();
-                        let (focus, initials) = contrasts.split_last().unwrap();
-                        assert!(initials.len() >= 4 && initials.iter().all(|ratio| *ratio >= 4.5), "{size} {appearance} avatar ratios {initials:?}");
+                        let (focus, artwork) = contrasts.split_last().unwrap();
+                        assert!(artwork.len() >= 4 && artwork.iter().all(|ratio| *ratio >= 4.5), "{size} {appearance} avatar ratios {artwork:?}");
                         assert!(*focus >= 3.0, "{size} {appearance} focused current option ratio {focus}");
                         page.mouse().move_to(1.0, 1.0, None).await.unwrap();
                         harness::capture(page, &format!("dashboard-person-selector-{size}-{appearance}")).await;

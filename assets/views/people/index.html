@@ -8,9 +8,9 @@
   <ul class="people-grid">
   {% for person in people %}
     <li class="shell-panel person-card" data-person-card="{{ person.id }}">
-      <div role="img" aria-label="{{ labels.people.show.browser.avatar_for | replace(from="%{person}", to=person.name) }}" class="person-avatar">
-        <span>{{ person.avatar_initials }}</span>
-        {% if person.avatar_attached %}<img src="/households/{{ slug }}/people/{{ person.id }}/avatar" alt="" data-avatar-image>{% elif person.gravatar_url %}<img src="{{ person.gravatar_url }}" alt="" referrerpolicy="no-referrer" data-avatar-image>{% endif %}
+      <div class="person-avatar">
+        {% set photo = "" %}{% if person.avatar_attached %}{% set photo = "/households/" ~ slug ~ "/people/" ~ person.id ~ "/avatar" %}{% endif %}
+        {{ <PersonAvatar key={person.avatar_key | default(value="")} initials={person.avatar_initials} photo={photo} gravatar={person.gravatar_url | default(value="")} /> }}
       </div>
       <h2><a href="/households/{{ slug }}/people/{{ person.id }}{{ language_suffix | default(value="") }}">{{ person.name }}</a></h2>
       {% set care_warning = person.care_warning %}{% include "components/care_warning.html" %}

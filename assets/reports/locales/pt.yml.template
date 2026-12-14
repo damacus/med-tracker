@@ -2638,6 +2638,19 @@ pt:
         title: Informação Pessoal
         description: As informações básicas do seu perfil
     avatar:
+      catalogue:
+        nature: Natureza
+        animals: Animais
+        adventure: Aventura
+        forest: Floresta
+        flower: Flor
+        sun: Sol
+        paw: Pata
+        rabbit: Coelho
+        bird: Pássaro
+        rocket: Foguetão
+        sailing-boat: Veleiro
+        bicycle: Bicicleta
       invalid_image: "A imagem do avatar é inválida. Escolha uma imagem PNG, JPEG ou WebP até 5 MB."
       storage_unavailable: "Não foi possível guardar o avatar. Tente novamente."
       title: Foto de perfil

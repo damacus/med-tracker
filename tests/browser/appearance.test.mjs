@@ -108,6 +108,31 @@ test('login keeps the packaged brand and benefit artwork', () => {
   }
 });
 
+test('person avatars package each glyph with a readable colour pair', () => {
+  const expected = ['forest', 'flower', 'sun', 'paw', 'rabbit', 'bird', 'rocket', 'sailing-boat', 'bicycle', 'everyone'];
+  const sprite = readFileSync('assets/static/person-avatars.svg', 'utf8');
+  const symbols = [...sprite.matchAll(/<symbol id="([^"]+)"[^>]*>\s*<path d="[^"]+"/g)].map(match => match[1]);
+  assert.deepEqual(symbols.toSorted(), expected.toSorted());
+  assert.match(readFileSync('assets/static/person-avatars.LICENSE.txt', 'utf8'), /Apache License\s+Version 2\.0/);
+
+  function luminance(hex) {
+    const linear = hex.match(/../g).map(pair => {
+      const channel = parseInt(pair, 16) / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+  }
+
+  const css = readFileSync('assets/static/css/person-avatars.css', 'utf8');
+  const palettes = [...css.matchAll(/\[data-avatar-key="([^"]+)"\]\s*\{\s*--avatar-background: #([0-9a-f]{6});\s*--avatar-foreground: #([0-9a-f]{6});/g)];
+  assert.deepEqual(palettes.map(match => match[1]).toSorted(), expected.toSorted());
+  for (const [, key, background, foreground] of palettes) {
+    const brightness = [luminance(background), luminance(foreground)];
+    const contrast = (Math.max(...brightness) + 0.05) / (Math.min(...brightness) + 0.05);
+    assert.ok(contrast >= 4.5, `${key} glyph contrast is ${contrast.toFixed(2)}:1`);
+  }
+});
+
 test('shortcut changes fetch only after profile saving and follow the selected page language', async () => {
   for (const language of ['es', 'en', '', undefined]) {
     const listeners = {};

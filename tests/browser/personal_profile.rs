@@ -20,12 +20,16 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
             Box::pin(async move {
                 crate::polish_followups::prepare_avatar_storage().await;
                 harness::sign_in(journey).await;
+                let page = &journey.page;
                 let account = accounts::Entity::find()
                     .filter(accounts::Column::Email.eq("persistence@example.test"))
                     .one(&journey.admin)
                     .await
                     .unwrap()
                     .unwrap();
+                let profile_icon = page.locator("[data-app-profile] [data-profile-avatar] svg use");
+                let saved_icon = profile_icon.get_attribute("href").await.unwrap().unwrap();
+                assert!(saved_icon.starts_with("/static/person-avatars.svg#"));
                 let assignment = person_medications::Entity::find().filter(person_medications::Column::PersonId.eq(account.person_id)).one(&journey.admin).await.unwrap().unwrap();
                 let now = chrono::Utc::now().naive_utc();
                 medication_takes::ActiveModel {
@@ -74,7 +78,6 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                     .exec(&journey.admin)
                     .await
                     .unwrap();
-                let page = &journey.page;
                 page.goto(&format!("{}/households/choose", journey.origin), None)
                     .await
                     .unwrap();
@@ -162,6 +165,7 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                 assert!(page.evaluate::<bool>("async () => { const image = document.querySelector('[data-profile-avatar] img'); await image.decode(); return image.naturalWidth > 0 && new URL(image.src).pathname === '/profile/avatar'; }", None::<()>).await.unwrap());
                 page.locator("form[action='/profile/avatar/remove'] button").click(None).await.unwrap();
                 expect(page.locator("form[action='/profile/avatar/remove']")).to_have_count(0).await.unwrap();
+                expect(page.locator("#profile-avatar > summary svg use")).to_have_attribute("href", &saved_icon).await.unwrap();
                 page.locator("#profile-avatar > summary").click(None).await.unwrap();
                 page.locator("[data-profile-tab=look-and-feel]").click(None).await.unwrap();
                 page.locator("#profile-timezone > summary")

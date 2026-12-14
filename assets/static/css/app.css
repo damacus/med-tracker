@@ -7,6 +7,7 @@
 @import "./profile-dialogs.css";
 @import "./platform.css";
 @import "./shared-layout.css";
+@import "./person-avatars.css";
 @import "./administration.css";
 @source "../../views";
 @plugin "daisyui" { themes: false; }

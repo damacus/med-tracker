@@ -98,6 +98,7 @@ mod tests {
             name: "Existing".into(),
             email: Some("existing@example.test".into()),
             id: 1,
+            avatar_key: 1,
             created_at: Utc::now().naive_utc(),
             updated_at: Utc::now().naive_utc(),
             date_of_birth: None,
@@ -154,6 +155,7 @@ mod tests {
             let input = PersonUpdateInput::from_fields(body.as_object().unwrap());
             let mut record = person::Model {
                 id: 1,
+                avatar_key: 1,
                 created_at: Utc::now().naive_utc(),
                 updated_at: Utc::now().naive_utc(),
                 name: "Existing".into(),

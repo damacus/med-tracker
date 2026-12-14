@@ -47,6 +47,8 @@ async fn polish_profile_avatar_refreshes_all_existing_surfaces_without_navigatio
         let page=&journey.page;
         page.goto(&format!("{}/profile",journey.origin),None).await.unwrap();
         expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
+        let saved_icon = page.locator("[data-sidebar-avatar] svg use").get_attribute("href").await.unwrap().unwrap();
+        assert!(saved_icon.starts_with("/static/person-avatars.svg#"));
         page.evaluate::<bool>("() => { window.polishDocument = document; window.polishAccount = document.querySelector('[data-app-profile]'); return true; }",None::<()>).await.unwrap();
         page.locator("#profile-avatar > summary").click(None).await.unwrap();
         let bytes=base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEX/AAAZ4gk3AAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==").unwrap();
@@ -62,7 +64,7 @@ async fn polish_profile_avatar_refreshes_all_existing_surfaces_without_navigatio
         page.locator("form[action^='/profile/avatar/remove?'] button").click(None).await.unwrap();
         expect(page.locator("form[action^='/profile/avatar/remove?']")).to_have_count(0).await.unwrap();
         assert_eq!(page.locator("[data-profile-avatar] img, [data-sidebar-avatar] img").count().await.unwrap(),0);
-        assert!(page.evaluate::<bool>("() => window.polishDocument===document && window.polishAccount===document.querySelector('[data-app-profile]') && [...document.querySelectorAll('[data-profile-avatar], [data-sidebar-avatar]')].every(avatar=>avatar.textContent.trim().length>0)",None::<()>).await.unwrap());
+        assert!(page.evaluate::<bool>("expected => window.polishDocument===document && window.polishAccount===document.querySelector('[data-app-profile]') && [...document.querySelectorAll('[data-profile-avatar], [data-sidebar-avatar]')].every(avatar=>avatar.querySelector('svg use')?.getAttribute('href')===expected)",Some(saved_icon)).await.unwrap());
         expect(page.locator("[data-account-section=profile]")).to_have_attribute("href", "/profile").await.unwrap();
     })).await;
 }

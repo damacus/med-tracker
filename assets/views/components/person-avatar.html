@@ -1,0 +1,6 @@
+{% component PersonAvatar(key, initials, photo, gravatar) %}
+<span class="person-avatar-artwork" aria-hidden="true"{% if key %} data-avatar-key="{{ key }}"{% endif %}>
+  {% if key %}<svg focusable="false"><use href="/static/person-avatars.svg#{{ key }}"></use></svg>{% else %}<span>{{ initials }}</span>{% endif %}
+  {% if photo %}<img src="{{ photo }}" alt="" data-avatar-image>{% elif gravatar %}<img src="{{ gravatar }}" alt="" referrerpolicy="no-referrer" data-avatar-image>{% endif %}
+</span>
+{% endcomponent PersonAvatar %}
