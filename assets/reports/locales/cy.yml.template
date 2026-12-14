@@ -2328,6 +2328,9 @@ cy:
         title: Gwybodaeth Bersonol
         description: Eich gwybodaeth broffil sylfaenol
     avatar:
+      managed_description: "Mae'r avatar hwn yn dilyn y person ar draws aelwydydd."
+      managed_saved: "Cadwyd yr avatar ar gyfer %{person}."
+      managed_failed: "Methu cadarnhau'r avatar ar gyfer %{person}. Edrychwch ar yr avatar presennol a rhowch gynnig arall arni."
       catalogue:
         nature: Natur
         animals: Anifeiliaid

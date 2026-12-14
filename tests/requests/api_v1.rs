@@ -20,6 +20,8 @@ mod favicon;
 mod household_selection;
 #[path = "household_settings.rs"]
 mod household_settings;
+#[path = "managed_avatars.rs"]
+mod managed_avatars;
 #[path = "me_ui.rs"]
 mod me_ui;
 mod nhs_dmd_admin;

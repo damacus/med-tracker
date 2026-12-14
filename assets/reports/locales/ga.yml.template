@@ -2301,6 +2301,9 @@ ga:
         title: Faisnéis Phearsanta
         description: Eolas bunúsach do phróifíle
     avatar:
+      managed_description: "Leanann an t-abhatár seo an duine ó theaghlach go teaghlach."
+      managed_saved: "Sábháladh an t-abhatár do %{person}."
+      managed_failed: "Níorbh fhéidir an t-abhatár do %{person} a dheimhniú. Seiceáil an t-abhatár reatha agus bain triail eile as."
       catalogue:
         nature: An dúlra
         animals: Ainmhithe

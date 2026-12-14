@@ -10,6 +10,8 @@ use chrono::Utc;
 use sea_orm::{ActiveModelTrait, DatabaseTransaction, EntityTrait, QuerySelect, Set};
 use serde_json::{Map, Value, json};
 
+pub(crate) mod managed;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Source {
     Automatic = 0,
@@ -150,10 +152,7 @@ pub(crate) async fn write_self(
                 json!([previous.name(), source.name()]),
             );
         }
-        let mut active: person::ActiveModel = current.into();
-        active.avatar_key = Set(key);
-        active.avatar_source = Set(source as i32);
-        active.update(transaction).await?;
+        update_display(transaction, current, key, source).await?;
     }
     if consent_before != consent {
         let mut preferences = account.preferences.clone();
@@ -188,5 +187,18 @@ pub(crate) async fn write_self(
             ..Default::default()
         }.insert(transaction).await?;
     }
+    Ok(())
+}
+
+async fn update_display(
+    transaction: &DatabaseTransaction,
+    current: person::Model,
+    key: i32,
+    source: Source,
+) -> Result<(), OperationError> {
+    let mut active: person::ActiveModel = current.into();
+    active.avatar_key = Set(key);
+    active.avatar_source = Set(source as i32);
+    active.update(transaction).await?;
     Ok(())
 }

@@ -14,8 +14,26 @@
         <p class="shell-eyebrow mb-2">{{ labels.people.index.eyebrow }}</p><p class="text-base-content/70 mt-2">{{ labels.forms.medications.wizard.dose.person_types[person.person_type] }}{% if age_present %} · {{ labels.people.show.browser.age }} {{ person.age }}{% endif %}</p>
       </div>
     </div>
-    {% if can_manage %}<a class="btn btn-ghost w-fit" href="/households/{{ slug }}/people/{{ person.id }}/edit{{ language_suffix | default(value="") }}">{{ labels.people.show.edit_person }}</a>{% endif %}
+    {% if can_manage or own_avatar %}<div class="flex flex-wrap items-center gap-2">
+      {% if can_manage %}<a class="btn btn-ghost w-fit" href="/households/{{ slug }}/people/{{ person.id }}/edit{{ language_suffix | default(value="") }}">{{ labels.people.show.edit_person }}</a>{% endif %}
+      {% if own_avatar %}<a class="btn btn-ghost w-fit" href="/profile#profile-avatar">{{ labels.profiles.avatar.choose }}</a>{% endif %}
+    </div>{% endif %}
   </div>
+  {% if managed_avatar %}
+  {% set labels_avatar = labels.profiles.avatar %}
+  {% set action = "/households/" ~ slug ~ "/people/" ~ person.id ~ "/avatar/choice" ~ language_suffix %}
+  {% set groups = [labels_avatar.catalogue.nature, labels_avatar.catalogue.animals, labels_avatar.catalogue.adventure] %}
+  {% set opened = managed_avatar.saved or managed_avatar.failed %}
+  <div class="shell-panel mt-4 max-w-xl p-4">
+    {% if managed_avatar.saved %}
+    <p id="managed-avatar-feedback" role="status" tabindex="-1" class="mb-2 break-words empty:hidden" data-avatar-save-status data-managed-avatar-feedback>{{ labels_avatar.managed_saved | replace(from="%{person}", to=person.name) }}</p>
+    {% elif managed_avatar.failed %}
+    <p id="managed-avatar-feedback" role="alert" tabindex="-1" class="mb-2 break-words" data-managed-avatar-feedback>{{ labels_avatar.managed_failed | replace(from="%{person}", to=person.name) }}</p>
+    {% endif %}
+    {{ <AvatarPicker library_id={"managed-avatar-library"} form_id={"managed-avatar-form"} action={action} token={authenticity_token} form_token={managed_avatar.token} groups={managed_avatar.groups} catalogue={labels_avatar.catalogue} group_names={groups} selected={avatar_key} title={labels_avatar.choose} preview={labels_avatar.preview} person={person.name} description={labels_avatar.managed_description} save={labels_avatar.save} cancel={labels_avatar.cancel} cancel_url={""} opened={opened} /> }}
+  </div>
+  <script src="/static/js/avatar-picker.js?v={{ asset_version }}" defer></script>
+  {% endif %}
   <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)] gap-8 mt-8">
     <section aria-labelledby="current-medications-heading" class="min-w-0">
       <h2 class="text-2xl font-semibold" id="current-medications-heading">{{ labels.people.show.current_medications }}</h2>

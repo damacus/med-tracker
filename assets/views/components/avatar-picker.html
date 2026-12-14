@@ -1,14 +1,18 @@
-{% component AvatarPicker(action, token, form_token, groups, catalogue, group_names, selected, title, preview, save, cancel, cancel_url, opened) %}
-<details id="profile-avatar-library" class="avatar-picker" {% if opened %}open{% endif %}>
+{% component AvatarPicker(library_id, form_id, action, token, form_token, groups, catalogue, group_names, selected, title, preview, person, description, save, cancel, cancel_url, opened) %}
+<details id="{{ library_id }}" class="avatar-picker" {% if opened %}open{% endif %}>
   <summary class="link font-semibold">{{ title }}</summary>
-  <form id="profile-avatar-picker-form" method="post" action="{{ action }}" class="grid gap-4 mt-4" data-profile-form data-avatar-picker>
+  <form id="{{ form_id }}" method="post" action="{{ action }}" class="grid gap-4 mt-4" data-profile-form data-avatar-picker>
     <input type="hidden" name="authenticity_token" value="{{ token }}">
     <input type="hidden" name="avatar_form_token" value="{{ form_token }}">
     <input type="hidden" name="source" value="built_in">
     <div class="flex items-center gap-3 font-semibold">
       <span class="[--avatar-size:3rem]" data-avatar-preview>{{ <PersonAvatar key={selected} initials={""} photo={""} gravatar={""} /> }}</span>
-      <span>{{ preview }}</span>
+      <div class="min-w-0">
+        <span>{{ preview }}</span>
+        {% if person %}<p class="break-words">{{ person }}</p>{% endif %}
+      </div>
     </div>
+    {% if description %}<p class="text-base-content/70">{{ description }}</p>{% endif %}
     {% for group in groups %}
       <fieldset>
         <legend class="font-semibold mb-2">{{ group_names[loop.index0] }}</legend>
