@@ -2633,6 +2633,9 @@ en:
         title: Personal Information
         description: Your basic profile information
     avatar:
+      managed_description: "This avatar follows the person across households."
+      managed_saved: "Avatar saved for %{person}."
+      managed_failed: "Could not confirm the avatar for %{person}. Check the current avatar and try again."
       catalogue:
         nature: Nature
         animals: Animals

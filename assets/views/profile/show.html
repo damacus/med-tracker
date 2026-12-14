@@ -55,7 +55,7 @@
       {% set avatar_choice_action = profile_path ~ "/avatar/choice" ~ profile_query %}
       {% set avatar_group_names = [labels.profiles.avatar.catalogue.nature, labels.profiles.avatar.catalogue.animals, labels.profiles.avatar.catalogue.adventure] %}
       {% set cancel_url = "" %}{% if avatar_picker_retry %}{% set cancel_url = profile_path ~ profile_query %}{% endif %}
-      {{ <AvatarPicker action={avatar_choice_action} token={authenticity_token} form_token={avatar_form_token} groups={avatar_groups} catalogue={labels.profiles.avatar.catalogue} group_names={avatar_group_names} selected={avatar_picker_key} title={labels.profiles.avatar.choose} preview={labels.profiles.avatar.preview} save={labels.profiles.avatar.save} cancel={labels.profiles.avatar.cancel} cancel_url={cancel_url} opened={avatar_picker_open} /> }}
+      {{ <AvatarPicker library_id={"profile-avatar-library"} form_id={"profile-avatar-picker-form"} action={avatar_choice_action} token={authenticity_token} form_token={avatar_form_token} groups={avatar_groups} catalogue={labels.profiles.avatar.catalogue} group_names={avatar_group_names} selected={avatar_picker_key} title={labels.profiles.avatar.choose} preview={labels.profiles.avatar.preview} person={""} description={""} save={labels.profiles.avatar.save} cancel={labels.profiles.avatar.cancel} cancel_url={cancel_url} opened={avatar_picker_open} /> }}
       {% if avatar_attached and not avatar_photo %}
       <form id="profile-avatar-photo-form" method="post" action="{{ avatar_choice_action }}" class="mt-4" data-profile-form>
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
@@ -191,6 +191,7 @@
 </div>
 
 {% include "profile/flow-dialog.html" %}
+<script src="/static/js/avatar-picker.js?v={{ asset_version }}" defer></script>
 <script src="/static/js/profile.js?v={{ asset_version }}" defer></script>
 <script type="module" src="/static/js/profile-dialogs.js?v={{ asset_version }}"></script>
 <script src="/static/js/profile-push.js?v={{ asset_version }}" defer></script>

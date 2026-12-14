@@ -50,3 +50,4 @@
 .avatar-picker-option:has(:checked) { background: var(--surface-container); border-color: var(--primary); }
 .avatar-picker-option:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
 .avatar-picker-option .radio { border-color: var(--on-surface-variant); }
+#managed-avatar-feedback { scroll-margin-block-start: calc(5rem + env(safe-area-inset-top)); }

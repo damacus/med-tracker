@@ -2,7 +2,7 @@ use super::*;
 use med_tracker::models::_entities::{
     accounts, api_app_tokens, household_memberships, oauth_grants, versions,
 };
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::{Expr, ExprTrait, Func, Query, extension::postgres::PgExpr};
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 
 type TestResult = std::result::Result<(), Box<dyn std::error::Error>>;
@@ -18,19 +18,65 @@ pub(super) async fn query_waits_for_lock(
     fixture: &RequestFixture,
     pattern: &str,
 ) -> Result<bool, Box<dyn std::error::Error>> {
+    let blockers = Func::cust("pg_blocking_pids").arg(Expr::col("pid"));
+    wait_for_lock(
+        fixture,
+        pattern,
+        Expr::expr(Func::cust("cardinality").arg(blockers)).gt(0),
+    )
+    .await
+}
+
+pub(super) async fn query_waits_for_held_lock(
+    fixture: &RequestFixture,
+    pattern: &str,
+    blocker: &sea_orm::DatabaseTransaction,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let backend_pid = Query::select()
+        .expr_as(Func::cust("pg_backend_pid"), "pid")
+        .to_owned();
+    let pid: i32 = blocker
+        .query_one_raw(blocker.get_database_backend().build(&backend_pid))
+        .await?
+        .ok_or("blocker must have a backend PID")?
+        .try_get("", "pid")?;
+    let blockers = Func::cust("pg_blocking_pids").arg(Expr::col("pid"));
+    wait_for_lock(
+        fixture,
+        pattern,
+        Expr::val(pid).eq(Func::cust("ANY").arg(blockers)),
+    )
+    .await
+}
+
+async fn wait_for_lock(
+    fixture: &RequestFixture,
+    pattern: &str,
+    blocking: Expr,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let waiting = Query::select()
+        .column("pid")
+        .from(("pg_catalog", "pg_stat_activity"))
+        .and_where(Expr::col("datname").eq(Func::cust("current_database")))
+        .and_where(Expr::col("wait_event_type").eq("Lock"))
+        .and_where(Expr::col("query").ilike(pattern))
+        .and_where(blocking)
+        .limit(1)
+        .to_owned();
     let observed = tokio::time::timeout(std::time::Duration::from_secs(2), async {
         loop {
-            let row = fixture.admin.query_one_raw(Statement::from_sql_and_values(
-                DbBackend::Postgres,
-                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE $1 AND cardinality(pg_blocking_pids(pid))>0) AS waiting",
-                [pattern.into()],
-            )).await?.ok_or("lock observation must return one row")?;
-            if row.try_get::<bool>("", "waiting")? {
-                return Ok::<_,Box<dyn std::error::Error>>(());
+            if fixture
+                .admin
+                .query_one_raw(fixture.admin.get_database_backend().build(&waiting))
+                .await?
+                .is_some()
+            {
+                return Ok::<_, Box<dyn std::error::Error>>(());
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-    }).await;
+    })
+    .await;
     match observed {
         Ok(result) => result.map(|()| true),
         Err(_) => Ok(false),

@@ -17,7 +17,7 @@ test('a delayed non-avatar profile response cannot replace the confirmed avatar'
   const avatar = { replaceChildren(...nodes) { displayedAvatars.push(...nodes); } };
   const origin = 'https://medtracker.example.test';
   const document = {
-    addEventListener(name, listener) { listeners.set(name, listener); },
+    addEventListener(name, listener) { listeners.set(name, [...(listeners.get(name) || []), listener]); },
     querySelector(selector) {
       if (selector === '[data-avatar-save-status]') return avatarStatus;
       if (selector === '[data-profile-status]') return profileStatus;
@@ -67,12 +67,13 @@ test('a delayed non-avatar profile response cannot replace the confirmed avatar'
       querySelector() { return null; },
       prepend(notice) { errorNotice = notice; },
     };
-    return listeners.get('submit')({ target: { closest: () => form }, preventDefault() {} });
+    return Promise.all(listeners.get('submit').map(listener => listener({ target: { closest: () => form }, preventDefault() {} })));
   }
   function respond(path, id, displayedAvatar, session = 'first-session') {
     pending.get(`${origin}${path}`)({ url: `${origin}/profile`, ok: true, text: async () => `${id},${displayedAvatar},${session}` });
   }
-  runInNewContext(readFileSync('assets/static/js/profile.js', 'utf8'), {
+  const scripts = ['avatar-picker', 'profile'].map(file => readFileSync(`assets/static/js/${file}.js`, 'utf8')).join('\n');
+  runInNewContext(scripts, {
     document, location: { origin, reload() { reloads += 1; } }, URL, URLSearchParams, Event, CSS: { escape: value => value },
     FormData: class extends Map { constructor() { super(); } },
     fetch: url => new Promise(resolve => pending.set(url, resolve)),
@@ -87,7 +88,7 @@ test('a delayed non-avatar profile response cannot replace the confirmed avatar'
   assert.deepEqual(displayedAvatars, ['rocket']);
   assert.equal(avatarStatus.textContent, 'Avatar saved', 'the existing live region announces the avatar save');
   assert.equal(avatarInlineStatus.textContent, 'Avatar saved', 'the confirmation is displayed by the Save avatar button');
-  listeners.get('change')({ target: {
+  for (const listener of listeners.get('change')) listener({ target: {
     matches: () => true,
     closest: () => ({ querySelector: () => ({ cloneNode: () => ({}) }) }),
     form: { querySelector: selector => selector === '[data-avatar-inline-status]' ? avatarInlineStatus : { replaceChildren() {} } },

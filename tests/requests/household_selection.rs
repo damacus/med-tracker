@@ -53,7 +53,7 @@ async fn signed_out_root_redirects_to_login_without_profile_controls() -> TestRe
     Ok(())
 }
 
-async fn boot_browser_fixture() -> (RequestFixture, BootResult) {
+pub(super) async fn boot_browser_fixture() -> (RequestFixture, BootResult) {
     boot_request_fixture_with(|config| {
         let key = base64::engine::general_purpose::STANDARD.encode([7_u8; 64]);
         config.settings.get_or_insert_with(|| json!({}))["browser_session"] =
@@ -1687,7 +1687,9 @@ async fn avatar_picker_expires_while_waiting_for_the_person_lock() -> TestResult
     for pair in cookies.split("; ") {
         request.add_cookie(pair.parse().expect("native browser cookie pair"));
     }
-    let html = request.get("/profile").await.text();
+    let profile = request.get("/profile").await;
+    assert_eq!(profile.status_code(), 200, "{}", profile.text());
+    let html = profile.text();
     let csrf = authenticity_token(&html).ok_or("profile token missing")?;
     let binding = avatar_form_token(&html);
     let person_id = fixture.account.person_id;
@@ -1702,12 +1704,14 @@ async fn avatar_picker_expires_while_waiting_for_the_person_lock() -> TestResult
     } else {
         "rocket"
     };
-    let expiry = chrono::Utc::now() + chrono::Duration::seconds(3);
-    identity_session::Entity::update_many()
-        .col_expr(identity_session::Column::ExpiresAt, Expr::value(expiry))
+    let hold_session = fixture.admin.begin().await?;
+    let mut session = identity_session::Entity::find()
         .filter(identity_session::Column::UserId.eq(fixture.account.id))
-        .exec(&fixture.admin)
-        .await?;
+        .lock_exclusive()
+        .one(&hold_session)
+        .await?
+        .ok_or("native session missing")?
+        .into_active_model();
     let write = async {
         request
             .post("/profile/avatar/choice")
@@ -1721,17 +1725,35 @@ async fn avatar_picker_expires_while_waiting_for_the_person_lock() -> TestResult
             .await
     };
     let release = async {
-        let waiting =
-            super::account_profile::query_waits_for_lock(&fixture, "%FROM \"people\"%FOR UPDATE%")
-                .await?;
+        let authenticating = super::account_profile::query_waits_for_held_lock(
+            &fixture,
+            "%FROM public.identity_sessions%FOR SHARE%",
+            &hold_session,
+        )
+        .await?;
+        let expiry = chrono::Utc::now() + chrono::Duration::seconds(4);
+        session.expires_at = Set(expiry);
+        session.update(&hold_session).await?;
+        hold_session.commit().await?;
+        let waiting = super::account_profile::query_waits_for_held_lock(
+            &fixture,
+            "%FROM \"people\"%FOR UPDATE%",
+            &blocker,
+        )
+        .await?;
         let remaining = (expiry - chrono::Utc::now()).to_std().unwrap_or_default();
         tokio::time::sleep(remaining + std::time::Duration::from_millis(100)).await;
         blocker.commit().await?;
-        Ok::<_, Box<dyn std::error::Error>>(waiting)
+        Ok::<_, Box<dyn std::error::Error>>((authenticating, waiting))
     };
     let (response, waiting) = tokio::join!(write, release);
+    let (authenticating, waiting_for_person) = waiting?;
     assert!(
-        waiting?,
+        authenticating,
+        "the request must start before the expiry window"
+    );
+    assert!(
+        waiting_for_person,
         "the authenticated write must reach the person lock"
     );
     assert_eq!(response.status_code(), 401, "{}", response.text());

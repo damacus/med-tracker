@@ -166,13 +166,23 @@ let link_id=carer_relationships::Entity::find().filter(carer_relationships::Colu
     .filter(carer_relationships::Column::HouseholdId.eq(app.fixture.household.id)).one(&app.fixture.admin).await?
     .ok_or_else(||DbErr::Custom("Missing initial guardian link".into()))?.id;
 
+        let cookie = fixture_session(&app, app.fixture.account.id).await;
+        let detail = format!("/households/{slug}/people/{subject}");
+        let save_avatar = format!("{detail}/avatar/choice");
+        let (cookie, avatar_page) = form_page(&app, &cookie, &detail).await;
+        let avatar_token = hidden_field(&avatar_page, "avatar_form_token");
+        let avatar_csrf = hidden_field(&avatar_page, "authenticity_token");
+        require(!avatar_token.is_empty(), "The original guardian must get an avatar form")?;
+        let saved = people::Entity::find_by_id(subject).one(&app.fixture.admin).await?
+            .ok_or_else(|| DbErr::Custom("Missing avatar subject".into()))?;
+        let (avatar, avatar_key) = if saved.avatar_key == 7 { ("sun", 3) } else { ("rocket", 7) };
+
         carer_relationships::Entity::update_many().col_expr(carer_relationships::Column::Active,Expr::val(false))
             .filter(carer_relationships::Column::Id.eq(link_id)).exec(&app.fixture.admin).await?;
 people::Entity::update_many().col_expr(people::Column::Name,Expr::val("Linked guardian <care>"))
     .filter(people::Column::Id.eq(app.fixture.adult.id)).exec(&app.fixture.admin).await?;
 let guardian=guardian(&app,"Other eligible adult").await?;
 let original_guardian=app.fixture.adult.id.to_string();
-        let cookie=fixture_session(&app, app.fixture.account.id).await;
         let path=format!("/households/{slug}/admin/carer_relationships/recover/{subject}");
         let (cookies,page)=form_page(&app,&cookie,&path).await;
         require(page.contains("Restore existing guardian") && hidden_field(&page,"relationship_id")==link_id.to_string(),
@@ -212,6 +222,26 @@ let restored_link=carer_relationships::Entity::find_by_id(link_id).one(&app.fixt
 require(restored_link.active && declarations(&app,subject).await?==1
     && audits(&app,Some("guardian_recovery.restored")).await?==1,
     "Restore must reuse existing declaration/link and audit manager")?;
+        let stale = post_form(&app, &cookies, &save_avatar, &[
+            ("authenticity_token", avatar_csrf.as_str()), ("avatar_form_token", avatar_token.as_str()),
+            ("source", "built_in"), ("key", avatar),
+        ]).await;
+        require(stale.status().as_u16() == 403 &&
+            people::Entity::find_by_id(subject).one(&app.fixture.admin).await? == Some(saved),
+            "Restored authority must reject the pre-recovery avatar form without changing its subject")?;
+        let (avatar_cookies, avatar_page) = form_page(&app, &cookies, &detail).await;
+        let fresh_token = hidden_field(&avatar_page, "avatar_form_token");
+        require(!fresh_token.is_empty() && fresh_token != avatar_token,
+            "The restored guardian must receive a fresh avatar form")?;
+        let fresh_csrf = hidden_field(&avatar_page, "authenticity_token");
+        let saved_again = post_form(&app, &avatar_cookies, &save_avatar, &[
+            ("authenticity_token", fresh_csrf.as_str()), ("avatar_form_token", fresh_token.as_str()),
+            ("source", "built_in"), ("key", avatar),
+        ]).await;
+        require(saved_again.status().as_u16() == 303 &&
+            people::Entity::find_by_id(subject).one(&app.fixture.admin).await?
+                .is_some_and(|person| person.avatar_key == avatar_key),
+            "A fresh avatar form must update only its authorised subject")?;
         let generic=post_form(&app,&cookies,&format!("/households/{slug}/admin/carer_relationships/{link_id}/activate"),
             &[("authenticity_token",csrf.as_str())]).await;
         require(generic.status().as_u16()==403,"Generic activation must remain forbidden")?;

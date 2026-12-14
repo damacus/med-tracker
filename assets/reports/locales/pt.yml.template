@@ -2638,6 +2638,9 @@ pt:
         title: Informação Pessoal
         description: As informações básicas do seu perfil
     avatar:
+      managed_description: "Este avatar acompanha a pessoa em todos os agregados familiares."
+      managed_saved: "Avatar guardado para %{person}."
+      managed_failed: "Não foi possível confirmar o avatar de %{person}. Verifique o avatar atual e tente novamente."
       catalogue:
         nature: Natureza
         animals: Animais
