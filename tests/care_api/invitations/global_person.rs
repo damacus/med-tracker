@@ -508,9 +508,25 @@ async fn member_reader_report_selectors_include_participants_without_grants() ->
         let cookie = super::super::platform::sign_in(&app,app.fixture.account.id,app.fixture.account.email.as_str()).await;
         let (_, html) = super::super::platform::form_page(&app,&cookie,
             &format!("/households/{generated_slug}/reports",generated_slug=app.fixture.household.slug)).await;
-        require(html.contains(&format!("value=\"{generated_73003}\"",generated_73003=app.fixture.dependent.id)) && html.contains(&format!("value=\"{generated_73001}\"",generated_73001=app.fixture.adult.id))
-            && !html.contains(&format!("value=\"{generated_73103}\"",generated_73103=acceptance.inviter_account.person_id)) && !html.contains(&format!("value=\"{generated_73104}\"",generated_73104=acceptance.invited_child.id)),
-            "Report selectors must include local participants and canonical self, never foreign People")?;
+        let document = scraper::Html::parse_document(&html);
+        let chart_links = scraper::Selector::parse("[data-dashboard-selector] a[data-person-id]").unwrap();
+        let chart_people: Vec<_> = document.select(&chart_links)
+            .filter_map(|link| link.attr("data-person-id"))
+            .collect();
+        let self_id = app.fixture.adult.id.to_string();
+        let dependent_id = app.fixture.dependent.id.to_string();
+        let inviter_id = acceptance.inviter_account.person_id.to_string();
+        let invited_child_id = acceptance.invited_child.id.to_string();
+        require(chart_people.contains(&self_id.as_str()) && chart_people.contains(&dependent_id.as_str())
+            && !chart_people.contains(&inviter_id.as_str()) && !chart_people.contains(&invited_child_id.as_str()),
+            "The report switcher must include local participants and canonical self, never foreign People")?;
+
+        let gp_options = scraper::Selector::parse("[data-reports-gp] select[name='person_id'][required] option").unwrap();
+        let gp_people: Vec<_> = document.select(&gp_options)
+            .filter_map(|option| option.attr("value"))
+            .collect();
+        require(gp_people == ["", self_id.as_str()],
+            "The GP export must require an explicit choice and offer only canonical self")?;
         let tenant = access::begin(&app.fixture.runtime,&HouseholdScope {
             actor:Actor {account_id:app.fixture.account.id},household_id:app.fixture.household.id,
             request_id:"synthetic-member-report-selectors".to_owned()},None).await

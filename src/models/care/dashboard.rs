@@ -1,13 +1,11 @@
 use crate::models::{
     access::{self, TenantTransaction},
-    care::{dose_occurrences, doses, treatment_command::AdministrationKind, treatments},
-    entities::{
-        account, active_storage_attachment, medication, medication_take, person, person_medication,
-        schedule,
+    care::{
+        dose_occurrences, doses, person_selector, treatment_command::AdministrationKind, treatments,
     },
+    entities::{medication, medication_take, person, person_medication, schedule},
     errors::OperationError,
     ids::{MedicationId, PersonId},
-    profile,
 };
 use chrono::{Timelike, Utc};
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder};
@@ -36,39 +34,7 @@ pub async fn read(
         .filter(|person| selected.is_none_or(|id| person.id == id))
         .map(|person| person.id)
         .collect();
-    let linked_people = account::Entity::find()
-        .filter(account::Column::PersonId.is_in(people.iter().map(|person| person.id)))
-        .all(db)
-        .await?
-        .into_iter()
-        .map(|account| account.person_id)
-        .collect::<HashSet<_>>();
-    let mut attachments: HashSet<i64> = active_storage_attachment::Entity::find()
-        .filter(active_storage_attachment::Column::HouseholdId.eq(household))
-        .filter(active_storage_attachment::Column::RecordType.eq("Person"))
-        .filter(active_storage_attachment::Column::Name.eq("avatar"))
-        .filter(
-            active_storage_attachment::Column::RecordId.is_in(
-                people
-                    .iter()
-                    .filter(|person| !linked_people.contains(&person.id))
-                    .map(|person| person.id)
-                    .collect::<Vec<_>>(),
-            ),
-        )
-        .all(db)
-        .await?
-        .into_iter()
-        .map(|row| row.record_id)
-        .collect();
-    attachments.extend(
-        profile::avatar::account_avatar_people(
-            tenant,
-            &people.iter().map(|person| person.id).collect::<Vec<_>>(),
-        )
-        .await?,
-    );
-    let gravatars = profile::gravatar::for_visible_people(tenant, &people, &attachments).await?;
+    let options = person_selector::options(tenant, &people).await?;
     let schedules = schedule::Entity::find()
         .filter(schedule::Column::HouseholdId.eq(household))
         .filter(schedule::Column::PersonId.is_in(ids.clone()))
@@ -356,18 +322,8 @@ pub async fn read(
         }
     }
     rows.sort_by(|left, right| left.order().cmp(&right.order()));
-    let people = people
-        .into_iter()
-        .map(|person| PersonOption {
-            id: PersonId::from_database(person.id),
-            initials: initials(&person.name),
-            name: person.name,
-            avatar: attachments.contains(&person.id),
-            gravatar_url: gravatars.get(&person.id).cloned(),
-        })
-        .collect();
     Ok(Snapshot {
-        people,
+        people: options,
         rows,
         medicines,
         selected: selected.map(PersonId::from_database),
@@ -382,15 +338,7 @@ pub async fn read(
 mod view;
 pub(crate) use dose_occurrences::{Outcome, SourceKey};
 pub use view::Snapshot;
-use view::{Period, PersonOption, Status, TimelineRow};
-
-fn initials(name: &str) -> String {
-    name.split_whitespace()
-        .filter_map(|word| word.chars().next())
-        .take(2)
-        .flat_map(char::to_uppercase)
-        .collect()
-}
+use view::{Period, Status, TimelineRow};
 
 fn dose_unit(unit: &str, amount: &str) -> String {
     if amount != "1" && matches!(unit, "tablet" | "capsule" | "puff" | "drop") {

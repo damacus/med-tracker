@@ -22,6 +22,7 @@ pub mod orders;
 pub mod pause_periods;
 pub mod people;
 pub(crate) mod person_schedules;
+pub(crate) mod person_selector;
 pub mod portable_crypto;
 pub mod portable_imports;
 pub mod profile_export;

@@ -1,5 +1,6 @@
 use super::{Outcome, SourceKey};
 use crate::models::{
+    care::person_selector::PersonOption,
     entities::medication,
     ids::{MedicationId, PersonId},
 };
@@ -19,15 +20,6 @@ pub struct Snapshot {
     pub(super) recent_take_ids: HashSet<i64>,
     pub(super) self_id: PersonId,
     pub(super) slug: String,
-}
-
-#[derive(Serialize)]
-pub(crate) struct PersonOption {
-    pub id: PersonId,
-    pub name: String,
-    pub initials: String,
-    pub avatar: bool,
-    pub gravatar_url: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
