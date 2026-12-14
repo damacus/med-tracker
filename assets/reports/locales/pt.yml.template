@@ -3175,6 +3175,7 @@ pt:
       as_needed_empty: "Não há medicamentos conforme necessário disponíveis."
       actions: "Ações"
       skip: "Omitir"
+      skipped: "Omitida"
     person_selector:
       label: Pessoa do painel
       all_family: "Todos"

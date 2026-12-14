@@ -3131,6 +3131,7 @@ en:
       as_needed_empty: "No as-needed medicines available."
       actions: "Actions"
       skip: "Skip"
+      skipped: "Skipped"
     person_selector:
       label: Dashboard person
       all_family: "Everyone"

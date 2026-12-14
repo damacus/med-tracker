@@ -20,6 +20,16 @@ test('dashboard only presents actionable insights and a single menu chevron', ()
   assert.match(template, /if insights\.insights \| length > 0/);
 });
 
+test('the dashboard marks timeline progress independently of dose outcomes', () => {
+  const row = readFileSync('assets/views/dashboard/timeline-row.html', 'utf8');
+  const now = readFileSync('assets/views/dashboard/now.html', 'utf8');
+  assert.match(row, /{% if not now_shown %}dashboard-timeline-elapsed{% endif %}/);
+  assert.match(now, /aria-current="time"/);
+  assert.match(row, /row\.outcome == 'taken'[^]*timeline_taken/);
+  assert.match(row, /row\.outcome == 'not_taken'[^]*timeline_skipped/);
+  assert.match(row, /row\.missed[^]*timeline_missed/);
+});
+
 test('location stock distinguishes zero from untracked and retains authorised moves', () => {
   const location = readFileSync('assets/views/locations/show.html', 'utf8');
   assert.doesNotMatch(location, /Stock is not tracked/);

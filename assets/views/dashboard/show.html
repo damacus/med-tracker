@@ -34,7 +34,7 @@
       <section aria-labelledby="dashboard-activity-title">
         <h2 id="dashboard-activity-title" class="dashboard-section-title mb-4 text-xl font-bold">{{ labels.dashboard.timeline.title }}</h2>
         {% if dashboard.timeline_rows | length > 0 %}
-        <ol class="dashboard-timeline timeline timeline-vertical w-full" role="list" aria-labelledby="dashboard-activity-title" data-dashboard-timeline>
+        <ol class="dashboard-timeline w-full" role="list" aria-labelledby="dashboard-activity-title" data-dashboard-timeline>
           {% set_global now_shown = false %}
           {% for row in dashboard.timeline_rows %}
             {% if not now_shown and row.order > dashboard.now_order %}{% include "dashboard/now.html" %}{% set_global now_shown = true %}{% endif %}

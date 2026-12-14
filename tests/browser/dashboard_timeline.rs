@@ -186,13 +186,16 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     continue;
                 }
                 expect(tray.clone()).to_be_visible().await.unwrap();
-                expect(tray.get_by_text("Now", true)).to_be_visible().await.unwrap();
+                let tray_status = tray.locator(".dashboard-status");
+                expect(tray_status.clone()).to_be_visible().await.unwrap();
                 let glass: bool = tray.evaluate("tray => { const backdrop = document.querySelector('.dashboard-next-action-backdrop'); const style = getComputedStyle(backdrop); const r = backdrop.getBoundingClientRect(); const card = tray.getBoundingClientRect(); return backdrop.getAttribute('aria-hidden') === 'true' && style.pointerEvents === 'none' && (style.backdropFilter.includes('blur(') || style.webkitBackdropFilter?.includes('blur(')) && r.top < card.top && parseInt(style.zIndex) < parseInt(getComputedStyle(tray).zIndex); }", None::<&()>).await.unwrap();
                 assert!(glass, "mobile tray must have a non-interactive blurred transition above the card");
                 let next: serde_json::Value = page.evaluate("() => { const tray = document.querySelector('[data-dashboard-next-action]'); const link = tray.querySelector('a[href*=record_occurrence_key]'); const key = new URL(link.href).searchParams.get('record_occurrence_key'); const first = [...document.querySelectorAll('.dashboard-timeline-row[data-status=available]')].find(row => row.dataset.occurrenceKey); const visible = [...document.querySelectorAll('a[href*=record_occurrence_key]')].filter(a => a.getClientRects().length && new URL(a.href).searchParams.get('record_occurrence_key') === key); return {key, expected: first?.dataset.occurrenceKey, count: visible.length}; }", None::<&()>).await.unwrap();
                 assert_eq!(next["key"], next["expected"], "tray must select the first due scheduled occurrence");
                 assert_eq!(next["count"], 1, "selected occurrence must have exactly one visible record action");
                 first_key = next["key"].as_str().unwrap().to_owned();
+                let timeline_status = page.locator(format!(".dashboard-timeline-row[data-occurrence-key='{first_key}'] .dashboard-status"));
+                assert_eq!(tray_status.text_content().await.unwrap(), timeline_status.text_content().await.unwrap());
                 let history = tray.locator("h2 a[href*='/doses?']");
                 expect(history.clone()).to_be_visible().await.unwrap();
                 assert_eq!(page.locator(format!("[data-occurrence-key='{first_key}'] a:visible:text-is('Skip')")).count().await.unwrap(), 1);
@@ -444,7 +447,7 @@ async fn dashboard_everyone_distinguishes_shared_initials_and_stock_levels() {
                         missing.push(format!("{size} {name}"));
                     }
                     expect(card.locator("svg use[href^='/static/person-avatars.svg#']")).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
-                    let status = card.get_by_text("Now", true);
+                    let status = card.locator(".dashboard-status");
                     expect(status.clone()).to_be_visible().await.unwrap();
                     assert!(status.evaluate::<bool>("s => s.tabIndex < 0 && !s.closest('a,button,summary')", None::<()>).await.unwrap());
                     expect(card.locator("[data-dashboard-action]")).to_contain_text(verb).await.unwrap();
@@ -550,15 +553,35 @@ async fn dashboard_compact_cards_keep_identity_and_keyboard_secondary_actions() 
                 if size == "desktop" {
                     assert!(geometry["heights"].as_array().unwrap().iter().all(|height| height.as_f64().unwrap() <= 150.0), "ordinary desktop rows must stay compact: {geometry}");
                 }
-                let timeline_line: serde_json::Value = page.evaluate("() => { const timeline = document.querySelector('.dashboard-timeline'); const row = timeline.querySelector('.dashboard-timeline-row .timeline-middle').getBoundingClientRect(); const axis = row.x + row.width / 2; const offsets = [...timeline.querySelectorAll('.timeline-middle, li > hr')].map(node => { const r = node.getBoundingClientRect(); return Math.abs(r.x + r.width / 2 - axis); }); return { hasNow: !!timeline.querySelector('.dashboard-timeline-now'), maxOffset: Math.max(...offsets) }; }", None::<&()>).await.unwrap();
-                assert_eq!(timeline_line["hasNow"], true, "fixture must include the Now marker");
-                assert!(timeline_line["maxOffset"].as_f64().unwrap() < 1.0, "all markers and vertical rails must share one timeline axis at {width}px: {timeline_line}");
+                let timeline_line: serde_json::Value = page.locator(".dashboard-timeline").evaluate(r#"timeline => {
+                    const rows = [...timeline.children];
+                    const nowIndex = rows.findIndex(row => row.getAttribute('aria-current') === 'time');
+                    const rails = rows.map(row => row.querySelector('.dashboard-timeline-rail'));
+                    const bounds = rails.map(rail => rail.getBoundingClientRect());
+                    const firstColour = getComputedStyle(rails[0]).backgroundColor;
+                    const nowGradient = getComputedStyle(rails[nowIndex]).backgroundImage;
+                    const elapsed = rails.slice(0, nowIndex);
+                    const future = rails.slice(nowIndex + 1);
+                    const center = rect => rect.x + rect.width / 2;
+                    return {
+                        elapsed: elapsed.length > 0 && elapsed.every(rail => getComputedStyle(rail).backgroundColor === firstColour),
+                        future: future.every(rail => getComputedStyle(rail).backgroundColor !== firstColour),
+                        nowJoinsElapsed: nowGradient.includes(firstColour),
+                        startsAtRoot: Math.abs(bounds[0].top - timeline.getBoundingClientRect().top) < 1,
+                        contiguous: bounds.slice(1).every((rail, index) => Math.abs(rail.top - bounds[index].bottom) < 1),
+                        aligned: rows.every((row, index) => Math.abs(center(bounds[index]) - center(row.querySelector('.dashboard-timeline-node').getBoundingClientRect())) < 1),
+                    };
+                }"#, None::<&()>).await.unwrap();
+                for check in ["elapsed", "future", "nowJoinsElapsed", "startsAtRoot", "contiguous", "aligned"] {
+                    assert_eq!(timeline_line[check], true, "{check} failed at {width}px: {timeline_line}");
+                }
                 let name = compact.first().get_by_text(person_name, true);
                 expect(name.clone()).to_be_visible().await.unwrap();
                 assert!(name.evaluate::<bool>("node => !node.closest('[aria-hidden=true]')", None::<()>).await.unwrap(), "the complete person name must be available to assistive technology");
                 let corner: bool = compact.first().evaluate("row => { const card = row.querySelector('.dashboard-timeline-card').getBoundingClientRect(); const avatar = row.querySelector('.dashboard-identity').getBoundingClientRect(); return avatar.top >= card.top && avatar.top - card.top <= 24 && avatar.right <= card.right && card.right - avatar.right <= 24; }", None::<&()>).await.unwrap();
                 assert!(corner, "patient avatar must stay in the card's top-right corner at {width}px");
                 let taken = page.locator(".dashboard-timeline-row:has(h3 a:text-is('Synthetic completed medicine'))");
+                expect(taken.locator("[data-marker=timeline_taken]")).to_be_visible().await.unwrap();
                 let disabled: bool = taken.evaluate("row => [...row.querySelectorAll('button')].some(button => button.disabled && /Taken/.test(button.textContent))", None::<&()>).await.unwrap();
                 assert!(disabled, "completed dose must retain a disabled Taken button");
                 expect(taken.locator("article time")).to_be_visible().await.unwrap();
@@ -955,6 +978,11 @@ async fn dashboard_timeline_not_taken_targets_its_exact_occurrence() {
                         .len(),
                     0
                 );
+                page.goto(&format!("{}/households/persistence-fixture/dashboard", journey.origin), None)
+                    .await.unwrap();
+                let skipped = page.locator(".dashboard-timeline-row[data-status=not_taken]");
+                expect(skipped.locator("[data-marker=timeline_skipped]")).to_be_visible().await.unwrap();
+                expect(skipped.get_by_text("Skipped", true)).to_be_visible().await.unwrap();
             })
         },
     )

@@ -3072,6 +3072,7 @@ ga:
       as_needed_empty: "Níl aon chógais de réir mar is gá ar fáil."
       actions: "Gníomhartha"
       skip: "Scipeáil"
+      skipped: "Scipeáilte"
     person_selector:
       label: Duine an dashboard
       all_family: "Gach duine"
