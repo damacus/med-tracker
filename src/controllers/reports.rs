@@ -299,12 +299,17 @@ async fn index(
             let end = date(filters.end_date.as_deref(), today);
             let start =
                 end.and_then(|end| date(filters.start_date.as_deref(), end - Duration::days(6)));
-            if end.is_none()
-                || start.is_none()
-                || start.is_some_and(|start| end.is_some_and(|end| (end - start).num_days() > 180))
-            {
+            let Some((start, end)) = start
+                .zip(end)
+                .filter(|(start, end)| (*end - *start).num_days() <= 180)
+            else {
                 return report_redirect(&slug);
-            }
+            };
+            let filters = Filters {
+                start_date: Some(start.to_string()),
+                end_date: Some(end.to_string()),
+                ..filters
+            };
             let key = if crate::models::care::dose_occurrences::is_capacity_error(&error) {
                 "projection_capacity_exceeded"
             } else {

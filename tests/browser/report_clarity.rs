@@ -376,6 +376,46 @@ async fn reports_person_switch_keeps_native_links_and_applies_dates_to_current_p
                     .unwrap();
                 let gp = page.locator("form[action$='/reports/health-history'] select");
                 expect(gp).to_have_value("").await.unwrap();
+
+                let future = chrono::Utc::now().date_naive() + chrono::Duration::days(21);
+                page.goto(&format!("{base}?person_id=73001&start_date={future}"), None)
+                    .await
+                    .unwrap();
+                let error = page.locator("[role='alert']");
+                expect(error.clone())
+                    .to_contain_text("End date must be on or after start date.")
+                    .await
+                    .unwrap();
+                let effective_end = chart
+                    .locator("[name='end_date']")
+                    .get_attribute("value")
+                    .await
+                    .unwrap()
+                    .unwrap();
+                selector
+                    .locator("summary")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                selector
+                    .locator("a[data-person-id='73002']")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect_page(&page)
+                    .to_have_url(&format!(
+                        "{base}?person_id=73002&start_date={future}&end_date={effective_end}"
+                    ))
+                    .await
+                    .unwrap();
+                expect(error)
+                    .to_contain_text("End date must be on or after start date.")
+                    .await
+                    .unwrap();
+                expect(selector.locator("summary"))
+                    .to_contain_text("Synthetic minor")
+                    .await
+                    .unwrap();
                 native_context.close().await.unwrap();
             })
         },
