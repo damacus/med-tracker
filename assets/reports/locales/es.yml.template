@@ -2726,6 +2726,7 @@ es:
       as_needed_empty: "No hay medicamentos a demanda disponibles."
       actions: "Acciones"
       skip: "Omitir"
+      skipped: "Omitida"
     person_selector:
       label: Persona del panel
       all_family: "Todos"

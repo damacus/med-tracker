@@ -1,8 +1,10 @@
 use crate::harness;
+use med_tracker::models::{_entities::medication_takes, entities::dose_occurrence};
 use playwright_rs::{
     expect, expect_page,
     protocol::{Animations, EmulateMediaOptions, ReducedMotion, ScreenshotOptions, Viewport},
 };
+use sea_orm::{ActiveModelTrait, Set, prelude::Decimal};
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
@@ -12,6 +14,39 @@ async fn dashboard_timeline_accessibility_and_reflow() {
             crate::dashboard_timeline::seed_medication(journey, 80007, "Synthetic medicine with a long formulation name and a clearly readable strength").await;
             let times = ["00:00", "12:00", "23:59"].map(str::to_string);
             crate::dashboard_timeline::seed_schedule(journey, 80007, 73001, &times).await;
+            crate::dashboard_timeline::seed_medication(journey, 80008, "Synthetic tablets taken").await;
+            let taken = crate::dashboard_timeline::seed_schedule(journey, 80008, 73001, &["00:00".into()]).await;
+            crate::dashboard_timeline::seed_medication(journey, 80009, "Synthetic liquid skipped").await;
+            let skipped = crate::dashboard_timeline::seed_schedule(journey, 80009, 73001, &["00:00".into()]).await;
+            let now = chrono::Utc::now().naive_utc();
+            let today = now.date();
+            medication_takes::ActiveModel {
+                household_id: Set(72001),
+                schedule_id: Set(Some(taken.id)),
+                dose_amount: Set(Some(Decimal::new(2, 0))),
+                dose_unit: Set(Some("tablet".into())),
+                taken_at: Set(Some(now)),
+                portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }.insert(&journey.admin).await.unwrap();
+            dose_occurrence::ActiveModel {
+                household_id: Set(72001),
+                schedule_id: Set(Some(skipped.id)),
+                window_starts_on: Set(today),
+                window_ends_on: Set(Some(today)),
+                position: Set(1),
+                scheduled_at: Set(today.and_hms_opt(0, 0, 0)),
+                outcome: Set("not_taken".into()),
+                reason: Set(Some("refused".into())),
+                resolved_at: Set(Some(now)),
+                resolved_by_membership_id: Set(Some(74001)),
+                portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }.insert(&journey.admin).await.unwrap();
             harness::sign_in(journey).await;
             let page = &journey.page;
             let directory = std::path::Path::new("docs/screenshots/dashboard-timeline");
@@ -22,6 +57,20 @@ async fn dashboard_timeline_accessibility_and_reflow() {
                 page.goto(&format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=all", journey.origin), None).await.unwrap();
                 expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
                 expect(page.locator("#dashboard ol[data-dashboard-timeline]")).to_be_visible().await.unwrap();
+                expect(page.locator("[data-marker=timeline_taken]")).to_be_visible().await.unwrap();
+                expect(page.locator("[data-marker=timeline_skipped]")).to_be_visible().await.unwrap();
+                let open = page.locator(".dashboard-timeline-row[data-status=available]:has(h3 a:text-is('Synthetic medicine with a long formulation name and a clearly readable strength'))").first();
+                let grace_elapsed: bool = open.evaluate(r#"row => {
+                    const scheduled = Date.parse(row.querySelector('.dashboard-timeline-time time').dateTime);
+                    const now = Date.parse(document.querySelector('.dashboard-timeline-now time').dateTime);
+                    return now - scheduled >= 30 * 60 * 1000;
+                }"#, None::<()>).await.unwrap();
+                if grace_elapsed {
+                    expect(open.locator("[data-marker=timeline_missed]")).to_be_visible().await.unwrap();
+                    expect(open.get_by_text("Missed", true)).to_be_visible().await.unwrap();
+                } else {
+                    expect(open.locator("[data-marker=timeline_missed]")).to_have_count(0).await.unwrap();
+                }
                 for appearance in ["light", "dark"] {
                     harness::device_appearance(page, appearance).await;
                     page.evaluate::<()>("async () => { await document.fonts.ready; }", None::<()>).await.unwrap();

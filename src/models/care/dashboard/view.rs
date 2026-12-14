@@ -197,6 +197,11 @@ impl TimelineRow {
             "as_needed": self.as_needed,
             "can_record_outcome": self.can_record_outcome,
             "outcome": self.outcome.name(),
+            "missed": self.outcome == Outcome::Open
+                && self.status != Status::Unavailable
+                && self.scheduled_at.is_some_and(|due| {
+                    snapshot.now - due.and_utc() >= crate::models::care::dose_occurrences::MISSED_DOSE_GRACE
+                }),
             "status": self.status.name(),
             "status_label": status_label,
             "period": self.period.name(),

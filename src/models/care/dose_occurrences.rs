@@ -53,6 +53,8 @@ pub(crate) use writing::key_for_row;
 pub(crate) use writing::list;
 pub use writing::{RangeQuery, authorize, change};
 
+pub(crate) const MISSED_DOSE_GRACE: Duration = Duration::minutes(30);
+
 pub struct OccurrenceWritten {
     pub row: dose_occurrence::Model,
     pub(crate) body: crate::views::DataResponse<crate::views::dose_occurrences::DoseOccurrence>,

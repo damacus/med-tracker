@@ -226,6 +226,10 @@ A dose recorded as taken, with the amount and time of administration.
 - **Now** and **Wait** are status labels. Now means the dose is available
   to record. Wait includes the full remaining duration when known.
 - **Taken** marks a completed dose. Show the time it was recorded as taken.
+- **Missed** marks a scheduled dose that is still open 30 minutes after its
+  scheduled time, matching the missed-dose reminder grace period. Recording a
+  dose still follows the usual rules.
+- **Skipped** marks a dose with a recorded not-taken outcome.
 - **Skip** opens the relevant scheduled dose in history so the user can
   record an intentional omission. Following the link alone records nothing.
   Show it only when the user can record an outcome for that dose.

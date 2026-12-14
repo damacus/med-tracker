@@ -8,7 +8,7 @@ use crate::models::_entities::{
 use crate::models::{
     access::{self, HouseholdScope, TenantTransaction},
     care::{
-        dose_occurrences::{self, SourceKey},
+        dose_occurrences::{self, MISSED_DOSE_GRACE, SourceKey},
         push_subscriptions,
     },
     entities::{account, household, medication, push_subscription, schedule},
@@ -108,7 +108,7 @@ async fn plans(
     let zone = crate::models::identity::time_zone::preferred(&owner.preferences, tenant.settings())
         .map_err(|_| OperationError::Unavailable)?;
     let earliest_due = now - chrono::Duration::hours(1);
-    let earliest_scheduled = earliest_due - chrono::Duration::minutes(30);
+    let earliest_scheduled = earliest_due - MISSED_DOSE_GRACE;
     let managed = notification_preferences::managed::read(tenant).await?;
     let mut subjects = vec![person.id];
     subjects.extend(
@@ -286,7 +286,7 @@ async fn plans(
             .filter(|occurrence| occurrence.expected && occurrence.outcome == "open")
         {
             let Some(scheduled) = occurrence.scheduled_at.filter(|time| {
-                let intended = time.and_utc() + chrono::Duration::minutes(30);
+                let intended = time.and_utc() + MISSED_DOSE_GRACE;
                 intended > earliest_due
                     && intended <= now
                     && !alert_predates_slot_change(occurrence.slot_changed_at, intended)
@@ -332,8 +332,8 @@ async fn plans(
                 epoch,
                 legacy_key,
                 payload: json!({"title":"Medication reminder","body":body,"path":format!("/households/{}/dashboard", household.slug),"account_id":owner.id.to_string()}),
-                intended_at: scheduled.with_timezone(&Utc) + chrono::Duration::minutes(30),
-                expires_at: scheduled.with_timezone(&Utc) + chrono::Duration::minutes(90),
+                intended_at: scheduled.with_timezone(&Utc) + MISSED_DOSE_GRACE,
+                expires_at: scheduled.with_timezone(&Utc) + MISSED_DOSE_GRACE + chrono::Duration::hours(1),
             });
         }
     }
