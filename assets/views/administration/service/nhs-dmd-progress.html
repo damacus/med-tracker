@@ -1,0 +1,14 @@
+{% if active %}
+<div data-dmd-active="{{ active.id }}">
+  <h2>{{ active.status }}</h2>
+  <p>{{ active.filename }}</p>
+  {% if active.total > 0 %}
+    <progress class="progress progress-primary" max="{{ active.total }}" value="{{ active.processed }}" aria-label="Records processed"></progress>
+    <p><span data-count>{{ active.processed }}</span> of <span data-count>{{ active.total }}</span> records processed</p>
+  {% else %}
+    <progress class="progress progress-primary" aria-label="{{ active.status }}"></progress>
+  {% endif %}
+  <p class="dmd-muted">You can leave this page. The import will continue.</p>
+  <noscript><a class="link" href="/administration/nhs-dmd">Refresh import status</a></noscript>
+</div>
+{% endif %}

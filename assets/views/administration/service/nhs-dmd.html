@@ -5,22 +5,89 @@
 <section class="admin-page">
   <h1 class="sr-only">NHS dm+d catalogue</h1>
   {% include "administration/navigation.html" %}
-  {% if error %}<p role="alert" class="alert alert-error mt-4">{{ error }}</p>{% endif %}
-  <form method="post" enctype="multipart/form-data" class="card card-body admin-card-surface mt-6">
-    <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
-    <label for="archive">Release archive</label><input type="file" name="archive" id="archive" accept=".zip,application/zip" class="file-input w-full" required aria-describedby="archive-help">
-    <p id="archive-help" class="text-sm">ZIP archive, up to 500 MB. Include the AMPP and GTIN release files.</p>
-    <button type="submit" class="btn btn-neutral">Import release</button>
-  </form>
-  <h2 class="text-2xl font-semibold mt-8">Import history</h2>
-  <a href="/administration/nhs-dmd" class="btn btn-outline mt-3">Refresh import status</a>
-  <div class="flex flex-col gap-4 mt-4">{% for import in imports %}
-    <article class="card card-body admin-card-surface" aria-labelledby="import-{{ import.id }}"><h3 id="import-{{ import.id }}" class="card-title break-all">{{ import.filename }}</h3>
-      <p role="status">{{ import.status }} · {{ import.processed }} / {{ import.total }} processed</p>
-      <p>{{ import.created }} new · {{ import.updated }} updated · {{ import.unchanged }} unchanged · {{ import.skipped }} skipped</p>
-      {% if import.error %}<p role="alert" class="alert alert-error">{{ import.error }}{% if import.reference %} Reference: <code>{{ import.reference }}</code>{% endif %}</p>{% endif %}
-      {% if import.active %}<p>The import is running in the background. Refresh to see its latest progress.</p>{% endif %}
-    </article>
-  {% else %}<p>No imports yet.</p>{% endfor %}</div>
+  <div class="dmd" data-dmd>
+    <p role="alert" data-dmd-error class="alert alert-error" {% if not error %}hidden{% endif %}>{{ error | default(value="") }}</p>
+    <p role="status" data-dmd-notice></p>
+    <div class="dmd-panels">
+      <div class="card admin-card-surface dmd-panel" data-dmd-job tabindex="-1" role="group" aria-label="Release import">
+        {% if active %}
+          {% include "administration/service/nhs-dmd-progress.html" %}
+        {% else %}
+          <form method="post" enctype="multipart/form-data" action="/administration/nhs-dmd">
+            <h2>Import release</h2>
+            <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+            <label class="dmd-drop" for="archive">
+              <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18a5 5 0 0 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8M12 22V11m-4 4 4-4 4 4"/></svg>
+              <span data-dmd-selection><strong>Choose a ZIP file</strong> or drop it here</span>
+              <input id="archive" type="file" name="archive" accept=".zip,application/zip" required aria-label="Release archive" aria-describedby="archive-help">
+              <span id="archive-help" class="dmd-muted">Up to 500 MB · AMPP and GTIN required</span>
+            </label>
+            <div class="dmd-actions">
+              <button type="submit" class="btn btn-neutral">Import release</button>
+              <button type="reset" hidden class="btn btn-ghost">Remove</button>
+            </div>
+            <progress class="progress progress-primary" hidden max="100" aria-label="Uploading release"></progress>
+          </form>
+        {% endif %}
+      </div>
+      <section class="card admin-card-surface dmd-panel" data-dmd-success>
+        <h2>Last successful import</h2>
+        {% if success %}
+          <div class="dmd-date"><strong>{{ success.date }}</strong><span class="dmd-ok"><span aria-hidden="true">✓</span>{{ success.age }}</span></div>
+          <p>{{ success.filename }}</p>
+          <dl class="dmd-counts">
+            <div><dt>New</dt><dd data-count>{{ success.created }}</dd></div>
+            <div><dt>Updated</dt><dd data-count>{{ success.updated }}</dd></div>
+            <div><dt>Unchanged</dt><dd data-count>{{ success.unchanged }}</dd></div>
+          </dl>
+        {% else %}
+          <p class="dmd-muted">No release has been imported successfully yet.</p>
+        {% endif %}
+      </section>
+    </div>
+    <h2 class="dmd-heading">Import history</h2>
+    <div class="card admin-card-surface dmd-history">
+      {% if imports %}
+        <div class="dmd-row dmd-labels" aria-hidden="true"><span>Date</span><span>Release archive</span><span>Status</span><span>New</span><span>Updated</span></div>
+      {% endif %}
+      {% for import in imports %}
+        <details id="import-{{ import.id }}" {% if loop.first and import.status == "Failed" %}open{% endif %}>
+          <summary class="dmd-row">
+            <span>{{ import.date }}</span>
+            <span>{{ import.filename }}</span>
+            {% if import.status == "Failed" %}<span class="dmd-failed"><span aria-hidden="true">×</span>Failed</span>{% else %}<span class="dmd-ok"><span aria-hidden="true">✓</span>Completed</span>{% endif %}
+            <span><span class="sr-only">New </span><span data-count>{{ import.created }}</span></span>
+            <span><span class="sr-only">Updated </span><span data-count>{{ import.updated }}</span></span>
+          </summary>
+          <div class="dmd-detail">
+            {% if import.error %}
+              <div class="alert alert-error"><div>{{ import.error }}{% if import.reference %}<p>Reference: <code>{{ import.reference }}</code></p>{% endif %}</div></div>
+            {% endif %}
+            <section>
+              <h3>Records processed</h3>
+              <p class="dmd-muted"><span data-count>{{ import.processed }}</span>{% if import.total > 0 %} of <span data-count>{{ import.total }}</span>{% endif %} records</p>
+              <dl class="dmd-breakdown">
+                <div><dt>New</dt><dd data-count>{{ import.created }}</dd></div>
+                <div><dt>Updated</dt><dd data-count>{{ import.updated }}</dd></div>
+                <div><dt>Unchanged</dt><dd data-count>{{ import.unchanged }}</dd></div>
+                <div><dt>Skipped</dt><dd data-count>{{ import.skipped }}</dd></div>
+              </dl>
+              {% if import.skipped > 0 %}<p class="dmd-muted">{{ import.expired }} expired · {{ import.invalid }} invalid · {{ import.missing }} missing a name</p>{% endif %}
+            </section>
+            <section>
+              <h3>Final log</h3>
+              <ol class="dmd-log">
+                <li>Queued <span>{{ import.started }}</span></li>
+                {% for line in import.log %}{% if line and line != import.error %}<li>{{ line }}</li>{% endif %}{% endfor %}
+                <li>{{ import.status }}{% if import.finished %} <span>{{ import.finished }}</span>{% endif %}</li>
+              </ol>
+            </section>
+          </div>
+        </details>
+      {% else %}
+        <p class="dmd-muted p-5">No previous imports.</p>
+      {% endfor %}
+    </div>
+  </div>
 </section>
 {% endblock content %}

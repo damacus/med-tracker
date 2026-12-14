@@ -110,28 +110,28 @@ async fn bulk_member_selection_confirmation_partial_retry_and_responsive_journey
         }
         add_members(&journey.admin, 4..=27).await;
         page.goto(&listing,None).await.unwrap();
-        expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
+        expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
         page.get_by_label("Select everyone on this page",true).press("Space",None).await.unwrap();
         assert_eq!(page.evaluate::<i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None::<()>).await.unwrap(),25);
         page.get_by_role(AriaRole::Link,named("Next page")).press("Enter",None).await.unwrap();
-        expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
+        expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
         assert_eq!(page.evaluate::<i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None::<()>).await.unwrap(),0);
         page.goto(&listing,None).await.unwrap();
-        expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
+        expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
         page.get_by_label("Select Bulk Alpha",true).press("Space",None).await.unwrap();
         page.get_by_label("Name or email",true).fill("Bulk Beta",None).await.unwrap();
         page.locator("#administration-form").get_by_role(AriaRole::Button,named("Apply filters")).press("Enter",None).await.unwrap();
-        expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
+        expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
         assert_eq!(page.evaluate::<i64>("() => document.querySelectorAll('input[name=membership_ids]:checked').length",None::<()>).await.unwrap(),0);
         page.goto(&listing,None).await.unwrap();
-        expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
+        expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
         page.get_by_label("Select Bulk Alpha",true).press("Space",None).await.unwrap();
         page.get_by_label("Select Bulk Beta",true).press("Space",None).await.unwrap();
         let before_cancel = cancellation_state(&journey.admin).await;
         page.get_by_role(AriaRole::Button,named("Suspend selected")).press("Enter",None).await.unwrap();
         expect(page.get_by_role(AriaRole::Button,named("Confirm Suspend"))).to_be_visible().await.unwrap();
         page.get_by_role(AriaRole::Link,named("Back to members")).press("Enter",None).await.unwrap();
-        expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
+        expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
         for context in ["q=Bulk","role=all","status=all","sort=name","direction=asc","page=1","lang=en"] {
             assert!(page.url().contains(context),"missing returned context {context}: {}",page.url());
         }
@@ -156,7 +156,7 @@ async fn bulk_member_selection_confirmation_partial_retry_and_responsive_journey
         assert!(!page.evaluate::<bool>("() => document.querySelector('main').textContent.includes('Bulk Alpha')",None::<()>).await.unwrap());
         page.goto(&format!("{}/households/persistence-fixture/admin/users?q=Bulk%20Beta&lang=en",journey.origin),None).await.unwrap();
         page.set_viewport_size(Viewport{width:1440,height:1000}).await.unwrap();
-        expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
+        expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
         harness::device_appearance(page, "dark").await;
         capture(page,"selection-dark-1440").await;
         harness::device_appearance(page, "light").await;
