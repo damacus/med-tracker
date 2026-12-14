@@ -36,6 +36,126 @@ async fn capture_both(page: &Page, name: &str) {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn typed_health_event_browser_reference_search() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let history = format!(
+                    "{}/households/persistence-fixture/people/73001/health_events",
+                    journey.origin
+                );
+                for (kind, title) in [
+                    ("illness", "Summer cold"),
+                    ("suspected_side_effect", "Skin reaction"),
+                ] {
+                    page.goto(&format!("{history}/new?event_kind={kind}&locale=en"), None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Title", true)
+                        .fill(title, None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Start date", true)
+                        .fill("2026-06-17", None)
+                        .await
+                        .unwrap();
+                    if kind == "illness" {
+                        page.locator("textarea[name=notes]")
+                            .fill("I had a sore throat before bed.", None)
+                            .await
+                            .unwrap();
+                        page.locator("input[name=ongoing]")
+                            .uncheck(None)
+                            .await
+                            .unwrap();
+                        page.get_by_label("End date", true)
+                            .fill("2026-06-19", None)
+                            .await
+                            .unwrap();
+                    } else {
+                        page.locator("input[name='medication_80001']")
+                            .check(None)
+                            .await
+                            .unwrap();
+                    }
+                    page.get_by_role(AriaRole::Button, named("Save"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    expect(page.locator("main"))
+                        .to_contain_text(title)
+                        .await
+                        .unwrap();
+                }
+                let url = page.url();
+                let search = page.locator("input[type=search][data-health-search]");
+                let status = page.locator("[data-health-status]");
+                let empty = page.locator("[data-health-empty]");
+                let visible = page.locator("main article:visible");
+                expect(search.clone()).to_be_visible().await.unwrap();
+                expect(visible.clone()).to_have_count(2).await.unwrap();
+                search.fill("SuMMer", None).await.unwrap();
+                expect(visible.clone()).to_have_count(1).await.unwrap();
+                expect(visible.clone())
+                    .to_contain_text("Summer cold")
+                    .await
+                    .unwrap();
+                search.fill("tablets", None).await.unwrap();
+                expect(visible.clone())
+                    .to_contain_text("Skin reaction")
+                    .await
+                    .unwrap();
+                assert_eq!(page.url(), url);
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_both(page, &format!("health-search-{theme}")).await;
+                }
+                search.fill("sore throat", None).await.unwrap();
+                expect(visible.clone()).to_have_count(1).await.unwrap();
+                expect(visible.clone())
+                    .to_contain_text("Summer cold")
+                    .await
+                    .unwrap();
+                status.select_option("ended", None).await.unwrap();
+                search.fill("tablets", None).await.unwrap();
+                expect(visible.clone()).to_have_count(0).await.unwrap();
+                expect(empty.clone()).to_be_visible().await.unwrap();
+                search.fill("", None).await.unwrap();
+                expect(visible.clone())
+                    .to_contain_text("Summer cold")
+                    .await
+                    .unwrap();
+                status.select_option("ongoing", None).await.unwrap();
+                expect(visible.clone())
+                    .to_contain_text("Skin reaction")
+                    .await
+                    .unwrap();
+                search.fill("unmatched", None).await.unwrap();
+                expect(empty.clone()).to_be_visible().await.unwrap();
+                assert_eq!(page.url(), url);
+                page.locator("[data-health-clear]")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(search).to_have_value("").await.unwrap();
+                expect(status).to_have_value("all").await.unwrap();
+                expect(empty).to_be_hidden().await.unwrap();
+                expect(visible).to_have_count(2).await.unwrap();
+                assert_eq!(page.url(), url);
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn typed_pause_browser_reference() {
     harness::journey(
         Viewport {

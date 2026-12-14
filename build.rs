@@ -49,11 +49,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rustc-env=MEDTRACKER_WORDMARK={wordmark}");
     println!("cargo:rerun-if-env-changed=MEDTRACKER_VERSION");
     println!("cargo:rerun-if-env-changed=MEDTRACKER_COMMIT");
+    println!("cargo:rerun-if-changed=assets/reports/locales");
     let worktree = git(&["rev-parse", "--show-toplevel"]);
     if worktree.is_none() {
         println!("cargo:rerun-if-changed=assets/wordmark.txt");
         println!("cargo:rerun-if-changed=assets/pwa");
-        println!("cargo:rerun-if-changed=assets/reports/locales");
         println!("cargo:rerun-if-changed=build.rs");
     }
     let worktree = worktree.unwrap_or_else(|| "unknown".into());

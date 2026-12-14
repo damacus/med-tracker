@@ -15,17 +15,42 @@
   {% if events | length == 0 %}
   <p class="rounded-box border border-base-300 bg-base-100 p-6">{{ health_labels.index.empty }}</p>
   {% else %}
+  {% set filters = health_labels.filters %}
+  <div data-health-filters hidden>
+    <div class="flex flex-wrap items-end gap-3">
+      <label class="grid gap-1 min-w-0 grow basis-80">
+        <span class="font-semibold">{{ filters.search }}</span>
+        <input type="search" class="input w-full min-w-0" data-health-search autocomplete="off" spellcheck="false" placeholder="{{ filters.hint }}">
+      </label>
+      <label class="grid gap-1 grow sm:grow-0">
+        <span class="font-semibold">{{ filters.status }}</span>
+        <select class="select w-full" data-health-status>
+          <option value="all">{{ filters.all }}</option>
+          <option value="ongoing">{{ filters.ongoing }}</option>
+          <option value="ended">{{ filters.ended }}</option>
+        </select>
+      </label>
+      <button type="button" class="btn btn-outline" data-health-clear>{{ filters.clear }}</button>
+    </div>
+    <div role="status" aria-atomic="true">
+      <span class="sr-only">{{ filters.shown }} <span data-health-count></span></span>
+      <p class="mt-4 rounded-box border border-base-300 bg-base-100 p-6" data-health-empty hidden>{{ filters.empty }}</p>
+    </div>
+  </div>
+  <script src="/static/js/health-filters.js?v={{ asset_version }}" defer></script>
   <ol class="space-y-4">
     {% for event in events %}
     <li><article class="card bg-base-100 border border-base-300"><div class="card-body">
       <span class="badge badge-outline">{{ health_labels.kinds[event.event_kind] }}</span>
+      <div class="space-y-2" data-health-state="{% if event.ongoing %}ongoing{% else %}ended{% endif %}">
       <h2 class="card-title">{{ event.title }}</h2>
       {% if event.ongoing %}<p>{{ health_labels.index.ongoing_from | replace(from="%{started_on}",to=event.started_on) }}</p>{% else %}<p>{{ health_labels.index.date_range | replace(from="%{started_on}",to=event.started_on) | replace(from="%{ended_on}",to=event.ended_on) }}</p>{% endif %}
       {% if event.severity %}<p>{{ health_labels.form.severity }}: {{ health_labels.severities[event.severity] }}</p>{% endif %}
-      {% if event.medication_names | length > 0 %}<p>{{ health_labels.form.suspected_medications }}: {{ event.medication_names | join(sep=", ") }}</p>{% endif %}
-      {% if event.notes %}<p class="whitespace-pre-wrap">{{ health_labels.form.notes }}: {{ event.notes }}</p>{% endif %}
-      {% if event.action_taken %}<p class="whitespace-pre-wrap">{{ health_labels.form.action_taken }}: {{ event.action_taken }}</p>{% endif %}
+      {% if event.medication_names | length > 0 %}<p>{{ health_labels.form.suspected_medications }}: <span data-health-text>{{ event.medication_names | join(sep=", ") }}</span></p>{% endif %}
+      {% if event.notes %}<p class="whitespace-pre-wrap">{{ health_labels.form.notes }}: <span data-health-text>{{ event.notes }}</span></p>{% endif %}
+      {% if event.action_taken %}<p class="whitespace-pre-wrap">{{ health_labels.form.action_taken }}: <span data-health-text>{{ event.action_taken }}</span></p>{% endif %}
       {% if event.medical_help_sought %}<p>{{ health_labels.form.medical_help_sought }}</p>{% endif %}
+      </div>
       {% if can_manage %}
       <div class="flex flex-wrap gap-3">
         <a class="btn btn-outline w-fit" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>

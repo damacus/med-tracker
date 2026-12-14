@@ -245,6 +245,16 @@ ga:
       empty: Níl aon imeachtaí sláinte taifeadta fós.
       ongoing_from: Ar siúl ó %{started_on}
       date_range: "%{started_on} go %{ended_on}"
+    filters:
+      search: "Cuardaigh imeachtaí sláinte"
+      hint: "Teideal, nótaí, gníomh nó cógas"
+      status: "Stádas"
+      all: "Gach imeacht"
+      ongoing: "Ar siúl"
+      ended: "Críochnaithe"
+      clear: "Glan na scagairí"
+      empty: "Níl aon imeachtaí ann a oireann do na scagairí seo."
+      shown: "Imeachtaí ar taispeáint"
     form:
       new_title: Taifead %{kind}
       edit_title: Cuir %{kind} in eagar
