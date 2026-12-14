@@ -4,7 +4,7 @@ use crate::models::{
     },
     ids::AccountId,
 };
-use chrono::{DateTime, Datelike, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use serde::Serialize;
 use serde_json::Value;
@@ -115,16 +115,7 @@ fn session_time(value: DateTime<Utc>, zone: Tz, labels: &Value, now: DateTime<Ut
             .unwrap_or_default()
             .replace("%{time}", &time)
     } else {
-        let report = &labels["reports"]["medication_review"];
-        let month = report["months"][local.month0() as usize]
-            .as_str()
-            .unwrap_or_default();
-        let date = report["date_format"]
-            .as_str()
-            .unwrap_or_default()
-            .replace("%{day}", &local.day().to_string())
-            .replace("%{month}", month)
-            .replace("%{year}", &local.year().to_string());
+        let date = super::local_date(local.date_naive(), labels);
         labels["profiles"]["security"]["session_at"]
             .as_str()
             .unwrap_or_default()

@@ -56,8 +56,12 @@ pub fn routes() -> Routes {
             post(carer_relationships::restore),
         )
         .add(
+            "/{slug}/people/{id}/health",
+            get(health_events::index::<true>),
+        )
+        .add(
             "/{slug}/people/{id}/health_events",
-            get(health_events::index).post(health_events::create),
+            get(health_events::index::<false>).post(health_events::create),
         )
         .add(
             "/{slug}/people/{id}/health_events/new",

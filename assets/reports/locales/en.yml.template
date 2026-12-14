@@ -1983,6 +1983,10 @@ en:
     updated: Notification settings saved.
     update_failed: Failed to save notification settings.
   health_events:
+    overview:
+      title: "Health overview"
+      recent: "Recent health events"
+      all: "All health events"
     browser:
       form_error: "Check the health-event details."
       date_error: "End date must be on or after the start date."

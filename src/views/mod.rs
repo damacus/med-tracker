@@ -70,3 +70,18 @@ pub(crate) fn canonical_etag(
         hex::encode(Sha256::digest(canonical.to_string().as_bytes()))
     ))
 }
+
+pub(crate) fn local_date(date: chrono::NaiveDate, labels: &serde_json::Value) -> String {
+    use chrono::Datelike;
+
+    let report = &labels["reports"]["medication_review"];
+    let month = report["months"][date.month0() as usize]
+        .as_str()
+        .unwrap_or_default();
+    report["date_format"]
+        .as_str()
+        .unwrap_or_default()
+        .replace("%{day}", &date.day().to_string())
+        .replace("%{month}", month)
+        .replace("%{year}", &date.year().to_string())
+}
