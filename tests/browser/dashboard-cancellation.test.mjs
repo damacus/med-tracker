@@ -7,7 +7,7 @@ function openDialog(url, links, id = 'record-dose-dialog', opener = null, before
   const events = {};
   const closed = {};
   class Dialog {
-    constructor() { this.id = id; }
+    constructor() { this.id = id; this.isConnected = true; }
     showModal() {}
     addEventListener(name, handler) { closed[name] = handler; }
     querySelector() { return null; }
@@ -40,13 +40,24 @@ function openDialog(url, links, id = 'record-dose-dialog', opener = null, before
     document, window, URL, URLSearchParams, HTMLDialogElement: Dialog,
   });
   events.DOMContentLoaded();
-  beforeClose();
+  beforeClose(window, dialog);
   closed.close?.();
   return window.location;
 }
 
 const recording = 'record_medication_id=74001&record_source_type=person_medication&record_source_id=75001&record_person_id=73001';
 const base = 'https://example.test/households/synthetic/dashboard';
+
+test('a late dashboard dialog close leaves a traversed person URL and focus alone', () => {
+  const next = `${base}?dashboard_person_id=73002`;
+  let focused = false;
+  const link = { href: `${base}?${recording}`, focus() { focused = true; } };
+  const location = openDialog(link.href, [link], 'record-dose-dialog', null, window => {
+    window.location = new URL(next);
+  });
+  assert.equal(location.href, next);
+  assert.equal(focused, false);
+});
 
 test('dashboard cancellation chooses the visible occurrence action instead of a hidden desktop copy', () => {
   let focused = '';
@@ -115,7 +126,11 @@ test('dashboard cancellation focuses the matching action and preserves other URL
     { href: `${base}?${recording.replace('75001', '75002')}`, focus() { focused = 'wrong'; } },
     { href: `${base}?${recording}`, focus() { focused = 'matching'; }, scrollIntoView(options) { scrolled = options.block === 'center'; } },
   ];
-  const result = openDialog(`${base}?${recording}&dashboard_person_id=73001&dashboard_grouping=person&lang=es&tag=a&tag=b#routine`, links);
+  const result = openDialog(`${base}?${recording}&dashboard_person_id=73001&dashboard_grouping=person&lang=es`, links, 'record-dose-dialog', null, window => {
+    window.location.searchParams.append('tag', 'a');
+    window.location.searchParams.append('tag', 'b');
+    window.location.hash = 'routine';
+  });
   assert.equal(focused, 'matching');
   assert.equal(scrolled, true);
   assert.equal(result.href, `${base}?dashboard_person_id=73001&dashboard_grouping=person&lang=es&tag=a&tag=b#routine`);

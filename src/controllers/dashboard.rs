@@ -155,6 +155,16 @@ async fn show(
     data["authenticity_token"] = json!(authenticity_token);
     data["role_label"] =
         labels["admin"]["labels"]["membership_roles"][&tenant.membership().role].clone();
+    let membership = tenant.membership();
+    data["dashboard_viewer"] = json!(format!(
+        "{}:{}:{}:{}:{}:{}",
+        membership.id,
+        membership.person_id,
+        membership.permissions_version,
+        membership.role,
+        can_manage,
+        can_add_medication
+    ));
     data["sidebar_links"] = json!(navigation_links(&slug, &labels, can_manage));
     data["can_add_medication"] = json!(can_add_medication);
     let status = if let Some(Extension(failure)) = &failure {

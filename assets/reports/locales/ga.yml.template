@@ -3035,6 +3035,10 @@ ga:
     todays_schedule: Sceideal an Lae Innuit
     timeline:
       dose_recorded: "Taifeadadh an dáileog."
+      dose_rejected: "Níorbh fhéidir an dáileog a thaifeadadh."
+      previous_dose_rejected: "Níorbh fhéidir an dáileog ón amharc roimhe seo a thaifeadadh."
+      previous_dose_unconfirmed: "Níorbh fhéidir dáileog ón amharc roimhe seo a dheimhniú. Seiceáil í sula dtaifeadann tú dáileog eile."
+      refresh_previous: "Athnuaigh an painéal roimhe seo"
       dose_refresh_required: "Taifeadadh an dáileog. Athlódáil Inniu chun an amlíne a nuashonrú."
       dose_unconfirmed: "Níorbh fhéidir a dheimhniú ar taifeadadh an dáileog. Athlódáil Inniu agus seiceáil sula mbainfidh tú triail eile as."
       refresh_today: "Athlódáil Inniu"
@@ -3049,6 +3053,10 @@ ga:
       all_family: "Gach duine"
       all_family_initials: GD
       change_person: Athraigh duine
+      switching: Ag athrú…
+      shown: "%{name} ar taispeáint."
+      failed: Níorbh fhéidir an duine a athrú.
+      retry: Bain triail eile as
       more_people: Tuilleadh daoine
     as_needed:
       title: Glac de réir mar is gá

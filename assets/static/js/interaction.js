@@ -124,9 +124,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const recordingKeys = [...sourceKeys, 'record_occurrence_key', 'record_occurrence_etag'];
       const dashboardRecording = dialog.id === 'record-dose-dialog' && url.searchParams.has('record_medication_id');
       dialog.addEventListener('close', () => {
-        if (dashboardRecording && dialog.returnValue === 'recorded') return;
+        if (dashboardRecording && (dialog.returnValue === 'recorded' || !dialog.isConnected)) return;
         if (dashboardRecording) {
           const current = new URL(window.location.href);
+          const dashboardKeys = ['dashboard_person_id', 'dashboard_grouping', ...recordingKeys];
+          if (current.pathname !== url.pathname ||
+              dashboardKeys.some(key => current.searchParams.get(key) !== url.searchParams.get(key))) return;
           for (const key of recordingKeys) current.searchParams.delete(key);
           window.history.replaceState(window.history.state, '', current);
           const matches = link => {

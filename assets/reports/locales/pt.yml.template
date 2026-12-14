@@ -3138,6 +3138,10 @@ pt:
     todays_schedule: Horário de Hoje
     timeline:
       dose_recorded: "Dose registada."
+      dose_rejected: "Não foi possível registar a dose."
+      previous_dose_rejected: "Não foi possível registar a dose da vista anterior."
+      previous_dose_unconfirmed: "Não foi possível confirmar uma dose da vista anterior. Verifique-a antes de registar outra dose."
+      refresh_previous: "Atualizar o painel anterior"
       dose_refresh_required: "Dose registada. Atualize Hoje para atualizar a linha do tempo."
       dose_unconfirmed: "Não foi possível confirmar se a dose foi registada. Atualize Hoje e verifique antes de tentar novamente."
       refresh_today: "Atualizar Hoje"
@@ -3152,6 +3156,10 @@ pt:
       all_family: "Todos"
       all_family_initials: TO
       change_person: Alterar pessoa
+      switching: A mudar…
+      shown: "A mostrar %{name}."
+      failed: Não foi possível mudar de pessoa.
+      retry: Tentar novamente
       more_people: Mais pessoas
     as_needed:
       title: Tomar conforme necessário

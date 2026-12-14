@@ -1,7 +1,7 @@
 use crate::harness;
 use playwright_rs::{
     expect, expect_page,
-    protocol::{Animations, ScreenshotOptions, Viewport},
+    protocol::{Animations, EmulateMediaOptions, ReducedMotion, ScreenshotOptions, Viewport},
 };
 
 #[tokio::test]
@@ -54,7 +54,7 @@ async fn dashboard_timeline_accessibility_and_reflow() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
-async fn dashboard_person_chooser_keyboard_keeps_focus_and_native_navigation() {
+async fn dashboard_person_chooser_keyboard_keeps_focus_and_the_same_document() {
     harness::journey(
         Viewport {
             width: 1440,
@@ -75,6 +75,8 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_native_navigation() {
                     page.set_viewport_size(Viewport { width, height })
                         .await
                         .unwrap();
+                    page.emulate_media(EmulateMediaOptions::builder().reduced_motion(ReducedMotion::NoPreference).build())
+                        .await.unwrap();
                     let url =
                         format!("{dashboard}?dashboard_person_id={person}&dashboard_grouping=time");
                     assert!(page.goto(&url, None).await.unwrap().unwrap().ok());
@@ -87,8 +89,64 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_native_navigation() {
                     summary.focus().await.unwrap();
                     page.keyboard().press("ArrowDown", None).await.unwrap();
                     expect(current.clone()).to_be_focused().await.unwrap();
-                    harness::capture(page, &format!("dashboard-person-chooser-keyboard-{size}"))
-                        .await;
+                    for appearance in ["light", "dark"] {
+                        harness::device_appearance(page, appearance).await;
+                        let photos = summary.evaluate::<Vec<bool>>(r#"async summary => {
+                            const avatar = summary.querySelector('.avatar > div');
+                            const initials = avatar.textContent;
+                            async function image(src) {
+                                const photo = document.createElement('img');
+                                photo.dataset.avatarImage = '';
+                                photo.className = 'absolute inset-0 size-full object-cover';
+                                avatar.append(photo);
+                                photo.src = src;
+                                await Promise.race([
+                                    photo.decode().catch(() => {}),
+                                    new Promise((_, reject) => setTimeout(() => reject(Error('selector photo could not settle')), 2000)),
+                                ]);
+                                await new Promise(resolve => setTimeout(resolve));
+                                return photo;
+                            }
+                            const valid = await image('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
+                            const rect = avatar.getBoundingClientRect();
+                            const imageRect = valid.getBoundingClientRect();
+                            const loaded = valid.isConnected && valid.naturalWidth > 0 &&
+                                rect.x === imageRect.x && rect.y === imageRect.y &&
+                                rect.width === imageRect.width && rect.height === imageRect.height;
+                            valid.remove();
+                            const broken = await image('data:image/gif;base64,broken');
+                            return [loaded, !broken.isConnected, avatar.textContent === initials];
+                        }"#, None::<()>).await.unwrap();
+                        assert_eq!(photos, [true, true, true], "photos load and failed photos reveal initials");
+                        summary.hover(None).await.unwrap();
+                        let contrasts = summary.evaluate::<Vec<f64>>(r#"summary => {
+                            const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
+                            const luminance = colour => {
+                                canvas.clearRect(0, 0, 1, 1);
+                                canvas.fillStyle = colour;
+                                canvas.fillRect(0, 0, 1, 1);
+                                const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3)
+                                    .map(value => value / 255)
+                                    .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+                                return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                            };
+                            const contrast = (foreground, background) => {
+                                const pair = [luminance(foreground), luminance(background)];
+                                return (Math.max(...pair) + 0.05) / (Math.min(...pair) + 0.05);
+                            };
+                            const initials = [...summary.parentElement.querySelectorAll('.avatar > div')].map(initials => {
+                                const style = getComputedStyle(initials);
+                                return contrast(style.color, style.backgroundColor);
+                            });
+                            const focus = getComputedStyle(summary.parentElement.querySelector('a:focus-visible'));
+                            return [...initials, contrast(focus.outlineColor, focus.backgroundColor)];
+                        }"#, None::<()>).await.unwrap();
+                        let (focus, initials) = contrasts.split_last().unwrap();
+                        assert!(initials.len() >= 4 && initials.iter().all(|ratio| *ratio >= 4.5), "{size} {appearance} avatar ratios {initials:?}");
+                        assert!(*focus >= 3.0, "{size} {appearance} focused current option ratio {focus}");
+                        page.mouse().move_to(1.0, 1.0, None).await.unwrap();
+                        harness::capture(page, &format!("dashboard-person-selector-{size}-{appearance}")).await;
+                    }
 
                     page.keyboard().press("ArrowDown", None).await.unwrap();
                     expect(current.clone()).not().to_be_focused().await.unwrap();
@@ -103,6 +161,12 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_native_navigation() {
                     expect(summary.clone()).to_be_focused().await.unwrap();
                     expect(links.first()).to_be_hidden().await.unwrap();
                     assert_eq!(page.url(), url);
+
+                    summary.press("Enter", None).await.unwrap();
+                    expect(links.first()).to_be_visible().await.unwrap();
+                    page.locator("#dashboard h1").click(None).await.unwrap();
+                    expect(links.first()).to_be_hidden().await.unwrap();
+                    summary.focus().await.unwrap();
 
                     for activation in ["Enter", "Space"] {
                         page.keyboard().press(activation, None).await.unwrap();
@@ -120,6 +184,13 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_native_navigation() {
                         .await
                         .unwrap();
                     expect(other_link).to_be_focused().await.unwrap();
+                    summary
+                        .evaluate::<()>(
+                            "summary => { window.originalDashboardTrigger = summary; }",
+                            None::<()>,
+                        )
+                        .await
+                        .unwrap();
                     page.keyboard().press("Enter", None).await.unwrap();
                     expect_page(page)
                         .to_have_url(&format!(
@@ -127,6 +198,103 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_native_navigation() {
                         ))
                         .await
                         .unwrap();
+                    expect(summary.clone()).to_be_focused().await.unwrap();
+                    assert!(
+                        summary
+                            .evaluate::<bool>(
+                                "summary => summary === window.originalDashboardTrigger",
+                                None::<()>
+                            )
+                            .await
+                            .unwrap(),
+                        "the dashboard and focused trigger survive a keyboard switch"
+                    );
+                    expect(
+                        chooser
+                            .locator(format!("a[data-person-id='{other}'][aria-current='true']")),
+                    )
+                    .to_have_count(1)
+                    .await
+                    .unwrap();
+                    let motion = summary.evaluate::<serde_json::Value>(r#"summary => {
+                        const disclosure = summary.parentElement;
+                        const menu = disclosure.querySelector('ul');
+                        const section = document.querySelector('#dashboard-activity-title');
+                        const position = section.getBoundingClientRect().top;
+                        const layout = [];
+                        const opacity = () => Number(getComputedStyle(menu).opacity);
+                        const finish = () => {
+                            for (const animation of disclosure.getAnimations({subtree:true})) {
+                                if (Number.isFinite(animation.effect.getComputedTiming().endTime)) animation.finish();
+                            }
+                        };
+                        const animate = () => {
+                            finish();
+                            opacity();
+                            summary.click();
+                            opacity();
+                            const reveal = menu.getAnimations().find(animation => animation.transitionProperty === 'opacity');
+                            if (!reveal) throw Error('selector menu did not start a visual transition');
+                            reveal.pause();
+                            reveal.currentTime = reveal.effect.getComputedTiming().endTime / 2;
+                            const middle = opacity();
+                            layout.push(section.getBoundingClientRect().top - position);
+                            finish();
+                            return { middle, end: opacity() };
+                        };
+                        return { opening: animate(), closing: animate(), layout };
+                    }"#, None::<()>).await.unwrap();
+                    for direction in ["opening", "closing"] {
+                        let opacity = motion[direction]["middle"].as_f64().unwrap();
+                        assert!(
+                            opacity > 0.0 && opacity < 1.0,
+                            "{size} {direction} should render partway through the reveal: {motion}"
+                        );
+                    }
+                    assert_eq!(motion["opening"]["end"], 1);
+                    assert_eq!(motion["closing"]["end"], 0);
+                    assert!(motion["layout"].as_array().unwrap().iter().all(|value| value.as_f64().unwrap().abs() < 1.0));
+                    page.emulate_media(EmulateMediaOptions::builder().reduced_motion(ReducedMotion::Reduce).build())
+                        .await.unwrap();
+                    let motion = summary.evaluate::<serde_json::Value>(r#"summary => {
+                        const disclosure = summary.parentElement;
+                        const menu = disclosure.querySelector('ul');
+                        const opacity = () => Number(getComputedStyle(menu).opacity);
+                        summary.click();
+                        const opening = opacity();
+                        summary.click();
+                        return { reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, opening, closing: opacity() };
+                    }"#, None::<()>).await.unwrap();
+                    assert_eq!(motion["reduced"], true);
+                    assert_eq!(motion["opening"], 1, "reduced-motion opening is immediate");
+                    assert_eq!(motion["closing"], 0, "reduced-motion closing is immediate");
+                    if size == "mobile" {
+                        page.set_viewport_size(Viewport { width, height: 420 }).await.unwrap();
+                        let is_scrollable = summary.evaluate::<bool>(r#"summary => {
+                            const menu = summary.parentElement.querySelector('ul');
+                            const template = menu.firstElementChild;
+                            for (let i = 0; i < 20; i++) {
+                                const option = template.cloneNode(true);
+                                option.querySelector('a').removeAttribute('aria-current');
+                                menu.append(option);
+                            }
+                            summary.click();
+                            const rect = menu.getBoundingClientRect();
+                            return rect.left >= 0 && rect.right <= innerWidth &&
+                                menu.scrollHeight > menu.clientHeight && getComputedStyle(menu).overflowY === 'auto';
+                        }"#, None::<()>).await.unwrap();
+                        assert!(is_scrollable, "the floating menu itself scrolls on small screens");
+                        page.keyboard().press("Tab", None).await.unwrap();
+                        page.keyboard().press("End", None).await.unwrap();
+                        expect(links.last()).to_be_focused().await.unwrap();
+                        assert!(links.last().evaluate::<bool>(r#"last => {
+                            const menu = last.closest('ul');
+                            const item = last.getBoundingClientRect();
+                            const target = document.elementFromPoint(item.x + item.width / 2, item.y + item.height / 2);
+                            return menu.scrollTop > 0 && item.bottom <= menu.getBoundingClientRect().bottom + 1 &&
+                                item.bottom <= innerHeight && target?.closest('a') === last;
+                        }"#, None::<()>).await.unwrap(), "keyboard navigation reveals the last option");
+                    }
                 }
             })
         },
