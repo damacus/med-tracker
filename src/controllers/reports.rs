@@ -132,6 +132,7 @@ async fn selector(
         "selected": current.map(|person| person.id),
         "selected_name": current.map(|person| &person.name),
         "selected_initials": current.map(|person| &person.initials),
+        "selected_avatar_key": current.and_then(|person| person.avatar_key),
         "selected_avatar": current.is_some_and(|person| person.avatar),
         "selected_gravatar_url": current.and_then(|person| person.gravatar_url.as_deref()),
     }))

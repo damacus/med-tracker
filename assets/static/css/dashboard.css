@@ -12,7 +12,6 @@
 .dashboard-person-nav { position:relative; margin-bottom:1.75rem; }
 .dashboard-selector { position:relative; width:min(100%, 26rem); }
 .dashboard-selector > summary::-webkit-details-marker { display:none; }
-.dashboard-selector-avatar { background:var(--color-base-300); color:var(--color-base-content); }
 .dashboard-selector-chevron {
   width:.5rem; height:.5rem; margin-inline-end:.25rem;
   border:solid currentColor; border-width:0 2px 2px 0;

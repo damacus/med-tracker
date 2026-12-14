@@ -4,7 +4,7 @@ use med_tracker::models::{
 };
 use sea_orm::sea_query::{Expr, ExprTrait, Func, Query};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ConnectionTrait, Database, DatabaseConnection,
+    ActiveModelTrait, ActiveValue::Set, ConnectionTrait, Database, DatabaseConnection, EntityTrait,
     TransactionTrait,
 };
 
@@ -59,7 +59,7 @@ impl Scenario {
         let unique = uuid::Uuid::new_v4().simple().to_string();
         let email = format!("carer-{unique}@example.test");
         let now = chrono::Utc::now();
-        let person = people::ActiveModel {
+        let person_id = people::Entity::insert(people::ActiveModel {
             name: Set("Synthetic adult".into()),
             date_of_birth: Set(chrono::NaiveDate::from_ymd_opt(1985, 2, 3)),
             person_type: Set(0),
@@ -67,12 +67,13 @@ impl Scenario {
             created_at: Set(now.naive_utc()),
             updated_at: Set(now.naive_utc()),
             ..Default::default()
-        }
-        .insert(&transaction)
+        })
+        .exec(&transaction)
         .await
-        .unwrap();
+        .unwrap()
+        .last_insert_id;
         let account = accounts::ActiveModel {
-            person_id: Set(person.id),
+            person_id: Set(person_id),
             email: Set(email.clone()),
             status: Set(2),
             created_at: Set(now),
@@ -152,7 +153,7 @@ impl Scenario {
         .unwrap();
         let membership = household_memberships::ActiveModel {
             household_id: Set(household.id),
-            person_id: Set(person.id),
+            person_id: Set(person_id),
             role: Set("administrator".into()),
             status: Set("active".into()),
             joined_at: Set(now.naive_utc()),

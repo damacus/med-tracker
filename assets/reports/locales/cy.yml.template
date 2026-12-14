@@ -2328,6 +2328,19 @@ cy:
         title: Gwybodaeth Bersonol
         description: Eich gwybodaeth broffil sylfaenol
     avatar:
+      catalogue:
+        nature: Natur
+        animals: Anifeiliaid
+        adventure: Antur
+        forest: Coedwig
+        flower: Blodyn
+        sun: Haul
+        paw: Pawen
+        rabbit: Cwningen
+        bird: Aderyn
+        rocket: Roced
+        sailing-boat: Cwch hwylio
+        bicycle: Beic
       invalid_image: "Mae delwedd yr avatar yn annilys. Dewiswch ddelwedd PNG, JPEG neu WebP hyd at 5 MB."
       storage_unavailable: "Ni ellir cadw'r avatar ar hyn o bryd. Rhowch gynnig arall arni."
       title: Llun proffil

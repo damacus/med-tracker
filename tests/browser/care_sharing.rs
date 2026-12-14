@@ -1,7 +1,7 @@
 use crate::accessibility_level_a::{assert_no_violations, audit};
 use crate::harness::{self, named};
 use med_tracker::models::_entities::{
-    household_memberships, medication_takes, person_household_approvals, person_schedules,
+    household_memberships, medication_takes, people, person_household_approvals, person_schedules,
     schedules,
 };
 use playwright_rs::expect;
@@ -402,6 +402,10 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                 harness::sign_in(journey).await;
                 let page = &journey.page;
                 let mut reports = Vec::new();
+                for (person_id, key) in [(73001, 2), (73003, 7), (73005, 5)] {
+                    people::ActiveModel { id: Set(person_id), avatar_key: Set(key), ..Default::default() }
+                        .update(&journey.admin).await.unwrap();
+                }
                 let (origin_schedule, plan) = create_dependent_plan(journey).await;
                 accept_dependent_sharing(journey).await;
                 // Bind the plan to the foreign household's own stock at the
@@ -411,6 +415,13 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                 let bound: serde_json::Value = bound.json().await.unwrap();
                 let bound_id = bound["data"]["id"].as_i64().unwrap();
                 seed_private_take(journey, origin_schedule.id).await;
+                page.goto(
+                    &format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73003", journey.origin),
+                    None,
+                ).await.unwrap();
+                let selected_avatar = page.locator("[data-dashboard-selector] > summary svg use");
+                let origin_avatar = selected_avatar.get_attribute("href").await.unwrap().unwrap();
+                assert_eq!(origin_avatar, "/static/person-avatars.svg#rocket");
                 // The household manager sees the bound schedule against local
                 // stock without clinical affordances or foreign private data.
                 foreign_sign_in(journey).await;
@@ -511,6 +522,7 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                 )
                 .await
                 .unwrap();
+                expect(selected_avatar).to_have_attribute("href", &origin_avatar).await.unwrap();
                 let record = page
                     .locator(format!(
                         "#dashboard a[data-dashboard-action][href*='record_source_type=schedule'][href*='record_source_id={bound_id}&'][href*='record_occurrence_key=']:visible"

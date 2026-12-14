@@ -14,6 +14,7 @@ pub(crate) struct PersonOption {
     pub id: PersonId,
     pub name: String,
     pub initials: String,
+    pub avatar_key: Option<&'static str>,
     pub avatar: bool,
     pub gravatar_url: Option<String>,
 }
@@ -63,6 +64,7 @@ pub(crate) async fn options(
             id: PersonId::from_database(person.id),
             initials: initials(&person.name),
             name: person.name.clone(),
+            avatar_key: profile::builtin_avatar::key(person.avatar_key),
             avatar: attachments.contains(&person.id),
             gravatar_url: gravatars.get(&person.id).cloned(),
         })

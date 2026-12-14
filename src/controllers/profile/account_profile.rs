@@ -283,16 +283,18 @@ impl AccountPage<'_> {
             Ok(value) => value,
             Err(error) => return authentication_error(error),
         };
-        match access::person_queries::account_person(Actor {
+        let avatar_key = match access::person_queries::account_person(Actor {
             account_id: account_id.get(),
         })
         .one(&transaction)
         .await
         {
-            Ok(Some(current)) if current.id == person.id => {}
+            Ok(Some(current)) if current.id == person.id => {
+                profile::builtin_avatar::key(current.avatar_key)
+            }
             Ok(_) => return operation_error(OperationError::Forbidden),
             Err(error) => return operation_error(error.into()),
-        }
+        };
         if let Err(error) = transaction.commit().await {
             return operation_error(error.into());
         }
@@ -457,6 +459,7 @@ impl AccountPage<'_> {
         data["age_present"] = json!(false);
         data["person_type"] = json!(person.person_type);
         data["has_capacity"] = json!(person.has_capacity);
+        data["avatar_key"] = json!(avatar_key);
         data["avatar_attached"] = json!(snapshot.avatar_attached);
         data["can_edit_profile"] = json!(true);
         data["gravatar_url"] = json!(if snapshot.gravatar_enabled && !snapshot.avatar_attached {

@@ -8,6 +8,19 @@ use loco_rs::model::TenantQueryExt;
 use sea_orm::{QuerySelect, QueryTrait};
 use std::collections::HashSet;
 
+pub(crate) async fn detail(
+    tenant: &TenantTransaction,
+    id: &str,
+    zone: Tz,
+) -> Result<(Person, Option<&'static str>), OperationError> {
+    let record = super::projection::selected(tenant, id).await?;
+    let (projection, _) = super::projection::representation(tenant, &record, zone).await?;
+    Ok((
+        projection.data,
+        profile::builtin_avatar::key(record.avatar_key),
+    ))
+}
+
 pub(crate) async fn index_records(
     tenant: &TenantTransaction,
     people: &[Person],
@@ -56,6 +69,12 @@ pub(crate) async fn index_records(
     uploaded.extend(profile::avatar::account_avatar_people(tenant, &ids).await?);
     let gravatars =
         profile::gravatar::for_visible_people(tenant, &visible_people, &uploaded).await?;
+    let avatar_keys: HashMap<_, _> = visible_people
+        .into_iter()
+        .filter_map(|person| {
+            profile::builtin_avatar::key(person.avatar_key).map(|key| (person.id, key))
+        })
+        .collect();
     let counts = active_source_counts(tenant, &ids).await?;
     Ok(people
         .iter()
@@ -76,6 +95,7 @@ pub(crate) async fn index_records(
                 )
             };
             row["can_manage"] = json!(manageable.contains(&id));
+            row["avatar_key"] = json!(avatar_keys.get(&id));
             row["avatar_attached"] = json!(uploaded.contains(&id));
             row["gravatar_url"] = json!(gravatars.get(&id));
             row["avatar_initials"] = json!(

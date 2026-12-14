@@ -113,6 +113,155 @@ async fn platform_bootstrap_requires_operator_and_audits_only_the_first_verified
 }
 
 #[tokio::test]
+async fn person_avatar_upgrade_preserves_assignments_and_photos() {
+    use med_tracker::models::_entities::{accounts, people};
+    use migration::provision::{Access, provision};
+    use sea_orm::{
+        Database, EntityTrait, Set,
+        sea_query::{Expr, ExprTrait, Query},
+    };
+
+    schema_case(async {
+        let db = restored_database().await;
+        let previous_count = migration::Migrator::migrations()
+            .iter()
+            .position(|migration| migration.name() == "m20261212_000045_shared_named_slot_cap")
+            .unwrap()
+            + 1;
+        migration::Migrator::up(&db, Some(u32::try_from(previous_count).unwrap()))
+            .await
+            .unwrap();
+        fixtures::seed_persistence(&db).await;
+        let photo = Query::insert()
+            .into_table("account_avatars")
+            .columns([
+                "account_id",
+                "key",
+                "content_type",
+                "service_name",
+                "byte_size",
+                "checksum",
+            ])
+            .values_panic([
+                71001_i64.into(),
+                "synthetic-retained-photo".into(),
+                "image/png".into(),
+                "s3".into(),
+                1_i64.into(),
+                "synthetic".into(),
+            ])
+            .to_owned();
+        db.execute_raw(db.get_database_backend().build(&photo))
+            .await
+            .unwrap();
+
+        let mut uri =
+            url::Url::parse(&std::env::var("MEDTRACKER_TEST_SETUP_DATABASE_URL").unwrap()).unwrap();
+        let update_user = format!("avatar_update_{}", uuid::Uuid::new_v4().simple());
+        provision(&db, &update_user, "password", Access::Update)
+            .await
+            .unwrap();
+        uri.set_username(&update_user).unwrap();
+        uri.set_password(Some("password")).unwrap();
+        let result = std::panic::AssertUnwindSafe(async {
+            let update = Database::connect(uri.to_string()).await.unwrap();
+            migration::Migrator::up(&update, None).await.unwrap();
+
+            let assignments = Query::select()
+                .columns(["id", "avatar_key"])
+                .from("people")
+                .order_by("id", sea_orm::sea_query::Order::Asc)
+                .to_owned();
+            let assigned = db
+                .query_all_raw(db.get_database_backend().build(&assignments))
+                .await
+                .expect("people created before the upgrade have an avatar key");
+            assert_eq!(assigned.len(), 3);
+            let keys = |rows: Vec<sea_orm::QueryResult>| {
+                rows.into_iter()
+                    .map(|row| row.try_get::<i32>("", "avatar_key").unwrap())
+                    .collect::<Vec<_>>()
+            };
+            let mut expected = keys(assigned);
+            assert!(expected.iter().all(|key| (1..=9).contains(key)));
+
+            let explicit = Query::update()
+                .table("people")
+                .value("avatar_key", 4)
+                .and_where(Expr::col("id").eq(73002_i64))
+                .to_owned();
+            db.execute_raw(db.get_database_backend().build(&explicit))
+                .await
+                .unwrap();
+            expected[1] = 4;
+            migration::Migrator::up(&update, None).await.unwrap();
+            let after_retry = db
+                .query_all_raw(db.get_database_backend().build(&assignments))
+                .await
+                .unwrap();
+            assert_eq!(keys(after_retry), expected);
+            let photo = Query::select()
+                .column("key")
+                .from("account_avatars")
+                .and_where(Expr::col("account_id").eq(71001_i64))
+                .to_owned();
+            let photo = db
+                .query_one_raw(db.get_database_backend().build(&photo))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                photo.try_get::<String>("", "key").unwrap(),
+                "synthetic-retained-photo"
+            );
+
+            let now = chrono::Utc::now();
+            let new_person = people::Entity::insert(people::ActiveModel {
+                name: Set("Synthetic new adult".into()),
+                person_type: Set(0),
+                has_capacity: Set(true),
+                created_at: Set(now.naive_utc()),
+                updated_at: Set(now.naive_utc()),
+                ..Default::default()
+            })
+            .exec_with_returning(&db)
+            .await
+            .unwrap();
+            let assigned = new_person.avatar_key;
+            assert!((1..=9).contains(&assigned));
+            accounts::Entity::insert(accounts::ActiveModel {
+                person_id: Set(new_person.id),
+                email: Set("avatar-link@example.test".into()),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            })
+            .exec(&db)
+            .await
+            .unwrap();
+            let linked = people::Entity::find_by_id(new_person.id)
+                .one(&db)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(linked.avatar_key, assigned);
+            update.close().await.unwrap();
+        })
+        .catch_unwind()
+        .await;
+        // SeaQuery has no DROP ROLE statement; update_user contains only a fixed prefix and a UUID.
+        db.execute_unprepared(&format!("DROP ROLE {update_user}"))
+            .await
+            .unwrap();
+        db.close().await.unwrap();
+        if let Err(payload) = result {
+            std::panic::resume_unwind(payload);
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn household_ai_consent_upgrade_and_new_households_default_off() {
     schema_case(async {
         use med_tracker::models::_entities::households;

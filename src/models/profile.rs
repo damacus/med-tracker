@@ -1,5 +1,6 @@
 pub(crate) mod account_access;
 pub mod avatar;
+pub(crate) mod builtin_avatar;
 pub mod gravatar;
 pub(crate) mod personal_history;
 pub(crate) mod self_account;
