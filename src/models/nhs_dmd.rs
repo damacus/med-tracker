@@ -140,6 +140,23 @@ pub async fn upload(
     Ok(row.id)
 }
 
+pub async fn active(ctx: &AppContext) -> Result<Option<nhs_dmd_import::Model>, OperationError> {
+    Ok(nhs_dmd_import::Entity::find()
+        .filter(nhs_dmd_import::Column::Status.lt(4))
+        .one(&ctx.db)
+        .await?)
+}
+
+pub async fn last_success(
+    ctx: &AppContext,
+) -> Result<Option<nhs_dmd_import::Model>, OperationError> {
+    Ok(nhs_dmd_import::Entity::find()
+        .filter(nhs_dmd_import::Column::Status.eq(4))
+        .order_by_desc(nhs_dmd_import::Column::Id)
+        .one(&ctx.db)
+        .await?)
+}
+
 pub async fn latest(ctx: &AppContext) -> Result<Vec<nhs_dmd_import::Model>, OperationError> {
     Ok(nhs_dmd_import::Entity::find()
         .order_by_desc(nhs_dmd_import::Column::Id)

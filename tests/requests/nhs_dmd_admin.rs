@@ -14,6 +14,13 @@ async fn nhs_dmd_upload_link_requires_system_administrator_and_connects_administ
         request.get("/administration/nhs-dmd").await.status_code(),
         403
     );
+    assert_eq!(
+        request
+            .get("/administration/nhs-dmd/progress")
+            .await
+            .status_code(),
+        403
+    );
     platform_admin(&fixture).await;
     let after = request.get(&overview).await;
     assert!(after.text().contains("href=\"/administration/nhs-dmd\""));
@@ -24,6 +31,9 @@ async fn nhs_dmd_upload_link_requires_system_administrator_and_connects_administ
     assert_eq!(importer.status_code(), 200);
     assert!(importer.text().contains("href=\"/administration/users\""));
     assert!(importer.text().contains("aria-current=\"page\">NHS dm+d"));
+    let progress = request.get("/administration/nhs-dmd/progress").await;
+    assert_eq!(progress.status_code(), 200);
+    assert!(!progress.text().contains("admin-navigation"));
     drop(request);
     close_shared(fixture, boot).await;
 }

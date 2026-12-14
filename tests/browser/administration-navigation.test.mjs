@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { administrationUrl } from '../../assets/static/js/administration.js';
 
+test('dm+d upload progress distinguishes transfer from server verification', async () => {
+  const { uploadProgress } = await import('../../assets/static/js/nhs-dmd.js');
+  assert.equal(uploadProgress({ lengthComputable: false }), 'Uploading ZIP…');
+  assert.equal(uploadProgress({ lengthComputable: true, loaded: 999, total: 1000 }), 'Uploading ZIP · 99%');
+  assert.equal(uploadProgress({ lengthComputable: true, loaded: 1000, total: 1000 }), 'Verifying archive…');
+});
+
 test('admin navigation permits system tabs and the current household only', () => {
   const base = new URL('https://example.test/households/home/admin/users');
   for (const value of ['/administration', '/administration/settings', '/administration/nhs-dmd', '/households/home/admin/audit_logs?lang=es']) {

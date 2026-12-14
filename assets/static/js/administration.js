@@ -1,6 +1,7 @@
 import { mountAuditDetail } from './audit-detail.js';
 import { mountBulkMemberSelection } from './bulk-member-selection.js';
 import { mountLookupPriority } from './lookup-priority.js';
+import { mountImporter } from './nhs-dmd.js';
 
 export function administrationUrl(value, base, household = base.pathname.match(/^\/households\/([^/]+)\/admin(?:\/|$)/)?.[1]) {
   let url;
@@ -31,7 +32,8 @@ export function mountAdministration() {
     const audit = mountAuditDetail(main, url => location.assign(url));
     const bulk = mountBulkMemberSelection(main);
     const lookup = mountLookupPriority(main);
-    cleanup = () => { audit?.(); bulk?.(); lookup?.(); };
+    const importer = mountImporter(main);
+    cleanup = () => { audit?.(); bulk?.(); lookup?.(); importer?.(); };
     main.dataset.adminReady = 'true';
   };
   const prepare = async page => {

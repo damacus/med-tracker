@@ -352,6 +352,11 @@ tasks:
         export ACTIVE_STORAGE_S3_ACCESS_KEY_ID=storage-smoke-access;
         export ACTIVE_STORAGE_S3_SECRET_ACCESS_KEY=storage-smoke-secret;
         export ACTIVE_STORAGE_S3_FORCE_PATH_STYLE=true;
+        export S3_ENDPOINT="$storage_endpoint";
+        export S3_BUCKET=scanner-fixture;
+        export AWS_REGION=us-east-1;
+        export AWS_ACCESS_KEY_ID=storage-smoke-access;
+        export AWS_SECRET_ACCESS_KEY=storage-smoke-secret;
         cargo nextest run --locked --test "$3" --run-ignored only --no-tests=fail "$2";
         ' sh {{.FOUNDATION_PROJECT | shellQuote}} {{.FILTER | default "" | shellQuote}} {{.TARGET | default "browser" | shellQuote}}
   routes:
