@@ -236,6 +236,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   let latestSwitch;
   let failedSwitch;
+  let confirmedIndex;
+  let historyMove;
+  let rejectedPerson;
   let saving = false;
   let writeAttempted = false;
   let retired = false;
@@ -261,6 +264,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (paused && (document.activeElement?.closest(dashboardDoseActions) || jump?.contains(document.activeElement))) {
       summary.focus({ preventScroll: true });
     }
+    if (!paused) content.hidden = false;
     if (paused) content.setAttribute('aria-busy', 'true');
     else content.removeAttribute('aria-busy');
     for (const action of content.querySelectorAll(dashboardDoseActions)) action.inert = paused;
@@ -317,6 +321,28 @@ document.addEventListener('DOMContentLoaded', () => {
     else location.assign(destination.href);
   }
 
+  function historyIndex() {
+    return window.navigation?.currentEntry?.index ?? history.state?.dashboardIndex;
+  }
+
+  function moveInHistory(index, failure) {
+    const distance = index - historyIndex();
+    if (!Number.isSafeInteger(distance) || !distance) return false;
+    historyMove = { failure };
+    pauseDashboardActions(true);
+    reportSwitch(feedback.dataset.switching, true);
+    history.go(distance);
+    return true;
+  }
+
+  function showSwitchFailure(intent) {
+    failedSwitch = intent;
+    const mismatched = todayUrl().search !== confirmedUrl.search;
+    if (mismatched) dashboard.querySelector('[data-dashboard-dose-content]').hidden = true;
+    pauseDashboardActions(mismatched);
+    reportSwitch(feedback.dataset.failed, true, true);
+  }
+
   async function runSwitch(intent) {
     if (saving || retired) return;
     const dialog = dashboard.querySelector('#record-dose-dialog');
@@ -333,28 +359,35 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (!sameView(result.view, intent.url) || result.view.dialog) {
-      if (location.href !== confirmedUrl.href) history.replaceState(history.state, '', confirmedUrl);
       latestSwitch = undefined;
-      failedSwitch = intent;
-      pauseDashboardActions(false);
-      reportSwitch(feedback.dataset.failed, true, true);
+      if (todayUrl().search !== confirmedUrl.search && moveInHistory(confirmedIndex, intent)) return;
+      showSwitchFailure(intent);
       return;
     }
     if (intent.replace) history.replaceState(history.state, '', intent.url);
-    else history.pushState(history.state, '', intent.url);
+    else history.pushState({ ...history.state, dashboardIndex: (historyIndex() ?? 0) + 1 }, '', intent.url);
+    confirmedIndex = historyIndex();
     confirmedUrl = intent.url;
     replaceDashboard(result.view);
     dashboard.querySelector('[data-dashboard-dose-announcement]').textContent = '';
     fallback.replaceChildren();
     if (unconfirmedDose) showUnconfirmedDose(unconfirmedDose.search !== confirmedUrl.search);
+    else if (rejectedPerson) {
+      const message = rejectedPerson === result.view.selected ? dashboard.dataset.doseRejected : dashboard.dataset.previousDoseRejected;
+      fallback.append(doseNotice(message, null, null, true));
+      rejectedPerson = undefined;
+    }
     latestSwitch = undefined;
     pauseDashboardActions(false);
     reportSwitch(feedback.dataset.shown.replace('%{name}', () => result.view.identity.querySelector('strong').textContent));
   }
 
-  function requestSwitch(url, { replace = false, traverse = false } = {}) {
+  function requestSwitch(url, traverse = false) {
     if (retired) return;
-    replace ||= latestSwitch?.replace === true;
+    if (historyMove) {
+      historyMove.choice = url;
+      return;
+    }
     latestSwitch?.controller.abort();
     failedSwitch = undefined;
     const person = url.searchParams.get('dashboard_person_id');
@@ -363,15 +396,24 @@ document.addEventListener('DOMContentLoaded', () => {
       ? url.search === confirmedUrl.search && !saving
       : person === selector.dataset.selectedPerson && grouping === dashboard.dataset.dashboardGrouping;
     if (unchanged) {
-      if (traverse) confirmedUrl = url;
-      else if (latestSwitch?.replace) history.replaceState(history.state, '', confirmedUrl);
       const wasSwitching = !!latestSwitch;
       latestSwitch = undefined;
+      if (traverse) {
+        if (url.hash !== confirmedUrl.hash && historyIndex() == null && Number.isSafeInteger(confirmedIndex)) {
+          history.replaceState({ ...history.state, dashboardIndex: confirmedIndex + 1 }, '');
+        }
+        confirmedUrl = url;
+        confirmedIndex = historyIndex();
+      } else if (todayUrl().search !== confirmedUrl.search) {
+        if (moveInHistory(confirmedIndex)) return;
+        showSwitchFailure({ url: todayUrl(), replace: true });
+        return;
+      }
       pauseDashboardActions(false);
       reportSwitch(wasSwitching ? feedback.dataset.shown.replace('%{name}', () => summary.querySelector('strong').textContent) : '');
       return;
     }
-    const intent = { url, replace, controller: new AbortController() };
+    const intent = { url, replace: traverse, index: historyIndex(), controller: new AbortController() };
     latestSwitch = intent;
     pauseDashboardActions(true);
     reportSwitch(feedback.dataset.switching, true);
@@ -379,6 +421,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (selector && summary && feedback && retry && typeof AbortSignal.any === 'function') {
+    if (historyIndex() == null) history.replaceState({ ...history.state, dashboardIndex: 0 }, '');
+    confirmedIndex = historyIndex();
     setSelectorOpen(selector, selector.open);
     selectDashboardPerson = option => {
       const url = new URL(option.href);
@@ -387,11 +431,18 @@ document.addEventListener('DOMContentLoaded', () => {
       return true;
     };
     retry.addEventListener('click', () => {
-      if (failedSwitch) requestSwitch(failedSwitch.url, { replace: failedSwitch.replace });
+      if (!failedSwitch || historyMove) return;
+      if (failedSwitch.replace && moveInHistory(failedSwitch.index)) return;
+      requestSwitch(failedSwitch.url, failedSwitch.replace);
     });
     window.addEventListener('popstate', () => {
       const url = todayUrl();
-      if (url.pathname === confirmedUrl.pathname) requestSwitch(url, { replace: true, traverse: true });
+      const move = historyMove;
+      historyMove = undefined;
+      if (url.pathname !== confirmedUrl.pathname) return;
+      if (move?.choice) requestSwitch(move.choice);
+      else if (move?.failure && url.href === confirmedUrl.href && historyIndex() === confirmedIndex) showSwitchFailure(move.failure);
+      else requestSwitch(url, true);
     });
     window.addEventListener('pagehide', event => {
       retired = true;
@@ -410,7 +461,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!form || !dashboard.contains(form) || event.defaultPrevented) return;
     event.preventDefault();
     const button = form.querySelector('button[type=submit]');
-    if (retired || saving || latestSwitch || unconfirmedDose || button.disabled || button.hidden) return;
+    if (retired || saving || latestSwitch || historyMove || unconfirmedDose || button.disabled || button.hidden) return;
     const submittedFrom = new URL(location.href);
     const selectionKeys = ['dashboard_person_id', 'dashboard_grouping'];
     if (submittedFrom.pathname !== confirmedUrl.pathname ||
@@ -418,6 +469,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const url = todayUrl(submittedFrom);
     saving = true;
     writeAttempted = true;
+    rejectedPerson = undefined;
     button.disabled = true;
     form.setAttribute('aria-busy', 'true');
     const dialog = form.closest('dialog');
@@ -469,6 +521,8 @@ document.addEventListener('DOMContentLoaded', () => {
             view.dialog?.hasAttribute('data-dashboard-dose-rejected') && view.dialog;
           if (rejected) {
             if (latestSwitch) {
+              rejectedPerson = selector.dataset.selectedPerson;
+              fallback.classList.add('dashboard-dose-fallback-inline');
               fallback.append(doseNotice(dashboard.dataset.doseRejected, null, null, true));
               return;
             }

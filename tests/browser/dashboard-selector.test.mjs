@@ -28,31 +28,13 @@ test('location stock distinguishes zero from untracked and retains authorised mo
   assert.match(location, /if can_manage[^]*?\/move\?filter_location_id/);
 });
 
-function picker(onSelect) {
+function picker() {
   const listeners = {};
   const selector = { open: true, dataset: { selectedPerson: '1' }, contains() { return true; } };
   const document = { querySelectorAll() { return [selector]; }, addEventListener(name, fn) { listeners[name] = fn; } };
-  runInNewContext(source + (onSelect ? '\nselectDashboardPerson = onSelect;' : ''), { document, onSelect });
+  runInNewContext(source, { document });
   return { selector, listeners };
 }
-
-test('people and Everyone are native links with no Show button or script-only fallback', () => {
-  assert.match(template, /href="\/households\/{{ slug }}\/dashboard\?dashboard_person_id={{ person.id }}&amp;dashboard_grouping={{ grouping }}"/);
-  assert.match(template, /href="\/households\/{{ slug }}\/dashboard\?dashboard_person_id=all&amp;dashboard_grouping={{ grouping }}"/);
-  assert.doesNotMatch(template, /data-selector-fallback|role="radio"|data-dashboard-selector[^>]*hidden/);
-  assert.doesNotMatch(template, /person_selector\.show\b|<select\b/);
-});
-
-test('selecting another person intercepts ordinary navigation for an in-place switch', () => {
-  const choices = [];
-  const { selector, listeners } = picker(option => { choices.push(option.dataset.personId); return true; });
-  selector.querySelector = () => ({ focus() {} });
-  const option = { dataset: { personId: 'all' }, closest() { return selector; } };
-  let prevented = false;
-  listeners.click({ target: { closest(query) { return query === '[data-person-id]' ? option : null; } }, preventDefault() { prevented = true; } });
-  assert.equal(prevented, true);
-  assert.deepEqual(choices, ['all']);
-});
 
 test('selecting the current person closes the menu and restores summary focus without a reload', () => {
   const { selector, listeners } = picker();

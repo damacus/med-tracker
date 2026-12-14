@@ -91,6 +91,34 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_the_same_document() {
                     expect(current.clone()).to_be_focused().await.unwrap();
                     for appearance in ["light", "dark"] {
                         harness::device_appearance(page, appearance).await;
+                        let photos = summary.evaluate::<Vec<bool>>(r#"async summary => {
+                            const avatar = summary.querySelector('.avatar > div');
+                            const initials = avatar.textContent;
+                            async function image(src) {
+                                const photo = document.createElement('img');
+                                photo.dataset.avatarImage = '';
+                                photo.className = 'absolute inset-0 size-full object-cover';
+                                avatar.append(photo);
+                                photo.src = src;
+                                await Promise.race([
+                                    photo.decode().catch(() => {}),
+                                    new Promise((_, reject) => setTimeout(() => reject(Error('selector photo could not settle')), 2000)),
+                                ]);
+                                await new Promise(resolve => setTimeout(resolve));
+                                return photo;
+                            }
+                            const valid = await image('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
+                            const rect = avatar.getBoundingClientRect();
+                            const imageRect = valid.getBoundingClientRect();
+                            const loaded = valid.isConnected && valid.naturalWidth > 0 &&
+                                rect.x === imageRect.x && rect.y === imageRect.y &&
+                                rect.width === imageRect.width && rect.height === imageRect.height;
+                            valid.remove();
+                            const broken = await image('data:image/gif;base64,broken');
+                            return [loaded, !broken.isConnected, avatar.textContent === initials];
+                        }"#, None::<()>).await.unwrap();
+                        assert_eq!(photos, [true, true, true], "photos load and failed photos reveal initials");
+                        summary.hover(None).await.unwrap();
                         let contrasts = summary.evaluate::<Vec<f64>>(r#"summary => {
                             const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
                             const luminance = colour => {
@@ -116,6 +144,7 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_the_same_document() {
                         let (focus, initials) = contrasts.split_last().unwrap();
                         assert!(initials.len() >= 4 && initials.iter().all(|ratio| *ratio >= 4.5), "{size} {appearance} avatar ratios {initials:?}");
                         assert!(*focus >= 3.0, "{size} {appearance} focused current option ratio {focus}");
+                        page.mouse().move_to(1.0, 1.0, None).await.unwrap();
                         harness::capture(page, &format!("dashboard-person-selector-{size}-{appearance}")).await;
                     }
 
@@ -239,34 +268,6 @@ async fn dashboard_person_chooser_keyboard_keeps_focus_and_the_same_document() {
                     assert_eq!(motion["reduced"], true);
                     assert_eq!(motion["opening"], 1, "reduced-motion opening is immediate");
                     assert_eq!(motion["closing"], 0, "reduced-motion closing is immediate");
-                    let photos = summary.evaluate::<Vec<bool>>(r#"async summary => {
-                        const avatar = summary.querySelector('.avatar > div');
-                        const initials = avatar.textContent;
-                        async function image(src) {
-                            const photo = document.createElement('img');
-                            photo.dataset.avatarImage = '';
-                            photo.className = 'absolute inset-0 size-full object-cover';
-                            avatar.append(photo);
-                            photo.src = src;
-                            await Promise.race([
-                                photo.decode().catch(() => {}),
-                                new Promise((_, reject) => setTimeout(() => reject(Error('selector photo could not settle')), 2000)),
-                            ]);
-                            await new Promise(resolve => setTimeout(resolve));
-                            return photo;
-                        }
-                        const valid = await image('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
-                        const rect = avatar.getBoundingClientRect();
-                        const imageRect = valid.getBoundingClientRect();
-                        const loaded = valid.isConnected && valid.naturalWidth > 0 &&
-                            rect.x === imageRect.x && rect.y === imageRect.y &&
-                            rect.width === imageRect.width && rect.height === imageRect.height;
-                        valid.remove();
-                        const broken = await image('data:image/gif;base64,broken');
-                        return [loaded, !broken.isConnected, avatar.textContent === initials];
-                    }"#, None::<()>).await.unwrap();
-                    assert_eq!(photos, [true, true, true], "photos load and failed photos reveal initials");
-
                     if size == "mobile" {
                         page.set_viewport_size(Viewport { width, height: 420 }).await.unwrap();
                         let is_scrollable = summary.evaluate::<bool>(r#"summary => {

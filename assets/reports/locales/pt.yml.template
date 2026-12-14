@@ -3139,6 +3139,7 @@ pt:
     timeline:
       dose_recorded: "Dose registada."
       dose_rejected: "Não foi possível registar a dose."
+      previous_dose_rejected: "Não foi possível registar a dose da vista anterior."
       previous_dose_unconfirmed: "Não foi possível confirmar uma dose da vista anterior. Verifique-a antes de registar outra dose."
       refresh_previous: "Atualizar o painel anterior"
       dose_refresh_required: "Dose registada. Atualize Hoje para atualizar a linha do tempo."

@@ -2740,6 +2740,7 @@ cy:
     timeline:
       dose_recorded: "Cofnodwyd y dos."
       dose_rejected: "Doedd dim modd cofnodi’r dos."
+      previous_dose_rejected: "Doedd dim modd cofnodi’r dos o’r olwg flaenorol."
       previous_dose_unconfirmed: "Nid oedd modd cadarnhau dos o’r olwg flaenorol. Gwiriwch ef cyn cofnodi dos arall."
       refresh_previous: "Diweddaru’r dangosfwrdd blaenorol"
       dose_refresh_required: "Cofnodwyd y dos. Adnewyddwch Heddiw i ddiweddaru’r llinell amser."

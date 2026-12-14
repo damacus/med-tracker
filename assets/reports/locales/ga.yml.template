@@ -3036,6 +3036,7 @@ ga:
     timeline:
       dose_recorded: "Taifeadadh an dáileog."
       dose_rejected: "Níorbh fhéidir an dáileog a thaifeadadh."
+      previous_dose_rejected: "Níorbh fhéidir an dáileog ón amharc roimhe seo a thaifeadadh."
       previous_dose_unconfirmed: "Níorbh fhéidir dáileog ón amharc roimhe seo a dheimhniú. Seiceáil í sula dtaifeadann tú dáileog eile."
       refresh_previous: "Athnuaigh an painéal roimhe seo"
       dose_refresh_required: "Taifeadadh an dáileog. Athlódáil Inniu chun an amlíne a nuashonrú."

@@ -218,6 +218,20 @@ async fn dashboard_person_selector_keeps_modified_and_no_script_navigation() {
                 .to_contain_text("Synthetic minor")
                 .await
                 .unwrap();
+            chooser(&native)
+                .locator("summary")
+                .press("Enter", None)
+                .await
+                .unwrap();
+            chooser(&native)
+                .locator("a[data-person-id='all']")
+                .press("Enter", None)
+                .await
+                .unwrap();
+            expect_page(&native)
+                .to_have_url(&url(journey, "all"))
+                .await
+                .unwrap();
             native_context.close().await.unwrap();
         })
     })
@@ -367,7 +381,7 @@ async fn dashboard_person_selector_latest_response_wins_through_history_and_retr
             release(page, "heldReads", 4, "server").await;
             let retry = page.get_by_role(AriaRole::Button, harness::named("Retry"));
             expect(retry.clone()).to_be_visible().await.unwrap();
-            assert_eq!(page.url(), alpha);
+            expect_page(page).to_have_url(&alpha).await.unwrap();
             selected(page, ALPHA).await;
 
             retry.press("Enter", None).await.unwrap();
@@ -403,6 +417,145 @@ async fn dashboard_person_selector_latest_response_wins_through_history_and_retr
             page.reload(None).await.unwrap();
             selected(page, "all").await;
             assert_eq!(page.url(), everyone);
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_person_selector_restores_history_after_skip_link_without_navigation_api() {
+    harness::journey(MOBILE, |journey| {
+        Box::pin(async move {
+            harness::sign_in(journey).await;
+            let page = &journey.page;
+            page.add_init_script(
+                "Object.defineProperty(window, 'navigation', { value: undefined });",
+            )
+            .await
+            .unwrap();
+            let alpha = url(journey, ALPHA);
+            let beta = url(journey, BETA);
+            page.goto(&alpha, None).await.unwrap();
+            install_fetch_gates(page).await;
+            page.locator("a.skip-link")
+                .press("Enter", None)
+                .await
+                .unwrap();
+            let skipped = format!("{alpha}#main");
+            expect_page(page).to_have_url(&skipped).await.unwrap();
+            choose(page, BETA).await;
+            release(page, "heldReads", 0, "ok").await;
+            expect_page(page).to_have_url(&beta).await.unwrap();
+            page.evaluate::<()>("() => history.back()", None::<()>)
+                .await
+                .unwrap();
+            release(page, "heldReads", 1, "server").await;
+            let retry = page.get_by_role(AriaRole::Button, harness::named("Retry"));
+            expect(retry.clone()).to_be_visible().await.unwrap();
+            expect_page(page).to_have_url(&beta).await.unwrap();
+            expect(chooser(page).locator("summary"))
+                .to_contain_text("Synthetic minor")
+                .await
+                .unwrap();
+            expect(page.locator("[data-dashboard-dose-content]"))
+                .to_be_visible()
+                .await
+                .unwrap();
+            retry.press("Enter", None).await.unwrap();
+            release(page, "heldReads", 2, "ok").await;
+            expect_page(page).to_have_url(&skipped).await.unwrap();
+            expect(chooser(page).locator("summary"))
+                .to_contain_text("Synthetic adult")
+                .await
+                .unwrap();
+            page.evaluate::<()>("() => history.back()", None::<()>)
+                .await
+                .unwrap();
+            expect_page(page).to_have_url(&alpha).await.unwrap();
+            page.evaluate::<()>("() => history.forward()", None::<()>)
+                .await
+                .unwrap();
+            expect_page(page).to_have_url(&skipped).await.unwrap();
+            let reads: usize = page
+                .evaluate("() => window.heldReads.length", None::<()>)
+                .await
+                .unwrap();
+            assert_eq!(reads, 3);
+            assert_same_document(page).await;
+        })
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_person_selector_preserves_history_after_abandoning_retry() {
+    interrupted_back_navigation(false).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_person_selector_preserves_history_after_reselection_during_back() {
+    interrupted_back_navigation(true).await;
+}
+
+async fn interrupted_back_navigation(reselect: bool) {
+    harness::journey(MOBILE, |journey| {
+        Box::pin(async move {
+            seed_medication(journey, 80051, ALPHA_MEDICINE).await;
+            seed_medication(journey, 80052, BETA_MEDICINE).await;
+            seed_schedule(journey, 80051, 73001, &["00:00".into()]).await;
+            seed_schedule(journey, 80052, 73002, &["00:00".into()]).await;
+            harness::sign_in(journey).await;
+            let page = &journey.page;
+            let everyone = url(journey, "all");
+            let alpha = url(journey, ALPHA);
+            let beta = url(journey, BETA);
+            page.goto(&everyone, None).await.unwrap();
+            install_fetch_gates(page).await;
+            choose(page, ALPHA).await;
+            release(page, "heldReads", 0, "ok").await;
+            selected(page, ALPHA).await;
+            choose(page, BETA).await;
+            release(page, "heldReads", 1, "ok").await;
+            selected(page, BETA).await;
+
+            page.evaluate::<()>("() => history.back()", None::<()>)
+                .await
+                .unwrap();
+            wait_for_request(page, "heldReads", 3).await;
+            expect_page(page).to_have_url(&alpha).await.unwrap();
+            if reselect {
+                choose(page, BETA).await;
+                release(page, "heldReads", 2, "ok").await;
+            } else {
+                release(page, "heldReads", 2, "server").await;
+                expect(page.get_by_role(AriaRole::Button, harness::named("Retry")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+            }
+            expect_page(page).to_have_url(&beta).await.unwrap();
+            selected(page, BETA).await;
+
+            for (index, (direction, person, target)) in [
+                ("back", ALPHA, &alpha),
+                ("back", "all", &everyone),
+                ("forward", ALPHA, &alpha),
+                ("forward", BETA, &beta),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                page.evaluate::<()>(&format!("() => history.{direction}()"), None::<()>)
+                    .await
+                    .unwrap();
+                expect_page(page).to_have_url(target).await.unwrap();
+                release(page, "heldReads", index + 3, "ok").await;
+                selected(page, person).await;
+                assert_same_document(page).await;
+            }
         })
     })
     .await;
@@ -481,6 +634,9 @@ async fn dashboard_person_selector_uses_native_access_handoff() {
             choose(page, BETA).await;
             release(page, "heldReads", 0, "different-viewer").await;
             expect_page(page).to_have_url(&beta).await.unwrap();
+            page.wait_for_function("() => document.readyState === 'complete'", None)
+                .await
+                .unwrap();
             assert!(
                 page.evaluate::<bool>("() => !window.originalHeader", None::<()>)
                     .await
@@ -575,8 +731,15 @@ async fn dashboard_person_selector_retains_recovery_after_an_uncertain_write() {
     dose_overlapping_history(false, "recorded-lost").await;
 }
 
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_person_selector_shows_rejected_dose_after_history_switch() {
+    dose_overlapping_history(false, "rejected").await;
+}
+
 async fn dose_overlapping_history(after_post: bool, outcome: &'static str) {
-    let uncertain = outcome != "ok";
+    let uncertain = outcome == "recorded-lost";
+    let rejected = outcome == "rejected";
     harness::journey(MOBILE, |journey| Box::pin(async move {
         seed_medication(journey, 80053, ALPHA_MEDICINE).await;
         seed_medication(journey, 80054, BETA_MEDICINE).await;
@@ -596,6 +759,11 @@ async fn dose_overlapping_history(after_post: bool, outcome: &'static str) {
         install_fetch_gates(page).await;
         page.evaluate::<()>("other => { const recording = location.href; history.replaceState(history.state, '', other); history.pushState(history.state, '', recording); }", Some(&beta)).await.unwrap();
 
+        if rejected {
+            form.locator("[name=record_occurrence_key]")
+                .evaluate::<()>("input => { input.value = 'invalid'; }", None::<()>)
+                .await.unwrap();
+        }
         form.locator("button[type=submit]").press("Enter", None).await.unwrap();
         wait_for_request(page, "heldWrites", 1).await;
         if after_post {
@@ -627,6 +795,16 @@ async fn dose_overlapping_history(after_post: bool, outcome: &'static str) {
         expect(dialog).to_be_hidden().await.unwrap();
         assert_eq!(page.url(), beta);
         assert_same_document(page).await;
+        if rejected {
+            let notice = page.get_by_role(AriaRole::Alert, None).filter(FilterOptions::default().has_text("previous view"));
+            expect(notice.clone()).to_be_visible().await.unwrap();
+            expect(notice).to_have_text("The dose from the previous view could not be recorded.").await.unwrap();
+            let takes = medication_takes::Entity::find()
+                .filter(medication_takes::Column::ScheduleId.is_in([alpha_schedule.id, beta_schedule.id]))
+                .all(&journey.admin).await.unwrap();
+            assert!(takes.is_empty());
+            return;
+        }
         if uncertain {
             let notice = page.get_by_role(AriaRole::Alert, None).filter(FilterOptions::default().has_text("dose from the previous view"));
             expect(notice.clone()).to_be_visible().await.unwrap();

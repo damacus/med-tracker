@@ -3095,6 +3095,7 @@ en:
     timeline:
       dose_recorded: "Dose recorded."
       dose_rejected: "Dose could not be recorded."
+      previous_dose_rejected: "The dose from the previous view could not be recorded."
       dose_refresh_required: "Dose recorded. Refresh Today to update the timeline."
       dose_unconfirmed: "We couldn’t confirm whether the dose was recorded. Refresh Today and check before trying again."
       previous_dose_unconfirmed: "We couldn’t confirm a dose from the previous view. Check it before recording another dose."
