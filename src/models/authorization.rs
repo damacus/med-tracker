@@ -247,7 +247,6 @@ pub(crate) fn support_action(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn support_household_access(
     account: &account::Model,
     admin: &platform_admin::Model,
