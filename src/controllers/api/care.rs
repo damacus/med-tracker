@@ -168,6 +168,12 @@ pub fn routes() -> Routes {
                 .delete(measurements::delete),
         )
         .add(
+            "/{household_id}/measurement_trends",
+            get(measurements::trends).layer(axum::middleware::map_response(|response| async {
+                profile::no_store(response)
+            })),
+        )
+        .add(
             "/{household_id}/health_events",
             get(health_events::index).post(health_events::create),
         )

@@ -1,4 +1,5 @@
 pub(crate) mod store;
+pub(crate) mod trends;
 
 use crate::models::errors::OperationError;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Offset, Utc};

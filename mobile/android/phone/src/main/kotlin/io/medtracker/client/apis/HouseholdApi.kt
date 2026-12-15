@@ -49,6 +49,7 @@ import io.medtracker.client.models.LocationUpdateRequest
 import io.medtracker.client.models.MeResponse
 import io.medtracker.client.models.MeasurementHistory
 import io.medtracker.client.models.MeasurementResponse
+import io.medtracker.client.models.MeasurementTrendResponse
 import io.medtracker.client.models.MedicationCollectionResponse
 import io.medtracker.client.models.MedicationCreateRequest
 import io.medtracker.client.models.MedicationInventoryAdjustmentRequest
@@ -3450,6 +3451,159 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/households/{household_id}/measurements/{id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * enum for parameter kind
+     */
+     enum class KindGetMeasurementTrends(val value: kotlin.String) {
+         @Json(name = "body_weight") body_weight("body_weight"),
+         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter period
+     */
+     enum class PeriodGetMeasurementTrends(val value: kotlin.String) {
+         @Json(name = "rolling_7d") rolling_7d("rolling_7d"),
+         @Json(name = "calendar_week") calendar_week("calendar_week"),
+         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter display
+     */
+     enum class DisplayGetMeasurementTrends(val value: kotlin.String) {
+         @Json(name = "readings_and_average") readings_and_average("readings_and_average"),
+         @Json(name = "average_only") average_only("average_only"),
+         @Json(name = "direction_only") direction_only("direction_only"),
+         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * GET /households/{household_id}/measurement_trends
+     * Read a shared household member&#39;s weight trends.
+     * Dates refer to the local dates stored with readings. Each recorded day has equal weight, regardless of the number of observations. Rolling windows include the six days before each visible date. Calendar weeks run Monday through Sunday and include the whole week for each intersecting period. The current week counts elapsed days including today in the caller’s timezone. Readings dated after that date are excluded from every projection. Individual points include observations within the requested range, ordered by observation instant. They preserve the original offset. The visible range is limited to 366 days. A readings_and_average request whose calculation spans more than 10,000 observations fails with 422. Every response is no-store. 
+     * @param householdId 
+     * @param personId 
+     * @param kind 
+     * @param from Inclusive local date.
+     * @param until Exclusive local date.
+     * @param period 
+     * @param display 
+     * @return MeasurementTrendResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun getMeasurementTrends(householdId: kotlin.Int, personId: kotlin.String, kind: KindGetMeasurementTrends, from: java.time.LocalDate, until: java.time.LocalDate, period: PeriodGetMeasurementTrends, display: DisplayGetMeasurementTrends) : MeasurementTrendResponse {
+        val localVarResponse = getMeasurementTrendsWithHttpInfo(householdId = householdId, personId = personId, kind = kind, from = from, until = until, period = period, display = display)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as MeasurementTrendResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /households/{household_id}/measurement_trends
+     * Read a shared household member&#39;s weight trends.
+     * Dates refer to the local dates stored with readings. Each recorded day has equal weight, regardless of the number of observations. Rolling windows include the six days before each visible date. Calendar weeks run Monday through Sunday and include the whole week for each intersecting period. The current week counts elapsed days including today in the caller’s timezone. Readings dated after that date are excluded from every projection. Individual points include observations within the requested range, ordered by observation instant. They preserve the original offset. The visible range is limited to 366 days. A readings_and_average request whose calculation spans more than 10,000 observations fails with 422. Every response is no-store. 
+     * @param householdId 
+     * @param personId 
+     * @param kind 
+     * @param from Inclusive local date.
+     * @param until Exclusive local date.
+     * @param period 
+     * @param display 
+     * @return ApiResponse<MeasurementTrendResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun getMeasurementTrendsWithHttpInfo(householdId: kotlin.Int, personId: kotlin.String, kind: KindGetMeasurementTrends, from: java.time.LocalDate, until: java.time.LocalDate, period: PeriodGetMeasurementTrends, display: DisplayGetMeasurementTrends) : ApiResponse<MeasurementTrendResponse?> {
+        val localVariableConfig = getMeasurementTrendsRequestConfig(householdId = householdId, personId = personId, kind = kind, from = from, until = until, period = period, display = display)
+
+        return request<Unit, MeasurementTrendResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getMeasurementTrends
+     *
+     * @param householdId 
+     * @param personId 
+     * @param kind 
+     * @param from Inclusive local date.
+     * @param until Exclusive local date.
+     * @param period 
+     * @param display 
+     * @return RequestConfig
+     */
+    fun getMeasurementTrendsRequestConfig(householdId: kotlin.Int, personId: kotlin.String, kind: KindGetMeasurementTrends, from: java.time.LocalDate, until: java.time.LocalDate, period: PeriodGetMeasurementTrends, display: DisplayGetMeasurementTrends) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                put("person_id", listOf(personId.toString()))
+                put("kind", listOf(kind.value))
+                put("from", listOf(parseDateToQueryString(from)))
+                put("until", listOf(parseDateToQueryString(until)))
+                put("period", listOf(period.value))
+                put("display", listOf(display.value))
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/households/{household_id}/measurement_trends".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
