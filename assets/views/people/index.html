@@ -3,7 +3,7 @@
 <section class="people-page max-w-6xl mx-auto">
   <header class="shell-page-heading">
     <div><p class="shell-eyebrow">{{ labels.people.index.eyebrow }}</p><h1>{{ labels.home.cards.people.title }}</h1></div>
-    {% if can_create %}<a class="btn btn-primary" href="/households/{{ slug }}/people/new{{ language_suffix | default(value="") }}">{{ labels.people.form.new_heading }}</a>{% endif %}
+    {% if can_create and people %}<a class="btn btn-primary" href="/households/{{ slug }}/people/new{{ language_suffix | default(value="") }}">{{ labels.people.form.new_heading }}</a>{% endif %}
   </header>
   <ul class="people-grid">
   {% for person in people %}

@@ -6,7 +6,7 @@
   {% if error %}<p role="alert" class="shell-error">{{ error }}</p>{% endif %}
   <form data-passkey-form data-credential-options="{{ options }}">
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
-    <button type="button" class="btn shell-primary" data-passkey-login data-passkey-action="/webauthn-auth">Use passkey</button>
+    <button type="button" class="btn btn-primary" data-passkey-login data-passkey-action="/webauthn-auth">Use passkey</button>
   </form>
   <a class="link" href="/login">Return to sign in</a>
 </div></section>

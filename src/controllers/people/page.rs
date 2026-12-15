@@ -1,6 +1,20 @@
 use super::*;
 use crate::controllers::shell::ShellView as TeraView;
 
+pub(super) async fn avatar_context(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    data: &mut Value,
+) -> Result<(), OperationError> {
+    let attached = crate::models::profile::avatar::person_attachment(tenant, person_id)
+        .await?
+        .is_some();
+    data["avatar_attached"] = json!(attached);
+    data["gravatar_url"] =
+        json!(crate::models::profile::gravatar::for_person(tenant, person_id, attached).await?);
+    Ok(())
+}
+
 pub(super) struct Page<'a> {
     ctx: &'a AppContext,
     session: &'a Session<SessionPgPool>,
@@ -183,19 +197,7 @@ impl<'a> Page<'a> {
                     self.avatar_error,
                 );
             }
-            data["avatar_attached"] = json!(
-                crate::models::profile::avatar::person_attachment(&tenant, person_id)
-                    .await?
-                    .is_some()
-            );
-            data["gravatar_url"] = json!(
-                crate::models::profile::gravatar::for_person(
-                    &tenant,
-                    person_id,
-                    data["avatar_attached"].as_bool().unwrap_or(false),
-                )
-                .await?
-            );
+            avatar_context(&tenant, person_id, &mut data).await?;
             let notice_key = format!(
                 "person_care_notice:{}:{person_id}",
                 tenant.scope().household_id

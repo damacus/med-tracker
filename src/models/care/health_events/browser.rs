@@ -8,6 +8,21 @@ pub async fn collection(
     tenant: &TenantTransaction,
     person_id: i64,
 ) -> Result<Vec<Value>, OperationError> {
+    event_rows(tenant, person_id, None).await
+}
+
+pub(crate) async fn recent(
+    tenant: &TenantTransaction,
+    person_id: i64,
+) -> Result<Vec<Value>, OperationError> {
+    event_rows(tenant, person_id, Some(3)).await
+}
+
+async fn event_rows(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    limit: Option<u64>,
+) -> Result<Vec<Value>, OperationError> {
     access::recheck(tenant).await?;
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
     let rows = health_event::Entity::find()
@@ -15,6 +30,7 @@ pub async fn collection(
         .filter(health_event::Column::PersonId.eq(person_id))
         .order_by_desc(health_event::Column::StartedOn)
         .order_by_desc(health_event::Column::Id)
+        .limit(limit)
         .all(tenant.transaction())
         .await?;
     if rows.is_empty() {

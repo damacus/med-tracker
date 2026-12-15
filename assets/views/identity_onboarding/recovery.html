@@ -7,7 +7,7 @@
   <form method="post" action="/recovery-login" class="grid gap-4">
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
     <label class="grid gap-2" for="recovery-code">Recovery code<input class="input shell-input w-full" id="recovery-code" name="code" type="password" autocomplete="off" maxlength="128" required></label>
-    <button class="btn shell-primary" type="submit">Sign in with recovery code</button>
+    <button class="btn btn-primary" type="submit">Sign in with recovery code</button>
   </form>
   <a class="link" href="/login">Use another sign-in method</a>
 </div></section>

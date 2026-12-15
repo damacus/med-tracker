@@ -93,7 +93,7 @@
           <label class="grid gap-1">{{ labels.profiles.personal.household }}
             <select class="select" name="household">{% if not profile_has_household %}<option selected disabled>{{ labels.profiles.personal.choose_household }}</option>{% endif %}{% for household in profile_households %}<option value="{{ household.slug }}" {% if household.slug == slug %}selected{% endif %}>{{ household.name }}</option>{% endfor %}</select>
           </label>
-          <button class="btn btn-neutral" type="submit">{{ labels.profiles.personal.choose_household }}</button>
+          <button class="btn btn-primary" type="submit">{{ labels.profiles.personal.choose_household }}</button>
         </form>{% endif %}
     <div class="profile-settings grid gap-3 mt-4">
 <details id="profile-timezone" name="profile-settings" class="profile-setting collapse collapse-arrow bg-base-100 border border-base-300" {% if timezone_error %}open{% endif %}><summary class="collapse-title"><strong>{{ labels.profiles.time_zone.title }}</strong><span>{{ labels.profiles.time_zone.description }}</span><span id="profile-timezone-summary" data-profile-summary>{{ time_zone }}</span></summary>  <div class="collapse-content"><h2 class="text-2xl font-semibold" id="profile-timezone-title">{{ labels.profiles.time_zone.title }}</h2>
@@ -144,7 +144,7 @@
           <label class="grid gap-1">{{ labels.profiles.personal.household }}
             <select class="select" name="household">{% if not profile_has_household %}<option selected disabled>{{ labels.profiles.personal.choose_household }}</option>{% endif %}{% for household in profile_households %}<option value="{{ household.slug }}" {% if household.slug == slug %}selected{% endif %}>{{ household.name }}</option>{% endfor %}</select>
           </label>
-          <button class="btn btn-neutral" type="submit">{{ labels.profiles.personal.choose_household }}</button>
+          <button class="btn btn-primary" type="submit">{{ labels.profiles.personal.choose_household }}</button>
         </form>{% endif %}
     {% if profile_has_household %}
     {% include "profile/push.html" %}
@@ -159,7 +159,7 @@
           <label class="grid gap-1">{{ labels.profiles.personal.household }}
             <select class="select" name="household">{% if not profile_has_household %}<option selected disabled>{{ labels.profiles.personal.choose_household }}</option>{% endif %}{% for household in profile_households %}<option value="{{ household.slug }}" {% if household.slug == slug %}selected{% endif %}>{{ household.name }}</option>{% endfor %}</select>
           </label>
-          <button class="btn btn-neutral" type="submit">{{ labels.profiles.personal.choose_household }}</button>
+          <button class="btn btn-primary" type="submit">{{ labels.profiles.personal.choose_household }}</button>
         </form>{% endif %}
     {% if profile_has_household %}<details name="profile-advanced" class="collapse collapse-arrow bg-base-100 border border-base-300">
       <summary class="collapse-title"><strong>{{ labels.profiles.sections.advanced.data_exports }}</strong><span>{{ labels.profiles.sections.advanced.data_exports_description }}</span></summary>
@@ -167,8 +167,8 @@
         <p id="profile-zip-warning" class="alert bg-base-200 text-base-content">{{ labels.profiles.exports.warning }}</p>
         <form method="post" action="/profile/households/{{ slug }}/export" class="flex flex-wrap gap-2">
           <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
-          <button class="btn" type="submit" name="mode" value="health_data_json">{{ labels.profiles.exports.json }}</button>
-          <button class="btn" type="submit" name="mode" value="backup_zip" aria-describedby="profile-zip-warning">{{ labels.profiles.exports.zip }}</button>
+          <button class="btn btn-outline" type="submit" name="mode" value="health_data_json">{{ labels.profiles.exports.json }}</button>
+          <button class="btn btn-outline" type="submit" name="mode" value="backup_zip" aria-describedby="profile-zip-warning">{{ labels.profiles.exports.zip }}</button>
         </form>
       </div>
     </details>
@@ -185,7 +185,7 @@
         <div class="flex flex-wrap justify-between gap-3 py-2"><dt class="font-semibold">{{ labels.profiles.version_info.documentation }}</dt><dd><a class="link" href="https://damacus.github.io/med-tracker" target="_blank" rel="noopener">{{ labels.profiles.version_info.view_docs }}</a></dd></div>
       </dl>
     </section>
-    <section id="profile-account-closure" class="card card-body bg-base-100 border border-base-300 gap-4"><h3 class="card-title">{{ labels.profiles.browser.danger_zone }}</h3><p>{{ labels.profiles.browser.closure_description }}</p><form method="post" data-profile-flow-entry="operation" action="/account/security/operation?profile_flow=operation&amp;profile_tab=advanced{% if slug %}&amp;profile_household={{ slug }}{% endif %}"><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><input type="hidden" name="action" value="close_account"><button class="btn btn-error" type="submit">{{ labels.profiles.browser.close_account }}</button></form></section>
+    <section id="profile-account-closure" class="card card-body bg-base-100 border border-base-300 gap-4"><h3 class="card-title">{{ labels.profiles.browser.danger_zone }}</h3><p>{{ labels.profiles.browser.closure_description }}</p><form method="post" data-profile-flow-entry="operation" action="/account/security/operation?profile_flow=operation&amp;profile_tab=advanced{% if slug %}&amp;profile_household={{ slug }}{% endif %}"><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><input type="hidden" name="action" value="close_account"><button class="btn btn-outline btn-error" type="submit">{{ labels.profiles.browser.close_account }}</button></form></section>
     </div>
   </section>
 </div>

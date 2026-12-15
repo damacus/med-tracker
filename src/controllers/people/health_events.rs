@@ -12,11 +12,11 @@ pub(super) struct Filters {
     event_kind: Option<String>,
 }
 
-pub(super) async fn index(
+pub(super) async fn index<const OVERVIEW: bool>(
     State(ctx): State<AppContext>,
     Path((slug, id)): Path<(String, String)>,
     session: Session<SessionPgPool>,
-    request: Option<Extension<LocoRequestId>>,
+    (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     token: CsrfToken,
     ViewEngine(view): ViewEngine<TeraView>,
     Query(filters): Query<Filters>,
@@ -27,28 +27,51 @@ pub(super) async fn index(
         Err(error) => return authentication_error(error),
     };
     let result = async {
-        let (person, _) = people::read(&tenant, &id, principal.time_zone()).await?;
-        let person_id = person.data.id;
-        let events = browser::collection(&tenant, person_id).await?;
-        let language = report_pdf::locale(filters.locale.as_deref().unwrap_or("en"));
+        let (person, avatar_key) =
+            people::browser::detail(&tenant, &id, principal.time_zone()).await?;
+        let person_id = person.id;
+        let language = report_pdf::locale(
+            filters
+                .locale
+                .as_deref()
+                .or_else(|| headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok())
+                .unwrap_or("en"),
+        );
         let labels = report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
-        let title = labels["health_events"]["index"]["title"]
+        let section = if OVERVIEW { "overview" } else { "index" };
+        let title = labels["health_events"][section]["title"]
             .as_str()
             .ok_or(OperationError::Unavailable)?
-            .replace("%{person}", &person.data.name);
+            .replace("%{person}", &person.name);
         let mut data = super::super::medications::rendering::appearance_context();
         data["slug"] = json!(slug);
-        data["person"] = json!(person.data);
+        data["person"] = json!(person);
+        let mut events = if OVERVIEW {
+            data["avatar_key"] = json!(avatar_key);
+            data["avatar_initials"] =
+                json!(crate::models::care::person_selector::initials(&person.name));
+            super::page::avatar_context(&tenant, person_id, &mut data).await?;
+            browser::recent(&tenant, person_id).await?
+        } else {
+            data["can_manage"] =
+                json!(access::can_access_person(&tenant, person_id, PersonAccess::Manage).await?);
+            browser::collection(&tenant, person_id).await?
+        };
+        for event in &mut events {
+            for field in ["started_on", "ended_on"] {
+                if let Some(value) = event[field].as_str() {
+                    let date = value.parse().map_err(|_| OperationError::Unavailable)?;
+                    event[field] = json!(crate::views::local_date(date, &labels));
+                }
+            }
+        }
+        data["events"] = Value::Array(events);
         data["title"] = json!(title);
         data["lang"] = json!(language);
         data["health_labels"] = labels["health_events"].clone();
         data["labels"] = labels.clone();
-        data["back_label"] = labels["people"]["show"]["back"].clone();
-        data["events"] = json!(events);
         data["can_record"] =
             json!(access::can_access_person(&tenant, person_id, PersonAccess::Record).await?);
-        data["can_manage"] =
-            json!(access::can_access_person(&tenant, person_id, PersonAccess::Manage).await?);
         Ok::<_, OperationError>(data)
     }
     .await;
@@ -56,7 +79,12 @@ pub(super) async fn index(
         Ok(data) => data,
         Err(error) => return operation_error(error),
     };
-    let response = rendering::render(&view, &token, "health_events/index.html", data, None);
+    let template = if OVERVIEW {
+        "health_events/overview.html"
+    } else {
+        "health_events/index.html"
+    };
+    let response = rendering::render(&view, &token, template, data, None);
     if tenant.commit().await.is_err() {
         return unavailable();
     }

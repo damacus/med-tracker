@@ -49,7 +49,7 @@
           <p class="text-sm"><a class="link" href="{{ review.evidence_source_url }}" target="_blank" rel="noopener noreferrer">{{ review.evidence_source_name }}</a> · {{ review.evidence_source_checked_on }}</p>
           {% if review.practitioner_name %}<p>{{ labels.medication_reviews.recorded_outcome | replace(from="%{name}", to=review.practitioner_name) | replace(from="%{role}", to=review.practitioner_role) | replace(from="%{date}", to=review.reviewed_on) }}</p>{% endif %}
           <div class="flex flex-wrap gap-3">
-            {% if review.can_edit %}<form method="post" action="/households/{{ slug }}/medicine-reviews/{{ review.id }}/edit"><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><button class="btn btn-primary" type="submit">{{ labels.medication_reviews.browser.edit }}</button></form>{% endif %}
+            {% if review.can_edit %}<form method="post" action="/households/{{ slug }}/medicine-reviews/{{ review.id }}/edit"><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><button class="btn btn-ghost" type="submit">{{ labels.medication_reviews.browser.edit }}</button></form>{% endif %}
             <a class="link self-center" href="/households/{{ slug }}/medicine-reviews/{{ review.id }}/history">{{ labels.medication_reviews.browser.history }}</a>
           </div>
         </div>

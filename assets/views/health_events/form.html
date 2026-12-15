@@ -37,7 +37,7 @@
       <div class="grid gap-2"><label for="health-action" class="font-semibold">{{ health_labels.form.action_taken }}</label><textarea id="health-action" name="action_taken" class="textarea w-full" rows="3">{{ draft.action_taken }}</textarea></div>
       <label class="flex items-center gap-3"><input name="medical_help_sought" type="checkbox" value="1" class="checkbox" {% if draft.medical_help_sought | default(value="") == "1" %}checked{% endif %}>{{ health_labels.form.medical_help_sought }}</label>
       <div class="flex flex-wrap gap-3">
-        <button type="submit" class="btn btn-neutral">{{ health_labels.actions.save }}</button>
+        <button type="submit" class="btn btn-primary">{{ health_labels.actions.save }}</button>
         <a class="btn btn-ghost" href="/households/{{ slug }}/people/{{ person.id }}/health_events?locale={{ lang }}">{{ health_labels.actions.cancel }}</a>
       </div>
     </div>

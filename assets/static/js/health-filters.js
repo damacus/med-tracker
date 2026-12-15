@@ -8,10 +8,10 @@
   const empty = panel.querySelector('[data-health-empty]');
   const count = panel.querySelector('[data-health-count]');
   const normalise = text => text.normalize().trim().replace(/\s+/g, ' ').toLocaleLowerCase(document.documentElement.lang || 'en');
-  const rows = Array.from(document.querySelectorAll('[data-health-state]'), details => ({
-    row: details.closest('li'),
-    state: details.dataset.healthState,
-    fields: Array.from(details.querySelectorAll('h2, [data-health-text]'), field => normalise(field.textContent)),
+  const rows = Array.from(document.querySelectorAll('[data-health-state]'), card => ({
+    row: card.closest('li'),
+    state: card.dataset.healthState,
+    fields: Array.from(card.querySelectorAll('[data-health-text]'), field => normalise(field.textContent)),
   }));
 
   function filter() {

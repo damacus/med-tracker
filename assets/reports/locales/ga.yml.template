@@ -212,6 +212,10 @@ ga:
       linked_to_health_event: ceangailte leis an imeacht sláinte seo cheana
       on_or_after_start_date: caithfidh sé a bheith ar an dáta tosaithe nó ina dhiaidh
   health_events:
+    overview:
+      title: "Forbhreathnú sláinte"
+      recent: "Imeachtaí sláinte le déanaí"
+      all: "Gach imeacht sláinte"
     browser:
       form_error: "Seiceáil sonraí an imeachta sláinte."
       date_error: "Caithfidh an dáta deiridh a bheith ar an dáta tosaigh nó ina dhiaidh."

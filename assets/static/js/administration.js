@@ -104,7 +104,7 @@ export function mountAdministration() {
       status.textContent = 'Administration could not be loaded. ';
       const retry = document.createElement('button');
       retry.type = 'button';
-      retry.className = 'btn btn-sm';
+      retry.className = 'btn btn-outline btn-sm';
       retry.textContent = 'Retry';
       retry.addEventListener('click', () => { void navigate(url, pop); });
       status.append(retry);

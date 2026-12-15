@@ -212,6 +212,10 @@ es:
       linked_to_health_event: ya se ha vinculado a este evento de salud
       on_or_after_start_date: debe ser igual o posterior a la fecha de inicio
   health_events:
+    overview:
+      title: "Resumen de salud"
+      recent: "Eventos de salud recientes"
+      all: "Todos los eventos de salud"
     browser:
       form_error: "Revisa los datos del evento de salud."
       date_error: "La fecha de fin debe ser igual o posterior a la fecha de inicio."

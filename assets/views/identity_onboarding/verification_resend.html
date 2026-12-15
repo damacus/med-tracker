@@ -7,7 +7,7 @@
   <form method="post" action="/verify-account-resend" class="grid gap-4">
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
     <label class="grid gap-2" for="email">Email address<input class="input shell-input w-full" id="email" name="email" type="email" autocomplete="username" maxlength="320" required></label>
-    <button class="btn shell-primary" type="submit">Resend verification email</button>
+    <button class="btn btn-primary" type="submit">Resend verification email</button>
   </form>
   <a class="link" href="/login">Back to sign in</a>
 </div></section>

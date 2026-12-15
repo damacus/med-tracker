@@ -212,6 +212,10 @@ cy:
       linked_to_health_event: eisoes wedi'i gysylltu â'r digwyddiad iechyd hwn
       on_or_after_start_date: rhaid iddo fod ar neu ar ôl y dyddiad dechrau
   health_events:
+    overview:
+      title: "Trosolwg iechyd"
+      recent: "Digwyddiadau iechyd diweddar"
+      all: "Pob digwyddiad iechyd"
     browser:
       form_error: "Gwiriwch fanylion y digwyddiad iechyd."
       date_error: "Rhaid i’r dyddiad gorffen fod ar neu ar ôl y dyddiad dechrau."
