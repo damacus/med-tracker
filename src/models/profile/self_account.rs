@@ -263,7 +263,9 @@ pub(crate) async fn update(
     if account.name == name && account.preferences == preferences && source_change.is_none() {
         return Ok(());
     }
-    let mut object = json!({"name":account.name,"preferences":account.preferences});
+    use crate::models::care::measurements::trends::preferences::for_audit;
+    let before = for_audit(&account.preferences);
+    let mut object = json!({"name":account.name,"preferences":before});
     let mut audit_changes = serde_json::Map::new();
     if let Some(change) = source_change {
         object["avatar_source"] = json!(change[0]);
@@ -275,7 +277,7 @@ pub(crate) async fn update(
     if account.preferences != preferences {
         audit_changes.insert(
             "preferences".into(),
-            json!([account.preferences, preferences]),
+            json!([before, for_audit(&preferences)]),
         );
     }
     let mut active: account::ActiveModel = account.into();

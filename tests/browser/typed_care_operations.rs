@@ -2,11 +2,12 @@ use crate::harness::{self, named};
 use med_tracker::models::_entities::{people, person_medications};
 use playwright_rs::{
     expect,
-    protocol::{Animations, AriaRole, Page, ScreenshotOptions, Viewport},
+    protocol::{Animations, AriaRole, FulfillOptions, Page, ScreenshotOptions, Viewport},
 };
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{path::Path, sync::Arc, time::Duration};
+use tokio::sync::Notify;
 
 async fn capture(page: &Page, name: &str) {
     expect(page.locator("body[data-navigation-ready]"))
@@ -33,6 +34,81 @@ async fn capture_both(page: &Page, name: &str) {
             .unwrap();
         capture(page, &format!("{name}-{size}")).await;
     }
+}
+
+async fn capture_trend(page: &Page, mode: &str) {
+    for theme in ["light", "dark"] {
+        harness::device_appearance(page, theme).await;
+        for (size, width, height) in [("desktop", 1440, 1100), ("mobile", 390, 1440)] {
+            page.set_viewport_size(Viewport { width, height })
+                .await
+                .unwrap();
+            capture(page, &format!("weight-trend-{mode}-{theme}-{size}")).await;
+        }
+    }
+}
+
+async fn open_weight_entry(page: &Page) {
+    page.get_by_role(AriaRole::Link, named("Record weight"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(page.get_by_role(AriaRole::Heading, named("Record weight")))
+        .to_be_visible()
+        .await
+        .unwrap();
+}
+
+async fn show_weight_history(page: &Page) {
+    page.get_by_role(AriaRole::Link, named("Reading history"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Show readings"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(page.get_by_role(AriaRole::Heading, named("Weight history")))
+        .to_be_visible()
+        .await
+        .unwrap();
+}
+
+const CHART_ROUTE: &str = "**/measurements/trend?*part=chart*";
+
+async fn delay_numeric_chart(page: &Page) -> (Arc<Notify>, Arc<Notify>, Arc<Notify>) {
+    let captured = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let delivered = Arc::new(Notify::new());
+    page.route(CHART_ROUTE, {
+        let captured = Arc::clone(&captured);
+        let release = Arc::clone(&release);
+        let delivered = Arc::clone(&delivered);
+        move |route| {
+            let captured = Arc::clone(&captured);
+            let release = Arc::clone(&release);
+            let delivered = Arc::clone(&delivered);
+            async move {
+                let response = route.fetch(None).await?;
+                if response.status() != 200 || !response.text()?.contains("73.24") {
+                    return route.continue_(None).await;
+                }
+                captured.notify_one();
+                release.notified().await;
+                let options = FulfillOptions::builder()
+                    .status(response.status())
+                    .headers(response.headers().iter().cloned().collect())
+                    .body(response.body().to_vec())
+                    .build();
+                let _ = route.fulfill(options).await;
+                delivered.notify_one();
+                Ok(())
+            }
+        }
+    })
+    .await
+    .unwrap();
+    (captured, release, delivered)
 }
 
 #[tokio::test]
@@ -158,6 +234,304 @@ async fn typed_health_event_browser_reference_search() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn weight_trend_direction_only_survives_reading_history_and_back_navigation() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let weight = format!(
+                    "{}/households/persistence-fixture/people/73001/measurements",
+                    journey.origin
+                );
+                let overview = weight.trim_end_matches("/measurements");
+                page.goto(&format!("{overview}/health?locale=en"), None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Weight trends"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                open_weight_entry(page).await;
+                capture_trend(page, "entry").await;
+                page.get_by_label("Weight", true)
+                    .fill("75.63", None)
+                    .await
+                    .unwrap();
+                page.locator("textarea[name=note]")
+                    .fill("Discarded fictional draft", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Cancel"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Reading history")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.go_back(None).await.unwrap();
+                expect(page.get_by_label("Weight", true))
+                    .to_have_value("")
+                    .await
+                    .unwrap();
+                expect(page.locator("textarea[name=note]"))
+                    .to_have_value("")
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Cancel"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                let today = chrono::Utc::now().date_naive();
+                for (days_ago, value) in [
+                    (12, "76.31"),
+                    (11, "75.81"),
+                    (9, "76.05"),
+                    (7, "75.4"),
+                    (6, "75.77"),
+                    (4, "75.12"),
+                    (3, "74.78"),
+                    (1, "73.88"),
+                    (0, "73.24"),
+                ] {
+                    open_weight_entry(page).await;
+                    let entry = page.content().await.unwrap();
+                    assert!(
+                        !entry.contains("76.31")
+                            && !entry.contains("Private fictional observation")
+                    );
+                    let date = today - chrono::Days::new(days_ago);
+                    page.locator("input[name=local]")
+                        .fill(&format!("{date}T09:00"), None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Weight", true)
+                        .fill(value, None)
+                        .await
+                        .unwrap();
+                    page.locator("textarea[name=note]")
+                        .fill("Private fictional observation", None)
+                        .await
+                        .unwrap();
+                    page.get_by_role(AriaRole::Button, named("Save reading"))
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    expect(page.get_by_role(AriaRole::Link, named("Reading history")))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                    let trend = page.content().await.unwrap();
+                    assert!(
+                        !trend.contains(value) && !trend.contains("Private fictional observation")
+                    );
+                }
+
+                let assert_hidden = || async {
+                    expect(page.locator("main"))
+                        .to_contain_text("Down overall")
+                        .await
+                        .unwrap();
+                    let html = page.content().await.unwrap();
+                    for sensitive in ["73.24", "76.31", "Private fictional observation"] {
+                        assert!(!html.contains(sensitive), "hidden figure or note in HTML");
+                    }
+                };
+                assert_hidden().await;
+                page.get_by_role(AriaRole::Button, named("Readings + average"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("73.24")
+                    .await
+                    .unwrap();
+                capture_trend(page, "readings").await;
+                let raw = page.locator("main details:has(> summary:text-is('Readings'))");
+                let readings = raw.locator("ul");
+                expect(readings.clone()).to_be_hidden().await.unwrap();
+                raw.locator("summary").press("Enter", None).await.unwrap();
+                expect(readings.clone()).to_be_visible().await.unwrap();
+                expect(readings.clone())
+                    .to_contain_text("73.24 kg")
+                    .await
+                    .unwrap();
+                expect(readings).to_contain_text("76.31 kg").await.unwrap();
+                page.get_by_role(AriaRole::Button, named("Average only"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("button[value=average_only][aria-pressed=true]"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("74.56")
+                    .await
+                    .unwrap();
+                expect(raw.clone()).to_have_count(0).await.unwrap();
+                page.get_by_role(AriaRole::Button, named("Calendar weeks"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Previous period"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Next period"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Button, named("Next period")))
+                    .to_be_disabled()
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Latest"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Rolling 7 days"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Direction only"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                assert_hidden().await;
+                expect(raw).to_have_count(0).await.unwrap();
+                capture_trend(page, "direction").await;
+
+                let history = page.get_by_role(AriaRole::Link, named("Reading history"));
+                history.press("Enter", None).await.unwrap();
+                let confirmation =
+                    page.get_by_role(AriaRole::Dialog, named("Show individual weights?"));
+                expect(confirmation.clone()).to_be_visible().await.unwrap();
+                confirmation
+                    .get_by_role(AriaRole::Button, named("Cancel"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                assert_hidden().await;
+
+                history.press("Enter", None).await.unwrap();
+                confirmation
+                    .get_by_role(AriaRole::Button, named("Show readings"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main ol"))
+                    .to_contain_text("73.24")
+                    .await
+                    .unwrap();
+                page.evaluate::<()>("() => { history.back(); }", None::<()>)
+                    .await
+                    .unwrap();
+                assert_hidden().await;
+                page.evaluate::<()>("() => { history.back(); }", None::<()>)
+                    .await
+                    .unwrap();
+                assert_hidden().await;
+
+                let second = page.context().unwrap().new_page().await.unwrap();
+                let trend = format!("{weight}/trend?locale=en");
+                second.goto(&trend, None).await.unwrap();
+                second
+                    .get_by_role(AriaRole::Button, named("Readings + average"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(second.locator("main"))
+                    .to_contain_text("73.24")
+                    .await
+                    .unwrap();
+
+                let (captured, release, delivered) = delay_numeric_chart(page).await;
+                page.bring_to_front().await.unwrap();
+                page.goto(&trend, None).await.unwrap();
+                tokio::time::timeout(Duration::from_secs(10), captured.notified())
+                    .await
+                    .unwrap();
+                second
+                    .get_by_role(AriaRole::Button, named("Direction only"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(second.locator("main"))
+                    .to_contain_text("Down overall")
+                    .await
+                    .unwrap();
+                release.notify_one();
+                tokio::time::timeout(Duration::from_secs(10), delivered.notified())
+                    .await
+                    .unwrap();
+                page.bring_to_front().await.unwrap();
+                assert_hidden().await;
+                page.unroute(CHART_ROUTE).await.unwrap();
+
+                second
+                    .get_by_role(AriaRole::Button, named("Readings + average"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(second.locator("main"))
+                    .to_contain_text("73.24")
+                    .await
+                    .unwrap();
+                let denied = page.context().unwrap().new_page().await.unwrap();
+                denied
+                    .add_init_script(
+                        "window.sawNumericTrend = false;
+                    new MutationObserver(records => {
+                      if (records.some(record => [...record.addedNodes].some(node =>
+                        node.textContent?.includes('73.24')
+                      ))) window.sawNumericTrend = true;
+                    }).observe(document, {subtree: true, childList: true});",
+                    )
+                    .await
+                    .unwrap();
+                let (captured, release, delivered) = delay_numeric_chart(&denied).await;
+                denied
+                    .route("**/measurements/trend?*part=state*", |route| async move {
+                        route
+                            .fulfill(FulfillOptions::builder().status(403).build())
+                            .await
+                    })
+                    .await
+                    .unwrap();
+                denied.bring_to_front().await.unwrap();
+                denied.goto(&trend, None).await.unwrap();
+                tokio::time::timeout(Duration::from_secs(10), captured.notified())
+                    .await
+                    .unwrap();
+                release.notify_one();
+                tokio::time::timeout(Duration::from_secs(10), delivered.notified())
+                    .await
+                    .unwrap();
+                expect(denied.locator("[data-weight-trend-invalidated]"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                assert!(!denied.content().await.unwrap().contains("73.24"));
+                assert!(
+                    !denied
+                        .evaluate::<bool>("() => window.sawNumericTrend", None::<()>)
+                        .await
+                        .unwrap()
+                );
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn measurements_show_figures_only_in_detail_views() {
     harness::journey(
         Viewport {
@@ -175,10 +549,11 @@ async fn measurements_show_figures_only_in_detail_views() {
                 page.goto(&format!("{person}/health?locale=en"), None)
                     .await
                     .unwrap();
-                page.get_by_role(AriaRole::Link, named("Weight history"))
+                page.get_by_role(AriaRole::Link, named("Weight trends"))
                     .press("Enter", None)
                     .await
                     .unwrap();
+                open_weight_entry(page).await;
                 page.get_by_label("Weight", true)
                     .fill("72.325", None)
                     .await
@@ -208,14 +583,33 @@ async fn measurements_show_figures_only_in_detail_views() {
                         .await
                         .unwrap();
                     page.get_by_role(AriaRole::Button, named("Save reading"))
-                        .click(None)
+                        .press("Enter", None)
                         .await
                         .unwrap();
-                    expect(page.locator("main"))
-                        .to_contain_text(value)
+                    expect(page.get_by_role(AriaRole::Link, named("Record weight")))
+                        .to_be_visible()
                         .await
                         .unwrap();
+                    assert!(!page.content().await.unwrap().contains(value));
+                    if value == "72.35" {
+                        open_weight_entry(page).await;
+                        page.get_by_label("Weight", true)
+                            .fill("73.681", None)
+                            .await
+                            .unwrap();
+                        page.get_by_role(AriaRole::Button, named("Save reading"))
+                            .press("Enter", None)
+                            .await
+                            .unwrap();
+                        expect(page.locator("main [role=alert]"))
+                            .to_contain_text("two decimal places")
+                            .await
+                            .unwrap();
+                        let entry = page.content().await.unwrap();
+                        assert!(!entry.contains("72.35") && !entry.contains("Before breakfast"));
+                    }
                 }
+                show_weight_history(page).await;
                 for theme in ["light", "dark"] {
                     harness::device_appearance(page, theme).await;
                     for (size, width, height) in [("desktop", 1440, 1100), ("mobile", 390, 1440)] {
@@ -264,10 +658,15 @@ async fn measurements_show_figures_only_in_detail_views() {
                 assert!(!html.contains("72.35") && !html.contains("73.68"));
                 assert!(!html.contains("breakfast"));
                 assert!(!html.contains("Show figures") && !html.contains("Hide figures"));
-                page.get_by_role(AriaRole::Link, named("Weight history"))
+                expect(page.get_by_role(AriaRole::Link, named("Weight history")))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Weight trends"))
                     .press("Enter", None)
                     .await
                     .unwrap();
+                show_weight_history(page).await;
                 for reading in ["72.35 kg", "73.68 kg"] {
                     expect(page.locator("main ol"))
                         .to_contain_text(reading)

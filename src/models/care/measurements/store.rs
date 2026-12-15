@@ -81,6 +81,15 @@ pub(crate) async fn authorize_write(
         .map(|_| ())
 }
 
+pub(super) async fn authorize_view(
+    tenant: &TenantTransaction,
+    person_portable_id: &str,
+) -> Result<(), OperationError> {
+    subject(tenant, person_portable_id, PersonAccess::View)
+        .await
+        .map(|_| ())
+}
+
 pub(crate) async fn authorize_record_write(
     tenant: &TenantTransaction,
     id: Uuid,
