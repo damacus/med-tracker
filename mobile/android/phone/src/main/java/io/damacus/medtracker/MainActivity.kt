@@ -96,8 +96,14 @@ import io.damacus.medtracker.ui.schedule.ScheduleListScreen
 import io.damacus.medtracker.ui.schedule.ScheduleViewModel
 import io.damacus.medtracker.ui.theme.MedTrackerPrimary
 import io.damacus.medtracker.ui.theme.MedTrackerTheme
+import io.damacus.medtracker.ui.weight.DeviceWeightPreferences
+import io.damacus.medtracker.ui.weight.GeneratedWeightTrendGateway
+import io.damacus.medtracker.ui.weight.WeightRoute
+import io.damacus.medtracker.ui.weight.WeightViewModel
 import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import io.damacus.medtracker.auth.LocalDevConnectionBuilder
 import io.damacus.medtracker.auth.MobileAuthDiscovery
 import io.damacus.medtracker.data.model.SessionPayload
@@ -117,6 +123,7 @@ enum class AppDestination(val label: String) {
     Household("Family"),
     MedicationFinder("Finder"),
     HealthEvents("Reviews"),
+    Weight("Weight"),
     Reports("Reports"),
     Admin("Admin"),
     Profile("Profile")
@@ -162,6 +169,18 @@ class MainActivity : ComponentActivity() {
     }
     private val profileViewModel by viewModels<ProfileViewModel> {
         ProfileViewModel.Factory(sessionManager)
+    }
+    private val weightViewModel by viewModels<WeightViewModel> {
+        viewModelFactory {
+            initializer {
+                WeightViewModel(
+                    sessionManager,
+                    GeneratedWeightTrendGateway(),
+                    DeviceWeightPreferences(getSharedPreferences("weight_display", MODE_PRIVATE)),
+                    (application as MedTrackerApplication).weightTracking
+                )
+            }
+        }
     }
 
     private val authorizationResult = registerForActivityResult(
@@ -220,6 +239,7 @@ class MainActivity : ComponentActivity() {
                         administrationViewModel = administrationViewModel,
                         reportsViewModel = reportsViewModel,
                         profileViewModel = profileViewModel,
+                        weightViewModel = weightViewModel,
                         reminderScheduler = reminderScheduler,
                         networkMonitor = networkMonitor,
                         offlineQueueRepository = offlineQueueRepository,
@@ -294,6 +314,7 @@ fun MedTrackerApp(
     administrationViewModel: AdministrationViewModel,
     reportsViewModel: ReportsViewModel,
     profileViewModel: ProfileViewModel,
+    weightViewModel: WeightViewModel,
     reminderScheduler: ReminderScheduler,
     networkMonitor: NetworkMonitor,
     offlineQueueRepository: OfflineQueueRepository,
@@ -434,6 +455,7 @@ fun MedTrackerApp(
                                     "People" -> AppDestination.Household
                                     "Medication Finder" -> AppDestination.MedicationFinder
                                     "Medicine reviews" -> AppDestination.HealthEvents
+                                    "Weight" -> AppDestination.Weight
                                     "Reports" -> AppDestination.Reports
                                     "Administration" -> AppDestination.Admin
                                     else -> AppDestination.Dashboard
@@ -497,6 +519,7 @@ fun MedTrackerApp(
                                             dashboardViewModel.refresh(sessionRevision)
                                         }
                                         AppDestination.HealthEvents -> healthEventsViewModel.loadHealthEvents(session)
+                                        AppDestination.Weight -> weightViewModel.retry()
                                         AppDestination.Admin -> administrationViewModel.loadAdminSettings(session)
                                         AppDestination.Profile -> {
                                             mainViewModel.loadCurrentUser(session)
@@ -552,11 +575,21 @@ fun MedTrackerApp(
                             session.owner != null && it.owner == session.owner
                         })
 
-                        Crossfade(
+                        if (currentDestination == AppDestination.Weight) {
+                            WeightRoute(
+                                revision = sessionRevision,
+                                owner = session.owner,
+                                people = dashboardUiState.dashboardData.people,
+                                initialPerson = dashboardUiState.dashboardData.selectedPersonId,
+                                online = isOnline,
+                                model = weightViewModel
+                            )
+                        } else Crossfade(
                             targetState = currentDestination,
                             label = "MainFlowCrossfade"
                         ) { destination ->
                             when (destination) {
+                                AppDestination.Weight -> Unit
                                 AppDestination.Dashboard -> {
                                     DashboardScreen(
                                         session = session,

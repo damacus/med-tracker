@@ -39,12 +39,18 @@ class HttpWeightTransport(
     private val calls = RequestAuthCallFactory(callFactory, accessToken)
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun snapshot() = request(
-        Request.Builder().url(endpoint("sync", "snapshot").newBuilder().addQueryParameter("measurements", "true").build())
-    ) {
+    override suspend fun snapshot() = request(snapshotRequest()) {
         val data = json.decodeFromString<Envelope<Snapshot>>(it).data
         WeightSnapshot(data.cursor, data.capabilities.measurements, data.records.measurements)
     }
+
+    override suspend fun permissionsSnapshot() = request(snapshotRequest()) {
+        val data = json.decodeFromString<Envelope<PermissionsSnapshot>>(it).data
+        WeightSnapshot(data.cursor, data.capabilities.measurements, emptyList())
+    }
+
+    private fun snapshotRequest() =
+        Request.Builder().url(endpoint("sync", "snapshot").newBuilder().addQueryParameter("measurements", "true").build())
 
     override suspend fun changes(inclusiveCursor: String) = request(
         Request.Builder().url(
@@ -149,6 +155,9 @@ class HttpWeightTransport(
 
     @Serializable
     private data class Snapshot(val cursor: String, val records: Records, val capabilities: Permissions)
+
+    @Serializable
+    private data class PermissionsSnapshot(val cursor: String, val capabilities: Permissions)
 
     @Serializable
     private data class Records(val measurements: List<WeightReading>)
