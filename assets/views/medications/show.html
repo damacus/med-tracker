@@ -3,8 +3,8 @@
 <section class="max-w-6xl mx-auto" data-medication-management="/households/{{ slug }}/medications/{{ medication_id }}" data-cancel="{{ labels.medications.show.browser.cancel }}" data-failed="{{ labels.medications.show.browser.panel_failed }}" data-uncertain="{{ labels.medications.show.browser.panel_uncertain }}">
   <div class="border-b border-base-300 pb-6 mt-4">
     <p class="text-sm font-semibold text-base-content/70">{{ labels.medications.show.profile }}</p>
-    <div class="flex flex-wrap items-center justify-between gap-3"><h1 class="text-3xl font-semibold mt-1">{{ name }}</h1>{% if can_adjust %}<a class="btn btn-outline min-h-11" data-medication-panel="edit" aria-expanded="false" aria-controls="medication-inline" href="/households/{{ slug }}/medications/{{ medication_id }}/edit">{{ labels.medications.show.browser.edit_medication }}</a>{% endif %}</div>
-    <div class="flex flex-wrap items-center gap-3 mt-2"><p class="text-base-content/70">{{ location_name }}</p>{% if can_adjust %}<a class="btn btn-ghost min-h-11" data-medication-panel="move" href="{{ move_url | default(value='/households/' ~ slug ~ '/medications/' ~ medication_id ~ '/move') }}">{{ labels.medications.show.browser.move_medication }}</a>{% endif %}</div>
+    <div class="flex flex-wrap items-center justify-between gap-3"><h1 class="text-3xl font-semibold mt-1">{{ name }}</h1>{% if can_adjust %}<a class="btn btn-ghost min-h-11" data-medication-panel="edit" aria-expanded="false" aria-controls="medication-inline" href="/households/{{ slug }}/medications/{{ medication_id }}/edit">{{ labels.medications.show.browser.edit_medication }}</a>{% endif %}</div>
+    <div class="flex flex-wrap items-center gap-3 mt-2"><p class="text-base-content/70">{{ location_name }}</p>{% if can_adjust %}<a class="btn btn-outline min-h-11" data-medication-panel="move" href="{{ move_url | default(value='/households/' ~ slug ~ '/medications/' ~ medication_id ~ '/move') }}">{{ labels.medications.show.browser.move_medication }}</a>{% endif %}</div>
   </div>
   {% if can_adjust %}<p data-medication-status role="alert" tabindex="-1" class="alert mt-4" hidden></p><div id="medication-inline" data-medication-inline class="mt-6" hidden></div>{% endif %}
   {% if moved_notice %}<div role="status" class="alert mt-6"><span>{{ moved_notice }}</span>{% if filtered_inventory_url %} <a class="link font-semibold" href="{{ filtered_inventory_url }}">{{ filtered_inventory_label }}</a>{% endif %}</div>{% endif %}
@@ -26,12 +26,12 @@
     {% if days_until_low_stock %}<p class="text-sm">{{ low_forecast_label }}</p>{% endif %}
     {% if days_until_out_of_stock %}<p class="text-sm">{{ empty_forecast_label }}</p>{% endif %}
     {% if reorder_status == "ordered" %}<p class="text-sm font-semibold">{{ labels.medications.show.browser.ordered }}{% if order_quantity %} · {{ order_quantity }} {{ unit }}{% endif %}{% if order_supplier %} {{ labels.medications.show.browser.from_supplier | replace(from="%{supplier}", to=order_supplier) }}{% endif %}{% if expected_arrival_on %} · {{ labels.medications.show.browser.expected }} <time datetime="{{ expected_arrival_on_iso }}">{{ expected_arrival_on }}</time>{% endif %}</p>{% elif reorder_status == "received" %}<p class="text-sm">{{ labels.medications.show.browser.last_received }}</p>{% endif %}
-    <div class="flex flex-wrap items-center gap-2">{% if can_adjust %}<button type="button" class="btn btn-neutral min-h-11 w-fit" data-dialog-open="refill-inventory-dialog">{{ labels.medications.show.browser.update_stock }}</button>{% endif %}<a class="btn btn-ghost w-fit" href="/households/{{ slug }}/medications/{{ medication_id }}/order">{{ labels.medications.show.browser.order_medication }}</a></div>
+    <div class="flex flex-wrap items-center gap-2">{% if can_adjust %}<button type="button" class="btn btn-primary min-h-11 w-fit" data-dialog-open="refill-inventory-dialog">{{ labels.medications.show.browser.update_stock }}</button>{% endif %}<a class="btn btn-outline w-fit" href="/households/{{ slug }}/medications/{{ medication_id }}/order">{{ labels.medications.show.browser.order_medication }}</a></div>
   </div></section>
   <section class="card bg-base-100 border border-base-300 min-w-0 lg:col-start-1 {% if description and warnings %}lg:row-start-3{% elif description or warnings %}lg:row-start-2{% else %}lg:row-start-1{% endif %}"><div class="card-body">
     <h2 class="card-title">{{ dose_i18n.record }}</h2>
     <p>{{ dose_i18n.confirm }}</p>
-    {% if can_record_any %}<button type="button" class="btn btn-neutral w-fit" data-dialog-open="record-dose-dialog">{{ dose_i18n.record }}</button>{% else %}<p>{{ labels.medications.show.browser.no_source }}</p>{% endif %}
+    {% if can_record_any %}<button type="button" class="btn btn-primary w-fit" data-dialog-open="record-dose-dialog">{{ dose_i18n.record }}</button>{% else %}<p>{{ labels.medications.show.browser.no_source }}</p>{% endif %}
     <noscript><p class="text-sm text-base-content/70">{{ labels.medications.show.browser.js_required }}</p></noscript>
   </div></section>
   <section data-dose-options-card class="card bg-base-100 border border-base-300 min-w-0 lg:col-start-1 {% if description and warnings %}lg:row-start-4{% elif description or warnings %}lg:row-start-3{% else %}lg:row-start-2{% endif %}" aria-labelledby="dose-options-heading"><div class="card-body">
@@ -102,7 +102,7 @@
       <div class="grid gap-2"><label for="adjust-reason">{{ labels.medications.show.browser.reason }}</label><textarea id="adjust-reason" name="reason" class="textarea w-full">{% if adjust_open %}{{ adjust_reason }}{% endif %}</textarea></div>
     </form>
     {% endif %}
-    <div class="modal-action"><button type="button" class="btn btn-ghost min-h-11" data-dialog-close>{{ labels.medications.show.browser.cancel }}</button><button type="submit" form="stock-refill-form" data-stock-submit="received" class="btn btn-neutral min-h-11">{{ labels.medications.show.browser.add_stock }}</button>{% if not refill_options %}<button type="submit" form="stock-adjust-form" data-stock-submit="counted" class="btn btn-neutral min-h-11" hidden>{{ labels.medications.show.browser.adjust_stock }}</button>{% endif %}</div>
+    <div class="modal-action"><button type="button" class="btn btn-ghost min-h-11" data-dialog-close>{{ labels.medications.show.browser.cancel }}</button><button type="submit" form="stock-refill-form" data-stock-submit="received" class="btn btn-primary min-h-11">{{ labels.medications.show.browser.add_stock }}</button>{% if not refill_options %}<button type="submit" form="stock-adjust-form" data-stock-submit="counted" class="btn btn-primary min-h-11" hidden>{{ labels.medications.show.browser.adjust_stock }}</button>{% endif %}</div>
   </div>
 </dialog>
 {% endif %}
@@ -116,7 +116,7 @@
       <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
       <input type="hidden" name="etag" value="{{ etag }}">
       <button type="button" class="btn btn-ghost min-h-11" data-dialog-close>{{ labels.medications.show.browser.cancel }}</button>
-      <button type="submit" class="btn btn-neutral min-h-11">{{ labels.medications.show.browser.delete }}</button>
+      <button type="submit" class="btn btn-error min-h-11">{{ labels.medications.show.browser.delete }}</button>
     </form>
   </div>
 </dialog>

@@ -14,7 +14,7 @@
       <label for="reason" class="font-semibold">{{ labels.medications.show.browser.reason }}</label>
       <textarea id="reason" name="reason" class="textarea w-full">{{ draft.reason }}</textarea>
       <div class="flex flex-wrap items-center justify-start gap-3">
-        <button type="submit" class="btn btn-neutral w-fit">{{ labels.medications.stock.adjust }}</button>
+        <button type="submit" class="btn btn-primary w-fit">{{ labels.medications.stock.adjust }}</button>
         <a class="btn btn-ghost w-fit" href="/households/{{ slug }}/medications/{{ medication_id }}">{{ labels.medications.show.browser.cancel }}</a>
       </div>
     </form>

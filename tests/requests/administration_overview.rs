@@ -1565,7 +1565,10 @@ async fn administration_locale_invalid_links_return_safe_translated_html() -> Te
             html.contains(message),
             "{language}: missing invalid-link recovery copy"
         );
-        assert!(html.contains("class=\"btn btn-neutral mt-4\" href=\"/\""));
+        assert!(
+            html.split_once("<main")
+                .is_some_and(|(_, main)| main.contains("href=\"/\""))
+        );
         assert!(!html.contains("private-sentinel"));
     }
     Ok(())

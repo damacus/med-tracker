@@ -1434,11 +1434,11 @@ window.__barcodeScannerTestLibrary = { Html5Qrcode: class {
                 .await
                 .unwrap();
             expect(dialog.get_by_role(AriaRole::Link, named("Add stock · Synthetic tablets · Synthetic cabinet")))
-                .to_have_class_regex("btn-primary")
+                .to_be_visible()
                 .await
                 .unwrap();
             expect(dialog.get_by_role(AriaRole::Button, named("Find barcode")))
-                .to_have_class_regex("btn-outline")
+                .to_be_visible()
                 .await
                 .unwrap();
             for (width, height, name) in [

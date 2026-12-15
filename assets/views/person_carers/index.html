@@ -26,7 +26,7 @@
         <input class="input w-full" id="person-carer-email" name="email" type="email" value="{{ draft.email }}" placeholder="{{ carer_labels.email_placeholder }}" autocomplete="email" required {% if error %}aria-invalid="true" aria-describedby="person-carer-error"{% endif %}>
       </div>
       {% endif %}
-      <div class="flex flex-wrap gap-3"><button class="btn btn-neutral" type="submit">{{ carer_labels.submit }}</button><a class="btn btn-ghost" href="/households/{{ slug }}/people/{{ person.id }}">{{ carer_labels.cancel }}</a></div>
+      <div class="flex flex-wrap gap-3"><button class="btn btn-primary" type="submit">{{ carer_labels.submit }}</button><a class="btn btn-ghost" href="/households/{{ slug }}/people/{{ person.id }}">{{ carer_labels.cancel }}</a></div>
     </form>
   </div></div>{% endif %}
   <section aria-labelledby="person-carer-list-heading" class="space-y-4">

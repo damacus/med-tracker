@@ -10,7 +10,7 @@
         {% for role in invitation_roles %}<option value="{{ role }}" {% if invitation_draft.membership_role == role %}selected{% endif %}>{% if role == "member" %}{{ role_labels.member }}{% else %}{{ role_labels.administrator }}{% endif %}</option>{% endfor %}
       </select>
       <p class="text-sm opacity-75">{{ invite.role_guidance }}</p>
-      <button class="btn btn-neutral mt-4" type="submit">{{ invite.form.submit }}</button>
+      <button class="btn btn-primary mt-4" type="submit">{{ invite.form.submit }}</button>
     </form>
   </div></div>
   <div class="card bg-base-100 border border-base-300 mt-6"><div class="card-body">
@@ -21,7 +21,7 @@
       <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
       <label for="guardian-email" class="font-semibold">{{ invite.form.guardian_email }}</label>
       <input id="guardian-email" name="email" type="email" class="input w-full" required>
-      <button class="btn btn-neutral" type="submit">{{ invite_labels.acceptance.invite_guardian }}</button>
+      <button class="btn btn-primary" type="submit">{{ invite_labels.acceptance.invite_guardian }}</button>
     </form>
   </div></div>
   <h2 class="text-xl font-semibold mt-8">{{ invite.recent }}</h2>
@@ -30,7 +30,7 @@
     <div><label for="invitation-search" class="label">{{ invite.filters.search }}</label><input id="invitation-search" name="q" type="search" class="input w-full" maxlength="254" value="{{ filters.q }}"></div>
     <div><label for="invitation-role" class="label">{{ invite.form.role }}</label><select id="invitation-role" name="role" class="select w-full"><option value="">{{ invite.filters.all_roles }}</option>{% for role in invitation_roles %}<option value="{{ role }}" {% if filters.role == role %}selected{% endif %}>{{ role_labels[role] }}</option>{% endfor %}</select></div>
     <div><label for="invitation-status" class="label">{{ invite.filters.status }}</label><select id="invitation-status" name="status" class="select w-full"><option value="">{{ invite.filters.all_statuses }}</option>{% for status in ["pending","accepted","revoked","expired"] %}<option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ invite.status[status] }}</option>{% endfor %}</select></div>
-    <div class="flex flex-wrap items-end gap-3"><button class="btn btn-neutral" type="submit">{{ invite.filters.apply }}</button><a class="link" href="/households/{{ slug }}/admin/users/invitations{{ language_suffix }}">{{ invite.filters.clear }}</a></div>
+    <div class="flex flex-wrap items-end gap-3"><button class="btn btn-outline" type="submit">{{ invite.filters.apply }}</button><a class="link" href="/households/{{ slug }}/admin/users/invitations{{ language_suffix }}">{{ invite.filters.clear }}</a></div>
   </form>
   <p class="mt-4 text-sm opacity-75">{{ invite.delivery.explanation }}</p>
   <ul class="admin-invitations">
@@ -52,7 +52,7 @@
           <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
           <button class="btn btn-outline" type="submit" aria-label="{{ invite.resend }} {{ invitation.email }}">{{ invite.resend }}</button>
         </form>
-        <button class="btn btn-outline" type="button" aria-label="{{ invite.cancel }} {{ invitation.email }}" data-dialog-open="cancel-invitation-{{ invitation.id }}">{{ invite.cancel }}</button>
+        <button class="btn btn-outline btn-error" type="button" aria-label="{{ invite.cancel }} {{ invitation.email }}" data-dialog-open="cancel-invitation-{{ invitation.id }}">{{ invite.cancel }}</button>
         <dialog id="cancel-invitation-{{ invitation.id }}" class="modal" lang="{{ lang }}" aria-labelledby="cancel-invitation-title-{{ invitation.id }}" aria-describedby="cancel-invitation-email-{{ invitation.id }}">
           <div class="modal-box">
             <h4 id="cancel-invitation-title-{{ invitation.id }}" class="text-xl font-semibold">{{ invite.confirm_cancel.title }}</h4>
@@ -62,7 +62,7 @@
               {% include "invitations/context.html" %}
               <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
               <button class="btn btn-ghost w-full sm:w-auto" type="button" data-dialog-close>{{ invite.confirm_cancel.keep }}</button>
-              <button class="btn btn-neutral w-full sm:w-auto" type="submit" aria-label="{{ invite.confirm_cancel.confirm }} {{ invitation.email }}">{{ invite.confirm_cancel.confirm }}</button>
+              <button class="btn btn-error w-full sm:w-auto" type="submit" aria-label="{{ invite.confirm_cancel.confirm }} {{ invitation.email }}">{{ invite.confirm_cancel.confirm }}</button>
             </form>
           </div>
         </dialog>

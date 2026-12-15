@@ -14,7 +14,7 @@
       <select id="role" name="role" class="select w-full" {% if role_invalid %}aria-invalid="true" aria-describedby="form-error-role"{% endif %}>
         {% for role in roles %}<option value="{{ role }}" {% if draft.role == role %}selected{% endif %}>{{ labels.admin.labels.membership_roles[role] }}</option>{% endfor %}
       </select>
-      <div class="flex flex-col sm:flex-row gap-3 mt-4"><button class="btn btn-neutral" type="submit">{{ labels.admin.membership_roles.update_submit }}</button><a class="btn btn-ghost" href="{{ member_return_url }}">{{ labels.admin.users.form.cancel }}</a></div>
+      <div class="flex flex-col sm:flex-row gap-3 mt-4"><button class="btn btn-primary" type="submit">{{ labels.admin.membership_roles.update_submit }}</button><a class="btn btn-ghost" href="{{ member_return_url }}">{{ labels.admin.users.form.cancel }}</a></div>
     </form>
   </div></div>
 </section>

@@ -23,7 +23,7 @@
       <label class="label" for="audit-to">{{ admin_labels.audit.to }}</label>
       <input class="input input-bordered w-full" id="audit-to" name="to" type="{% if invalid_draft %}text{% else %}date{% endif %}" {% if invalid_draft %}placeholder="YYYY-MM-DD"{% endif %} value="{{ filters.through_utc }}" {% if invalid_field == 'audit-to' %}aria-invalid="true" aria-describedby="form-error-audit-to"{% endif %}>
     </div>
-    <div class="sm:col-span-3"><button class="btn btn-neutral" type="submit">{{ admin_labels.audit.filter }}</button></div>
+    <div class="sm:col-span-3"><button class="btn btn-outline" type="submit">{{ admin_labels.audit.filter }}</button></div>
   </form>
 
   <ul class="md:hidden flex flex-col gap-3 mt-6" aria-label="{{ admin_labels.audit.events_label }}">
@@ -62,7 +62,7 @@
     <div class="modal-box">
       <h2 id="audit-detail-title" class="text-xl font-semibold"></h2>
       <div data-audit-detail-content class="mt-4"></div>
-      <div class="modal-action"><button type="button" class="btn" data-dialog-close>{{ admin_labels.audit.close }}</button></div>
+      <div class="modal-action"><button type="button" class="btn btn-ghost" data-dialog-close>{{ admin_labels.audit.close }}</button></div>
     </div>
   </dialog>
 </section>
