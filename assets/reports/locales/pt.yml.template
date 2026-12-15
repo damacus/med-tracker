@@ -2170,6 +2170,7 @@ pt:
           last_word_connector: " e "
         reporting_period: "Período do relatório: %{start_date} a %{end_date}"
         medication_takes_appendix: Anexo de administrações de medicamentos
+        weekly_weight_title: Médias semanais de peso
         page_number: Página <page> de <total>
         identity:
           title: Dados da pessoa
@@ -2301,6 +2302,7 @@ pt:
       timeline_title: Linha temporal de adesão
       timeline_no_doses_expected: Nenhuma dose prevista
       download_pdf: Descarregar PDF
+      download_pdf_weekly_weight: Descarregar PDF com médias semanais de peso
       gp_person_label: Pessoa para o relatório do médico de família
       gp_person_prompt: Selecione uma pessoa
       include_medication_takes: Incluir registo de administrações de medicamentos

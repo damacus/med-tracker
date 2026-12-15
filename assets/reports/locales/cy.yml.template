@@ -3034,6 +3034,7 @@ cy:
           last_word_connector: ", a "
         reporting_period: "Cyfnod adrodd: %{start_date} i %{end_date}"
         medication_takes_appendix: Atodiad gweinyddu meddyginiaeth
+        weekly_weight_title: Cyfartaleddau pwysau wythnosol
         page_number: Tudalen <page> o <total>
         identity:
           title: Manylion y person
@@ -3165,6 +3166,7 @@ cy:
       timeline_title: Llinell Amser Cydymffurfiaeth
       timeline_no_doses_expected: Dim dosau disgwyliedig
       download_pdf: Lawrlwytho PDF
+      download_pdf_weekly_weight: Lawrlwytho PDF gyda chyfartaleddau pwysau wythnosol
       gp_person_label: Person ar gyfer adroddiad meddyg teulu
       gp_person_prompt: Dewiswch berson
       include_medication_takes: Cynnwys cofnod gweinyddu meddyginiaeth
