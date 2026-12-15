@@ -4,12 +4,12 @@
   <h1 class="text-2xl font-semibold">Set up your sign-in method</h1>
   {% if password %}
   <p>Your sign-in method is ready. You can enable an authenticator app and save its backup codes in Account security.</p>
-  <button class="btn btn-neutral" type="button" data-complete-onboarding>Continue to your account</button>
+  <button class="btn btn-primary" type="button" data-complete-onboarding>Continue to your account</button>
   {% else %}
   <p>Add a local password or passkey. Your device can use a fingerprint, face recognition or screen lock for a passkey.</p>
   <form data-passkey-enrolment class="flex flex-col gap-4">
     <div><label for="passkey-name">Passkey name</label><input class="input input-bordered w-full" id="passkey-name" name="name" required maxlength="100" autocomplete="off" placeholder="For example, my phone"></div>
-    <button class="btn btn-neutral" type="submit">Register passkey</button>
+    <button class="btn btn-primary" type="submit">Register passkey</button>
   </form>
   <a class="btn btn-outline" href="/reset-password">Set a password by email</a>
   <p>Use the password reset email to choose a password, then sign in again to finish setup.</p>

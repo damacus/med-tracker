@@ -7,7 +7,7 @@
     {% if error %}<p role="alert">{{ error }}</p>{% endif %}
     <form method="post" action="/verify-account">
       <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
-      <button class="btn btn-neutral" type="submit">Verify Account</button>
+      <button class="btn btn-primary" type="submit">Verify Account</button>
     </form>
   </div>
 </section>

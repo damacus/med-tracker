@@ -8,7 +8,7 @@ function scanner(found, canAdjust = true) {
   let sounds = 0;
   const controls = {};
   function element() {
-    return { children: [], setAttribute(name, value) { this[name] = value; }, addEventListener(name, handler) { this[name] = handler; }, focus() {}, querySelector() { return element(); }, append(...items) { this.children.push(...items); }, replaceChildren() { this.children = []; } };
+    return { children: [], classList: { replace() {} }, setAttribute(name, value) { this[name] = value; }, addEventListener(name, handler) { this[name] = handler; }, focus() {}, querySelector() { return element(); }, append(...items) { this.children.push(...items); }, replaceChildren() { this.children = []; } };
   }
   for (const key of ['start', 'stop', 'status', 'results', 'cameraStatus']) controls[key] = element();
   const form = element();

@@ -41,7 +41,7 @@
         {% for field in note_fields %}{% include "medications/input.html" %}{% endfor %}
       </fieldset>
       <div class="flex flex-wrap items-center justify-start gap-3 mt-4">
-        <button type="submit" class="btn btn-neutral w-fit">Save Medication</button>
+        <button type="submit" class="btn btn-primary w-fit">Save Medication</button>
         <a data-medication-cancel class="btn btn-ghost w-fit" href="{% if dosage_options_url %}{{ action }}{% else %}/households/{{ slug }}/medications{% endif %}">Cancel</a>
       </div>
     </form>

@@ -18,7 +18,7 @@
   {% if can_manage %}
   <div class="flex flex-wrap items-center gap-3 mt-6">
     <a class="btn btn-ghost w-fit" href="/households/{{ slug }}/locations/{{ location.id }}/edit">Edit Location</a>
-    <button type="button" class="btn btn-ghost w-fit" data-dialog-open="delete-location">Delete Location</button>
+    <button type="button" class="btn btn-outline btn-error w-fit" data-dialog-open="delete-location">Delete Location</button>
   </div>
   <dialog id="delete-location" class="modal" aria-labelledby="delete-location-title">
     <div class="modal-box">
@@ -29,7 +29,7 @@
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
         <input type="hidden" name="etag" value="{{ etag }}">
         <button type="button" class="btn btn-ghost" data-dialog-close>Cancel</button>
-        <button type="submit" class="btn btn-neutral">Delete</button>
+        <button type="submit" class="btn btn-error">Delete</button>
       </form>
     </div>
   </dialog>

@@ -23,7 +23,7 @@
         <option value="" {% if draft.relationship_type == "" %}selected{% endif %}>{{ admin_labels.polish.choose_relationship }}</option>
         {% for kind in relationship_types %}<option value="{{ kind }}" {% if draft.relationship_type == kind %}selected{% endif %}>{% if kind == "professional_carer" or kind == "self" %}{{ admin_labels.polish[kind] }}{% else %}{{ labels.admin.labels.relationship_types[kind] }}{% endif %}</option>{% endfor %}
       </select>
-      <div class="flex flex-col sm:flex-row gap-3 mt-4"><button class="btn btn-neutral" type="submit">{{ admin_labels.polish.create_relationship }}</button><a class="btn btn-ghost" href="/households/{{ slug }}/admin/carer_relationships{{ language_suffix }}">{{ labels.admin.users.form.cancel }}</a></div>
+      <div class="flex flex-col sm:flex-row gap-3 mt-4"><button class="btn btn-primary" type="submit">{{ admin_labels.polish.create_relationship }}</button><a class="btn btn-ghost" href="/households/{{ slug }}/admin/carer_relationships{{ language_suffix }}">{{ labels.admin.users.form.cancel }}</a></div>
     </form>
   </div></div>
 </section>

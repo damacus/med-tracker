@@ -47,7 +47,7 @@
         <label class="flex items-center gap-3"><input type="checkbox" name="default_for_adults" value="true" class="checkbox" {% if draft.default_for_adults is defined and draft.default_for_adults == "true" %}checked{% endif %}>Default for adults</label>
         <label class="flex items-center gap-3"><input type="checkbox" name="default_for_children" value="true" class="checkbox" {% if draft.default_for_children is defined and draft.default_for_children == "true" %}checked{% endif %}>Default for children</label>
       </fieldset>
-      <div class="flex flex-wrap items-center justify-start gap-3 mt-2"><button type="submit" class="btn btn-neutral w-fit">Save Dose Option</button><a data-medication-cancel class="btn btn-ghost w-fit" href="{{ base }}">Cancel</a></div>
+      <div class="flex flex-wrap items-center justify-start gap-3 mt-2"><button type="submit" class="btn btn-primary w-fit">Save Dose Option</button><a data-medication-cancel class="btn btn-ghost w-fit" href="{{ base }}">Cancel</a></div>
     </form>
   </div></div>
 </section>

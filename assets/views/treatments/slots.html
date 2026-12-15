@@ -10,7 +10,7 @@
     {% if error is defined %}<p class="shell-error" role="alert">{{ error }}</p>{% endif %}
     {% for slot in slots %}<label class="grid gap-2">{{ labels.dose_slots[slot.name] }}<input class="input" type="time" name="{{ slot.name }}" value="{{ slot.time | default(value='') }}"></label>{% endfor %}
     <p>{{ labels.dose_slots.unused }}</p>
-    <button class="btn btn-neutral w-fit" type="submit">{{ labels.dose_slots.save }}</button>
+    <button class="btn btn-primary w-fit" type="submit">{{ labels.dose_slots.save }}</button>
   </div></form>
 </section>
 {% endblock content %}
