@@ -249,6 +249,16 @@ pt:
       empty: Ainda não existem eventos de saúde registados.
       ongoing_from: Em curso desde %{started_on}
       date_range: "%{started_on} a %{ended_on}"
+    filters:
+      search: "Pesquisar eventos de saúde"
+      hint: "Título, notas, ação ou medicamento"
+      status: "Estado"
+      all: "Todos os eventos"
+      ongoing: "Em curso"
+      ended: "Terminados"
+      clear: "Limpar filtros"
+      empty: "Nenhum evento corresponde a estes filtros."
+      shown: "Eventos apresentados"
     form:
       new_title: Registar %{kind}
       edit_title: Editar %{kind}

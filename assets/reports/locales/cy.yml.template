@@ -249,6 +249,16 @@ cy:
       empty: Nid oes digwyddiadau iechyd wedi'u cofnodi eto.
       ongoing_from: Yn parhau ers %{started_on}
       date_range: "%{started_on} i %{ended_on}"
+    filters:
+      search: "Chwilio digwyddiadau iechyd"
+      hint: "Teitl, nodiadau, camau neu feddyginiaeth"
+      status: "Statws"
+      all: "Pob digwyddiad"
+      ongoing: "Yn parhau"
+      ended: "Wedi dod i ben"
+      clear: "Clirio hidlyddion"
+      empty: "Nid oes digwyddiadau yn cyfateb i’r hidlyddion hyn."
+      shown: "Digwyddiadau a ddangosir"
     form:
       new_title: Cofnodi %{kind}
       edit_title: Golygu %{kind}

@@ -2020,6 +2020,16 @@ en:
       empty: No health events recorded yet.
       ongoing_from: "Ongoing since %{started_on}"
       date_range: "%{started_on} to %{ended_on}"
+    filters:
+      search: "Search health events"
+      hint: "Title, notes, action or medicine"
+      status: "Status"
+      all: "All events"
+      ongoing: "Ongoing"
+      ended: "Ended"
+      clear: "Clear filters"
+      empty: "No events match these filters."
+      shown: "Events shown"
     form:
       new_title: "Record %{kind}"
       edit_title: "Edit %{kind}"
