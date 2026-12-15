@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseTransaction, EntityTrait, IntoActiveModel,
     QueryFilter, QueryOrder, QuerySelect, Select, Set, sea_query::OnConflict,
@@ -133,6 +133,19 @@ pub(crate) async fn list(
     let person = subject(tenant, person_portable_id, PersonAccess::View).await?;
     let query = household_scope(tenant).filter(measurement::Column::PersonId.eq(person.id));
     page(tenant.transaction(), query, history).await
+}
+
+pub(super) async fn trend_query(
+    tenant: &TenantTransaction,
+    person_portable_id: &str,
+    first: NaiveDate,
+    last: NaiveDate,
+) -> Result<Select<measurement::Entity>, OperationError> {
+    let person = subject(tenant, person_portable_id, PersonAccess::View).await?;
+    Ok(household_scope(tenant)
+        .filter(measurement::Column::PersonId.eq(person.id))
+        .filter(measurement::Column::DeletedAt.is_null())
+        .filter(measurement::Column::LocalDate.between(first, last)))
 }
 
 pub(crate) async fn personal_list(

@@ -35,8 +35,46 @@ set -l flat '    PortableImportUnprocessableResponse:
         error:
           $ref: "#/components/schemas/Error"
     PortableImportResult:'
+set -l trend_canonical '    MeasurementTrendData:
+      oneOf:
+        - $ref: "#/components/schemas/MeasurementTrendReadingsAndAverage"
+        - $ref: "#/components/schemas/MeasurementTrendAverageOnly"
+        - $ref: "#/components/schemas/MeasurementTrendDirectionOnly"
+    MeasurementTrendReadingsAndAverage:'
+set -l trend_flat '    MeasurementTrendData:
+      type: object
+      additionalProperties: false
+      required: [kind, period, display, points]
+      properties:
+        kind: { type: string, enum: [body_weight] }
+        period: { type: string, enum: [rolling_7d, calendar_week] }
+        display: { type: string, enum: [readings_and_average, average_only, direction_only] }
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasurementTrendPoint"
+        unit: { type: string, enum: [kg] }
+        readings:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasurementTrendReading"
+    MeasurementTrendPoint:
+      type: object
+      additionalProperties: false
+      required: [start_date, end_date, recorded_days, possible_days, in_progress]
+      properties:
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        recorded_days: { type: integer, minimum: 0, maximum: 7 }
+        possible_days: { type: integer, minimum: 0, maximum: 7 }
+        in_progress: { type: boolean }
+        average: { type: string, nullable: true }
+        direction: { type: string, nullable: true }
+        position: { type: integer, minimum: 0, nullable: true }
+    MeasurementTrendReadingsAndAverage:'
 set -l derived (string collect <"$temporary_root/first.yaml")
-set -l restored (string replace -- "$flat" "$canonical" "$derived" | string collect)
+set -l restored_trend (string replace -- "$trend_flat" "$trend_canonical" "$derived" | string collect)
+set -l restored (string replace -- "$flat" "$canonical" "$restored_trend" | string collect)
 printf '%s\n' "$restored" >"$temporary_root/restored.yaml"
 cmp -s "$android_root/openapi.v1.yaml" "$temporary_root/restored.yaml"
 or begin
@@ -48,6 +86,17 @@ set -l original (string collect <"$android_root/openapi.v1.yaml")
 printf '%s\n%s\n' "$original" "$canonical" >"$temporary_root/duplicate.yaml"
 if fish --no-config "$adapter" --source "$temporary_root/duplicate.yaml" --output "$temporary_root/rejected.yaml" >/dev/null 2>&1
     echo 'Duplicate target schema unexpectedly passed' >&2
+    exit 1
+end
+printf '%s\n%s\n' "$original" "$trend_canonical" >"$temporary_root/duplicate-trend.yaml"
+if fish --no-config "$adapter" --source "$temporary_root/duplicate-trend.yaml" --output "$temporary_root/rejected.yaml" >/dev/null 2>&1
+    echo 'Duplicate weight-trend schema unexpectedly passed' >&2
+    exit 1
+end
+set -l trend_drifted (string replace -- "$trend_canonical" (string replace '      oneOf:' '      anyOf:' "$trend_canonical" | string collect) "$original" | string collect)
+printf '%s\n' "$trend_drifted" >"$temporary_root/drifted-trend.yaml"
+if fish --no-config "$adapter" --source "$temporary_root/drifted-trend.yaml" --output "$temporary_root/rejected.yaml" >/dev/null 2>&1
+    echo 'Changed weight-trend schema unexpectedly passed' >&2
     exit 1
 end
 set -l changed (string replace -- '    PortableImportUnprocessableResponse:' '    UnexpectedPortableResponse:' "$original" | string collect)
@@ -70,7 +119,8 @@ printf '%s\n' "$original" '    UnrelatedUnion:
 fish --no-config "$adapter" --source "$temporary_root/unrelated.yaml" --output "$temporary_root/unrelated-derived.yaml"
 or exit 1
 set -l unrelated (string collect <"$temporary_root/unrelated-derived.yaml")
-set -l unrelated_restored (string replace -- "$flat" "$canonical" "$unrelated" | string collect)
+set -l unrelated_restored_trend (string replace -- "$trend_flat" "$trend_canonical" "$unrelated" | string collect)
+set -l unrelated_restored (string replace -- "$flat" "$canonical" "$unrelated_restored_trend" | string collect)
 printf '%s\n' "$unrelated_restored" >"$temporary_root/unrelated-restored.yaml"
 cmp -s "$temporary_root/unrelated.yaml" "$temporary_root/unrelated-restored.yaml"
 or exit 1

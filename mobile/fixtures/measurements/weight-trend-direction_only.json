@@ -1,0 +1,36 @@
+{
+  "data": {
+    "kind": "body_weight",
+    "period": "calendar_week",
+    "display": "direction_only",
+    "points": [
+      {
+        "start_date": "2026-07-06",
+        "end_date": "2026-07-12",
+        "recorded_days": 2,
+        "possible_days": 7,
+        "in_progress": false,
+        "direction": null,
+        "position": 0
+      },
+      {
+        "start_date": "2026-07-13",
+        "end_date": "2026-07-19",
+        "recorded_days": 2,
+        "possible_days": 7,
+        "in_progress": false,
+        "direction": "up",
+        "position": 1
+      },
+      {
+        "start_date": "2026-07-20",
+        "end_date": "2026-07-26",
+        "recorded_days": 0,
+        "possible_days": 7,
+        "in_progress": false,
+        "direction": null,
+        "position": null
+      }
+    ]
+  }
+}

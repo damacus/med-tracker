@@ -3084,6 +3084,72 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/measurement_trends:
+    get:
+      operationId: getMeasurementTrends
+      tags: [Household]
+      summary: Read a shared household member's weight trends.
+      description: |
+        Dates refer to the local dates stored with readings. Each recorded day has
+        equal weight, regardless of the number of observations. Rolling windows
+        include the six days before each visible date. Calendar weeks run Monday
+        through Sunday and include the whole week for each intersecting period. The
+        current week counts elapsed days including today in the caller’s timezone.
+        Readings dated after that date are excluded from every projection.
+        Individual points include observations within the requested range, ordered by
+        observation instant. They preserve the original offset. The visible
+        range is limited to 366 days. A readings_and_average request whose calculation
+        spans more than 10,000 observations fails with 422. Every response is no-store.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - name: person_id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, enum: [body_weight] }
+        - name: from
+          in: query
+          required: true
+          description: Inclusive local date.
+          schema: { type: string, format: date }
+        - name: until
+          in: query
+          required: true
+          description: Exclusive local date.
+          schema: { type: string, format: date }
+        - name: period
+          in: query
+          required: true
+          schema: { type: string, enum: [rolling_7d, calendar_week] }
+        - name: display
+          in: query
+          required: true
+          schema: { type: string, enum: [readings_and_average, average_only, direction_only] }
+      responses:
+        "200":
+          description: Weight trends for the selected display.
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeasurementTrendResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /households/{household_id}/health_events:
     get:
       operationId: listHealthEvents
@@ -8883,6 +8949,110 @@ components:
           items:
             $ref: "#/components/schemas/Measurement"
         next_cursor: { type: string, nullable: true }
+    MeasurementTrendResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/MeasurementTrendData"
+    MeasurementTrendData:
+      oneOf:
+        - $ref: "#/components/schemas/MeasurementTrendReadingsAndAverage"
+        - $ref: "#/components/schemas/MeasurementTrendAverageOnly"
+        - $ref: "#/components/schemas/MeasurementTrendDirectionOnly"
+    MeasurementTrendReadingsAndAverage:
+      type: object
+      additionalProperties: false
+      required: [kind, period, display, points, unit, readings]
+      properties:
+        kind: { type: string, enum: [body_weight] }
+        period: { type: string, enum: [rolling_7d, calendar_week] }
+        display: { type: string, enum: [readings_and_average] }
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasurementTrendAveragePoint"
+        unit: { type: string, enum: [kg] }
+        readings:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasurementTrendReading"
+    MeasurementTrendAverageOnly:
+      type: object
+      additionalProperties: false
+      required: [kind, period, display, points, unit]
+      properties:
+        kind: { type: string, enum: [body_weight] }
+        period: { type: string, enum: [rolling_7d, calendar_week] }
+        display: { type: string, enum: [average_only] }
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasurementTrendAveragePoint"
+        unit: { type: string, enum: [kg] }
+    MeasurementTrendDirectionOnly:
+      type: object
+      additionalProperties: false
+      required: [kind, period, display, points]
+      properties:
+        kind: { type: string, enum: [body_weight] }
+        period: { type: string, enum: [rolling_7d, calendar_week] }
+        display: { type: string, enum: [direction_only] }
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasurementTrendDirectionPoint"
+    MeasurementTrendAveragePoint:
+      type: object
+      additionalProperties: false
+      required: [start_date, end_date, recorded_days, possible_days, in_progress, average]
+      properties:
+        start_date: { type: string, format: date }
+        end_date:
+          type: string
+          format: date
+          description: Inclusive end of the period.
+        recorded_days: { type: integer, minimum: 0, maximum: 7 }
+        possible_days: { type: integer, minimum: 0, maximum: 7 }
+        in_progress: { type: boolean }
+        average:
+          type: string
+          nullable: true
+          description: Decimal kilograms. Null when the period has no readings.
+    MeasurementTrendDirectionPoint:
+      type: object
+      additionalProperties: false
+      required: [start_date, end_date, recorded_days, possible_days, in_progress, direction, position]
+      properties:
+        start_date: { type: string, format: date }
+        end_date:
+          type: string
+          format: date
+          description: Inclusive end of the period.
+        recorded_days: { type: integer, minimum: 0, maximum: 7 }
+        possible_days: { type: integer, minimum: 0, maximum: 7 }
+        in_progress: { type: boolean }
+        direction:
+          type: string
+          nullable: true
+          enum: [up, down, steady, null]
+          description: Change from the preceding comparable period. Null when direction cannot be established.
+        position:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: Ordinal position among comparable points. Equal averages share a position. Null when data is insufficient.
+    MeasurementTrendReading:
+      type: object
+      additionalProperties: false
+      required: [observed_at, local_date, value]
+      properties:
+        observed_at: { type: string, format: date-time }
+        local_date: { type: string, format: date }
+        value:
+          type: string
+          description: Decimal kilograms.
     HealthEvent:
       type: object
       additionalProperties: false

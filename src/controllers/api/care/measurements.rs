@@ -1,7 +1,7 @@
 use super::administration::request_id;
 use super::*;
 use crate::models::care::measurements::{
-    self as weight, Attributes, Correction, Filters, Reading, store,
+    self as weight, Attributes, Correction, Filters, Reading, store, trends as weight_trends,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -34,6 +34,7 @@ type RequestId = Option<Extension<LocoRequestId>>;
 enum ResultBody {
     Observation { data: Box<Reading> },
     History(weight::History),
+    Trends(weight_trends::TrendResponse),
     Receipt { data: Identity },
     Empty,
 }
@@ -61,6 +62,12 @@ enum Action {
     Index(
         std::result::Result<axum::extract::Query<List>, axum::extract::rejection::QueryRejection>,
     ),
+    Trends(
+        std::result::Result<
+            axum::extract::Query<weight_trends::Filters>,
+            axum::extract::rejection::QueryRejection,
+        >,
+    ),
     Show(Uuid),
     Create(Body<Create>),
     Update(Uuid, Body<Correction>),
@@ -70,6 +77,7 @@ impl Action {
     fn audit(&self) -> audit::RequestAudit {
         let (method, action) = match self {
             Self::Index(_) => ("GET", "index"),
+            Self::Trends(_) => return audit::RequestAudit::measurement_trends(),
             Self::Show(_) => ("GET", "show"),
             Self::Create(_) => ("POST", "create"),
             Self::Update(..) => ("PATCH", "update"),
@@ -80,9 +88,10 @@ impl Action {
     async fn execute(
         self,
         tenant: &TenantTransaction,
-        provenance: &CredentialProvenance,
+        principal: &ValidatedPrincipal,
         headers: &HeaderMap,
     ) -> Reply<ResultBody> {
+        let provenance = principal.provenance();
         let version = |id| {
             let tag = headers
                 .get("if-match")
@@ -113,6 +122,16 @@ impl Action {
                     ResultBody::History(weight::history(rows, &query, &scope)),
                     None,
                 ))
+            }
+            Self::Trends(query) => {
+                let axum::extract::Query(filters) =
+                    query.map_err(|_| failure(weight_trends::invalid_range()))?;
+                let today = chrono::Utc::now()
+                    .with_timezone(&principal.time_zone())
+                    .date_naive();
+                let query = filters.validate(today).map_err(failure)?;
+                let data = weight_trends::read(tenant, &query).await.map_err(failure)?;
+                Ok((StatusCode::OK, ResultBody::Trends(data), None))
             }
             Self::Show(id) => observation(
                 StatusCode::OK,
@@ -181,9 +200,7 @@ async fn handle(
     let Ok(savepoint) = tenant.transaction().begin().await else {
         return response::error(response::unavailable(), &id);
     };
-    let reply = action
-        .execute(&tenant, principal.provenance(), &headers)
-        .await;
+    let reply = action.execute(&tenant, &principal, &headers).await;
     let saved = if reply.is_ok() {
         savepoint.commit().await
     } else {
@@ -205,6 +222,18 @@ pub(super) async fn index(
     >,
 ) -> Response {
     handle(ctx, household, headers, request, Action::Index(query)).await
+}
+pub(super) async fn trends(
+    State(ctx): State<AppContext>,
+    ApiPath(household): ApiPath<i64>,
+    headers: HeaderMap,
+    request: RequestId,
+    query: std::result::Result<
+        axum::extract::Query<weight_trends::Filters>,
+        axum::extract::rejection::QueryRejection,
+    >,
+) -> Response {
+    handle(ctx, household, headers, request, Action::Trends(query)).await
 }
 pub(super) async fn show(
     State(ctx): State<AppContext>,

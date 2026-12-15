@@ -11,3 +11,10 @@ and refer to the same portable ID.
 `weight-batch.json` shows a queued create. Persist the operation ID and request
 `Idempotency-Key` before sending. Reconcile against the snapshot and feed
 after the receipt, which may describe an earlier replay.
+
+The three `weight-trend-*.json` fixtures show the same completed calendar
+weeks for `from=2026-07-06` and `until=2026-07-27`. The figures fixtures
+retain canonical kilograms as decimal strings. The direction fixture has
+coverage and ordinal positions, with nulls for the first direction and
+the empty week. It carries no quantities, units, individual readings or
+weight differences.

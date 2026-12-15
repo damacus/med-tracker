@@ -120,6 +120,15 @@ impl RequestAudit {
             },
         }
     }
+    pub fn measurement_trends() -> Self {
+        Self {
+            method: "GET",
+            controller: "api/v1/measurement_trends",
+            action: "index",
+            policy: "MeasurementPolicy",
+            query: "index?",
+        }
+    }
     pub fn health_event(method: &'static str, action: &'static str) -> Self {
         Self {
             method,
