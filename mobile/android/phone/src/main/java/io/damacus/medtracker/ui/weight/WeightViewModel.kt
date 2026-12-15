@@ -350,7 +350,16 @@ private val weightNumber = Regex("[0-9]{1,16}(\\.[0-9]{1,2})?")
 private val weightTime = Regex("[0-9]{2}:[0-9]{2}")
 
 internal fun entryAttributes(value: String, unit: WeightEntryUnit, day: String, time: String, note: String, zone: ZoneId): WeightAttributes? {
-    val amount = value.trim().replace(',', '.')
+    val amount = buildString {
+        value.trim().codePoints().forEach { character ->
+            val digit = Character.digit(character, 10)
+            when {
+                digit >= 0 -> append(digit)
+                character == ','.code || character == '٫'.code -> append('.')
+                else -> appendCodePoint(character)
+            }
+        }
+    }
     if (!amount.matches(weightNumber) || amount.count { it != '.' } > 16 ||
         amount.toBigDecimal().signum() <= 0 || !time.matches(weightTime) ||
         note.codePointCount(0, note.length) > 1000 || '\u0000' in note

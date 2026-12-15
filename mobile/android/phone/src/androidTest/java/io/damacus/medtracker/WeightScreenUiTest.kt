@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
@@ -180,6 +181,9 @@ class WeightScreenUiTest {
         compose.onNodeWithText("Use keyboard").performClick()
         val timeFields = compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))
         timeFields[0].performTextReplacement("08")
+        timeFields[1].performTextReplacement("99")
+        compose.onNodeWithText("Use time").assertIsNotEnabled()
+        assertEquals(null, submitted)
         timeFields[1].performTextReplacement("17")
         val am = compose.onAllNodesWithText("AM")
         if (am.fetchSemanticsNodes().isNotEmpty()) am[0].performClick()

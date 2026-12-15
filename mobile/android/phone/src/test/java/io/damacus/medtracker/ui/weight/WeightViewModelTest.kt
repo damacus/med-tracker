@@ -157,8 +157,12 @@ class WeightViewModelTest {
         assertEquals("Enter a positive weight with up to two decimal places and a valid date and time.", model.state.value.recordError)
         assertEquals(0, tracking.writes.size)
 
-        enter("184,01")
-        enter("184,01")
+        enter("١٬٨٤")
+        runCurrent()
+        assertEquals(0, tracking.writes.size)
+
+        enter("١٨٤٫٠١")
+        enter("١٨٤٫٠١")
         runCurrent()
         val first = tracking.writes.single()
         assertEquals("2026-07-29T08:30:00+01:00", first.mutation.attributes.observedAt)

@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerState
+import androidx.compose.material3.isInputValid
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -376,7 +377,14 @@ private fun ObservationTimePicker(time: LocalTime, onDismiss: () -> Unit, onChoi
                 WeightTextButton(if (keyboard) "Use clock" else "Use keyboard") { keyboard = !keyboard }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     WeightTextButton("Cancel", onDismiss)
-                    Button(onClick = { onChoice(LocalTime.of(selection.hour, selection.minute)) }) { Text("Use time") }
+                    Button(
+                        enabled = !keyboard || selection.isInputValid,
+                        onClick = {
+                            if (!keyboard || selection.isInputValid) {
+                                onChoice(LocalTime.of(selection.hour, selection.minute))
+                            }
+                        }
+                    ) { Text("Use time") }
                 }
             }
         }
