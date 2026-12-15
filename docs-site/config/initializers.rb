@@ -29,6 +29,7 @@ Bridgetown.configure do
 
     resource.data.layout = "documentation"
     resource.data.source_path = path
+    resource.data.exclude_from_pagefind = true if Documentation.archived?(path)
     resource.data.permalink = Documentation.route(path) == "/" ? "/" : "/:documentation_path/"
     resource.data.title ||= resource.content[/^# (.+)$/, 1] || File.basename(path, ".md")
   end

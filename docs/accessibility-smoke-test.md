@@ -2,19 +2,19 @@
 
 Use this checklist for a quick, manual screen-reader and keyboard pass over a
 release candidate. It complements (and does not replace) the automated browser
-and system specs.
+checks.
 
 ## Automated blocking harness
 
 Run the deterministic accessibility/responsive journey matrix locally with:
 
 ```fish
-task test:browser
+rtk task test:browser FILTER=accessibility_level_a
 ```
 
-The existing blocking Playwright system job discovers these examples because
-it runs the Rust browser journeys. No
-workflow or task change is required when extending the harness.
+The filter selects the Rust Playwright accessibility journeys. See the
+[accessibility audit](accessibility.md#current-rust-level-a-audit) for
+coverage and evidence paths.
 
 ## Supported test combinations
 
@@ -77,37 +77,32 @@ and record any failure with the exact route and control name.
 
 - [ ] **Sign in and account security:** sign in, handle a validation error,
       recover from an invalid submission, and exercise the available passkey or
-      two-factor prompt. Verify focus moves to the first error and returns to
-      the invoking control after a dialog or prompt closes. (See authentication,
-      passkey, signup, and two-factor feature/system coverage.)
+      two-factor prompt. Verify focus after the error and after closing a dialog
+      or prompt.
 - [ ] **Navigation and dashboard:** move through desktop navigation and the
       mobile menu, open and close the menu with the keyboard, then reach the
       dashboard. Verify menu focus restoration and that current-page state is
-      announced. (See navigation and dashboard system coverage.)
-- [ ] **People and medicines:** add or edit a synthetic person, add a medicine
-      using the finder, and submit both valid and invalid forms. Check labels,
-      validation summaries, combobox/listbox announcements, and focus on the
-      first invalid field. (See people, medication finder, and person-medicine
-      workflow coverage.)
-- [ ] **Schedules and dosage:** create or edit a schedule, use dosage options,
-      and close the add-schedule modal. Verify the modal heading, focus trap,
-      error announcement, and return focus to the launch control. (See schedule
-      workflow and modal system coverage.)
-- [ ] **Record a dose:** record a current and historical dose, including the
-      confirmation or undo path. Verify the asynchronous status is announced and
-      focus remains on a useful result or returns to the triggering control.
-      (See historical-dose, offline-dose, and nurse-shift system coverage.)
+      announced.
+- [ ] **People and medicines:** add or edit a synthetic dependent, add a
+      medicine using the finder, and submit both valid and invalid forms.
+      Check labels, validation summaries, combobox announcements and focus on
+      the first invalid field.
+- [ ] **Schedules and dosage:** from a person's treatments, open **Add
+      schedule**. Select a medication and dose, change the schedule type, and
+      check that the relevant fields and validation errors are announced.
+- [ ] **Record a dose:** open the dashboard dose dialog, dismiss it and reopen
+      it before recording. Verify focus return and the result announcement.
+      On the medication details page, exercise the past-dose form.
 - [ ] **Medication stock and refill:** adjust stock, refill or reorder a
       medication, and handle an error response. Verify status messages and that
-      controls remain keyboard reachable after the update. (See stock, refill,
-      and reorder system coverage.)
+      controls remain keyboard reachable after the update.
 - [ ] **Search and reports:** run global search and open a report using only the
       keyboard. Verify result headings, empty/loading states, filters, and any
-      live-region announcement. (See global-search and report feature coverage.)
-- [ ] **Administrative flows (authorized tester only):** invite/manage a user
-      and open audit logs. Verify table headers, pagination, dialogs, and error
-      focus without exposing records outside the test household. (See admin
-      user, invite, and audit-log system/feature coverage.)
+      live-region announcement.
+- [ ] **Household administration:** as the fixture administrator, open
+      **Users**, filter the invitation list and open and dismiss a cancellation
+      dialog. Verify focus return, labels and error messages. Open the security
+      audit and check table headers and pagination.
 
 ## Result record
 

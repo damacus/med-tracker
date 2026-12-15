@@ -1,7 +1,9 @@
 # Roles and importer access audit
 
-Source audit on 5 November 2026. This records implementation evidence and
-follow-up recommendations for developers and operators.
+!!! note "Point-in-time implementation audit"
+    This records the 5 November 2026 checkout. Use the
+    [current NHS dm+d guide](../nhs-dmd-integration.md) for the importer
+    and [user management](../user-management.md) for administering accounts.
 
 ## Household roles
 
@@ -54,7 +56,8 @@ The NHS dm+d importer is at `/admin/nhs-dmd`. Both opening the page and uploadin
 a release require a signed-in account with an **active platform administrator**
 record. A household owner or administrator without that separate record is
 denied. The current household dashboard and platform navigation do not contain
-an importer link; open its URL directly. See [NHS dm+d integration](../nhs-dmd-integration.md#loco-migration-checkout).
+an importer link in the audited revision. See the
+[current NHS dm+d guide](../nhs-dmd-integration.md) for the current route.
 
 ### Synthetic seed and reported usability gaps
 

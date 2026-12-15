@@ -1,111 +1,50 @@
-# Optional Integration Configuration
+# Optional integration configuration
 
-MedTracker can call external services for medication search, public guidance,
-AI-assisted form suggestions, and browser identity. Each integration is
-optional. An absent credential must disable or limit that feature without
-blocking normal medication records.
+Store credentials in your deployment secret store. Enable integrations
+according to the deployment's privacy policy and exercise each one in an
+isolated environment with synthetic data.
 
-Review the provider's terms, data location, retention, and access controls
-before enabling a service. Store every API key in the deployment secret store.
+## NHS dm+d release data
 
-## NHS dm+d terminology search
-
-Live UK terminology search requires both values:
-
-| Variable                | Purpose                                       |
-|-------------------------|-----------------------------------------------|
-| `NHS_DMD_CLIENT_ID`     | NHS England Terminology Server client ID.     |
-| `NHS_DMD_CLIENT_SECRET` | NHS England Terminology Server client secret. |
-
-When either value is absent, live NHS terminology search is unavailable. Local
-catalogues, imported dm+d data, curated results, and eligible Open Food Facts
-lookups can still work.
-
-See [NHS dm+d and medication lookup](../nhs-dmd-integration.md) for account and
-import setup.
-
-## NHS website medicine guidance
-
-Medication detail pages can load public NHS medicine guidance.
-
-| Variable                      | Purpose                                           |
-|-------------------------------|---------------------------------------------------|
-| `NHS_WEBSITE_CONTENT_API_KEY` | Subscription key for the NHS Website Content API. |
-
-Without the key, MedTracker records a `not_configured` lookup outcome and shows
-no remote guidance. Successful responses are cached for twelve hours.
-
-The lookup sends a normalized medication name to the NHS service. Confirm that
-this use matches the deployment's privacy and external-service policy.
+Import the NHS release ZIP into the local catalogue and configure a private
+object store for upload archives. See
+[NHS dm+d and medication lookup](../nhs-dmd-integration.md) for the steps.
 
 ## Open Food Facts
 
-The scanner can look up dietary supplements by exact barcode using the public
-Open Food Facts API. The default lookup order checks local sources first. The
-request sends the product code and identifies MedTracker using the application
-version and an operator contact address.
+The scanner can look up dietary supplements by exact barcode using the
+public Open Food Facts API. The request sends the product code and identifies
+MedTracker using the application version and an operator contact address.
 
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `OPEN_FOOD_FACTS_ENABLED` | `true` | Enable live barcode lookup in development and production. Test configuration disables it. |
-| `OPEN_FOOD_FACTS_CONTACT_EMAIL` | `support@medtracker.app` | Operator contact in the HTTP user agent. Set this to a monitored address. |
+| Setting | Purpose |
+| --- | --- |
+| `OPEN_FOOD_FACTS_ENABLED` | Defaults to `true` in development and production. |
+| `OPEN_FOOD_FACTS_CONTACT_EMAIL` | Contact address in the HTTP user agent. Set this to a monitored address. |
 
 ## AI medication suggestions
 
-AI medication help is disabled when no supported provider key is present.
-MedTracker's initializer supports these provider settings:
+Set `MEDTRACKER_AI_MEDICATION_HELP_ENABLED=true` and
+`MEDTRACKER_AI_MEDICATION_HELP_MODEL` to a model supported by your provider.
+Use a provider key from the following list.
 
-| Variable             | Provider      |
-|----------------------|---------------|
-| `OPENAI_API_KEY`     | OpenAI        |
-| `ANTHROPIC_API_KEY`  | Anthropic     |
-| `GEMINI_API_KEY`     | Google Gemini |
-| `OPENROUTER_API_KEY` | OpenRouter    |
+| Provider | Key setting |
+| --- | --- |
+| OpenAI | `OPENAI_API_KEY` |
+| Anthropic | `ANTHROPIC_API_KEY` |
+| Google Gemini | `GEMINI_API_KEY` |
+| OpenRouter | `OPENROUTER_API_KEY` |
 
-Set one provider key and choose a compatible model:
+When more than one provider key is set, choose one explicitly with
+`MEDTRACKER_AI_MEDICATION_HELP_PROVIDER` (`openai`, `anthropic`,
+`gemini`, or `openrouter`). You can also use
+`MEDTRACKER_AI_MEDICATION_HELP_API_KEY` with an explicit provider.
 
-| Variable                                 | Default                                    | Purpose                                                                                                                                                          |
-|------------------------------------------|--------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `MEDTRACKER_AI_MEDICATION_HELP_MODEL`    | locked RubyLLM default                     | Model identifier passed to `RubyLLM.chat`.                                                                                                                       |
-| `MEDTRACKER_AI_MEDICATION_HELP_PROVIDER` | inferred from which `*_API_KEY` is present | Provider selector: `openai`, `anthropic`, `gemini`, or `openrouter`.                                                                                             |
-| `MEDTRACKER_AI_MEDICATION_HELP_API_KEY`  | unset                                      | Provider credential supplied through application settings instead of a provider env var; requires `MEDTRACKER_AI_MEDICATION_HELP_PROVIDER` to name the provider. |
-
-Set the model explicitly in production so a RubyLLM default change cannot move
-the workload to another model. The chosen model must belong to the configured
-provider.
-
-Azure is not supported by this integration. An `AZURE_API_KEY` alone leaves
-medication help disabled; configure one of the supported providers above.
-
-### Data sent to the model
-
-The assistant receives the medication identity entered for the suggestion. It
-can also receive text fetched from URLs in
-`assets/catalogue/ai_medication_sources.yml`. Those URLs are restricted to configured
-HTTPS domains and paths.
-
-The request contract supplies medication identity rather than person, household,
-account, or dose-history data. Treat user-entered text as potentially sensitive.
-Do not enable the feature until the selected provider is approved to process
-the medication identity and public source text.
-
-MedTracker stores a hash of the requested medication identity with bounded
-result counts for audit. It does not store the prompt or model response in that
-audit record.
+The household needs an eligible plan and must explicitly enable
+[AI suggestions](../ai-suggestions.md). Submitted medication details and
+trusted public source text can reach the provider. Verify that the deployment
+has approved that processing before enabling the integration.
 
 ## OpenID Connect
 
-Browser OIDC settings are documented in
-[OpenID Connect setup](../oidc-setup.md). The mobile PKCE contract is incomplete
-and tracked by issue [#1889](https://github.com/damacus/med-tracker/issues/1889).
-
-## Verification
-
-Verify one integration at a time with synthetic medication data.
-
-1. Add the credential through the deployment secret store.
-2. Restart the processes that use it.
-3. Exercise one bounded request from a test household.
-4. Confirm the response source and expected fallback behavior.
-5. Review logs and audit evidence for secret or health-data leakage.
-6. Remove test records and rotate any temporary credential.
+Use [OpenID Connect setup](../oidc-setup.md) for an optional sign-in provider.
+Verify browser sign-in and the mobile return separately when both apply.

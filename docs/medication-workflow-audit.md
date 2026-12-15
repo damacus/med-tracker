@@ -50,23 +50,18 @@ flowchart TD
 
 ## Screenshots
 
-Each desktop and mobile pair is from the updated application, captured in the current
-browser runs. Dialog captures show the viewport to avoid stitched fixed-header and
-backdrop artefacts. Page captures show the full document.
+To regenerate the audit screenshots with synthetic data, run:
 
-| State | Desktop | Mobile |
-| --- | --- | --- |
-| Medicine | [View](screenshots/medication-management/medicine-desktop.png) | [View](screenshots/medication-management/medicine-mobile.png) |
-| Received stock | [View](screenshots/medication-management/stock-received-desktop.png) | [View](screenshots/medication-management/stock-received-mobile.png) |
-| Counted scalar stock | [View](screenshots/medication-management/stock-counted-desktop.png) | [View](screenshots/medication-management/stock-counted-mobile.png) |
-| Counted option stock | [View](screenshots/medication-management/stock-option-count-desktop.png) | [View](screenshots/medication-management/stock-option-count-mobile.png) |
-| Inline medicine editing | [View](screenshots/medication-management/edit-desktop.png) | [View](screenshots/medication-management/edit-mobile.png) |
-| Delete confirmation | [View](screenshots/medication-management/delete-confirmation-desktop.png) | [View](screenshots/medication-management/delete-confirmation-mobile.png) |
-| Move | [View](screenshots/medication-management/move-desktop.png) | [View](screenshots/medication-management/move-mobile.png) |
-| Create destination | [View](screenshots/medication-management/new-location-desktop.png) | [View](screenshots/medication-management/new-location-mobile.png) |
-| Dose options list | [View](screenshots/medication-management/dose-options-desktop.png) | [View](screenshots/medication-management/dose-options-mobile.png) |
-| Dose option form | [View](screenshots/medication-management/dose-option-edit-desktop.png) | [View](screenshots/medication-management/dose-option-edit-mobile.png) |
-| Member view | — | [View](screenshots/medication-management/member-mobile.png) |
+```fish
+rtk task host:test:browser FILTER=medication_management
+```
+
+Find the results in `docs/screenshots/medication-management/`. The desktop
+and mobile journeys capture medicine details, received and counted stock,
+the inline medicine editor, delete confirmation, moving to an existing or new
+location, and dose-option management. The member journey writes
+`member-mobile.png`. Dialog captures show the viewport and page captures show
+the full document.
 
 ## Findings after implementation
 

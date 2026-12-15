@@ -1,5 +1,9 @@
 # PDF renderer compatibility record
 
+!!! note "Historical Rails renderer evidence"
+    This record describes the earlier Ruby renderer and its release images.
+    For current report endpoints, see the [API contract conventions](api/README.md).
+
 This record covers the completed PDF renderer migration for issue #1997. Both
 report endpoints render through the shared in-process renderer.
 

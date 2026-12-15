@@ -1,7 +1,7 @@
 # Testing
 
 Root `task ci` runs formatting, Clippy linting, database-free unit tests,
-PostgreSQL 18 and RustFS integration tests, and Rust Playwright browser
+PostgreSQL 19 and RustFS integration tests, and Rust Playwright browser
 journeys against the Loco application.
 
 ## Loco test stages
@@ -14,9 +14,10 @@ journeys against the Loco application.
 | `task test:browser`                                    | Browser journeys (`cargo nextest run --test browser`)                         |
 | `task test:browser FILTER=barcode_miss`                | Run one browser journey by name substring                              |
 
-Local integration runs provision disposable PostgreSQL 18 and RustFS containers
-through `compose.yaml`; browser runs provision PostgreSQL only. Both ignore an
-ambient `DATABASE_URL`. The
+The integration and browser tasks provision disposable PostgreSQL 19 and
+RustFS containers through `compose.yaml`. If `MEDTRACKER_OWNED_DATABASE=1`
+and `DATABASE_URL` point to an existing test-owned instance, the tasks use it.
+The
 browser lane is a single job: Playwright is driven by the `playwright-rs` crate,
 which assembles its driver in the `playwright-rust` cache directory and
 Chromium in the usual `ms-playwright` cache. The driver supplies its own Node
@@ -47,15 +48,12 @@ The remaining concrete gaps have existing owners:
 and [accessibility](https://github.com/damacus/med-tracker/issues/2709).
 Do not recreate the deleted suite or count API/render assertions as browser proof.
 
-Running `cargo test --tests` directly requires an owned `DATABASE_URL`; the
-empty `medtracker_reference` base database is created lazily by
-`tests/support/template.rs` when absent. `task test:integration` provisions
-the owned instance. The ignored `template_concurrency` guardrail runs automatically
+Use `task test:integration` to run the nextest API profile with its fixture
+setup and cleanup. API scenarios share a run-owned, pre-migrated PostgreSQL
+database. Use generated scenario identifiers and household-scoped assertions.
+The separately ignored `template_concurrency` guardrail runs automatically
 on an unfiltered `task test:integration`.
 
-Integration fixtures clone a migrated and seeded template for each fixture
-family into private databases. Short-lived OAuth fixture credentials are created
-for each clone so they cannot expire while waiting in a shared template.
 Each browser journey clones the seeded `browser_template` into a private
 database with a restricted runtime role, spawns the compiled `med-tracker`
 server on a dynamic port, and drops the database, role and server process on
@@ -65,7 +63,7 @@ completion — including failure paths. Storage runtimes get private buckets.
 
 Browser journeys live in `tests/browser/journeys.rs` as ordinary
 `#[tokio::test]`s marked `#[ignore]` so the shared `--tests` lanes skip them.
-Each journey supplies an explicit `Viewport` to `harness::journey(...)`, which clones the seeded
+Each journey supplies an explicit `Viewport` to the browser harness, which clones the seeded
 `browser_template` into a private database, spawns the compiled
 `med-tracker` server, and drops everything on exit.
 

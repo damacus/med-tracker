@@ -89,7 +89,7 @@ change.
 
 Use repository documents as inputs to a deployment assessment:
 
-- [Hosted multi-tenant security gate](security/hosted-multi-tenant-hardening-audit.md)
+- [Historical hosted multi-tenant security audit](security/hosted-multi-tenant-hardening-audit.md)
 - [Hosted private beta runbook](operations/hosted-private-beta-runbook.md)
 - [Audit trail](audit-trail.md)
 - [Audit retention policy](compliance/audit-retention-policy.md)

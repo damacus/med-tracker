@@ -1,4 +1,4 @@
-# Root Loco Linux images
+# MedTracker Linux images
 
 Build the root application with `task image:build`, then run `task image:test`.
 Both tasks accept `LOCO_IMAGE` (default `medtracker-loco:local`). Docker is required.
@@ -23,33 +23,6 @@ On a Docker host with exhausted default network pools, the image checks accept
 `LOCO_IMAGE_SUBNET=<unused-private-subnet>`. Choose an unused subnet; the checks
 remove only the network and containers they created.
 
-Loco's released 1.2.0 scheduler required a correction for direct native-task
-execution. The owner approved a temporary exception to the registry-only dependency
-rule and patched `loco-rs` to
-[`damacus/loco` commit `5224bc58f9292a2f4713ee333bded785e5266f09`](https://github.com/damacus/loco/commit/5224bc58f9292a2f4713ee333bded785e5266f09).
-The 1.3.0 release includes shell-free scheduling and is used from the registry.
-The application checks native scheduler commands for NUL bytes before starting.
-
-The fork starts at published 1.2.0's recorded source commit
-[`43b3fe60db487758c195d6947f1c37e5246cedf2`](https://github.com/loco-rs/loco/commit/43b3fe60db487758c195d6947f1c37e5246cedf2),
-from the release archive's `.cargo_vcs_info.json`. That archive's SHA-256 is
-`5386baf405736a2620001f4561b00fa4874dae99eac3ccf01713fabc9ef13af4`.
-The [fork diff](https://github.com/damacus/loco/compare/43b3fe60db487758c195d6947f1c37e5246cedf2...5224bc58f9292a2f4713ee333bded785e5266f09)
-contains the scheduler fix, its tests and exact `shlex` dependency. Its `loco-gen`
-dependency was the published 1.2.0 package. [Upstream PR #1887](https://github.com/loco-rs/loco/pull/1887)
-proposed the corresponding fix there.
-
-Configured native jobs parse grouping and escaping with `shlex`, then execute
-the application directly. Shell operators and expansions remain literal arguments.
-Empty task names, malformed quotes and NUL bytes fail before spawning. Explicit
-`shell: true` jobs still need a platform shell, which the scratch image lacks.
-Cron timing, filters, environment inheritance, output modes and shutdown remain
-owned by the released framework.
-
-The fork's scheduler tests cover exact native arguments, executable paths with
-spaces, separate startup and periodic callbacks, output modes, nonzero exits,
-missing executables and failure-log privacy. The application retains its own
-process and image acceptance checks when updating the framework.
 Native `run` values support quoted arguments but do not expand shell syntax.
 `shell: true` explicitly requests a platform shell and cannot run in this scratch
 image. Keep production schedules as native tasks.
@@ -99,35 +72,7 @@ gh workflow run loco-images.yml --repo damacus/med-tracker --ref main -f publish
 
 Dispatches with default inputs or from other branches run the checks only.
 
-## Creating the 0.6 release candidate
-
-Release-please uses the root Rust package.
-The one-time `release-as: 0.6.0-rc.1` setting selects the first candidate and
-`prerelease: true` marks the GitHub release as a prerelease. The manifest records
-the last released version; do not advance it manually to request a release.
-
-1. Merge the release configuration and workflow change through the normal review
-   process. Release-please updates its pending release PR to `0.6.0-rc.1`, including
-   the Cargo files, changelog and manifest.
-2. Review and merge that generated release PR. Release-please creates
-   `v0.6.0-rc.1`, then calls the checked Rust image publisher. Both architectures,
-   the production boot checks and native scheduler acceptance must pass before
-   publication can run.
-3. Record the image digest from the successful publication summary. Use that
-   digest for server, worker, scheduler and schema setup through the deployment's
-   existing GitOps controller. Follow the [fresh rollout notes](loco-cutover-runbook.md)
-   for the separate database, credentials and runtime identity.
-4. Remove or advance the one-time `release-as` override before the next release.
-   For another candidate, set the explicit version, such as `0.6.0-rc.2`, while
-   retaining `prerelease: true`. For the stable release, select `0.6.0` and set
-   `prerelease: false`. Do not reuse a candidate tag for changed source.
-
-The image workflow builds and publishes images only. It does not provision a
-database or accounts, export or import clinical records, or change traffic. A
-0.6 installation uses a new empty database and fresh accounts. Use the supported
-portable-data contract when import or export is needed; its Rails compatibility
-limits remain documented in [#2702](https://github.com/damacus/med-tracker/issues/2702).
-This issue does not define a cutover plan or gate image publication.
+## Image build inputs
 
 `task image:check` compares the image's pinned Rust compiler with the compiler
 selected by the application's stable CI policy, its Node version with `mise.toml`
@@ -145,6 +90,8 @@ Cargo and npm use their lockfiles; npm dependency install scripts are disabled.
 Build caches are separated by architecture and contain no deployment credentials.
 The smoke checks use a read-only filesystem with all capabilities dropped and
 privilege escalation disabled. They pin their disposable PostgreSQL image too.
+
+## Run a released image
 
 Use the same image with these commands (arguments follow the image name):
 

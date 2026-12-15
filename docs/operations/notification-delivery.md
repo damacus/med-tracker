@@ -1,43 +1,27 @@
 # Notification Delivery Configuration
 
-MedTracker can send notifications through email or browser push. Native mobile
-delivery uses Apple Push Notification service (APNs) or Firebase Cloud Messaging
-(FCM). Each channel is optional, but every setting for an enabled channel must
-be present.
-
-Store provider secrets in the deployment platform's secret store or Rails
-encrypted credentials. Do not write tokens, private keys, subscription
-endpoints, or notification content to operator logs.
+MedTracker sends invitation and account-security email and supports browser
+push reminders. Store provider secrets in the deployment platform's secret
+store. Keep tokens, private keys, subscription endpoints and notification
+content out of operator logs.
 
 ## Email
 
-Email is used for invitations and account-security messages. Configure the
-`SMTP_*` variables and sender address described in [Mail setup](../mail-setup.md).
+Configure the `MEDTRACKER_SMTP_*` variables and sender address described in
+[Mail setup](../mail-setup.md).
 
 ## Browser push
 
-Browser push uses a VAPID key pair.
+Configure `MEDTRACKER_WEB_PUSH_PRIVATE_KEY` with a base64url-encoded VAPID
+private key and `MEDTRACKER_WEB_PUSH_SUBJECT` with a contact URI such as
+`mailto:notifications@example.com`. The application derives the public key.
+Set the same private key and subject on every web and worker replica.
 
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `VAPID_PUBLIC_KEY` | yes | Public key sent to the browser when it creates a subscription. |
-| `VAPID_PRIVATE_KEY` | yes | Private signing key used by the notification sender. |
-| `VAPID_SUBJECT` | no | Contact email without the `mailto:` prefix. Defaults to `notifications@example.com`. |
-
-The public and private keys must belong to the same VAPID key pair. The private
-key is a secret. A missing public key prevents the browser from creating a
-working subscription.
-
-### Loco browser reminder worker
-
-The root Loco application reads `MEDTRACKER_WEB_PUSH_PRIVATE_KEY` and
-`MEDTRACKER_WEB_PUSH_SUBJECT`. Keep the VAPID signing key consistent across web
-and worker replicas. Apply the root PostgreSQL migrations before starting the
-worker; `notification_events` and `notification_deliveries` hold reminder intent
+Apply the PostgreSQL migrations before starting the worker. The
+`notification_events` and `notification_deliveries` tables hold reminder intent
 and each device's durable outcome. The root `config/production.yaml` schedules
-`browser-reminders` once per minute, using the existing PostgreSQL queue. Run
-`task worker LOCO_ENV=production` in the approved worker environment. Do not
-start a second scheduler for the same deployment by accident.
+`browser-reminders` once per minute on the PostgreSQL queue. Run one scheduler
+for the deployment and a worker that connects to the same queue.
 
 The scheduler rediscovers due and missed reminders from the preceding hour and
 low-stock crossings from the preceding 24 hours. It also queues accounts with
@@ -103,7 +87,7 @@ rows or manually replay an uncertain send: the provider may already have
 accepted it.
 
 For safe inspection, use an approved read-only database session and aggregate
-only status, bounded outcome and age. For example:
+only status, outcome and age. For example:
 
 ```sql
 SELECT status, outcome, count(*)
@@ -120,75 +104,11 @@ Investigate persistent `pending` or `sending` counts before changing the
 schedule. Never print subscription endpoints, keys, credentials, payloads,
 event metadata, person names or medication text in logs or support output.
 
-The same values can be stored in encrypted credentials:
+## Native device tokens
 
-```yaml
-vapid:
-  subject: notifications@example.com
-  public_key: public-key
-  private_key: private-key
-```
-
-## Apple push notifications
-
-APNs uses token-based authentication with an Apple signing key.
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `APNS_BUNDLE_ID` | yes | iOS application bundle identifier and APNs topic. |
-| `APNS_TEAM_ID` | yes | Apple developer team identifier. |
-| `APNS_KEY_ID` | yes | Identifier of the APNs signing key. |
-| `APNS_PRIVATE_KEY` | yes | ES256 private key for the APNs signing token. |
-| `APNS_SANDBOX` | no | Uses the APNs sandbox when true. Production is the default. |
-| `APNS_HOST` | no | Overrides the APNs endpoint. Leave unset for normal Apple endpoints. |
-
-An environment value for `APNS_PRIVATE_KEY` can contain escaped `\n`
-characters. MedTracker converts them to line breaks before loading the key.
-
-Encrypted credentials use the same fields under `apns`:
-
-```yaml
-apns:
-  bundle_id: io.example.medtracker
-  team_id: apple-team-id
-  key_id: apple-key-id
-  private_key: |
-    -----BEGIN PRIVATE KEY-----
-    private-key-data
-    -----END PRIVATE KEY-----
-  sandbox: false
-```
-
-## Firebase Cloud Messaging
-
-FCM uses the HTTP v1 message endpoint.
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `FCM_PROJECT_ID` | yes | Firebase or Google Cloud project identifier. |
-| `FCM_BEARER_TOKEN` | yes | OAuth bearer token used for FCM HTTP v1 requests. |
-
-The bearer token is short-lived provider credential material. The deployment
-must refresh and replace it before expiry. Restart or reload the application
-after changing it.
-
-Encrypted credentials can store the current values under `fcm`:
-
-```yaml
-fcm:
-  project_id: your-project-id
-  bearer_token: current-bearer-token
-```
-
-## Channel behavior
-
-MedTracker sends notifications only to subscriptions and device tokens that
-belong to the target account. An unconfigured native provider is skipped. An
-expired web or native token is removed after the provider reports that it is no
-longer registered.
-
-Provider failures do not expose provider response bodies in application logs.
-Operational events use bounded channel, provider, stage, and outcome values.
+The [native notifications API](../api/native-notifications.md) documents
+device registration and removal. Use browser push when verifying reminder
+delivery on this application.
 
 ## Verification
 
@@ -199,12 +119,11 @@ automation and provider acceptance do not close those gates.
 
 Use test accounts and devices that contain no real health data.
 
-1. Configure one channel at a time.
-2. Restart the web and worker processes.
-3. Create or refresh the test subscription or device token.
-4. Send a test notification from the profile notification settings.
-5. Confirm delivery and review the privacy-safe provider outcome event.
-6. Remove the test subscription or token when the check is complete.
+1. Configure browser push and restart the web and worker processes.
+2. Open **Profile**, then **Notifications**, and enable browser notifications.
+3. Send a test notification from the profile notification settings.
+4. Confirm delivery and review the privacy-safe provider outcome event.
+5. Remove the test subscription when the check is complete.
 
 Do not use a canary environment's provider credentials, applications, or
 device tokens in production.

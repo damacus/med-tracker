@@ -1,5 +1,9 @@
 # Clinical Safety Evidence: Audit Ledger
 
+!!! note "Historical Rails evidence"
+    This record describes the previous implementation. For current controls
+    and verification gaps, see [Security audit](../audit-trail.md).
+
 This record supplies technical evidence for the clinical safety case. It does not declare DCB0129 or DCB0160 compliance.
 
 ## Hazard contribution

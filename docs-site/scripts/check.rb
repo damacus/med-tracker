@@ -28,8 +28,20 @@ end
   abort "Missing #{selector} in #{file}" unless page.at_css(selector)
 end
 
+beta = Nokolexbor::HTML(site.join("operations/hosted-private-beta-runbook/index.html").read)
+abort "Missing hosted beta invitation workflow" unless beta.at_css("#invitation-workflow") && beta.at_css("pre.mermaid")
+archive = Nokolexbor::HTML(site.join("pre-0-5-database-upgrade/index.html").read)
+abort "Archived upgrade guide is indexed for search" if archive.at_css("[data-pagefind-body]")
+abort "Missing historical label on archived upgrade guide" unless archive.at_css("article > aside")&.text&.include?("Historical record")
+
 home = Nokolexbor::HTML(site.join("index.html").read)
-%w[/med-tracker/quick-start/ /med-tracker/api/].each do |url|
+%w[
+  /med-tracker/quick-start/
+  /med-tracker/api/
+  /med-tracker/self-hosting/
+  /med-tracker/deployment/
+  /med-tracker/operations/hosted-private-beta-runbook/
+].each do |url|
   abort "Missing navigation link #{url}" unless home.at_css(%(a[href="#{url}"]))
 end
 

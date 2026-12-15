@@ -11,64 +11,28 @@ MedTracker aims for **WCAG 2.2 Level AA** compliance.
 
 ### Minimum Requirements
 
-All interactive elements (buttons, links, form controls) must meet **WCAG 2.5.8 Target Size (Minimum)**:
+Use a target at least 24×24 CSS pixels unless one of the WCAG 2.5.8
+exceptions applies. Aim for 44×44 CSS pixels on touch controls.
 
-- **Minimum size**: 24×24 CSS pixels
-- **Recommended size**: 44×44 CSS pixels (matches iOS/Android touch guidelines)
+In Tera views, use DaisyUI buttons and give compact controls explicit minimum
+dimensions. For a control with no visible text, give it an accessible name.
 
-### Component sizes
-
-#### Button Component Sizes
-
-| Size  | Height        | WCAG 2.5.8 (24px min) | Touch Recommendation (44px) |
-|:------|:--------------|:----------------------|:----------------------------|
-| `:sm` | 32px (`h-8`)  | ✅ Passes              | ⚠️ Below recommended        |
-| `:md` | 36px (`h-9`)  | ✅ Passes              | ⚠️ Below recommended        |
-| `:lg` | 40px (`h-10`) | ✅ Passes              | ⚠️ Below recommended        |
-| `:xl` | 48px (`h-12`) | ✅ Passes + 2.5.5      | ✅ Meets recommendation      |
-
-Use `:xl` or add `min-h-[44px]` for primary mobile and touch targets.
-
-#### Touch Target Guidelines
-
-For mobile/touch interfaces, use `min-h-[44px]` to ensure adequate touch targets:
-
-```ruby
-# Good - explicit minimum height for touch
-Button(variant: :primary, class: 'min-h-[44px]') { 'Submit' }
-
-# Good - using :xl size
-Button(variant: :primary, size: :xl) { 'Submit' }
-```
-
-#### Badge-Style Buttons
-
-When using compact badge styling, ensure minimum dimensions:
-
-```ruby
-def accessible_badge_classes
-  # Touch target: min-h-[44px] min-w-[44px]
-  'inline-flex items-center justify-center rounded-full ' \
-    'min-h-[44px] min-w-[44px] ' \
-    'px-4 py-2 text-sm font-medium'
-end
+```html
+<button class="btn btn-primary min-h-11 min-w-11" type="submit">Save</button>
 ```
 
 ### Spacing Requirements
 
 When targets are undersized, ensure adequate spacing:
 
-- Use `gap-2` (8px) or `gap-3` (12px) between adjacent targets
-- A 24px diameter circle centered on each target must not intersect other targets
+- Check the rendered layout. A 24px diameter circle centred on an undersized
+  target must avoid other targets and the circles around other undersized targets.
 
 ### Exceptions
 
-The following are exempt from size requirements:
-
-1. **Inline text links**: links within paragraphs constrained by line-height
-2. **User agent controls**: default browser form controls
-3. **Essential positioning**: use this exception when size or position is
-   fundamental to meaning
+See the [WCAG criterion](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
+for the full set of exceptions, including equivalent controls, inline links,
+unmodified browser controls and essential presentation.
 
 ## Testing
 
@@ -100,7 +64,7 @@ document.querySelectorAll('button, a, [role="button"]').forEach(el => {
 
 ## Current Rust Level A audit
 
-The Rust browser audit covers a bounded set of English journeys at desktop
+The Rust browser audit covers selected English journeys at desktop
 (1440×1000) and mobile (390×844) sizes. It uses pinned axe-core 4.14.0 with the
 `wcag2a`, `wcag21a` and `wcag22a` tags, rendered accessibility-tree snapshots and
 browser keyboard interactions. Each requested page must return a successful
@@ -134,7 +98,7 @@ exercise opening, dismissal and focus return for the account and mobile menu.
 Run the focused checks with:
 
 ```fish
-rtk task test:browser FILTER=accessibility_level_a
+rtk task host:test:browser FILTER=accessibility_level_a
 ```
 
 JSON findings, including axe items requiring manual review, and accessibility
@@ -148,7 +112,7 @@ Reports named `negative-control-*` deliberately contain the mismatched-label
 finding. They prove the detector works and are not application audit failures.
 
 These checks do not establish WCAG conformance. VoiceOver, speech control and
-the remaining journeys have not been verified by this bounded audit. Axe cannot
+the remaining journeys have not been verified by this audit. Axe cannot
 determine every Level A requirement, and its incomplete results need human
 assessment. AA and AAA assessment is outside this change; the wider Level AA
 target above remains separate.

@@ -1,39 +1,25 @@
-# Record a Dose
+# Record a dose
 
-Record each dose when the person takes or receives their medication.
+Record the dose when the person takes or receives their medication.
 
-## Step 1: Find the medication
+1. Open the **Dashboard** and find the person's dose. Select **Take** for your
+   own dose or **Give** when recording for someone else. If the dashboard
+   shows a wait or stock warning, read it before continuing.
+2. In **Record dose**, confirm the person, medication, amount and time. Choose
+   the stock source if the form offers a choice.
+3. Submit once. Open the medication details and check **Dose history** for the
+   person, amount and time you recorded.
 
-Use the **Dashboard** when a scheduled dose is due. You can also open the
-person's profile and find the medication there.
+You can also open the person's profile and choose **Record dose** on an active
+treatment. When you start on the medication details page, select the person
+and treatment before recording.
 
-## Step 2: Check that the dose is available
+## Record a past dose
 
-Scheduled medication appears when it is due. As-needed medication appears
-when its dose rules allow another dose.
+Open the medication details and choose **Record dose**. Select the person and
+treatment, then use the option to record a dose given in the past. Enter the
+actual date and time. This option preserves the administration in history
+without changing current stock.
 
-MedTracker disables the action when a dose rule blocks it. The page explains
-why the dose is unavailable. Check the medicine instructions before you
-continue. MedTracker does not replace clinical advice.
-
-## Step 3: Record the dose
-
-1. Select **Take** or **Give**.
-2. Confirm the person, medication, dose, and time in the **Record dose** dialog.
-3. Choose the stock source when more than one location is available.
-4. Submit the form.
-
----
-
-## Step 4: Verify the record
-
-Confirm that the dashboard and dose history show the dose. Check that the
-medicine, amount, and time are correct.
-
-## Record an earlier dose
-
-Open the medication's actions and select **Log a past dose**. You can record a
-dose from earlier today or a previous day.
-
-If an existing record is wrong, ask a household administrator to investigate
-it. Dose history is an audit record and should not be silently erased.
+Ask a household administrator to investigate an incorrect entry. Saved doses
+are part of the audit history.

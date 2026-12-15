@@ -7,6 +7,31 @@ require "uri"
 module Documentation
   ROOT = Pathname.new(__dir__).join("../../docs").expand_path.freeze
   REPOSITORY = "https://github.com/damacus/med-tracker/blob/main"
+  ARCHIVED_DIRECTORIES = %w[
+    issue-fixes/
+    plans/axum-leptos-port/
+    plans/loco-migration-20261005/
+    test-audits/
+    ui-sweeps/
+  ].freeze
+  ARCHIVED_PAGES = %w[
+    adrs/0002-authentication-and-authorization-strategy.md
+    adrs/0005-external-identity-provider.md
+    adrs/0008-production-upload-storage.md
+    compliance/dcb0129-audit-evidence.md
+    compliance/dpia-audit-evidence.md
+    operations/roles-and-importer-audit.md
+    operations/stacked-pr-merge-handoff-2026-10-11.md
+    pdf-renderer-compatibility.md
+    pre-0-5-database-upgrade.md
+    rust-security-review.md
+    security/api-backlog-security-review.md
+    security/hosted-multi-tenant-hardening-audit.md
+  ].freeze
+
+  def self.archived?(path)
+    ARCHIVED_PAGES.include?(path) || path.start_with?(*ARCHIVED_DIRECTORIES)
+  end
 
   def self.route(path)
     path = path.delete_prefix("/")

@@ -1,42 +1,25 @@
-# Self-hosting MedTracker
+# Self-host MedTracker
 
-The 0.6 application uses Rust/Loco and PostgreSQL 18. Read the
-[release notes](releases/0.6.md) before installing it. Start with a new empty
-database and fresh accounts; existing Rails data, passwords, passkeys and
-sessions are not imported.
+Choose how you want to run your own installation. Both routes use a released
+MedTracker image and require PostgreSQL 18 or later. Start with a new empty database.
+The supplied Docker Compose configuration defaults to PostgreSQL 19.
 
-There is no supported rollback from 0.6 to Rails. A full Rails export at the
-transition is an operator action, not an automatic import or a claim that an
-export has already happened. Any retained Rails site contains only its
-pre-cutover state. Preserve data written in 0.6 with a separate Rust-side export;
-returning to the old site would not carry those records back. These notes do
-not promise that Rails can import that export or provide a lossless switchback.
+| Where you want to run MedTracker | Start here |
+| --- | --- |
+| One machine with Docker | [Install with Docker Compose](operations/loco-cutover-runbook.md#docker-compose) |
+| Your Kubernetes cluster | [Install with Helm](operations/loco-cutover-runbook.md#helm) |
+| An isolated development checkout | [Technical quick start](quick-start.md) |
 
-## Local evaluation
+For a reachable installation, have a public HTTPS origin and an SMTP provider
+ready. Follow the install steps, then [create and verify the first owner's
+account](operations/loco-cutover-runbook.md#first-sign-in). The owner can invite
+others into their household. Use the [family setup guide](families/quick-setup.md)
+for the next steps after signing in.
 
-Follow the [technical quick start](quick-start.md) to install the selected
-tools, prepare a private development database and start the Rust server.
-Synthetic fixtures are for local evaluation only. Keep them off public/shared
-networks and do not enter real medication records into a fixture installation.
+The system administrator role is separate from household ownership. Appoint one
+if you need to manage registration settings, installation accounts or the NHS
+medicine catalogue. See [first system administrator](kubernetes-user-seeding.md).
 
-## A reachable installation
-
-Operators should use the [fresh Rust rollout guide](operations/loco-cutover-runbook.md)
-and [Loco image guide](operations/loco-images.md). Configure a dedicated database,
-restricted runtime credentials, persistent secrets, private object storage and
-the public HTTPS origin. Run the server, workers and a single scheduler through
-the deployment's existing controller.
-
-The Loco image workflow can publish tested images for both supported Linux
-architectures. It is separate from the Rails publisher. Publishing an image
-does not deploy an application, and these notes do not claim a production
-rollout has happened.
-
-Do not reset or repurpose an existing installation's database. Keep retained
-Rails data and secrets separate. Rust-created data has no reverse migration
-into Rails. Follow the rollout guide's stop and recovery boundaries if a new
-installation encounters a problem.
-
-Once an operator has prepared access, household members can follow the
-[family setup guide](families/quick-setup.md). MedTracker supplements an existing
-medication routine; it should not be the sole source of medication reminders.
+Existing installations should follow the upgrade steps for their deployment
+method. Preserve the database, stored credentials and session keys during an
+upgrade. Keep synthetic development fixtures on a private test installation.

@@ -1,29 +1,11 @@
-# OpenTelemetry Sampling
+# OpenTelemetry trace sampling
 
-Production tracing uses a parent-based trace-id ratio sampler wrapped with a critical-path sampler.
+Set `MEDTRACKER_OTEL_TRACE_SAMPLE_RATIO` to a number from `0.0` to `1.0`
+to control trace export volume. The default is `1.0`. For example, set
+`0.1` to sample approximately one in ten traces. Missing or invalid values
+fall back to the default.
 
-## Defaults
-
-- Production baseline: `MEDTRACKER_OTEL_TRACE_SAMPLE_RATE=0.1`
-- Non-production baseline: `1.0`
-- Critical paths are retained even when the baseline sampler would drop the trace.
-
-Critical defaults cover authentication, support access, audit logs, medication-take writes, offline medication-take sync, and `MedicationTake` model spans.
-
-## Tuning
-
-Set `MEDTRACKER_OTEL_TRACE_SAMPLE_RATE` to a value from `0.0` to `1.0` to adjust non-critical trace volume without changing code.
-
-Set `MEDTRACKER_OTEL_CRITICAL_TRACE_MATCHERS` to comma-separated path or span-name fragments to replace the default critical matcher list.
-
-Use `MEDTRACKER_OTEL_CRITICAL_TRACE_MATCHERS=none` to disable critical matcher retention for emergency volume reduction.
-
-Standard OpenTelemetry sampler settings are still accepted through `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`. Critical-path retention wraps those delegate sampler choices unless the critical matcher list is disabled.
-
-## Rollback
-
-For maximum retention during incident review, set `MEDTRACKER_OTEL_TRACE_SAMPLE_RATE=1.0`.
-
-For emergency volume reduction, set `MEDTRACKER_OTEL_TRACE_SAMPLE_RATE=0.0` and `MEDTRACKER_OTEL_CRITICAL_TRACE_MATCHERS=none`.
-
-After changing sampling settings, restart the application process and confirm exporter throughput in the collector before applying the same setting to all production instances.
+Restart the process after changing the setting. Check volume in the collector
+and correlate sampled requests with structured logs using the trace ID. See
+[Application observability](operations/application-observability.md) for
+endpoint configuration.

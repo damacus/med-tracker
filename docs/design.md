@@ -6,7 +6,7 @@ The root application uses [Loco 1.4](../Cargo.toml), Tera/DaisyUI and PostgreSQL
 The Rails application is archived in Git history. The accepted decisions guide
 implementation and have their own verification requirements.
 
-PostgreSQL 18 is the minimum. CI runs integration and browser tests on PostgreSQL 18.
+PostgreSQL 18 is the minimum. CI runs integration and browser tests on PostgreSQL 19.
 Local Compose defaults to PostgreSQL 19. For a disposable PostgreSQL 18 database,
 set `MEDTRACKER_POSTGRES_IMAGE=postgres:18-alpine` and use a fresh data volume.
 Keep any existing PostgreSQL 19 data volume with a PostgreSQL 19 image. Changing

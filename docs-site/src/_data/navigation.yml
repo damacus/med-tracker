@@ -1,5 +1,13 @@
 - title: "Home"
   path: index.md
+- title: "Get started"
+  pages:
+    - title: "Hosted private beta"
+      path: operations/hosted-private-beta-runbook.md
+    - title: "Docker Compose"
+      path: self-hosting.md
+    - title: "Kubernetes deployment"
+      path: deployment.md
 - title: "0.6 Release Notes"
   path: releases/0.6.md
 - title: "Articles"
@@ -20,10 +28,6 @@
   pages:
     - title: "Quick Start"
       path: quick-start.md
-    - title: "Self-Hosting Setup"
-      path: self-hosting.md
-    - title: "Deployment"
-      path: deployment.md
     - title: "Fresh Rust rollout"
       path: operations/loco-cutover-runbook.md
     - title: "Testing"
