@@ -3,6 +3,7 @@
 <section class="people-detail max-w-6xl mx-auto">
   <a class="link" href="/households/{{ slug }}/people{{ language_suffix | default(value="") }}">{{ labels.home.cards.people.title }}</a>
   <a class="link ml-4" href="/households/{{ slug }}/medications">{{ labels.medications.index.title }}</a>
+  <a class="btn btn-outline btn-sm ml-4" href="/households/{{ slug }}/people/{{ person.id }}/health?locale={{ lang }}">{{ labels.health_events.overview.title }}</a>
   {% include "components/care_warning.html" %}
   {% if care_notice %}<p class="alert alert-success mt-4" role="status">{{ care_notice }}</p>{% endif %}
   <div class="shell-page-heading mt-6 shell-panel p-6">

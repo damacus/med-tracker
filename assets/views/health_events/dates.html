@@ -1,0 +1,1 @@
+{% if event.ongoing %}{{ health_labels.index.ongoing_from | replace(from="%{started_on}",to=event.started_on) }}{% else %}{{ health_labels.index.date_range | replace(from="%{started_on}",to=event.started_on) | replace(from="%{ended_on}",to=event.ended_on) }}{% endif %}

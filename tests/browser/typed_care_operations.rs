@@ -139,20 +139,196 @@ async fn typed_occurrence_browser_reference() {
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
 async fn typed_health_event_browser_reference() {
-    harness::journey(Viewport { width: 1440, height: 1000 }, |journey| Box::pin(async move {
-        harness::sign_in(journey).await;
-        let page = &journey.page;
-        page.goto(&format!("{}/households/persistence-fixture/people/73001/health_events/new?event_kind=suspected_side_effect&locale=en", journey.origin), None).await.unwrap();
-        page.get_by_label("Title", true).fill("Synthetic reaction", None).await.unwrap();
-        page.get_by_label("Start date", true).fill("2026-10-01", None).await.unwrap();
-        page.locator("input[name='medication_80001']").check(None).await.unwrap();
-        page.get_by_role(AriaRole::Button, named("Save")).click(None).await.unwrap();
-        expect(page.locator("main")).to_contain_text("Synthetic reaction").await.unwrap();
-        capture_both(page, "health-created").await;
-        page.locator("main article").get_by_role(AriaRole::Link, named("Edit")).click(None).await.unwrap();
-        page.get_by_label("Title", true).fill("Synthetic edited reaction", None).await.unwrap();
-        page.get_by_role(AriaRole::Button, named("Save")).click(None).await.unwrap();
-        expect(page.locator("main")).to_contain_text("Synthetic edited reaction").await.unwrap();
-        capture_both(page, "health-edited").await;
-    })).await;
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let person = format!(
+                    "{}/households/persistence-fixture/people/73001",
+                    journey.origin
+                );
+                page.goto(&format!("{person}?lang=en"), None).await.unwrap();
+                page.get_by_role(AriaRole::Link, named("Health overview"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Health overview")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("No health events recorded yet.")
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Record suspected side effect"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Title", true)
+                    .fill("Synthetic reaction", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Start date", true)
+                    .fill("2026-10-01", None)
+                    .await
+                    .unwrap();
+                page.locator("input[name='medication_80001']")
+                    .check(None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Synthetic reaction")
+                    .await
+                    .unwrap();
+                capture_both(page, "health-created").await;
+                page.locator("main article")
+                    .get_by_role(AriaRole::Link, named("Edit"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Title", true)
+                    .fill("Synthetic edited reaction", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Synthetic edited reaction")
+                    .await
+                    .unwrap();
+                capture_both(page, "health-edited").await;
+                for (title, date) in [
+                    ("Earlier event", "2026-02-01"),
+                    ("Spring illness", "2026-03-21"),
+                    ("Summer illness", "2026-06-17"),
+                ] {
+                    page.get_by_role(AriaRole::Link, named("Record notable illness"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Title", true)
+                        .fill(title, None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Start date", true)
+                        .fill(date, None)
+                        .await
+                        .unwrap();
+                    if title == "Summer illness" {
+                        page.locator("input[name=ongoing]")
+                            .uncheck(None)
+                            .await
+                            .unwrap();
+                        page.get_by_label("End date", true)
+                            .fill("2026-06-19", None)
+                            .await
+                            .unwrap();
+                    }
+                    page.get_by_role(AriaRole::Button, named("Save"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    expect(page.locator("main"))
+                        .to_contain_text(title)
+                        .await
+                        .unwrap();
+                }
+                page.get_by_role(AriaRole::Link, named("Health overview"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Synthetic edited reaction")
+                    .await
+                    .unwrap();
+                expect(page.locator("main a[href*='#event-']"))
+                    .to_have_count(3)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Earlier event")))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Ongoing since 1 October 2026")
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("17 June 2026 to 19 June 2026")
+                    .await
+                    .unwrap();
+                assert!(
+                    page.evaluate::<bool>(
+                        r#"() => {
+                    const links = [...document.querySelectorAll("main a[href*='#event-']")];
+                    return links.every(a =>
+                        a.offsetWidth >= a.parentElement.clientWidth - 1 && a.offsetHeight >= 44);
+                }"#,
+                        None::<()>
+                    )
+                    .await
+                    .unwrap()
+                );
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_both(page, &format!("health-overview-{theme}")).await;
+                }
+                page.get_by_role(AriaRole::Link, named("Synthetic edited reaction"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main :target"))
+                    .to_contain_text("Ongoing since 1 October 2026")
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Health overview"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("All health events"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Earlier event")
+                    .await
+                    .unwrap();
+                assert_eq!(page.url(), format!("{person}/health_events?locale=en"));
+                for (locale, date) in [
+                    ("es", "1 de octubre de 2026"),
+                    ("pt", "1 de outubro de 2026"),
+                    ("cy", "1 Hydref 2026"),
+                    ("ga", "1 Deireadh Fómhair 2026"),
+                ] {
+                    page.goto(&format!("{person}/health?locale={locale}"), None)
+                        .await
+                        .unwrap();
+                    expect(page.locator("main"))
+                        .to_contain_text(date)
+                        .await
+                        .unwrap();
+                    page.get_by_role(AriaRole::Link, named("Synthetic edited reaction"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    expect(page.locator("main :target"))
+                        .to_contain_text(date)
+                        .await
+                        .unwrap();
+                }
+            })
+        },
+    )
+    .await;
 }
