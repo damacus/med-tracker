@@ -268,8 +268,13 @@ async fn measurements_show_figures_only_in_detail_views() {
                     .press("Enter", None)
                     .await
                     .unwrap();
+                for reading in ["72.35 kg", "73.68 kg"] {
+                    expect(page.locator("main ol"))
+                        .to_contain_text(reading)
+                        .await
+                        .unwrap();
+                }
                 let html = page.content().await.unwrap();
-                assert!(html.contains("72.35") && html.contains("73.68"));
                 assert!(!html.contains("Show figures") && !html.contains("Hide figures"));
                 page.locator("button[value=edit]")
                     .first()
