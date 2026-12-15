@@ -34,6 +34,8 @@ mod portable_import_stages;
 mod profile;
 #[path = "request_trace.rs"]
 mod request_trace;
+#[path = "weekly_weight_pdf.rs"]
+mod weekly_weight_pdf;
 #[path = "weight_trends.rs"]
 mod weight_trends;
 

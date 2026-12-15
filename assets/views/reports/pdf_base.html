@@ -36,6 +36,17 @@ thead { display: table-header-group; background: #F7F9F8; color: #174A46; }
 tr { break-inside: avoid; page-break-inside: avoid; }
 th, td { padding: 2.5mm; border: 0.3mm solid #D7DEDB; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
 th { font-size: 8pt; letter-spacing: 0.04em; text-transform: uppercase; }
+.weekly-weight th:first-child { width: 55%; }
+.weekly-weight { break-inside: auto; page-break-inside: auto; }
+.weekly-weight-person { margin: 0 0 4mm; }
+.weekly-weight-figure { margin: 0 0 9mm; break-inside: avoid; page-break-inside: avoid; }
+.weekly-weight-figure figcaption { font-weight: 700; }
+.weekly-weight-plot { position: relative; margin-left: 15mm; width: 163mm; height: 57.05mm; font-size: 8pt; }
+.weekly-weight-plot img { display: block; width: 163mm; height: 57.05mm; }
+.weekly-weight-y { position: absolute; left: -15mm; width: 13mm; margin-top: -2mm; text-align: right; white-space: nowrap; }
+.weekly-weight-x { position: absolute; top: 58mm; width: 52mm; margin-left: -26mm; text-align: center; white-space: nowrap; }
+.weekly-weight-x.chart-first { margin-left: 0; text-align: left; }
+.weekly-weight-x.chart-last { margin-left: -52mm; text-align: right; }
 </style>
 </head>
 <body>
