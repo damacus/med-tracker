@@ -1,0 +1,7 @@
+<input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+<input type="hidden" name="viewer_id" value="{{ viewer_id }}">
+<input type="hidden" name="person_id" value="{{ person.portable_id }}">
+<input type="hidden" name="locale" value="{{ lang }}">
+<input type="hidden" name="saved_display" value="{{ choices.display }}">
+<input type="hidden" name="saved_period" value="{{ choices.period }}">
+{% if point %}<input type="hidden" name="point" value="{{ point }}">{% endif %}

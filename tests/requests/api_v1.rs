@@ -34,6 +34,8 @@ mod portable_import_stages;
 mod profile;
 #[path = "request_trace.rs"]
 mod request_trace;
+#[path = "weight_trends.rs"]
+mod weight_trends;
 
 use crate::scenario::Scenario;
 use loco_rs::{

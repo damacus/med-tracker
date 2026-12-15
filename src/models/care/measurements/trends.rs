@@ -11,6 +11,8 @@ use serde_json::json;
 use super::store::{self, measurement};
 use crate::models::{access::TenantTransaction, errors::OperationError};
 
+pub(crate) mod preferences;
+
 const MAX_DAYS: i64 = 366;
 const MAX_READINGS: u64 = 10_000;
 const LOOKBACK: Days = Days::new(6);
@@ -21,9 +23,9 @@ enum Kind {
     BodyWeight,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Period {
+pub(crate) enum Period {
     #[serde(rename = "rolling_7d")]
     Rolling,
     CalendarWeek,
@@ -45,9 +47,9 @@ impl Period {
     }
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Display {
+pub(crate) enum Display {
     ReadingsAndAverage,
     AverageOnly,
     DirectionOnly,
@@ -168,47 +170,47 @@ impl TrendQuery {
 }
 
 #[derive(Serialize)]
-struct Coverage {
-    start_date: NaiveDate,
-    end_date: NaiveDate,
-    recorded_days: u32,
-    possible_days: u32,
-    in_progress: bool,
+pub(crate) struct Coverage {
+    pub start_date: NaiveDate,
+    pub end_date: NaiveDate,
+    pub recorded_days: u32,
+    pub possible_days: u32,
+    pub in_progress: bool,
 }
 
 #[derive(Serialize)]
-struct AveragePoint {
+pub(crate) struct AveragePoint {
     #[serde(flatten)]
-    coverage: Coverage,
-    average: Option<String>,
+    pub coverage: Coverage,
+    pub average: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Direction {
+pub(crate) enum Direction {
     Up,
     Down,
     Steady,
 }
 
 #[derive(Serialize)]
-struct DirectionPoint {
+pub(crate) struct DirectionPoint {
     #[serde(flatten)]
-    coverage: Coverage,
-    direction: Option<Direction>,
-    position: Option<usize>,
+    pub coverage: Coverage,
+    pub direction: Option<Direction>,
+    pub position: Option<usize>,
 }
 
 #[derive(Serialize)]
-struct PlottedReading {
-    observed_at: DateTime<FixedOffset>,
-    local_date: NaiveDate,
-    value: String,
+pub(crate) struct PlottedReading {
+    pub observed_at: DateTime<FixedOffset>,
+    pub local_date: NaiveDate,
+    pub value: String,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "display", rename_all = "snake_case")]
-enum Projection {
+pub(crate) enum Projection {
     ReadingsAndAverage {
         unit: &'static str,
         points: Vec<AveragePoint>,
@@ -229,6 +231,49 @@ struct TrendData {
     period: Period,
     #[serde(flatten)]
     projection: Projection,
+}
+
+impl Filters {
+    pub(crate) fn weight(
+        person_id: String,
+        from: NaiveDate,
+        until: NaiveDate,
+        period: Period,
+        display: Display,
+    ) -> Self {
+        Self {
+            person_id,
+            kind: Kind::BodyWeight,
+            from,
+            until,
+            period,
+            display,
+        }
+    }
+}
+
+impl TrendResponse {
+    pub(crate) fn into_projection(self) -> Projection {
+        self.data.projection
+    }
+}
+
+pub(crate) async fn chart_extents(
+    tenant: &TenantTransaction,
+    query: &TrendQuery,
+) -> Result<(Option<Decimal>, Option<Decimal>), OperationError> {
+    use measurement::Column;
+    let filters = &query.filters;
+    let last = (filters.until - Days::new(1)).min(query.today);
+    let select = store::trend_query(tenant, &filters.person_id, filters.from, last).await?;
+    Ok(select
+        .select_only()
+        .column_as(Column::Kg.min(), "minimum")
+        .column_as(Column::Kg.max(), "maximum")
+        .into_tuple()
+        .one(tenant.transaction())
+        .await?
+        .unwrap_or_default())
 }
 
 #[derive(Serialize)]
@@ -400,6 +445,13 @@ pub(crate) async fn read(
     tenant: &TenantTransaction,
     query: &TrendQuery,
 ) -> Result<TrendResponse, OperationError> {
+    Ok(read_with_coverage(tenant, query).await?.0)
+}
+
+pub(crate) async fn read_with_coverage(
+    tenant: &TenantTransaction,
+    query: &TrendQuery,
+) -> Result<(TrendResponse, Vec<RecordedDay>), OperationError> {
     let filters = &query.filters;
     let (first, last) = query.input_dates();
     let select = store::trend_query(tenant, &filters.person_id, first, last).await?;
@@ -423,13 +475,27 @@ pub(crate) async fn read(
             points: direction_points(points.collect()),
         },
     };
-    Ok(TrendResponse {
-        data: TrendData {
-            kind: filters.kind,
-            period: filters.period,
-            projection,
+    Ok((
+        TrendResponse {
+            data: TrendData {
+                kind: filters.kind,
+                period: filters.period,
+                projection,
+            },
         },
-    })
+        daily
+            .into_iter()
+            .map(|(date, average)| RecordedDay {
+                date,
+                average: matches!(filters.display, Display::ReadingsAndAverage).then_some(average),
+            })
+            .collect(),
+    ))
+}
+
+pub(crate) struct RecordedDay {
+    pub date: NaiveDate,
+    pub average: Option<Decimal>,
 }
 
 #[cfg(test)]

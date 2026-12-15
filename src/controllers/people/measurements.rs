@@ -1,3 +1,6 @@
+pub(super) mod entry;
+pub(super) mod trend;
+
 use super::*;
 use crate::models::{
     access::{self, PersonAccess},
@@ -202,38 +205,19 @@ impl Page {
         }
     }
 
-    async fn context(
+    fn form_context(
         &self,
-        cursor: Option<String>,
         draft: Draft,
         error: Option<&OperationError>,
     ) -> DomainResult<Value, OperationError> {
         let mut data = super::super::medications::rendering::appearance_context();
         let labels =
             report_pdf::translations(self.lang).map_err(|_| OperationError::Unavailable)?;
-        let scope = weight::scope(&self.tenant, &self.person.portable_id);
-        let query = Filters {
-            cursor,
-            ..Default::default()
-        }
-        .query(&scope)?;
-        let rows = store::list(&self.tenant, &self.person.portable_id, &query).await?;
-        let history = weight::history(rows, &query, &scope);
-        let records: Vec<_> = history
-            .data
-            .into_iter()
-            .map(|row| HistoryRow::project(row, &labels))
-            .collect();
         data["title"] = labels["weight"]["history"].clone();
         data["slug"] = json!(self.slug);
         data["lang"] = json!(self.lang);
         data["person"] = json!(self.person);
-        data["rows"] = json!(records);
-        data["next_cursor"] = json!(history.next_cursor);
         data["editing"] = json!(!draft.etag.is_empty());
-        data["can_record"] = json!(
-            access::can_access_person(&self.tenant, self.person.id, PersonAccess::Record).await?
-        );
         if let Ok(LocalResult::Ambiguous(first, second)) = local_time(&draft) {
             let offsets = [first, second].map(|time| time.offset().fix().to_string());
             data["offsets"] = json!(offsets);
@@ -253,6 +237,34 @@ impl Page {
         Ok(data)
     }
 
+    async fn context(
+        &self,
+        cursor: Option<String>,
+        draft: Draft,
+        error: Option<&OperationError>,
+    ) -> DomainResult<Value, OperationError> {
+        let mut data = self.form_context(draft, error)?;
+        let scope = weight::scope(&self.tenant, &self.person.portable_id);
+        let query = Filters {
+            cursor,
+            ..Default::default()
+        }
+        .query(&scope)?;
+        let rows = store::list(&self.tenant, &self.person.portable_id, &query).await?;
+        let history = weight::history(rows, &query, &scope);
+        let records: Vec<_> = history
+            .data
+            .into_iter()
+            .map(|row| HistoryRow::project(row, &data["labels"]))
+            .collect();
+        data["rows"] = json!(records);
+        data["next_cursor"] = json!(history.next_cursor);
+        data["can_record"] = json!(
+            access::can_access_person(&self.tenant, self.person.id, PersonAccess::Record).await?
+        );
+        Ok(data)
+    }
+
     async fn render(
         self,
         cursor: Option<String>,
@@ -260,19 +272,23 @@ impl Page {
         error: Option<OperationError>,
     ) -> Response {
         let data = self.context(cursor, draft, error.as_ref()).await;
+        self.render_data("people/measurements.html", data, error)
+            .await
+    }
+
+    async fn render_data(
+        self,
+        template: &'static str,
+        data: DomainResult<Value, OperationError>,
+        error: Option<OperationError>,
+    ) -> Response {
         match data {
             Err(problem) => operation_error(problem),
             Ok(data) => {
                 if self.tenant.commit().await.is_err() {
                     return unavailable();
                 }
-                rendering::render(
-                    &self.view,
-                    &self.token,
-                    "people/measurements.html",
-                    data,
-                    error.as_ref(),
-                )
+                rendering::render(&self.view, &self.token, template, data, error.as_ref())
             }
         }
     }
@@ -357,7 +373,6 @@ pub(super) async fn submit(
     ViewEngine(view): ViewEngine<TeraView>,
     AxumForm(fields): AxumForm<Submission>,
 ) -> Response {
-    use sea_orm::TransactionTrait;
     if token.verify(&fields.authenticity_token).is_err() {
         return operation_error(OperationError::Forbidden);
     }
@@ -365,6 +380,11 @@ pub(super) async fn submit(
         Ok(page) => page,
         Err(response) => return response,
     };
+    save_submission(page, fields, false).await
+}
+
+async fn save_submission(page: Page, fields: Submission, entry_only: bool) -> Response {
+    use sea_orm::TransactionTrait;
     let Ok(savepoint) = page.tenant.transaction().begin().await else {
         return unavailable();
     };
@@ -385,8 +405,11 @@ pub(super) async fn submit(
                     (
                         header::LOCATION,
                         format!(
-                            "/households/{}/people/{}/measurements?locale={}",
-                            page.slug, page.person.id, page.lang
+                            "/households/{}/people/{}/measurements{}?locale={}",
+                            page.slug,
+                            page.person.id,
+                            if entry_only { "/trend" } else { "" },
+                            page.lang
                         ),
                     ),
                     (header::CACHE_CONTROL, "no-store".into()),
@@ -403,7 +426,11 @@ pub(super) async fn submit(
             } else {
                 page.draft()
             };
-            page.render(None, draft, Some(error)).await
+            if entry_only {
+                entry::render(page, draft, Some(error)).await
+            } else {
+                page.render(None, draft, Some(error)).await
+            }
         }
         Err(error) => operation_error(error),
     }

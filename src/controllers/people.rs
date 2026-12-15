@@ -41,6 +41,22 @@ pub fn routes() -> Routes {
             get(measurements::index).post(measurements::submit),
         )
         .add(
+            "/{slug}/people/{id}/measurements/trend",
+            get(measurements::trend::index)
+                .post(measurements::trend::save)
+                .layer(axum::middleware::map_response(
+                    measurements::trend::no_store,
+                )),
+        )
+        .add(
+            "/{slug}/people/{id}/measurements/new",
+            get(measurements::entry::index)
+                .post(measurements::entry::submit)
+                .layer(axum::middleware::map_response(
+                    measurements::trend::no_store,
+                )),
+        )
+        .add(
             "/{slug}/people/{id}/avatar/choice",
             post(managed_avatar::save),
         )

@@ -1,0 +1,17 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set w = labels.weight %}
+{% set base = "/households/" ~ slug ~ "/people/" ~ person.id ~ "/measurements" %}
+{% set action = base ~ "/new" %}
+{% set cancel_url = base ~ "/trend?locale=" ~ lang %}
+{% set entry_only = true %}
+<section class="mx-auto max-w-3xl space-y-6" data-weight-entry>
+  <header>
+    <h1 class="text-3xl font-semibold">{{ w.record }}</h1>
+    <p class="text-lg break-words">{{ person.name }}</p>
+  </header>
+  {% if error %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
+  {% include "people/weight-form.html" %}
+</section>
+<script src="/static/js/weight-trend.js?v={{ asset_version }}" defer></script>
+{% endblock %}
