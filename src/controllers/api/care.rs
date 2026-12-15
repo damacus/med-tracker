@@ -2,6 +2,7 @@ mod administration;
 mod ai_suggestions;
 mod assignments;
 mod audit;
+pub(in crate::controllers) use audit::record_browser_measurement_trends;
 pub(super) mod avatar;
 mod data_exports;
 mod dosages;

@@ -461,6 +461,22 @@ impl RequestAudit {
     }
 }
 
+pub(in crate::controllers) async fn record_browser_measurement_trends(
+    tenant: &TenantTransaction,
+    provenance: &CredentialProvenance,
+) -> std::result::Result<(), OperationError> {
+    record(
+        tenant,
+        provenance,
+        RequestAudit {
+            controller: "people/measurement_trends",
+            ..RequestAudit::measurement_trends()
+        },
+        StatusCode::OK,
+    )
+    .await
+}
+
 pub(super) async fn record(
     tenant: &TenantTransaction,
     provenance: &CredentialProvenance,

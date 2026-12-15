@@ -160,6 +160,11 @@ async fn open(page: &Page, location: Location) -> DomainResult<(StatusCode, Open
     if fragment || (hidden && !confirm_history) {
         data["chart"] =
             json!(chart::load(page, choices, today, location.point, &data["labels"]).await?);
+        crate::controllers::api::care::record_browser_measurement_trends(
+            &page.tenant,
+            page.principal.provenance(),
+        )
+        .await?;
     }
     let template = if fragment {
         "people/weight-trend-chart.html"

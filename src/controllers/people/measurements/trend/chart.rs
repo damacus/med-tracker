@@ -72,12 +72,13 @@ struct Day {
 struct Point {
     coverage: Coverage,
     quantity: Option<Decimal>,
+    connects_previous: bool,
 }
 
 struct Scale {
     low: Decimal,
     high: Decimal,
-    hidden: bool,
+    grid_step: Option<Decimal>,
 }
 
 impl Scale {
@@ -89,17 +90,21 @@ impl Scale {
         let quantities = || points.iter().filter_map(|point| point.quantity);
         let low = quantities().chain(extents.0).min().unwrap_or_default();
         let high = quantities().chain(extents.1).max().unwrap_or(Decimal::ONE);
-        let (low, high) = if hidden {
-            (low, high)
-        } else {
-            let precision = Decimal::new(2, 0);
-            (
-                (low * precision).floor() / precision,
-                (high * precision).ceil() / precision,
-            )
-        };
-        let high = high.max(low + Decimal::new(5, 1));
-        Self { low, high, hidden }
+        if hidden {
+            return Self {
+                low,
+                high: high.max(low + Decimal::ONE),
+                grid_step: None,
+            };
+        }
+        let step = ((high - low) / Decimal::from(8)).ceil().max(Decimal::ONE) * Decimal::from(2);
+        let low = (((low / step).floor() - Decimal::ONE) * step).max(Decimal::ZERO);
+        let high = ((high / step).ceil() + Decimal::ONE) * step;
+        Self {
+            low,
+            high,
+            grid_step: Some(step),
+        }
     }
 
     fn y(&self, value: Decimal) -> u32 {
@@ -112,13 +117,22 @@ impl Scale {
     }
 
     fn ticks(&self) -> Vec<Tick> {
+        if let Some(step) = self.grid_step {
+            return std::iter::successors(Some(self.high - step), |value| Some(*value - step))
+                .take_while(|value| *value > self.low)
+                .map(|value| Tick {
+                    y: self.y(value),
+                    label: Some(value.normalize().to_string()),
+                })
+                .collect();
+        }
         (0..=4)
             .map(|index| {
                 let value =
                     self.high - (self.high - self.low) * Decimal::from(index) / Decimal::from(4);
                 Tick {
                     y: self.y(value),
-                    label: (!self.hidden).then(|| value.round_dp(1).normalize().to_string()),
+                    label: None,
                 }
             })
             .collect()
@@ -145,11 +159,13 @@ fn plot_date(coverage: &Coverage, period: Period) -> NaiveDate {
 
 fn summary(points: &[Point], selected: usize, labels: &Value) -> String {
     let current = points[selected].quantity;
-    let previous = points[..selected]
+    let first = points[..=selected]
         .iter()
-        .rev()
-        .map_while(|point| point.quantity)
-        .last();
+        .rposition(|point| !point.connects_previous)
+        .unwrap_or_default();
+    let previous = (first < selected)
+        .then_some(points[first].quantity)
+        .flatten();
     let key = match current
         .zip(previous)
         .map(|(current, previous)| current.cmp(&previous))
@@ -198,7 +214,11 @@ fn markers(
             let x = x(index, points.len());
             let y = point.quantity.map(|value| scale.y(value));
             if let Some(y) = y {
-                let verb = if connected { 'L' } else { 'M' };
+                let verb = if connected && point.connects_previous {
+                    'L'
+                } else {
+                    'M'
+                };
                 let _ = write!(line, "{verb}{x} {y} ");
             }
             connected = y.is_some();
@@ -208,7 +228,7 @@ fn markers(
                 complete: point.coverage.recorded_days == 7,
                 selected: index == selected,
                 href: trend_url(page, Some(plot_date(&point.coverage, period))),
-                label: marker_label(point, scale.hidden, labels),
+                label: marker_label(point, scale.grid_step.is_none(), labels),
             }
         })
         .collect();
@@ -291,6 +311,7 @@ pub(super) async fn load(
                 .map(|point| Point {
                     coverage: point.coverage,
                     quantity: point.position.map(Decimal::from),
+                    connects_previous: point.direction.is_some(),
                 })
                 .collect(),
             Vec::new(),
@@ -376,6 +397,7 @@ fn numeric(points: Vec<trends::AveragePoint>) -> Vec<Point> {
         .map(|point| Point {
             coverage: point.coverage,
             quantity: point.average.and_then(|weight| weight.parse().ok()),
+            connects_previous: true,
         })
         .collect()
 }

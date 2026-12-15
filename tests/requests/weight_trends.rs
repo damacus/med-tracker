@@ -1,5 +1,7 @@
 use super::*;
-use med_tracker::models::_entities::{household_memberships, people, versions};
+use med_tracker::models::_entities::{
+    household_memberships, people, security_audit_events, versions,
+};
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -31,6 +33,7 @@ async fn weight_trend_preferences_bind_viewer_person_and_current_choices() -> Te
     select_request_household(&mut viewer, &fixture, &boot).await?;
     let opening = viewer.get(&own).await;
     assert_eq!(opening.status_code(), 200, "{}", opening.text());
+    let direction_request_id = opening.header("x-request-id").to_str()?.to_owned();
     assert_eq!(opening.header("cache-control"), "no-store");
     let original = opening.text();
     assert_eq!(field(&original, "saved_display"), "direction_only");
@@ -236,6 +239,38 @@ async fn weight_trend_preferences_bind_viewer_person_and_current_choices() -> Te
     let state = viewer.get(&state_url).await;
     assert_eq!(state.status_code(), 200, "{}", state.text());
     assert_eq!(state.json::<Value>(), json!({"stamp": stamp}));
+    let audits = security_audit_events::Entity::find()
+        .filter(security_audit_events::Column::HouseholdId.eq(fixture.household.id))
+        .filter(security_audit_events::Column::RequestId.is_in([
+            direction_request_id.as_str(),
+            chart.header("x-request-id").to_str()?,
+            state.header("x-request-id").to_str()?,
+        ]))
+        .all(&fixture.admin)
+        .await?;
+    assert_eq!(audits.len(), 2, "SSR and fragment reads, but no state poll");
+    for audit in audits {
+        assert_eq!(audit.actor_account_id, Some(fixture.account.id));
+        assert_ne!(
+            audit.request_id.as_deref(),
+            Some(state.header("x-request-id").to_str()?)
+        );
+        assert_eq!(audit.metadata["outcome"], "success");
+        assert_eq!(
+            audit.audit_context["authentication_method"],
+            "browser_session"
+        );
+        for private in [
+            "76.31",
+            stamp,
+            "average_only",
+            "calendar_week",
+            "Synthetic authorized draft",
+        ] {
+            assert!(!audit.metadata.to_string().contains(private));
+            assert!(!audit.audit_context.to_string().contains(private));
+        }
+    }
     let pending_entry = viewer.get(&entry).await.text();
     draft[0].1 = field(&pending_entry, "authenticity_token");
     draft[4].1 = field(&pending_entry, "id");
@@ -272,6 +307,118 @@ async fn weight_trend_preferences_bind_viewer_person_and_current_choices() -> Te
             .contains("Draft held through membership withdrawal")
     );
     drop(second);
+    drop(viewer);
+    close_request(fixture, boot).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn weight_trend_chart_preserves_scale_privacy_and_breaks_uncomparable_windows() -> TestResult
+{
+    use scraper::{Html, Selector};
+
+    let (fixture, boot) = boot_request_fixture().await;
+    let person = people::Entity::find_by_id(fixture.account.person_id)
+        .one(&fixture.admin)
+        .await?
+        .ok_or("missing subject")?;
+    let url = format!(
+        "/households/{}/people/{}/measurements/trend",
+        fixture.household.slug, person.id
+    );
+    let collection = format!("/api/v1/households/{}/measurements", fixture.household.id);
+    let mut viewer = server(&boot);
+    viewer.save_cookies();
+    select_request_household(&mut viewer, &fixture, &boot).await?;
+    let token = fixture.token().await;
+    let selected = chrono::Utc::now().date_naive() - chrono::Days::new(1);
+    for (days, hour, mass) in [
+        (9, "09", "89.5"),
+        (7, "09", "74.5"),
+        (7, "10", "75.3"),
+        (0, "09", "80.5"),
+    ] {
+        let date = selected - chrono::Days::new(days);
+        let response = viewer
+            .post(&collection)
+            .add_header("authorization", format!("Bearer {token}"))
+            .json(&json!({"measurement": {
+                "portable_id": uuid::Uuid::new_v4(),
+                "person_id": person.portable_id,
+                "kind": "body_weight",
+                "observed_at": format!("{date}T{hour}:00:00Z"),
+                "time_zone": "Etc/UTC",
+                "components": [{"code": "mass", "unit": "kg", "value": mass}]
+            }}))
+            .await;
+        assert_eq!(response.status_code(), 201, "{}", response.text());
+    }
+
+    let selection = format!("{url}?point={selected}");
+    let original = viewer.get(&selection).await.text();
+    let svg = Selector::parse("svg path[stroke-width='3']").unwrap();
+    let ticks = Selector::parse("svg text[text-anchor='end'][dy]").unwrap();
+    let parse = |markup: &str| {
+        let doc = Html::parse_document(markup);
+        let line = doc
+            .select(&svg)
+            .next()
+            .unwrap()
+            .attr("d")
+            .unwrap()
+            .to_owned();
+        let labels = doc
+            .select(&ticks)
+            .map(|tick| tick.text().collect::<String>())
+            .collect::<Vec<_>>();
+        (line, labels)
+    };
+    let mut problems = Vec::new();
+    if !original.contains("Up overall") || parse(&original).0.matches('M').count() != 2 {
+        problems.push("direction connected across two windows supported by the same day");
+    }
+
+    let mut shell = original;
+    let mut scales = Vec::new();
+    for display in ["readings_and_average", "average_only"] {
+        let saved = viewer
+            .post(&url)
+            .add_header("sec-fetch-site", "same-origin")
+            .form(&[
+                ("authenticity_token", field(&shell, "authenticity_token")),
+                ("viewer_id", field(&shell, "viewer_id")),
+                ("person_id", person.portable_id.as_str()),
+                ("saved_display", field(&shell, "saved_display")),
+                ("saved_period", field(&shell, "saved_period")),
+                ("display", display),
+            ])
+            .await;
+        assert_eq!(saved.status_code(), 303, "{}", saved.text());
+        shell = viewer.get(&selection).await.text();
+        let stamp = shell
+            .split("data-stamp=\"")
+            .nth(1)
+            .and_then(|suffix| suffix.split('"').next())
+            .unwrap();
+        let fragment = viewer
+            .get(&format!("{selection}&part=chart&stamp={stamp}"))
+            .await;
+        assert_eq!(fragment.status_code(), 200, "{}", fragment.text());
+        scales.push(parse(&fragment.text()));
+    }
+    assert_eq!(
+        scales[0], scales[1],
+        "numeric overlays changed plot geometry"
+    );
+    assert!(!scales[1].1.is_empty(), "missing numeric axis labels");
+    if scales[1]
+        .1
+        .iter()
+        .any(|tick| tick == "74.5" || tick == "89.5")
+    {
+        problems.push("average-only axis exposed an individual extreme");
+    }
+    assert!(problems.is_empty(), "{problems:?}");
     drop(viewer);
     close_request(fixture, boot).await;
     Ok(())
