@@ -5,6 +5,8 @@
   const prefix = `/households/${encodeURIComponent(root.dataset.household)}/medications`;
   const form = root.querySelector('[data-barcode-form]');
   const medicineForm = root.querySelector('[data-medicine-form]');
+  const barcodeSubmit = form.querySelector('[type="submit"]');
+  const medicineSubmit = medicineForm?.querySelector('[type="submit"]');
   const input = form.elements.q;
   const status = root.querySelector('[data-lookup-status]');
   const results = root.querySelector('[data-lookup-results]');
@@ -60,6 +62,9 @@
     request?.abort();
     request = new AbortController();
     results.replaceChildren();
+    for (const button of [barcodeSubmit, medicineSubmit]) {
+      button?.classList.replace('btn-outline', 'btn-primary');
+    }
     if (manual) manual.hidden = false;
     const query = mode === 'barcode' ? input.value.trim() : medicineForm.elements.q.value.trim();
     if (mode === 'barcode' && !/^\d{12,14}$/.test(query)) {
@@ -83,8 +88,11 @@
       if (sequence !== generation) return;
       const matches = found.matches || [];
       if (manual && mode === 'barcode' && matches.length) manual.hidden = true;
-      if (matches.length || found.results.length) {
-        form.querySelector('[type="submit"]').className = 'btn btn-outline';
+      const offersStock = matches.length > 0 && canAdjust;
+      const offersCreation = found.results.length > 0 && found.permissions.can_create && (mode !== 'barcode' || !matches.length);
+      if (offersStock || offersCreation) {
+        const button = mode === 'barcode' ? barcodeSubmit : medicineSubmit;
+        button.classList.replace('btn-primary', 'btn-outline');
       }
       status.textContent = matches.length > 1 ? 'Possible matches found in your household. Check the medicine and location before adding stock.' : matches.length === 1 ? 'Medicine found in your household. Check it is the same product before adding stock.' : found.results.length ? found.permissions.can_create ? 'Product found. Review the details before adding it.' : 'Product found, but only a household manager can add it. Ask a manager to add this medicine.' : manual ? 'No matching product. You can enter the medication manually.' : 'No matching product. Ask a household manager to add the medicine.';
       for (const match of matches) {

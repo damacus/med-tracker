@@ -4,7 +4,7 @@
   <h1 class="sr-only">{{ admin_labels.nav.members }}</h1>
   {% include "administration/navigation.html" %}
   {% include "administration/user_scope.html" %}
-  <p class="mt-4"><a class="btn btn-neutral" href="#invitation-form">{{ labels.admin.invitations.index.form.submit }}</a></p>
+  <p class="mt-4"><a class="btn btn-primary" href="#invitation-form">{{ labels.admin.invitations.index.form.submit }}</a></p>
   {% if member_notice %}<div role="status" class="alert alert-success mt-4">{{ member_labels.changed }} {{ member_labels[member_notice] }}.</div>{% endif %}
   <div class="mt-4">{% include "components/form_errors.html" %}</div>
   <form method="get" action="/households/{{ slug }}/admin/users" class="shell-panel admin-filter grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6">
@@ -14,7 +14,7 @@
     <div><label for="member-status" class="label">{{ member_labels.status }}</label><select id="member-status" name="status" class="select w-full"><option value="all">{{ member_labels.all_statuses }}</option>{% for status in ["active", "suspended", "revoked"] %}<option value="{{ status }}" {% if query.status == status %}selected{% endif %}>{{ member_labels[status] }}</option>{% endfor %}</select></div>
     <div><label for="member-sort" class="label">{{ member_labels.sort }}</label><select id="member-sort" name="sort" class="select w-full">{% for field in ["name", "email", "role", "status"] %}<option value="{{ field }}" {% if query.sort == field %}selected{% endif %}>{{ member_labels[field] }}</option>{% endfor %}</select></div>
     <div><label for="member-direction" class="label">{{ member_labels.direction }}</label><select id="member-direction" name="direction" class="select w-full"><option value="asc" {% if query.direction == "asc" %}selected{% endif %}>{{ member_labels.ascending }}</option><option value="desc" {% if query.direction == "desc" %}selected{% endif %}>{{ member_labels.descending }}</option></select></div>
-    <div class="flex items-end"><button class="btn btn-neutral" type="submit">{{ member_labels.apply }}</button></div>
+    <div class="flex items-end"><button class="btn btn-outline" type="submit">{{ member_labels.apply }}</button></div>
   </form>
   <p class="mt-4">{{ total }} {{ member_labels.memberships }} · {{ member_labels.page }} {{ page }} {{ member_labels.of }} {{ pages }}</p>
   {% if members | length > 0 %}<form id="bulk-member-selection" method="post" action="/households/{{ slug }}/admin/users/bulk/preview" class="shell-panel p-4 mt-4 flex flex-wrap items-center gap-3">
@@ -23,8 +23,8 @@
     <input type="hidden" name="page" value="{{ page }}">{% if language_suffix != "" %}<input type="hidden" name="lang" value="{{ lang }}">{% endif %}
     <label class="flex items-center gap-2"><input type="checkbox" class="checkbox" data-bulk-select-all disabled> {{ bulk_labels.select_page }}</label>
     <span class="text-sm">{{ bulk_labels.limit }}</span>
-    <button class="btn btn-outline btn-sm" type="submit" name="action" value="suspend">{{ bulk_labels.suspend }}</button>
-    <button class="btn btn-outline btn-sm" type="submit" name="action" value="revoke">{{ bulk_labels.revoke }}</button>
+    <button class="btn btn-outline btn-error btn-sm" type="submit" name="action" value="suspend">{{ bulk_labels.suspend }}</button>
+    <button class="btn btn-outline btn-error btn-sm" type="submit" name="action" value="revoke">{{ bulk_labels.revoke }}</button>
   </form>{% endif %}
   <div class="shell-panel admin-member-directory mt-3"><table class="table shell-table admin-table block w-full sm:table"><caption class="sr-only">{{ admin_labels.nav.members }}</caption><thead><tr><th id="member-column-name" scope="col">{{ member_labels.name }}</th><th id="member-column-email" scope="col">{{ member_labels.email }}</th><th id="member-column-role" scope="col">{{ member_labels.role }}</th><th id="member-column-status" scope="col">{{ member_labels.status }}</th><th id="member-column-actions" scope="col">{{ member_labels.actions }}</th></tr></thead><tbody class="block sm:table-row-group">
   {% for member in members %}<tr class="block border border-base-300 rounded-lg mb-3 sm:table-row sm:border-0 sm:mb-0"><th id="member-row-{{ member.id }}" scope="row" headers="member-column-name" class="block text-left sm:table-cell"><div class="flex items-center gap-2"><input type="checkbox" class="checkbox" form="bulk-member-selection" name="membership_ids" value="{{ member.id }}" aria-label="{{ bulk_labels.select }} {{ member.name }}"><a class="link" href="/households/{{ slug }}/admin/memberships/{{ member.id }}{{ member_query_suffix }}">{{ member.name }}</a></div></th><td headers="member-row-{{ member.id }} member-column-email" class="block break-all sm:table-cell"><span class="font-semibold sm:hidden">{{ member_labels.email }}: </span>{{ member.email }}</td><td headers="member-row-{{ member.id }} member-column-role" class="block sm:table-cell"><span class="font-semibold sm:hidden">{{ member_labels.role }}: </span>{{ labels.admin.labels.membership_roles[member.role] }}</td><td headers="member-row-{{ member.id }} member-column-status" class="block sm:table-cell"><span class="font-semibold sm:hidden">{{ member_labels.status }}: </span><span class="admin-chip">{{ member_labels[member.status] }}</span></td><td headers="member-row-{{ member.id }} member-column-actions" class="block min-w-0 sm:table-cell">

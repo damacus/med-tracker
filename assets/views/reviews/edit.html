@@ -24,7 +24,7 @@
       <label class="form-control"><span class="label-text">{{ labels.medication_reviews.form.review_note }}</span><textarea class="textarea textarea-bordered" rows="4" name="review_note">{% if draft.review_note is defined %}{{ draft.review_note }}{% elif review.review_note %}{{ review.review_note }}{% endif %}</textarea></label>
       <div class="flex flex-wrap gap-3"><button class="btn btn-primary" type="submit"{% if changed or reacquire %} disabled{% endif %}>{{ labels.medication_reviews.form.save }}</button>
         {% if changed %}<button class="btn btn-outline" type="button" data-accept-version data-current-etag="{{ review.etag }}">{{ labels.medication_reviews.browser.accept_version }}</button>{% endif %}
-        <button class="btn btn-outline" type="button" data-cancel>{{ labels.medication_reviews.browser.cancel }}</button></div>
+        <button class="btn btn-ghost" type="button" data-cancel>{{ labels.medication_reviews.browser.cancel }}</button></div>
     </div>
   </form>
   <form method="post" action="/households/{{ slug }}/medicine-reviews/{{ review.id }}/cancel" data-cancel-form hidden><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><input type="hidden" name="lease_token" value="{{ lease.token }}"></form>

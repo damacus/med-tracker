@@ -8,7 +8,7 @@
   </header>
   {% if can_record %}
   <div class="flex flex-wrap gap-3">
-    <a class="btn btn-neutral" href="/households/{{ slug }}/people/{{ person.id }}/health_events/new?event_kind=illness&amp;locale={{ lang }}">{{ health_labels.actions.record_illness }}</a>
+    <a class="btn btn-primary" href="/households/{{ slug }}/people/{{ person.id }}/health_events/new?event_kind=illness&amp;locale={{ lang }}">{{ health_labels.actions.record_illness }}</a>
     <a class="btn btn-outline" href="/households/{{ slug }}/people/{{ person.id }}/health_events/new?event_kind=suspected_side_effect&amp;locale={{ lang }}">{{ health_labels.actions.record_suspected_side_effect }}</a>
   </div>
   {% endif %}
@@ -28,7 +28,7 @@
       {% if event.medical_help_sought %}<p>{{ health_labels.form.medical_help_sought }}</p>{% endif %}
       {% if can_manage %}
       <div class="flex flex-wrap gap-3">
-        <a class="btn btn-outline w-fit" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>
+        <a class="btn btn-ghost w-fit" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>
         <button type="button" class="btn btn-outline btn-error" data-dialog-open="health-delete-{{ event.id }}">{{ health_labels.actions.delete }}</button>
       </div>
       <dialog id="health-delete-{{ event.id }}" class="modal" aria-labelledby="health-delete-title-{{ event.id }}">

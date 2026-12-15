@@ -7,7 +7,7 @@
 <form method="get" action="{{ path }}" class="flex flex-wrap items-end gap-4 my-6">
   <div><label for="start-date">{{ ui.start }}</label><input class="input input-bordered" id="start-date" name="start_date" type="date" value="{{ start_date }}" aria-describedby="dose-range-hint" required></div>
   <div><label for="end-date">{{ ui.end }}</label><input class="input input-bordered" id="end-date" name="end_date" type="date" value="{{ end_date }}" aria-describedby="dose-range-hint" required></div>
-  <button class="btn btn-neutral" type="submit">{{ ui.show }}</button>
+  <button class="btn btn-outline" type="submit">{{ ui.show }}</button>
   <p id="dose-range-hint">{{ ui.range_hint }}</p>
 </form>
 {% if error %}<div class="alert border border-error my-4" role="alert"><div><p>{{ error }}</p>{% for field, messages in errors %}{% for message in messages %}<p>{{ message }}</p>{% endfor %}{% endfor %}<a class="link" href="{{ path }}{% if not range_invalid %}?start_date={{ start_date }}&amp;end_date={{ end_date }}{% endif %}">{{ ui.review }}</a></div></div>{% endif %}
@@ -35,13 +35,13 @@
       {% include "dose_occurrences/hidden.html" %}<input type="hidden" name="intent" value="not_taken">{% if row.error and row.open_action == "not_taken" %}<p role="alert" tabindex="-1" data-dialog-error-focus>{{ row.error }}</p>{% endif %}
       <div><label for="reason-{{ loop.index }}">{{ ui.reason }}</label><select class="select select-bordered w-full" id="reason-{{ loop.index }}" name="reason" {% if row.errors.reason is defined %}aria-invalid="true" aria-describedby="reason-error-{{ loop.index }}"{% endif %}><option value="">{{ ui.unspecified }}</option>{% for reason in ["refused","unwell","asleep","medicine_unavailable","clinician_advice","other"] %}<option value="{{ reason }}" {% if row.draft.reason == reason %}selected{% endif %}>{{ reasons[reason] }}</option>{% endfor %}</select>{% if row.errors.reason is defined %}<p id="reason-error-{{ loop.index }}">{{ row.errors.reason | join(sep=" ") }}</p>{% endif %}</div>
       <div><label for="note-{{ loop.index }}">{{ outcomes.note }}</label><textarea class="textarea textarea-bordered w-full" id="note-{{ loop.index }}" name="note" maxlength="2000" {% if row.errors.note is defined %}aria-invalid="true" aria-describedby="note-error-{{ loop.index }}"{% endif %}>{{ row.draft.note }}</textarea>{% if row.errors.note is defined %}<p id="note-error-{{ loop.index }}">{{ row.errors.note | join(sep=" ") }}</p>{% endif %}</div>
-      <button class="btn btn-neutral justify-self-start" type="submit">{{ ui.confirm_not_taken }}</button>
+      <button class="btn btn-primary justify-self-start" type="submit">{{ ui.confirm_not_taken }}</button>
     </form>
     <button type="button" class="btn btn-ghost" data-dialog-close>{{ ui.cancel }}</button>
     </div></dialog>
     {% endif %}
     {% if source.can_record %}
-    <button type="button" class="btn btn-neutral justify-self-start" data-dialog-open="dose-take-{{ loop.index }}">{{ ui.record }}</button>
+    <button type="button" class="btn btn-primary justify-self-start" data-dialog-open="dose-take-{{ loop.index }}">{{ ui.record }}</button>
     <dialog id="dose-take-{{ loop.index }}" class="modal" lang="{{ lang }}" aria-labelledby="dose-take-title-{{ loop.index }}" {% if row.open_action == "take" %}data-dialog-auto-open{% endif %}><div class="modal-box max-w-xl space-y-4">
     <h2 id="dose-take-title-{{ loop.index }}" class="text-xl font-semibold">{{ ui.record }}</h2><p>{{ outcomes.take_description }}</p>
     {% include "dose_occurrences/context.html" %}
@@ -51,7 +51,7 @@
       <div><label for="amount-{{ loop.index }}">{{ ui.amount }}</label><input class="input input-bordered w-full" id="amount-{{ loop.index }}" name="dose_amount" value="{{ row.draft.dose_amount }}" inputmode="decimal" required {% if row.errors.dose_amount is defined %}aria-invalid="true" aria-describedby="amount-error-{{ loop.index }}"{% endif %}>{% if row.errors.dose_amount is defined %}<p id="amount-error-{{ loop.index }}">{{ row.errors.dose_amount | join(sep=" ") }}</p>{% endif %}</div>
       <div><label for="taken-at-{{ loop.index }}">{{ outcomes.taken_at }}</label><input class="input input-bordered w-full" id="taken-at-{{ loop.index }}" name="taken_at" type="datetime-local" step="0.001" value="{{ row.draft.taken_at }}" required {% if row.errors.taken_at is defined %}aria-invalid="true" aria-describedby="taken-at-error-{{ loop.index }}"{% endif %}>{% if row.errors.taken_at is defined %}<p id="taken-at-error-{{ loop.index }}">{{ row.errors.taken_at | join(sep=" ") }}</p>{% endif %}</div>
       {% if medications | length == 1 and row.draft.taken_from_medication_id == medications[0].id %}<div role="group" aria-label="{{ outcomes.stock }}" class="rounded-box border border-base-300 p-4"><p class="text-sm text-base-content/70">{{ outcomes.stock }}</p><p class="font-semibold">{{ medications[0].name }} · {{ medications[0].location }}</p><p>{{ ui.remaining }}: {% if medications[0].quantity %}{{ medications[0].quantity }} {{ medications[0].unit }}{% else %}{{ ui.untracked }}{% endif %}</p><input type="hidden" name="taken_from_medication_id" value="{{ row.draft.taken_from_medication_id }}">{% if row.errors.taken_from_medication_id is defined %}<p role="alert">{{ row.errors.taken_from_medication_id | join(sep=" ") }}</p>{% endif %}</div>{% else %}<div><label for="stock-{{ loop.index }}">{{ outcomes.stock }}</label><select class="select select-bordered w-full" id="stock-{{ loop.index }}" name="taken_from_medication_id" required {% if row.errors.taken_from_medication_id is defined %}aria-invalid="true" aria-describedby="stock-error-{{ loop.index }}"{% endif %}>{% for medication in medications %}<option value="{{ medication.id }}" {% if row.draft.taken_from_medication_id == medication.id %}selected{% endif %}>{{ medication.name }} · {{ medication.location }} · {% if medication.quantity %}{{ medication.quantity }} {{ medication.unit }}{% else %}{{ ui.untracked }}{% endif %}</option>{% endfor %}</select>{% if row.errors.taken_from_medication_id is defined %}<p id="stock-error-{{ loop.index }}">{{ row.errors.taken_from_medication_id | join(sep=" ") }}</p>{% endif %}</div>{% endif %}
-      <button class="btn btn-neutral justify-self-start" type="submit">{{ ui.confirm }}</button>
+      <button class="btn btn-primary justify-self-start" type="submit">{{ ui.confirm }}</button>
     </form>
     <button type="button" class="btn btn-ghost" data-dialog-close>{{ ui.cancel }}</button>
     </div></dialog>

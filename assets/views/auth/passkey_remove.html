@@ -8,7 +8,7 @@
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
     <input type="hidden" name="webauthn_remove" value="{{ credential_id }}">
     <label for="password" class="grid gap-2">Password<input id="password" name="password" type="password" class="input shell-input w-full" required autocomplete="current-password"></label>
-    <button class="btn shell-primary" type="submit">Remove WebAuthn Authenticator</button>
+    <button class="btn btn-error" type="submit">Remove WebAuthn Authenticator</button>
     <a class="link" href="/multifactor-manage">Cancel</a>
   </form>
 </div></section>

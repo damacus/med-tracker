@@ -20,7 +20,7 @@
       {% if dependents | length == 0 %}<p role="alert">{{ invitation_labels.no_dependents }}</p>{% endif %}
       {% endif %}
       <label class="label items-start gap-3 whitespace-normal"><input class="checkbox" type="checkbox" name="sharing_consent" value="true" required><span>{% if invitation.dependent_sharing %}{{ invitation_labels.dependent_consent }}{% else %}{{ invitation_labels.sharing_consent }}{% endif %}</span></label>
-      <button class="btn btn-neutral" type="submit">{{ invitation_labels.title }}</button>
+      <button class="btn btn-primary" type="submit">{{ invitation_labels.title }}</button>
     </form>
     {% else %}
     <h1 class="text-3xl font-semibold">{{ invitation_labels.account_title }}</h1>

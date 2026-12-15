@@ -22,7 +22,7 @@
       <textarea id="restore-reason" name="reason" class="textarea w-full" minlength="10" maxlength="500" required aria-describedby="reason-hint">{{ draft.reason | default(value="") }}</textarea>
       <p id="reason-hint">{{ admin_labels.recovery.reason_hint }}</p>
       <label class="flex items-start gap-3" for="restore-confirm"><input id="restore-confirm" type="checkbox" name="confirm_recovery" value="true" class="checkbox" required><span>{{ admin_labels.recovery.confirm_restore }}</span></label>
-      <button class="btn btn-neutral w-full sm:w-fit" type="submit">{{ admin_labels.recovery.restore }}</button>
+      <button class="btn btn-primary w-full sm:w-fit" type="submit">{{ admin_labels.recovery.restore }}</button>
     </form>
   </div></div>
   {% endif %}
@@ -40,7 +40,7 @@
       <textarea id="reason" name="reason" class="textarea w-full" minlength="10" maxlength="500" required aria-describedby="appoint-reason-hint">{{ draft.reason | default(value="") }}</textarea>
       <p id="appoint-reason-hint">{{ admin_labels.recovery.reason_hint }}</p>
       <label class="flex items-start gap-3" for="confirm_recovery"><input id="confirm_recovery" type="checkbox" name="confirm_recovery" value="true" class="checkbox" required><span>{{ admin_labels.recovery.confirm_appoint }}</span></label>
-      <button class="btn btn-neutral w-full sm:w-fit" type="submit">{{ admin_labels.recovery.appoint }}</button>
+      <button class="btn btn-primary w-full sm:w-fit" type="submit">{{ admin_labels.recovery.appoint }}</button>
     </form>
   </div></div>
 </section>

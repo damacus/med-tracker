@@ -39,11 +39,11 @@
         {% include "treatments/reminder_control.html" %}
       </div>
       <div class="flex flex-wrap gap-3">
-        <button class="btn btn-neutral" type="submit" name="action" value="edit">{{ labels.profiles.personal.save_plan }}</button>
+        <button class="btn btn-primary" type="submit" name="action" value="edit">{{ labels.profiles.personal.save_plan }}</button>
         <button class="btn btn-outline" type="submit" name="action" value="{% if plan.active %}pause{% else %}resume{% endif %}" formnovalidate>{% if plan.active %}{{ labels.schedules.card.pause }}{% else %}{{ labels.schedules.card.resume }}{% endif %}</button>
       </div>
     </form>
-    <details id="retire-{{ plan.id }}" class="mt-3"><summary class="btn btn-outline">{{ labels.profiles.personal.retire_plan }}</summary><div class="grid gap-4 p-3">
+    <details id="retire-{{ plan.id }}" class="mt-3"><summary class="btn btn-outline btn-error">{{ labels.profiles.personal.retire_plan }}</summary><div class="grid gap-4 p-3">
       <h3 id="retire-title-{{ plan.id }}" class="text-xl font-semibold">{{ labels.profiles.personal.retire_plan }}</h3>
       <p>{{ labels.profiles.personal.retire_confirmation }}</p>
       <form method="post" action="/profile/schedules/{{ plan.id }}{{ profile_flow_query | default(value='') }}" class="flex flex-wrap gap-3">

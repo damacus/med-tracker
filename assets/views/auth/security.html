@@ -10,7 +10,7 @@
       <li class="flex flex-wrap items-center justify-between gap-4"><div><span>{{ key.nickname }}</span>{% if key.needs_replacement %}<p class="font-semibold">Needs replacement</p><p>This older passkey cannot sign in here. Add a new passkey before removing it.</p>{% endif %}</div><a class="link" href="/webauthn-remove?webauthn_remove={{ key.id }}" aria-label="Remove {{ key.nickname }}">Remove</a></li>
     {% else %}<li>No passkeys are registered.</li>{% endfor %}
     </ul>
-    <a class="btn btn-neutral" href="/webauthn-setup">Add a passkey</a>
+    <a class="btn btn-primary" href="/webauthn-setup">Add a passkey</a>
     <a class="link" href="/">Back to {{ wordmark }}</a>
   </div></div>
 </section>

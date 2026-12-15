@@ -14,7 +14,7 @@
       <label for="description" class="font-semibold">Description</label>
       <textarea id="description" name="description" class="textarea w-full" {% if description_invalid %}aria-invalid="true" aria-describedby="form-error-description"{% endif %}>{{ draft.description }}</textarea>
       <div class="flex flex-wrap items-center justify-start gap-3 mt-4">
-        <button type="submit" class="btn btn-neutral w-fit">Save Location</button>
+        <button type="submit" class="btn btn-primary w-fit">Save Location</button>
         {% if back_url %}
         <a class="btn btn-ghost w-fit" href="{{ back_url }}">{{ labels.medications.move.back_to_move | default(value="Back to Move Medication") }}</a>
         {% else %}
