@@ -212,9 +212,8 @@ pt:
       linked_to_health_event: já foi associado a este evento de saúde
       on_or_after_start_date: deve ser igual ou posterior à data de início
   weight:
+    precision: "Introduza um peso com até duas casas decimais."
     history: "Histórico de peso"
-    show: "Mostrar valores"
-    hide: "Ocultar valores"
     correct: "Corrigir registo"
     record: "Registar peso"
     weight: "Peso"
@@ -229,7 +228,6 @@ pt:
     empty: "Ainda não há registos."
     by: "Registado por"
     edited: "Corrigido por"
-    reveal: "Mostrar para corrigir"
     delete: "Eliminar"
     confirm: "Confirmar eliminação"
     older: "Registos anteriores"
@@ -2405,7 +2403,6 @@ pt:
       care_history:
         weight_title: "Histórico de peso"
         weight_empty: "Sem registos de peso."
-        weight_hidden: "Os valores de peso estão ocultos."
         corrected_by: "Corrigido por"
         title: "Histórico de cuidados"
         empty: "Sem registos de cuidados."

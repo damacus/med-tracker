@@ -7,11 +7,6 @@
   <a class="btn btn-ghost btn-sm" href="{{ base }}/health?locale={{ lang }}"><span aria-hidden="true">←</span> {{ labels.health_events.overview.title }}</a>
   <header class="flex flex-wrap items-center justify-between gap-4">
     <div class="min-w-0"><h1 class="text-3xl font-semibold">{{ w.history }}</h1><p class="text-lg break-words">{{ person.name }}</p></div>
-    <form method="post" action="{{ action }}">
-      {% include "people/weight_context.html" %}
-      {% if hidden %}<button class="btn btn-outline" name="action" value="show">{{ w.show }}</button>
-      {% else %}<button class="btn btn-outline" name="action" value="hide">{{ w.hide }}</button>{% endif %}
-    </form>
   </header>
   {% if error %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
   {% if can_record %}
@@ -48,7 +43,7 @@
       <div class="flex flex-wrap items-center gap-3">
         {% if editing %}
         <button class="btn btn-primary" name="action" value="correct">{{ w.save_edit }}</button>
-        <a class="btn btn-ghost" href="{{ action }}?locale={{ lang }}">{{ w.cancel }}</a>
+        <a class="btn" href="{{ action }}?locale={{ lang }}">{{ w.cancel }}</a>
         {% else %}<button class="btn btn-primary" name="action" value="create">{{ w.save }}</button>{% endif %}
       </div>
     </div>
@@ -62,27 +57,40 @@
         {% for row in rows %}
         <li class="flex flex-wrap items-center justify-between gap-3 py-4">
           <div class="min-w-0 space-y-1">
-            {% if not hidden %}<p class="text-xl font-semibold">{{ row.value }} {{ row.unit }}</p>{% endif %}
+            <p class="text-xl font-semibold">{{ row.value }} {{ row.unit }}</p>
             <p>{{ row.date }}</p>
             <p class="text-sm break-words">{{ w.by }} {{ row.author }}{% if row.edited %} · {{ w.edited }} {{ row.editor }}{% endif %}</p>
-            {% if not hidden and row.note %}<p class="whitespace-pre-wrap break-words">{{ row.note }}</p>{% endif %}
+            {% if row.note %}<p class="whitespace-pre-wrap break-words">{{ row.note }}</p>{% endif %}
           </div>
           {% if can_record %}
-          <form class="flex flex-wrap items-center gap-2" method="post" action="{{ action }}">
-            {% include "people/weight_context.html" %}
-            <input type="hidden" name="id" value="{{ row.id }}">
-            <input type="hidden" name="etag" value="{{ row.etag }}">
-            <button class="btn btn-outline btn-sm" name="reveal" value="{{ row.id }}">{% if hidden %}{{ w.reveal }}{% else %}{{ w.correct }}{% endif %}<span class="sr-only"> {{ row.date }} ({{ loop.index }})</span></button>
-            <details>
-              <summary class="btn btn-ghost btn-sm">{{ w.delete }}<span class="sr-only"> {{ row.date }} ({{ loop.index }})</span></summary>
-              <button class="btn btn-error btn-sm mt-2" name="action" value="delete">{{ w.confirm }}<span class="sr-only"> {{ row.date }} ({{ loop.index }})</span></button>
-            </details>
-          </form>
+          <div class="flex flex-wrap gap-3">
+            <form method="post" action="{{ action }}">
+              {% include "people/weight_context.html" %}
+              <input type="hidden" name="id" value="{{ row.id }}">
+              <input type="hidden" name="etag" value="{{ row.etag }}">
+              <button class="btn btn-soft btn-primary" name="action" value="edit" data-reading="{{ row.id }}">{{ w.correct }}<span class="sr-only"> {{ row.date }} ({{ loop.index }})</span></button>
+            </form>
+            <button type="button" class="btn btn-soft btn-error" data-dialog-open="weight-delete-{{ row.id }}">{{ w.delete }}<span class="sr-only"> {{ row.date }} ({{ loop.index }})</span></button>
+          </div>
+          <dialog id="weight-delete-{{ row.id }}" class="modal" aria-labelledby="weight-delete-title-{{ row.id }}">
+            <div class="modal-box space-y-4">
+              <h2 id="weight-delete-title-{{ row.id }}" class="text-xl font-semibold">{{ w.confirm }}</h2>
+              <p>{{ person.name }} · {{ row.value }} {{ row.unit }}</p>
+              <p>{{ row.date }}</p>
+              <form method="post" action="{{ action }}" class="flex flex-wrap gap-3">
+                {% include "people/weight_context.html" %}
+                <input type="hidden" name="id" value="{{ row.id }}">
+                <input type="hidden" name="etag" value="{{ row.etag }}">
+                <button type="button" class="btn" data-dialog-close>{{ w.cancel }}</button>
+                <button type="submit" class="btn btn-error" name="action" value="delete">{{ w.delete }}</button>
+              </form>
+            </div>
+          </dialog>
           {% endif %}
         </li>
         {% endfor %}
       </ol>
-      {% if next_cursor %}<a class="btn btn-outline" href="{{ action }}?locale={{ lang }}&amp;cursor={{ next_cursor }}">{{ w.older }}</a>{% endif %}
+      {% if next_cursor %}<a class="btn btn-soft btn-primary" href="{{ action }}?locale={{ lang }}&amp;cursor={{ next_cursor }}">{{ w.older }}</a>{% endif %}
     </div>
   </section>
 </section>

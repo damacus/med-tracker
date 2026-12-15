@@ -47,11 +47,3 @@ WITH CHECK (
   public.measurement_household_access(household_id, person_id)
   AND updated_by_account_id = med_tracker.current_account_id()
 );
-
-ALTER TABLE public.measurement_preferences ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.measurement_preferences FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON public.measurement_preferences FROM PUBLIC, med_tracker_app;
-GRANT SELECT, INSERT, UPDATE ON public.measurement_preferences TO med_tracker_app;
-CREATE POLICY measurement_preference_owner ON public.measurement_preferences TO med_tracker_app
-USING (account_id = med_tracker.current_account_id())
-WITH CHECK (account_id = med_tracker.current_account_id());

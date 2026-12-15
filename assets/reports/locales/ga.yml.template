@@ -212,9 +212,8 @@ ga:
       linked_to_health_event: ceangailte leis an imeacht sláinte seo cheana
       on_or_after_start_date: caithfidh sé a bheith ar an dáta tosaithe nó ina dhiaidh
   weight:
+    precision: "Cuir isteach meáchan le suas le dhá ionad dheachúlacha."
     history: "Stair meáchain"
-    show: "Taispeáin na figiúirí"
-    hide: "Folaigh na figiúirí"
     correct: "Ceartaigh léamh"
     record: "Taifead meáchan"
     weight: "Meáchan"
@@ -229,7 +228,6 @@ ga:
     empty: "Níl aon léamha ann fós."
     by: "Taifeadta ag"
     edited: "Ceartaithe ag"
-    reveal: "Taispeáin chun ceartú"
     delete: "Scrios"
     confirm: "Deimhnigh scriosadh"
     older: "Léamha níos sine"
@@ -2067,7 +2065,6 @@ ga:
       care_history:
         weight_title: "Stair mheáchain"
         weight_empty: "Níl aon taifid mheáchain ann."
-        weight_hidden: "Tá figiúirí meáchain i bhfolach."
         corrected_by: "Ceartaithe ag"
         title: "Stair chúraim"
         empty: "Níl aon taifid chúraim ann."

@@ -1,6 +1,12 @@
 use crate::models::care::people::PersonKind;
 use serde::Serialize;
 
+pub(crate) fn display_weight(value: &str) -> String {
+    let mass =
+        sea_orm::prelude::Decimal::from_str_exact(value).expect("Stored weight is a decimal");
+    mass.round_dp(2).normalize().to_string()
+}
+
 #[derive(Serialize)]
 pub struct Person {
     pub id: i64,

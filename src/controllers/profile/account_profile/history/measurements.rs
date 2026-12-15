@@ -12,24 +12,8 @@ use serde::Serialize;
 struct ResponseBody {
     #[serde(flatten)]
     history: History,
-    hidden: bool,
     #[serde(skip)]
     subject_name: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum PreferenceAction {
-    Hide,
-    Show,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(in crate::controllers::profile::account_profile) struct Preference {
-    authenticity_token: String,
-    person_id: i64,
-    action: PreferenceAction,
 }
 
 pub(in crate::controllers::profile::account_profile) async fn index(
@@ -43,39 +27,11 @@ pub(in crate::controllers::profile::account_profile) async fn index(
 ) -> Response {
     let request_id = request_id(request);
     let response = match read(&ctx, &session, person_id, &request_id, filters).await {
-        Ok((body, filters)) if prefers_html(&headers) => match token.authenticity_token() {
-            Ok(authenticity) => render(&view, &headers, person_id, body, filters, &authenticity),
-            Err(_) => unavailable(),
-        },
+        Ok((body, filters)) if prefers_html(&headers) => {
+            render(&view, &headers, person_id, body, filters)
+        }
         Ok((body, _)) => Json(body).into_response(),
         Err(response) => response,
-    };
-    (token, no_store(response, &request_id)).into_response()
-}
-
-pub(in crate::controllers::profile::account_profile) async fn update(
-    State(ctx): State<AppContext>,
-    Path(person_id): Path<i64>,
-    session: Session<SessionPgPool>,
-    token: CsrfToken,
-    request: Option<Extension<LocoRequestId>>,
-    Form(preference): Form<Preference>,
-) -> Response {
-    let request_id = request_id(request);
-    let response = if token.verify(&preference.authenticity_token).is_err()
-        || preference.person_id != person_id
-        || person_id <= 0
-    {
-        operation_error(OperationError::Forbidden)
-    } else {
-        save(
-            &ctx,
-            &session,
-            PersonId::from_database(person_id),
-            &request_id,
-            preference.action,
-        )
-        .await
     };
     (token, no_store(response, &request_id)).into_response()
 }
@@ -91,78 +47,6 @@ fn no_store(mut response: Response, request_id: &str) -> Response {
     response
 }
 
-async fn save(
-    ctx: &AppContext,
-    session: &Session<SessionPgPool>,
-    subject: PersonId,
-    request_id: &str,
-    action: PreferenceAction,
-) -> Response {
-    let principal =
-        match browser::authenticate(&ctx.db, session, ctx.config.settings.as_ref()).await {
-            Ok(principal) => principal,
-            Err(error) => {
-                return refused_care_history(
-                    ctx,
-                    None,
-                    request_id,
-                    Some(subject),
-                    authentication_error(error),
-                )
-                .await;
-            }
-        };
-    let actor = HistoryActor::browser(&principal);
-    let transaction = match principal.account_transaction(&ctx.db, true).await {
-        Ok(transaction) => transaction,
-        Err(error) => {
-            return refused_care_history(
-                ctx,
-                Some(&actor),
-                request_id,
-                Some(subject),
-                authentication_error(error),
-            )
-            .await;
-        }
-    };
-    let result = async {
-        history::authorize_subject(&transaction, &actor, subject).await?;
-        store::set_account_hidden(
-            &transaction,
-            principal.account_id(),
-            subject.get(),
-            matches!(action, PreferenceAction::Hide),
-        )
-        .await
-    }
-    .await;
-    if let Err(error) = result {
-        if let Err(rollback) = transaction.rollback().await {
-            return operation_error(rollback.into());
-        }
-        return refused_care_history(
-            ctx,
-            Some(&actor),
-            request_id,
-            Some(subject),
-            operation_error(error),
-        )
-        .await;
-    }
-    if let Err(error) = transaction.commit().await {
-        return operation_error(error.into());
-    }
-    (
-        StatusCode::SEE_OTHER,
-        [(
-            header::LOCATION,
-            format!("/profile/care-history/{}/measurements", subject.get()),
-        )],
-    )
-        .into_response()
-}
-
 fn prefers_html(headers: &HeaderMap) -> bool {
     headers
         .get(header::ACCEPT)
@@ -176,7 +60,6 @@ fn render(
     person_id: i64,
     body: ResponseBody,
     filters: Filters,
-    authenticity: &str,
 ) -> Response {
     let locale = report_pdf::locale(
         headers
@@ -204,9 +87,6 @@ fn render(
     data["lang"] = json!(locale);
     data["care_history_url"] = json!(history_url);
     data["subject_name"] = json!(body.subject_name);
-    data["person_id"] = json!(person_id);
-    data["authenticity_token"] = json!(authenticity);
-    data["hidden"] = json!(body.hidden);
     let records: Vec<_> = body
         .history
         .data
@@ -214,6 +94,7 @@ fn render(
         .map(|reading| {
             json!({
                 "reading": reading,
+                "weight": crate::views::people::display_weight(&reading.components[0].value),
                 "observed": format!(
                     "{} · {}",
                     crate::views::local_date(reading.local_date, &labels),
@@ -303,12 +184,7 @@ async fn read(
             .one(&transaction)
             .await?
             .ok_or(OperationError::Forbidden)?;
-        let hidden = store::account_hidden(&transaction, principal.account_id(), person_id).await?;
-        let rows = if hidden {
-            Vec::new()
-        } else {
-            store::personal_list(&transaction, person_id, &query).await?
-        };
+        let rows = store::personal_list(&transaction, person_id, &query).await?;
         record_scoped_access(
             &transaction,
             &actor,
@@ -319,7 +195,6 @@ async fn read(
         .await?;
         Ok::<_, OperationError>(ResponseBody {
             history: measurements::history(rows, &query, &scope),
-            hidden,
             subject_name,
         })
     }

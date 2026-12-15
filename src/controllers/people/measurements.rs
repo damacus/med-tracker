@@ -7,7 +7,7 @@ use crate::models::{
     },
     identity::browser::BrowserPrincipal,
 };
-use crate::views::people::Person;
+use crate::views::people::{Person, display_weight};
 use chrono::{DateTime, LocalResult, NaiveDateTime, Offset, TimeZone, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
@@ -34,14 +34,22 @@ struct Draft {
     note: String,
 }
 
+impl Draft {
+    fn too_precise(&self) -> bool {
+        self.value
+            .trim()
+            .split_once(['.', ','])
+            .is_some_and(|(_, fraction)| fraction.len() > 2)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Action {
     Create,
+    Edit,
     Correct,
     Delete,
-    Hide,
-    Show,
 }
 
 #[derive(Deserialize)]
@@ -50,8 +58,7 @@ pub(super) struct Submission {
     person_id: String,
     #[serde(default)]
     locale: String,
-    action: Option<Action>,
-    reveal: Option<String>,
+    action: Action,
     #[serde(flatten)]
     draft: Draft,
 }
@@ -64,13 +71,13 @@ struct HistoryRow {
     author: String,
     editor: String,
     edited: bool,
-    value: Option<String>,
-    unit: Option<&'static str>,
+    value: String,
+    unit: &'static str,
     note: Option<String>,
 }
 
 impl HistoryRow {
-    fn project(row: Reading, labels: &Value, hidden: bool) -> Self {
+    fn project(row: Reading, labels: &Value) -> Self {
         let [mass] = row.components;
         Self {
             id: row.portable_id,
@@ -83,9 +90,9 @@ impl HistoryRow {
             author: row.created_by,
             editor: row.updated_by,
             edited: row.version > 1,
-            value: (!hidden).then_some(mass.value),
-            unit: (!hidden).then_some(if mass.unit == "kg" { "kg" } else { "lb" }),
-            note: if hidden { None } else { row.note },
+            value: display_weight(&mass.value),
+            unit: if mass.unit == "kg" { "kg" } else { "lb" },
+            note: row.note,
         }
     }
 }
@@ -121,6 +128,16 @@ fn observation(
             .ok_or_else(weight::invalid)?,
         LocalResult::None => return Err(weight::invalid()),
     };
+    let mut value = fields.value.trim().replace(',', ".");
+    if fields.too_precise() {
+        return Err(weight::invalid());
+    }
+    if let Some([mass]) = current.as_ref().map(|reading| &reading.components)
+        && mass.unit == fields.unit
+        && display_weight(&mass.value) == value
+    {
+        value.clone_from(&mass.value);
+    }
     let observed_at = observed.fixed_offset();
     let observed_at = current
         .filter(|reading| {
@@ -136,7 +153,7 @@ fn observation(
         time_zone: observed.timezone().to_string(),
         components: vec![Component {
             code: "mass".into(),
-            value: fields.value.trim().replace(',', "."),
+            value,
             unit: fields.unit.clone(),
         }],
         note: (!fields.note.is_empty()).then(|| fields.note.clone()),
@@ -194,7 +211,6 @@ impl Page {
         let mut data = super::super::medications::rendering::appearance_context();
         let labels =
             report_pdf::translations(self.lang).map_err(|_| OperationError::Unavailable)?;
-        let hidden = store::hidden(&self.tenant, self.person.id).await?;
         let scope = weight::scope(&self.tenant, &self.person.portable_id);
         let query = Filters {
             cursor,
@@ -206,13 +222,12 @@ impl Page {
         let records: Vec<_> = history
             .data
             .into_iter()
-            .map(|row| HistoryRow::project(row, &labels, hidden))
+            .map(|row| HistoryRow::project(row, &labels))
             .collect();
         data["title"] = labels["weight"]["history"].clone();
         data["slug"] = json!(self.slug);
         data["lang"] = json!(self.lang);
         data["person"] = json!(self.person);
-        data["hidden"] = json!(hidden);
         data["rows"] = json!(records);
         data["next_cursor"] = json!(history.next_cursor);
         data["editing"] = json!(!draft.etag.is_empty());
@@ -227,6 +242,8 @@ impl Page {
         if let Some(problem) = error {
             let key = if matches!(problem, OperationError::Conflict { .. }) {
                 "stale"
+            } else if draft.too_precise() {
+                "precision"
             } else {
                 "invalid"
             };
@@ -264,20 +281,11 @@ impl Page {
         if form.person_id != self.person.portable_id {
             return Err(OperationError::Forbidden);
         }
-        if matches!(form.action, Some(Action::Hide | Action::Show)) {
-            store::set_hidden(
-                &self.tenant,
-                self.person.id,
-                matches!(form.action, Some(Action::Hide)),
-            )
-            .await?;
-            return Ok(None);
-        }
         access::require_person_access(&self.tenant, self.person.id, PersonAccess::Record).await?;
         let draft = &form.draft;
         let id = Uuid::parse_str(&draft.id).map_err(|_| weight::invalid())?;
         let source = self.principal.provenance();
-        if matches!(form.action, Some(Action::Create)) {
+        if matches!(form.action, Action::Create) {
             store::create(
                 &self.tenant,
                 &self.person.portable_id,
@@ -294,7 +302,7 @@ impl Page {
         }
         let expected = weight::parse_etag(id, &draft.etag)?;
         match form.action {
-            None if form.reveal.as_ref() == Some(&draft.id) => {
+            Action::Edit => {
                 let reading = Reading::from(row);
                 let [mass] = reading.components;
                 return Ok(Some(Draft {
@@ -306,17 +314,17 @@ impl Page {
                         .to_string(),
                     zone: reading.time_zone,
                     offset: reading.observed_at.offset().to_string(),
-                    value: mass.value,
+                    value: display_weight(&mass.value),
                     unit: mass.unit,
                     note: reading.note.unwrap_or_default(),
                 }));
             }
-            Some(Action::Correct) => {
+            Action::Correct => {
                 let current = (row.version == expected).then(|| Reading::from(row));
                 let input = observation(draft, current)?;
                 store::correct(&self.tenant, id, expected, &input, source).await?;
             }
-            Some(Action::Delete) => store::delete(&self.tenant, id, expected, source).await?,
+            Action::Delete => store::delete(&self.tenant, id, expected, source).await?,
             _ => return Err(weight::invalid()),
         }
         Ok(None)

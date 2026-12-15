@@ -212,9 +212,8 @@ cy:
       linked_to_health_event: eisoes wedi'i gysylltu â'r digwyddiad iechyd hwn
       on_or_after_start_date: rhaid iddo fod ar neu ar ôl y dyddiad dechrau
   weight:
+    precision: "Rhowch bwysau gyda hyd at ddau le degol."
     history: "Hanes pwysau"
-    show: "Dangos ffigurau"
-    hide: "Cuddio ffigurau"
     correct: "Cywiro darlleniad"
     record: "Cofnodi pwysau"
     weight: "Pwysau"
@@ -229,7 +228,6 @@ cy:
     empty: "Dim darlleniadau eto."
     by: "Cofnodwyd gan"
     edited: "Cywirwyd gan"
-    reveal: "Dangos i gywiro"
     delete: "Dileu"
     confirm: "Cadarnhau dileu"
     older: "Darlleniadau hŷn"
@@ -2094,7 +2092,6 @@ cy:
       care_history:
         weight_title: "Hanes pwysau"
         weight_empty: "Dim cofnodion pwysau."
-        weight_hidden: "Mae ffigurau pwysau wedi’u cuddio."
         corrected_by: "Cywirwyd gan"
         title: "Hanes gofal"
         empty: "Dim cofnodion gofal."

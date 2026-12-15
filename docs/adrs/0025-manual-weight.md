@@ -35,10 +35,13 @@ device cannot know about a withdrawal until it reconnects.
 
 ## Consequences
 
-The weight page shows figures initially. Store the display choice per viewer
-and person. Hidden history omits values and notes from the rendered page.
-A viewer can reveal one reading to correct it without changing the preference.
-This display choice leaves the underlying permission to read raw data unchanged.
+The Health overview links to weight history without showing a weight.
+Both history views display the readings to authorised viewers. The option
+to hide figures belongs on the future trend graph.
 
-The health overview links to history without showing figures. Charts, episode
-links, device imports and other measurement kinds are separate decisions.
+Web forms accept up to two decimal places in kilograms or pounds. Both history
+views round for display. Preserve the original mass and
+observation time when a correction leaves the displayed fields unchanged.
+
+Charts, episode links, device imports and other measurement kinds are separate
+decisions.

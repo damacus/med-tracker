@@ -1983,9 +1983,8 @@ en:
     updated: Notification settings saved.
     update_failed: Failed to save notification settings.
   weight:
+    precision: "Enter a weight with up to two decimal places."
     history: "Weight history"
-    show: "Show figures"
-    hide: "Hide figures"
     correct: "Correct reading"
     record: "Record weight"
     weight: "Weight"
@@ -2000,7 +1999,6 @@ en:
     empty: "No readings yet."
     by: "Recorded by"
     edited: "Corrected by"
-    reveal: "Reveal to correct"
     delete: "Delete"
     confirm: "Confirm deletion"
     older: "Older readings"
@@ -2413,7 +2411,6 @@ en:
       care_history:
         weight_title: "Weight history"
         weight_empty: "No weight readings."
-        weight_hidden: "Weight figures are hidden."
         corrected_by: "Corrected by"
         title: "Care history"
         empty: "No care records."

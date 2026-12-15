@@ -104,29 +104,6 @@ impl MigrationTrait for Migration {
                     .to_owned(),
             )
             .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("measurement_preferences")
-                    .col(ColumnDef::new("account_id").big_integer().not_null())
-                    .col(ColumnDef::new("person_id").big_integer().not_null())
-                    .primary_key(Index::create().col("account_id").col("person_id"))
-                    .foreign_key(
-                        ForeignKey::create()
-                            .from("measurement_preferences", "person_id")
-                            .to("people", "id")
-                            .on_delete(ForeignKeyAction::Cascade),
-                    )
-                    .col(ColumnDef::new("hidden").boolean().not_null())
-                    .foreign_key(
-                        ForeignKey::create()
-                            .from("measurement_preferences", "account_id")
-                            .to("accounts", "id")
-                            .on_delete(ForeignKeyAction::Cascade),
-                    )
-                    .to_owned(),
-            )
-            .await?;
         // SeaQuery's schema builders do not model RLS policies, role grants,
         // or a SQL function bound to the current tenant and account settings.
         manager

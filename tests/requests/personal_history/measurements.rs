@@ -26,7 +26,7 @@ async fn personal_history_measurements_follow_subject_after_leaving_household() 
             "kind": "body_weight",
             "observed_at": "2026-10-25T01:30:00+01:00",
             "time_zone": "Europe/London",
-            "components": [{"code": "mass", "value": "76.25", "unit": "kg"}]
+            "components": [{"code": "mass", "value": "76.256", "unit": "kg"}]
         }
     });
     let created = browser
@@ -35,44 +35,15 @@ async fn personal_history_measurements_follow_subject_after_leaving_household() 
         .json(&reading)
         .await;
     assert_eq!(created.status_code(), 201, "{}", created.text());
-    let household_view = format!(
-        "/households/{}/people/{}/measurements",
-        fixture.household.slug, person.id
-    );
-    for (action, hidden) in [("hide", true), ("show", false), ("hide", true)] {
-        let page = browser.get(&household_view).await;
-        assert_eq!(page.status_code(), 200, "{}", page.text());
-        let html = page.text();
-        let csrf = administration_overview::authenticity_token(&html)
-            .ok_or("missing preference CSRF token")?;
-        let updated = browser
-            .post(&household_view)
-            .add_header("sec-fetch-site", "same-origin")
-            .form(&[
-                ("authenticity_token", csrf),
-                ("person_id", person.portable_id.as_str()),
-                ("action", action),
-            ])
-            .await;
-        assert_eq!(updated.status_code(), 303, "{}", updated.text());
-        let history = browser.get(&personal).await;
-        assert_eq!(history.status_code(), 200, "{}", history.text());
-        let payload: Value = history.json();
-        assert_eq!(payload["hidden"], hidden);
-        assert_eq!(
-            payload["data"]
-                .as_array()
-                .ok_or("missing history")?
-                .is_empty(),
-            hidden
-        );
-        let html = browser
-            .get(&personal)
-            .add_header("accept", "text/html")
-            .await;
-        assert_eq!(html.status_code(), 200, "{}", html.text());
-        assert_eq!(html.text().contains("76.25"), !hidden);
-    }
+    let overview = browser
+        .get(&format!(
+            "/households/{}/people/{}/health",
+            fixture.household.slug, person.id
+        ))
+        .await;
+    assert_eq!(overview.status_code(), 200);
+    assert!(!overview.text().contains("76.26") && !overview.text().contains("76.256"));
+    assert!(!overview.text().contains("Hide figures"));
     fixture
         .membership_state(fixture.membership.permissions_version + 1, true)
         .await;
@@ -86,50 +57,7 @@ async fn personal_history_measurements_follow_subject_after_leaving_household() 
         "{}",
         household_read.text()
     );
-    assert!(!household_read.text().contains("76.25"));
-
-    let hidden = browser.get(&personal).await;
-    assert_eq!(hidden.status_code(), 200, "{}", hidden.text());
-    assert_eq!(hidden.json::<Value>()["data"], json!([]));
-    let hidden_page = browser
-        .get(&personal)
-        .add_header("accept", "text/html")
-        .await
-        .text();
-    assert!(!hidden_page.contains("76.25"));
-    let csrf = administration_overview::authenticity_token(&hidden_page)
-        .ok_or("missing personal preference CSRF token")?;
-    let subject = person.id.to_string();
-    let unrelated = fixture.foreign.account.person_id.to_string();
-    for (authenticity, route_person, form_person) in [
-        ("invalid-token", &subject, &subject),
-        (csrf, &subject, &unrelated),
-        (csrf, &unrelated, &unrelated),
-    ] {
-        let denied = browser
-            .post(&format!(
-                "/profile/care-history/{route_person}/measurements"
-            ))
-            .add_header("sec-fetch-site", "same-origin")
-            .form(&[
-                ("authenticity_token", authenticity),
-                ("person_id", form_person.as_str()),
-                ("action", "show"),
-            ])
-            .await;
-        assert_eq!(denied.status_code(), 403, "{}", denied.text());
-        assert!(!denied.text().contains("76.25"));
-    }
-    let shown = browser
-        .post(&personal)
-        .add_header("sec-fetch-site", "same-origin")
-        .form(&[
-            ("authenticity_token", csrf),
-            ("person_id", subject.as_str()),
-            ("action", "show"),
-        ])
-        .await;
-    assert_eq!(shown.status_code(), 303, "{}", shown.text());
+    assert!(!household_read.text().contains("76.256"));
 
     let retained = browser.get(&personal).await;
     assert_eq!(retained.status_code(), 200, "{}", retained.text());
@@ -140,20 +68,20 @@ async fn personal_history_measurements_follow_subject_after_leaving_household() 
     assert_ledger_outcome(&fixture, &audit[0], "success").await?;
     let payload: Value = retained.json();
     assert_eq!(payload["data"][0]["portable_id"], json!(id));
-    assert_eq!(payload["data"][0]["components"][0]["value"], "76.25");
+    assert_eq!(payload["data"][0]["components"][0]["value"], "76.256");
     assert_eq!(payload["data"][0]["created_by"], person.name);
     let care_history = browser
         .get(&format!("/profile/care-history/{}", person.id))
         .await;
     assert_eq!(care_history.status_code(), 200, "{}", care_history.text());
     assert!(care_history.text().contains(&personal));
-    assert!(!care_history.text().contains("76.25"));
+    assert!(!care_history.text().contains("76.256"));
     let rendered = browser
         .get(&personal)
         .add_header("accept", "text/html")
         .await;
     assert_eq!(rendered.status_code(), 200, "{}", rendered.text());
-    assert!(rendered.text().contains("76.25 kg"));
+    assert!(rendered.text().contains("76.26 kg"));
     assert!(rendered.text().contains("2026-10-25"));
     assert!(rendered.text().contains("01:30 +01:00"));
     assert!(
@@ -167,7 +95,7 @@ async fn personal_history_measurements_follow_subject_after_leaving_household() 
     install_browser_session(&mut stranger, &boot, fixture.foreign.account.id).await;
     let denied = stranger.get(&personal).await;
     assert_eq!(denied.status_code(), 403, "{}", denied.text());
-    assert!(!denied.text().contains("76.25"));
+    assert!(!denied.text().contains("76.256"));
     drop(stranger);
     drop(browser);
     close_request(fixture, boot).await;
