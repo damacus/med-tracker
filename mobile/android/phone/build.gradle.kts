@@ -96,6 +96,9 @@ android {
         buildConfig = true
     }
     sourceSets {
+        named("test") {
+            resources.directories.add("../../fixtures")
+        }
         listOf("debug", "staging").forEach { buildType ->
             named(buildType) {
                 kotlin.directories.addAll(listOf("src/nonRelease/java", "src/nonRelease/kotlin"))

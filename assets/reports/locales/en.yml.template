@@ -1982,6 +1982,30 @@ en:
   notification_preferences:
     updated: Notification settings saved.
     update_failed: Failed to save notification settings.
+  weight:
+    history: "Weight history"
+    show: "Show figures"
+    hide: "Hide figures"
+    correct: "Correct reading"
+    record: "Record weight"
+    weight: "Weight"
+    unit: "Unit"
+    when: "Measured at"
+    offset: "Choose the UTC offset for this repeated hour"
+    note: "Note (optional)"
+    save_edit: "Save correction"
+    cancel: "Cancel"
+    save: "Save reading"
+    readings: "Readings"
+    empty: "No readings yet."
+    by: "Recorded by"
+    edited: "Corrected by"
+    reveal: "Reveal to correct"
+    delete: "Delete"
+    confirm: "Confirm deletion"
+    older: "Older readings"
+    invalid: "Enter a positive weight and a valid local time. Check the UTC offset if the clocks changed."
+    stale: "This reading has changed. Open it again before making a correction."
   health_events:
     overview:
       title: "Health overview"
@@ -2387,6 +2411,10 @@ en:
       history_empty: "No taken doses have been recorded for you."
       history_next: "Older records"
       care_history:
+        weight_title: "Weight history"
+        weight_empty: "No weight readings."
+        weight_hidden: "Weight figures are hidden."
+        corrected_by: "Corrected by"
         title: "Care history"
         empty: "No care records."
         administration: "Administration"

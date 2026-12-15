@@ -373,6 +373,22 @@ impl Principal {
         &self,
         tenant: &TenantTransaction,
     ) -> Result<(), AuthenticationError> {
+        self.revalidated_permissions(tenant).await.map(|_| ())
+    }
+
+    pub(crate) async fn can_submit_sync_batch(
+        &self,
+        tenant: &TenantTransaction,
+    ) -> Result<bool, AuthenticationError> {
+        self.revalidated_permissions(tenant)
+            .await
+            .map(|permissions| allows(&permissions, SYNC_BATCH_PERMISSIONS))
+    }
+
+    async fn revalidated_permissions(
+        &self,
+        tenant: &TenantTransaction,
+    ) -> Result<Value, AuthenticationError> {
         let transaction = tenant.transaction();
         let scope = tenant.scope();
         transaction
@@ -402,17 +418,24 @@ impl Principal {
             .map_err(|_| AuthenticationError::Forbidden)?;
         let permissions: Value =
             serde_json::from_str(&permissions).map_err(|_| AuthenticationError::Forbidden)?;
-        if !permissions["medtracker"].as_array().is_some_and(|values| {
-            self.permission
-                .split(',')
-                .all(|required| values.iter().any(|value| value.as_str() == Some(required)))
-        }) {
+        if !allows(&permissions, &self.permission) {
             return Err(AuthenticationError::Forbidden);
         }
         access::recheck(tenant)
             .await
-            .map_err(super::super::resource::operation_error)
+            .map_err(super::super::resource::operation_error)?;
+        Ok(permissions)
     }
+}
+
+const SYNC_BATCH_PERMISSIONS: &str = "care:write,doses:write";
+
+fn allows(permissions: &Value, required: &str) -> bool {
+    permissions["medtracker"].as_array().is_some_and(|values| {
+        required
+            .split(',')
+            .all(|required| values.iter().any(|value| value.as_str() == Some(required)))
+    })
 }
 
 pub(crate) fn permission(method: &axum::http::Method, route: &str) -> Option<&'static str> {
@@ -432,7 +455,7 @@ pub(crate) fn permission(method: &axum::http::Method, route: &str) -> Option<&'s
         return Some("care:read");
     }
     if route.ends_with("/sync/batches") {
-        return Some("care:write,doses:write");
+        return Some(SYNC_BATCH_PERMISSIONS);
     }
     if route.contains("dose_occurrences") || route.ends_with("/medication_takes") {
         return Some("doses:write");

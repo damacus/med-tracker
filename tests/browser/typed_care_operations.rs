@@ -157,6 +157,158 @@ async fn typed_health_event_browser_reference_search() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn measurements_hidden_history_reveals_only_selected_reading() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let person = format!(
+                    "{}/households/persistence-fixture/people/73001",
+                    journey.origin
+                );
+                page.goto(&format!("{person}/health?locale=en"), None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Weight history"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                for value in ["72.345", "73.678"] {
+                    page.locator("textarea[name=note]")
+                        .fill(&format!("Private {value}"), None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Weight", true)
+                        .fill(value, None)
+                        .await
+                        .unwrap();
+                    page.get_by_role(AriaRole::Button, named("Save reading"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    expect(page.locator("main"))
+                        .to_contain_text(value)
+                        .await
+                        .unwrap();
+                }
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    for (size, width, height) in [("desktop", 1440, 1100), ("mobile", 390, 1440)] {
+                        page.set_viewport_size(Viewport { width, height })
+                            .await
+                            .unwrap();
+                        capture(page, &format!("weight-history-{theme}-{size}")).await;
+                    }
+                }
+                page.goto(
+                    &format!("{}/profile/care-history/73001/measurements", journey.origin),
+                    None,
+                )
+                .await
+                .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("72.345")
+                    .await
+                    .unwrap();
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_both(page, &format!("personal-weight-history-{theme}")).await;
+                }
+                page.goto(&format!("{person}/measurements"), None)
+                    .await
+                    .unwrap();
+                page.set_viewport_size(Viewport {
+                    width: 390,
+                    height: 844,
+                })
+                .await
+                .unwrap();
+                page.get_by_role(AriaRole::Button, named("Hide figures"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Button, named("Show figures")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                let html = page.content().await.unwrap();
+                assert!(!html.contains("72.345") && !html.contains("73.678"));
+                assert!(!html.contains("Private "));
+                page.goto(
+                    &format!("{}/measurements", person.replace("73001", "73003")),
+                    None,
+                )
+                .await
+                .unwrap();
+                expect(page.get_by_role(AriaRole::Button, named("Hide figures")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                assert!(!page.content().await.unwrap().contains("Private "));
+                page.goto(&format!("{person}/measurements"), None)
+                    .await
+                    .unwrap();
+                page.locator("button[name=reveal]")
+                    .first()
+                    .click(None)
+                    .await
+                    .unwrap();
+                let html = page.content().await.unwrap();
+                assert_ne!(html.contains("72.345"), html.contains("73.678"));
+                page.get_by_label("Weight", true)
+                    .fill("74.875", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save correction"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Button, named("Show figures")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                assert!(!page.content().await.unwrap().contains("74.875"));
+                page.goto(&format!("{person}/measurements"), None)
+                    .await
+                    .unwrap();
+                let html = page.content().await.unwrap();
+                assert!(!html.contains("72.345") && !html.contains("73.678"));
+                page.get_by_role(AriaRole::Button, named("Show figures"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("74.875")
+                    .await
+                    .unwrap();
+                page.locator("main summary")
+                    .first()
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                page.locator("main button[value=delete]")
+                    .first()
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main button[name=reveal]"))
+                    .to_have_count(1)
+                    .await
+                    .unwrap();
+                assert!(!page.content().await.unwrap().contains("74.875"));
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn typed_pause_browser_reference() {
     harness::journey(
         Viewport {

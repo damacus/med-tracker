@@ -1,0 +1,24 @@
+{
+  "batch": {
+    "operations": [
+      {
+        "resource_type": "measurement",
+        "action": "create",
+        "id": "2410c17c-6763-4b21-973e-84e50d9d27d7",
+        "attributes": {
+          "person_id": "276bff14-dd94-41e8-b300-102de072dc81",
+          "kind": "body_weight",
+          "observed_at": "2026-07-08T08:32:00+01:00",
+          "time_zone": "Europe/London",
+          "components": [
+            {
+              "code": "mass",
+              "value": "182.1",
+              "unit": "[lb_av]"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

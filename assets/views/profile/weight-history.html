@@ -1,0 +1,41 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set personal = labels.profiles.personal %}
+{% set history = personal.care_history %}
+<div class="grid max-w-4xl gap-6">
+  <a href="{{ care_history_url }}" class="link justify-self-start">{{ history.title }}</a>
+  <div>
+    <h1 class="text-3xl font-semibold">{{ title }}</h1>
+    <p class="text-lg break-words">{{ subject_name }}</p>
+  </div>
+  <form method="post" action="{{ care_history_url }}/measurements">
+    <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+    <input type="hidden" name="person_id" value="{{ person_id }}">
+    {% if hidden %}
+      <button class="btn btn-outline" name="action" value="show" type="submit">{{ labels.weight.show }}</button>
+    {% else %}
+      <button class="btn btn-outline" name="action" value="hide" type="submit">{{ labels.weight.hide }}</button>
+    {% endif %}
+  </form>
+  {% if hidden %}
+    <p>{{ history.weight_hidden }}</p>
+  {% elif records | length == 0 %}
+    <p>{{ history.weight_empty }}</p>
+  {% else %}
+    <ul class="grid gap-4">
+    {% for row in records %}
+      {% set record = row.reading %}
+      {% set mass = record.components | first %}
+      <li class="card card-body gap-2 border border-base-300 bg-base-100">
+        <h2 class="card-title">{{ mass.value }} {% if mass.unit == "[lb_av]" %}lb{% else %}kg{% endif %}</h2>
+        <time datetime="{{ record.observed_at }}">{{ row.observed }}</time>
+        <p>{{ history.recorded_by }} {{ record.created_by }}</p>
+        {% if record.version > 1 %}<p>{{ history.corrected_by }} {{ record.updated_by }}</p>{% endif %}
+        {% if record.note %}<p class="whitespace-pre-wrap break-words">{{ record.note }}</p>{% endif %}
+      </li>
+    {% endfor %}
+    </ul>
+  {% endif %}
+  {% if next_page %}<a href="{{ next_page }}" class="btn btn-outline justify-self-start">{{ personal.history_next }}</a>{% endif %}
+</div>
+{% endblock content %}

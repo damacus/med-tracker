@@ -9,6 +9,8 @@ use axum::extract::{Query, rejection::QueryRejection};
 use sea_orm::ActiveEnum;
 use serde::Deserialize;
 
+pub(super) mod measurements;
+
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Pagination {
@@ -171,6 +173,7 @@ async fn read_care_history(
     data["lang"] = json!(locale);
     data["records"] = json!(page.records);
     data["next_page"] = json!(next);
+    data["weight_history_url"] = json!(format!("/profile/care-history/{person_id}/measurements"));
     match format::render().view(view, "profile/care-history.html", data) {
         Ok(response) => response.into_response(),
         Err(_error) => {

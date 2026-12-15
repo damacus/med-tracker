@@ -211,6 +211,30 @@ cy:
       too_short: yn rhy fyr (yr isafswm yw %{count} nod)
       linked_to_health_event: eisoes wedi'i gysylltu â'r digwyddiad iechyd hwn
       on_or_after_start_date: rhaid iddo fod ar neu ar ôl y dyddiad dechrau
+  weight:
+    history: "Hanes pwysau"
+    show: "Dangos ffigurau"
+    hide: "Cuddio ffigurau"
+    correct: "Cywiro darlleniad"
+    record: "Cofnodi pwysau"
+    weight: "Pwysau"
+    unit: "Uned"
+    when: "Amser mesur"
+    offset: "Dewiswch y gwrthbwyso UTC ar gyfer yr awr ailadroddus"
+    note: "Nodyn (dewisol)"
+    save_edit: "Cadw cywiriad"
+    cancel: "Canslo"
+    save: "Cadw darlleniad"
+    readings: "Darlleniadau"
+    empty: "Dim darlleniadau eto."
+    by: "Cofnodwyd gan"
+    edited: "Cywirwyd gan"
+    reveal: "Dangos i gywiro"
+    delete: "Dileu"
+    confirm: "Cadarnhau dileu"
+    older: "Darlleniadau hŷn"
+    invalid: "Rhowch bwysau positif ac amser lleol dilys. Gwiriwch y gwrthbwyso UTC os newidiodd y clociau."
+    stale: "Mae’r darlleniad wedi newid. Agorwch ef eto cyn ei gywiro."
   health_events:
     overview:
       title: "Trosolwg iechyd"
@@ -2068,6 +2092,10 @@ cy:
       history_empty: "Nid oes unrhyw ddosau a gymerwyd wedi'u cofnodi ar eich cyfer."
       history_next: "Cofnodion hŷn"
       care_history:
+        weight_title: "Hanes pwysau"
+        weight_empty: "Dim cofnodion pwysau."
+        weight_hidden: "Mae ffigurau pwysau wedi’u cuddio."
+        corrected_by: "Cywirwyd gan"
         title: "Hanes gofal"
         empty: "Dim cofnodion gofal."
         administration: "Rhoi meddyginiaeth"

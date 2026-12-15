@@ -25,12 +25,12 @@ import com.squareup.moshi.JsonClass
  *
  * @param id 
  * @param recordType 
- * @param recordId 
  * @param recordPortableId 
  * @param action 
  * @param occurredAt 
  * @param metadata 
  * @param record Current saved outcome for MedicationDoseOccurrence changes. Other record types omit this field.
+ * @param recordId 
  */
 
 
@@ -41,9 +41,6 @@ data class SyncChange (
 
     @Json(name = "record_type")
     val recordType: kotlin.String,
-
-    @Json(name = "record_id")
-    val recordId: kotlin.Int,
 
     @Json(name = "record_portable_id")
     val recordPortableId: java.util.UUID,
@@ -59,7 +56,10 @@ data class SyncChange (
 
     /* Current saved outcome for MedicationDoseOccurrence changes. Other record types omit this field. */
     @Json(name = "record")
-    val record: PortableDoseOccurrence? = null
+    val record: PortableDoseOccurrence? = null,
+
+    @Json(name = "record_id")
+    val recordId: kotlin.Int? = null
 
 ) {
 

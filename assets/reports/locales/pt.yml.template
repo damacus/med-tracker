@@ -211,6 +211,30 @@ pt:
       too_short: é muito curto (mínimo de %{count} caracteres)
       linked_to_health_event: já foi associado a este evento de saúde
       on_or_after_start_date: deve ser igual ou posterior à data de início
+  weight:
+    history: "Histórico de peso"
+    show: "Mostrar valores"
+    hide: "Ocultar valores"
+    correct: "Corrigir registo"
+    record: "Registar peso"
+    weight: "Peso"
+    unit: "Unidade"
+    when: "Data e hora"
+    offset: "Escolha o desvio UTC para esta hora repetida"
+    note: "Nota (opcional)"
+    save_edit: "Guardar correção"
+    cancel: "Cancelar"
+    save: "Guardar registo"
+    readings: "Registos"
+    empty: "Ainda não há registos."
+    by: "Registado por"
+    edited: "Corrigido por"
+    reveal: "Mostrar para corrigir"
+    delete: "Eliminar"
+    confirm: "Confirmar eliminação"
+    older: "Registos anteriores"
+    invalid: "Introduza um peso positivo e uma hora local válida. Verifique o desvio UTC se a hora mudou."
+    stale: "Este registo mudou. Abra-o novamente antes de o corrigir."
   health_events:
     overview:
       title: "Visão geral da saúde"
@@ -2379,6 +2403,10 @@ pt:
       history_empty: "Não foram registadas doses tomadas por si."
       history_next: "Registos anteriores"
       care_history:
+        weight_title: "Histórico de peso"
+        weight_empty: "Sem registos de peso."
+        weight_hidden: "Os valores de peso estão ocultos."
+        corrected_by: "Corrigido por"
         title: "Histórico de cuidados"
         empty: "Sem registos de cuidados."
         administration: "Administração"

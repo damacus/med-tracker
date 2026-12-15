@@ -16,6 +16,7 @@
 package io.medtracker.client.models
 
 import io.medtracker.client.models.PortableRecords
+import io.medtracker.client.models.SyncSnapshotCapabilities
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -29,6 +30,7 @@ import com.squareup.moshi.JsonClass
  * @param sourceInstanceId 
  * @param records 
  * @param cursor 
+ * @param capabilities 
  */
 
 
@@ -50,7 +52,10 @@ data class SyncSnapshot (
     val records: PortableRecords,
 
     @Json(name = "cursor")
-    val cursor: java.time.OffsetDateTime
+    val cursor: java.time.OffsetDateTime,
+
+    @Json(name = "capabilities")
+    val capabilities: SyncSnapshotCapabilities? = null
 
 ) {
 

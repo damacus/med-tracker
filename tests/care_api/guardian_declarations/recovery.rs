@@ -1681,7 +1681,7 @@ async fn guardian_recovery_foreign_active_link_blocks_local_takeover() -> Result
 }
 
 #[tokio::test]
-async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable()
+async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable_measurements()
 -> Result<(), DbErr> {
     let app = Application::new().await;
     let account = app.fixture.account.id;
@@ -1693,21 +1693,112 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         let candidate = actor(&app, "Synthetic new guardian", "member").await?;
         let previous = app.fixture.foreign_household().await;
         let previous_home = previous.household.id;
+        let previous_writer_name = "Synthetic weight recorder from the former household";
+        accounts::ActiveModel {
+            id: Set(previous.account.id),
+            name: Set(Some(previous_writer_name.into())),
+            ..Default::default()
+        }
+        .update(&app.fixture.admin)
+        .await?;
         let now = chrono::Utc::now().naive_utc();
         let historical_date = now.date() - chrono::Duration::days(14);
-        household_memberships::ActiveModel {
+        let previous_membership = household_memberships::ActiveModel {
             household_id: Set(previous_home),
             person_id: Set(subject),
             role: Set("member".into()),
-            status: Set("revoked".into()),
+            status: Set("active".into()),
             joined_at: Set(now - chrono::Duration::days(15)),
-            revoked_at: Set(Some(now)),
             created_at: Set(now),
             updated_at: Set(now),
             ..Default::default()
         }
         .insert(&app.fixture.admin)
         .await?;
+        let subject_person = people::Entity::find_by_id(subject)
+            .one(&app.fixture.admin)
+            .await?
+            .ok_or_else(|| DbErr::Custom("Missing measurement subject".into()))?;
+        participate(
+            &app.fixture.admin,
+            previous_home,
+            app.fixture.account.person_id,
+            "member",
+        )
+        .await?;
+        let previous_token = foreign_token(&app, previous.account.id).await?;
+        let measurement = uuid::Uuid::new_v4();
+        let measurement_collection = format!(
+            "{}/api/v1/households/{previous_home}/measurements",
+            app.origin
+        );
+        let measurement_url = format!("{measurement_collection}/{measurement}");
+        let reading = json!({
+            "measurement": {
+                "portable_id": measurement,
+                "person_id": subject_person.portable_id,
+                "kind": "body_weight",
+                "observed_at": "2026-10-25T01:30:00+01:00",
+                "time_zone": "Europe/London",
+                "components": [{"code":"mass","value":"76.25","unit":"kg"}]
+            }
+        });
+        let original = app
+            .client
+            .post(&measurement_collection)
+            .bearer_auth(&previous_token)
+            .json(&reading)
+            .send()
+            .await
+            .map_err(db_error)?;
+        let original = Application::assert_status(original, 201).await;
+        assert_eq!(original["data"]["created_by"], previous_writer_name);
+        let other_writer_replay = app
+            .client
+            .post(&measurement_collection)
+            .bearer_auth(&token)
+            .json(&reading)
+            .send()
+            .await
+            .map_err(db_error)?;
+        assert_eq!(other_writer_replay.status().as_u16(), 409);
+        let replay_error = other_writer_replay.text().await.map_err(db_error)?;
+        assert!(!replay_error.contains(&measurement.to_string()));
+        assert!(!replay_error.contains("76.25"));
+        let corrected = app
+            .client
+            .patch(&measurement_url)
+            .bearer_auth(&token)
+            .header(
+                "if-match",
+                original["data"]["etag"]
+                    .as_str()
+                    .ok_or_else(|| DbErr::Custom("Missing measurement version".into()))?,
+            )
+            .json(&json!({
+                "measurement": {
+                    "kind": "body_weight",
+                    "observed_at": "2026-10-25T01:30:00+00:00",
+                    "time_zone": "Europe/London",
+                    "components": [{"code":"mass","value":"76.35","unit":"kg"}]
+                }
+            }))
+            .send()
+            .await
+            .map_err(db_error)?;
+        let corrected = Application::assert_status(corrected, 200).await;
+        assert_eq!(
+            corrected["data"]["created_by"],
+            original["data"]["created_by"]
+        );
+        assert_ne!(
+            corrected["data"]["updated_by"],
+            original["data"]["created_by"]
+        );
+        let mut previous_membership = previous_membership.into_active_model();
+        previous_membership.status = Set("revoked".into());
+        previous_membership.revoked_at = Set(Some(now));
+        previous_membership.update(&app.fixture.admin).await?;
         let note = "Narrative care note from before the move.";
         let previous_note = health_events::ActiveModel {
             household_id: Set(previous_home),
@@ -1960,6 +2051,41 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         let new_guardian_cookie =
             super::super::platform::fixture_session(&app, candidate.account.id).await;
         let former_guardian_cookie = super::super::platform::fixture_session(&app, account).await;
+        let weight_history = format!("{history}/measurements");
+        let former_weight = app
+            .client
+            .get(&weight_history)
+            .header(reqwest::header::COOKIE, &former_guardian_cookie)
+            .send()
+            .await
+            .map_err(db_error)?;
+        assert_eq!(former_weight.status().as_u16(), 403);
+        assert!(
+            !former_weight
+                .text()
+                .await
+                .map_err(db_error)?
+                .contains("76.35")
+        );
+        let new_guardian_token = foreign_token(&app, candidate.account.id).await?;
+        let receiving_record = format!(
+            "{}/api/v1/households/{household}/measurements/{measurement}",
+            app.origin
+        );
+        let denied_change = app
+            .client
+            .delete(receiving_record)
+            .bearer_auth(&new_guardian_token)
+            .header(
+                "if-match",
+                corrected["data"]["etag"]
+                    .as_str()
+                    .ok_or_else(|| DbErr::Custom("Missing corrected version".into()))?,
+            )
+            .send()
+            .await
+            .map_err(db_error)?;
+        assert_eq!(denied_change.status().as_u16(), 404);
         let person_url = format!(
             "{}/households/{}/people/{subject}",
             app.origin, app.fixture.household.slug
@@ -2121,6 +2247,31 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             "The origin administration was removed at the purge boundary",
         )?;
         purge.commit().await?;
+        let weight = app
+            .client
+            .get(&weight_history)
+            .header(reqwest::header::COOKIE, &new_guardian_cookie)
+            .send()
+            .await
+            .map_err(db_error)?;
+        let weight = Application::assert_status(weight, 200).await;
+        assert_eq!(weight["data"][0], corrected["data"]);
+        let initial_observation = Query::select()
+            .column("original_observed_at")
+            .from("measurements")
+            .and_where(Expr::col("id").eq(measurement))
+            .and_where(Expr::col("person_id").eq(subject))
+            .to_owned();
+        let initial_observation: chrono::NaiveDateTime = app
+            .fixture
+            .admin
+            .query_one_raw(backend.build(&initial_observation))
+            .await?
+            .ok_or_else(|| DbErr::Custom("Missing original weight observation".into()))?
+            .try_get("", "original_observed_at")?;
+        let original_time =
+            chrono::DateTime::parse_from_rfc3339("2026-10-25T01:30:00+01:00").map_err(db_error)?;
+        assert_eq!(initial_observation, original_time.naive_utc());
         let retained_history = app
             .client
             .get(&history)

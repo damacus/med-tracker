@@ -3,6 +3,7 @@ mod carer_relationships;
 mod health_events;
 mod input;
 mod managed_avatar;
+mod measurements;
 mod page;
 mod rendering;
 
@@ -35,6 +36,10 @@ pub fn routes() -> Routes {
         .add("/{slug}/people/new", get(new))
         .add("/{slug}/people/{id}", get(show).post(update))
         .add("/{slug}/people/{id}/edit", get(edit))
+        .add(
+            "/{slug}/people/{id}/measurements",
+            get(measurements::index).post(measurements::submit),
+        )
         .add(
             "/{slug}/people/{id}/avatar/choice",
             post(managed_avatar::save),

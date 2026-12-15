@@ -211,6 +211,30 @@ ga:
       too_short: ró-ghearr (is é %{count} carachtar an t-íosmhéid)
       linked_to_health_event: ceangailte leis an imeacht sláinte seo cheana
       on_or_after_start_date: caithfidh sé a bheith ar an dáta tosaithe nó ina dhiaidh
+  weight:
+    history: "Stair meáchain"
+    show: "Taispeáin na figiúirí"
+    hide: "Folaigh na figiúirí"
+    correct: "Ceartaigh léamh"
+    record: "Taifead meáchan"
+    weight: "Meáchan"
+    unit: "Aonad"
+    when: "Am tomhais"
+    offset: "Roghnaigh an fritháireamh UTC don uair athfhillteach"
+    note: "Nóta (roghnach)"
+    save_edit: "Sábháil ceartúchán"
+    cancel: "Cealaigh"
+    save: "Sábháil léamh"
+    readings: "Léamha"
+    empty: "Níl aon léamha ann fós."
+    by: "Taifeadta ag"
+    edited: "Ceartaithe ag"
+    reveal: "Taispeáin chun ceartú"
+    delete: "Scrios"
+    confirm: "Deimhnigh scriosadh"
+    older: "Léamha níos sine"
+    invalid: "Cuir isteach meáchan dearfach agus am áitiúil bailí. Seiceáil an fritháireamh UTC má athraíodh na cloig."
+    stale: "Tá an léamh athraithe. Oscail arís é sula gceartaíonn tú é."
   health_events:
     overview:
       title: "Forbhreathnú sláinte"
@@ -2041,6 +2065,10 @@ ga:
       history_empty: "Níor taifeadadh aon dáileoga a ghlac tú."
       history_next: "Taifid níos sine"
       care_history:
+        weight_title: "Stair mheáchain"
+        weight_empty: "Níl aon taifid mheáchain ann."
+        weight_hidden: "Tá figiúirí meáchain i bhfolach."
+        corrected_by: "Ceartaithe ag"
         title: "Stair chúraim"
         empty: "Níl aon taifid chúraim ann."
         administration: "Tabhairt cógais"
