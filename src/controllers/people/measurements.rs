@@ -8,7 +8,7 @@ use crate::models::{
     identity::browser::BrowserPrincipal,
 };
 use crate::views::people::Person;
-use chrono::{LocalResult, NaiveDateTime, Offset, TimeZone, Utc};
+use chrono::{DateTime, LocalResult, NaiveDateTime, Offset, TimeZone, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use std::result::Result as DomainResult;
@@ -109,7 +109,10 @@ fn local_time(fields: &Draft) -> DomainResult<LocalResult<chrono::DateTime<Tz>>,
     Ok(zone.from_local_datetime(&date))
 }
 
-fn observation(fields: &Draft) -> DomainResult<weight::WeightInput, OperationError> {
+fn observation(
+    fields: &Draft,
+    current: Option<Reading>,
+) -> DomainResult<weight::WeightInput, OperationError> {
     let observed = match local_time(fields)? {
         LocalResult::Single(time) => time,
         LocalResult::Ambiguous(a, b) => [a, b]
@@ -118,9 +121,18 @@ fn observation(fields: &Draft) -> DomainResult<weight::WeightInput, OperationErr
             .ok_or_else(weight::invalid)?,
         LocalResult::None => return Err(weight::invalid()),
     };
+    let observed_at = observed.fixed_offset();
+    let observed_at = current
+        .filter(|reading| {
+            reading.time_zone == fields.zone
+                && reading.observed_at.offset() == observed_at.offset()
+                && DateTime::from_timestamp_millis(reading.observed_at.timestamp_millis())
+                    == Some(observed.to_utc())
+        })
+        .map_or(observed_at, |reading| reading.observed_at);
     Correction {
         kind: "body_weight".into(),
-        observed_at: observed.to_rfc3339(),
+        observed_at: observed_at.to_rfc3339(),
         time_zone: observed.timezone().to_string(),
         components: vec![Component {
             code: "mass".into(),
@@ -270,7 +282,7 @@ impl Page {
                 &self.tenant,
                 &self.person.portable_id,
                 id,
-                &observation(draft)?,
+                &observation(draft, None)?,
                 source,
             )
             .await?;
@@ -290,7 +302,7 @@ impl Page {
                     etag: reading.etag,
                     local: reading
                         .observed_at
-                        .format("%Y-%m-%dT%H:%M:%S%.f")
+                        .format("%Y-%m-%dT%H:%M:%S%.3f")
                         .to_string(),
                     zone: reading.time_zone,
                     offset: reading.observed_at.offset().to_string(),
@@ -300,7 +312,9 @@ impl Page {
                 }));
             }
             Some(Action::Correct) => {
-                store::correct(&self.tenant, id, expected, &observation(draft)?, source).await?;
+                let current = (row.version == expected).then(|| Reading::from(row));
+                let input = observation(draft, current)?;
+                store::correct(&self.tenant, id, expected, &input, source).await?;
             }
             Some(Action::Delete) => store::delete(&self.tenant, id, expected, source).await?,
             _ => return Err(weight::invalid()),

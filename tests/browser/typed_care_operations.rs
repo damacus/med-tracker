@@ -1,10 +1,11 @@
 use crate::harness::{self, named};
-use med_tracker::models::_entities::person_medications;
+use med_tracker::models::_entities::{people, person_medications};
 use playwright_rs::{
     expect,
     protocol::{Animations, AriaRole, Page, ScreenshotOptions, Viewport},
 };
-use sea_orm::{ActiveModelTrait, ActiveValue::Set};
+use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait};
+use serde_json::{Value, json};
 use std::path::Path;
 
 async fn capture(page: &Page, name: &str) {
@@ -239,6 +240,14 @@ async fn measurements_hidden_history_reveals_only_selected_reading() {
                 let html = page.content().await.unwrap();
                 assert!(!html.contains("72.345") && !html.contains("73.678"));
                 assert!(!html.contains("Private "));
+                harness::device_appearance(page, "light").await;
+                page.set_viewport_size(Viewport {
+                    width: 390,
+                    height: 1440,
+                })
+                .await
+                .unwrap();
+                capture(page, "weight-hidden-mobile").await;
                 page.goto(
                     &format!("{}/measurements", person.replace("73001", "73003")),
                     None,
@@ -301,6 +310,99 @@ async fn measurements_hidden_history_reveals_only_selected_reading() {
                     .await
                     .unwrap();
                 assert!(!page.content().await.unwrap().contains("74.875"));
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn measurement_mass_correction_keeps_microsecond_observation() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                use crate::fixtures::browser::{GUARDIAN_SESSION_TOKEN, seed_dependent_sharing};
+
+                seed_dependent_sharing(&journey.admin).await;
+                let person = people::Entity::find_by_id(73001)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let id = uuid::Uuid::new_v4();
+                let observed_at = "2026-10-25T01:30:00.123456+01:00";
+                let client = reqwest::Client::builder().no_proxy().build().unwrap();
+                let endpoint = format!("{}/api/v1/households/72001/measurements", journey.origin);
+                let created = client
+                    .post(&endpoint)
+                    .bearer_auth(GUARDIAN_SESSION_TOKEN)
+                    .json(&json!({"measurement": {
+                        "portable_id": id,
+                        "person_id": person.portable_id,
+                        "kind": "body_weight",
+                        "observed_at": observed_at,
+                        "time_zone": "Europe/London",
+                        "components": [{"code": "mass", "value": "72.345", "unit": "kg"}]
+                    }}))
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(created.status(), reqwest::StatusCode::CREATED);
+
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/people/73001/measurements",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                page.locator(format!("button[name=reveal][value='{id}']"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("input[name=local]"))
+                    .to_have_value("2026-10-25T01:30:00.123")
+                    .await
+                    .unwrap();
+                expect(page.locator("select[name=offset]"))
+                    .to_have_value("+01:00")
+                    .await
+                    .unwrap();
+                page.get_by_label("Weight", true)
+                    .fill("74.875", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save correction"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("74.875")
+                    .await
+                    .unwrap();
+                let saved = client
+                    .get(format!("{endpoint}/{id}"))
+                    .bearer_auth(GUARDIAN_SESSION_TOKEN)
+                    .send()
+                    .await
+                    .unwrap()
+                    .error_for_status()
+                    .unwrap()
+                    .json::<Value>()
+                    .await
+                    .unwrap();
+                assert_eq!(saved["data"]["components"][0]["value"], "74.875");
+                assert_eq!(saved["data"]["observed_at"], observed_at);
+                assert_eq!(saved["data"]["time_zone"], "Europe/London");
             })
         },
     )
