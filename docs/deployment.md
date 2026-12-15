@@ -1,6 +1,6 @@
 # Deploy MedTracker
 
-[Install MedTracker](operations/loco-cutover-runbook.md) with Docker Compose
+[Install MedTracker](operations/install-medtracker.md) with Docker Compose
 or on Kubernetes using Helm. Both use the same released image and require a fresh
 database on PostgreSQL 18 or later. Docker Compose defaults to PostgreSQL 19.
 A first-run account needs email verification. Configure
@@ -9,7 +9,7 @@ A first-run account needs email verification. Configure
 ## Before starting
 
 - Choose a release and use its matching deployment files. See
-  [Linux images](operations/loco-images.md) for image tags and checks.
+  [Linux images](operations/container-images.md) for image tags and checks.
 - Choose a stable HTTPS origin before anyone creates a passkey. Set
   `MEDTRACKER_PUBLIC_HOST` and `MEDTRACKER_PUBLIC_ORIGIN` to that origin.
   The production Compose overlay derives both settings from
@@ -30,7 +30,7 @@ A first-run account needs email verification. Configure
 1. Confirm the setup and update processes completed and the HTTPS
    `/health` endpoint responds successfully.
 2. Check that the web service, worker and single scheduler are running.
-3. [Register and verify the first owner](operations/loco-cutover-runbook.md#first-sign-in)
+3. [Register and verify the first owner](operations/install-medtracker.md#first-sign-in)
    and confirm they can sign in.
 4. Confirm the [registration policy](operations/production-environment.md#registration-policy)
    matches how people should gain access.

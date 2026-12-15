@@ -1,6 +1,6 @@
 # Production environment reference
 
-Use the [installation guide](loco-cutover-runbook.md) for the complete Docker
+Use the [installation guide](install-medtracker.md) for the complete Docker
 Compose and Kubernetes procedures. Store credentials in private deployment
 configuration.
 
@@ -32,7 +32,7 @@ Set `DATABASE_URL`, or supply `PGHOST`, `PGDATABASE`,
 | Schema update | Separate non-superuser schema-update login. |
 | Web, worker, scheduler | Restricted runtime login, subject to row-level security. |
 
-See [PostgreSQL connection fields](loco-cutover-runbook.md#postgresql-connection-fields)
+See [PostgreSQL connection fields](install-medtracker.md#postgresql-connection-fields)
 for the setup credentials. The packaged configuration uses a database pool of
 one to four connections per process and a PostgreSQL job queue. Account for
 database connections across replicas and the queue. Run one scheduler and keep
@@ -65,5 +65,5 @@ provisioning status.
   settings.
 - [Optional integrations](optional-integrations.md) covers private object
   storage, catalogue services, AI help and OIDC.
-- [Linux images](loco-images.md) lists runtime processes, health probes and
+- [Linux images](container-images.md) lists runtime processes, health probes and
   temporary storage requirements.

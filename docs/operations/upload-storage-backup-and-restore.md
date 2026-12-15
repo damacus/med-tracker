@@ -3,7 +3,7 @@
 Protect the PostgreSQL database and any configured S3-compatible storage
 needed to recover the installation. The database contains MedTracker's
 accounts, household and clinical records, imported catalogue records, and audit
-history. See the [storage handoff](home-ops-portable-storage-handoff.md)
+history. See [optional integrations](optional-integrations.md)
 for the optional avatar and NHS dm+d archive stores.
 
 ## Record a recovery point
@@ -22,7 +22,7 @@ for the optional avatar and NHS dm+d archive stores.
    storage with separate credentials. Keep outbound notifications and other
    production integrations disabled.
 2. Start the matching image against the recovered services with the
-   [restricted runtime database login](loco-cutover-runbook.md).
+   [restricted runtime database login](install-medtracker.md).
 3. Verify sign-in, representative household data and role checks, and
    access to configured objects through the application. Check that a
    separate household cannot access another household's protected records.

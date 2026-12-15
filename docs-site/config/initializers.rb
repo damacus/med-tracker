@@ -44,6 +44,7 @@ Bridgetown.configure do
     site.collections["pages"].resources.reject! do |resource|
       path = resource.relative_path.to_s
       origin = resource.model.origin.original_path.to_s
+      next true if origin.start_with?("#{Documentation::ROOT}/") && Documentation.internal?(path.delete_prefix("/"))
       if origin.start_with?("#{Documentation::ROOT}/") && File.extname(path) != ".md"
         unless path == "Taskfile.yml"
           site.static_files << Bridgetown::StaticFile.new(
@@ -57,6 +58,7 @@ Bridgetown.configure do
     end
     site.static_files.reject! do |file|
       Pathname.new(file.path).cleanpath == Documentation::ROOT.join("Taskfile.yml") ||
+        Documentation.internal?(file.relative_path.delete_prefix("/")) ||
         file.relative_path.start_with?("/willamette/")
     end
   end

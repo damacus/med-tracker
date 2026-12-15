@@ -17,18 +17,18 @@ self-hosted installation.
 | `MEDTRACKER_PUBLIC_ORIGIN` | Public HTTPS origin used in links. |
 
 Put SMTP settings in the private `.env` used by the
-[production Compose overlay](operations/loco-cutover-runbook.md#docker-compose).
+[production Compose overlay](operations/install-medtracker.md#docker-compose).
 Set `MEDTRACKER_PUBLIC_HOST` there. Compose passes it to the application as
 both public-origin settings.
 
-For [Helm](operations/loco-cutover-runbook.md#helm), put SMTP settings in the
+For [Helm](operations/install-medtracker.md#helm), put SMTP settings in the
 `med-tracker-integrations` Secret used by web, worker and scheduler. Set both
 public-origin variables in your runtime values. Keep SMTP and
 database credentials out of committed values files.
 
 ## Verify delivery
 
-1. [Register the first owner](operations/loco-cutover-runbook.md#first-sign-in)
+1. [Register the first owner](operations/install-medtracker.md#first-sign-in)
    and confirm the verification email arrives.
 2. Sign in and send a household invitation to a test address you control.
 3. Check the sender and recipient and confirm the link opens on the public

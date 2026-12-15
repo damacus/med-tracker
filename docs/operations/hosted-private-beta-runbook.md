@@ -48,7 +48,7 @@ Before onboarding a new household:
   expired and reused links, concurrent redemption, and denial of access to an
   unrelated household.
 - Verify the deployed release and its database roles against the
-  [installation runbook](loco-cutover-runbook.md).
+  [installation runbook](install-medtracker.md).
 - Rehearse recovery in an isolated environment using a current backup and its
   matching upload storage. Record the result against the
   [restore rehearsal issue](https://github.com/damacus/med-tracker/issues/1621).

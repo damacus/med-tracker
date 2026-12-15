@@ -75,8 +75,7 @@ or unredacted logs publicly.
 - [External Integration Architecture](adrs/0010-external-integration-architecture.md): choose `/api/v1`, `/mcp`, or SMART on FHIR by client audience.
 - [Optional Integrations](operations/optional-integrations.md): configure object storage, mail and other integrations supported by the current app.
 - [Upload Storage Backup and Restore](operations/upload-storage-backup-and-restore.md): record and verify backend-aware recovery sets.
-- [Home-Ops Portable Storage Handoff](operations/home-ops-portable-storage-handoff.md): apply the deployment inputs and maintenance gates safely.
-- [Fresh Rust installation](operations/loco-cutover-runbook.md): configure the image, new database, fresh accounts and supported portable-data paths.
+- [Fresh Rust installation](operations/install-medtracker.md): configure the image, new database, fresh accounts and supported portable-data paths.
 
 ---
 

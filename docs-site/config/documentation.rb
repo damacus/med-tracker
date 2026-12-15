@@ -7,10 +7,11 @@ require "uri"
 module Documentation
   ROOT = Pathname.new(__dir__).join("../../docs").expand_path.freeze
   REPOSITORY = "https://github.com/damacus/med-tracker/blob/main"
-  ARCHIVED_DIRECTORIES = %w[
+  INTERNAL_DIRECTORIES = %w[
+    backlog-sweeps/
+    development/runtime-benchmark-2026-10-23/
     issue-fixes/
-    plans/axum-leptos-port/
-    plans/loco-migration-20261005/
+    plans/
     test-audits/
     ui-sweeps/
   ].freeze
@@ -20,9 +21,7 @@ module Documentation
     adrs/0008-production-upload-storage.md
     compliance/dcb0129-audit-evidence.md
     compliance/dpia-audit-evidence.md
-    operations/roles-and-importer-audit.md
     operations/stacked-pr-merge-handoff-2026-10-11.md
-    pdf-renderer-compatibility.md
     pre-0-5-database-upgrade.md
     rust-security-review.md
     security/api-backlog-security-review.md
@@ -30,7 +29,11 @@ module Documentation
   ].freeze
 
   def self.archived?(path)
-    ARCHIVED_PAGES.include?(path) || path.start_with?(*ARCHIVED_DIRECTORIES)
+    ARCHIVED_PAGES.include?(path)
+  end
+
+  def self.internal?(path)
+    path.start_with?(*INTERNAL_DIRECTORIES) || path == "development/runtime-benchmark-2026-10-23.md"
   end
 
   def self.route(path)
@@ -94,7 +97,7 @@ module Documentation
                ROOT.join(File.dirname(path), URI::DEFAULT_PARSER.unescape(location)).cleanpath
              end
     relative = target.relative_path_from(ROOT).to_s
-    if relative.start_with?("../")
+    if relative.start_with?("../") || internal?(relative)
       repo_path = target.relative_path_from(ROOT.parent).to_s
       return "#{REPOSITORY}/#{encode_path(repo_path)}#{suffix}"
     end

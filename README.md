@@ -4,8 +4,8 @@ MedTracker is an open-source medication tracker for individuals, families and
 carers. See what’s due, what’s already been taken and what’s running low, all
 from one household dashboard.
 
-[Install with Docker Compose](docs/operations/loco-cutover-runbook.md#docker-compose) ·
-[Install on Kubernetes](docs/operations/loco-cutover-runbook.md#helm) ·
+[Install with Docker Compose](docs/operations/install-medtracker.md#docker-compose) ·
+[Install on Kubernetes](docs/operations/install-medtracker.md#helm) ·
 [Read the docs](https://damacus.github.io/med-tracker/)
 
 ![MedTracker dashboard preview showing the Carter household, a scheduled dose and stock](docs/screenshots/dashboard-preview.png)
@@ -33,8 +33,3 @@ explains the invitation workflow and current availability.
 > [!IMPORTANT]
 > MedTracker is in beta. Use it alongside your existing medication routine.
 > Keep your usual reminders and care guidance in place.
-
-[Ask a question](https://github.com/damacus/med-tracker/discussions) ·
-[Report an issue](https://github.com/damacus/med-tracker/issues/new/choose) ·
-[Report a security issue privately](https://github.com/damacus/med-tracker/security/advisories/new) ·
-[Contribute](CONTRIBUTING.md) · [Licence](LICENSE)

@@ -17,8 +17,7 @@ When moving an existing cluster to a newer major version, follow the
 
 For the current Rust role checks, administration pages, platform-only NHS dm+d
 importer and synthetic seed limitations, see [Manage People and Household
-Access](user-management.md#household-roles) and the [roles and importer access
-audit](operations/roles-and-importer-audit.md).
+Access](user-management.md#household-roles).
 
 - [Accounts, people and households](adrs/0013-accounts-people-and-households.md)
 - [Household inventory and personal care](adrs/0014-household-inventory-and-personal-care.md)

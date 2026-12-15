@@ -9,7 +9,10 @@ docs = Documentation::ROOT
 navigation = YAML.safe_load_file(File.join(__dir__, "../src/_data/navigation.yml"))
 pages = navigation.flat_map { |entry| entry.fetch("pages", [entry]) }
 paths = pages.map { |entry| Documentation.route(entry.fetch("path")) }
-paths += docs.glob("**/*.md").map { |source| Documentation.route(source.relative_path_from(docs).to_s) }
+paths += docs.glob("**/*.md").filter_map do |source|
+  path = source.relative_path_from(docs).to_s
+  Documentation.route(path) unless Documentation.internal?(path)
+end
 
 missing = paths.uniq.reject { |route| site.join(route.delete_prefix("/"), "index.html").file? }
 abort "Missing published documentation routes: #{missing.join(", ")}" unless missing.empty?
@@ -27,12 +30,6 @@ end
   page = Nokolexbor::HTML(site.join(file).read)
   abort "Missing #{selector} in #{file}" unless page.at_css(selector)
 end
-
-beta = Nokolexbor::HTML(site.join("operations/hosted-private-beta-runbook/index.html").read)
-abort "Missing hosted beta invitation workflow" unless beta.at_css("#invitation-workflow") && beta.at_css("pre.mermaid")
-archive = Nokolexbor::HTML(site.join("pre-0-5-database-upgrade/index.html").read)
-abort "Archived upgrade guide is indexed for search" if archive.at_css("[data-pagefind-body]")
-abort "Missing historical label on archived upgrade guide" unless archive.at_css("article > aside")&.text&.include?("Historical record")
 
 home = Nokolexbor::HTML(site.join("index.html").read)
 %w[

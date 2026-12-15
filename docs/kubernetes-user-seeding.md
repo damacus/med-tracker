@@ -1,8 +1,8 @@
 # First accounts on Kubernetes
 
-Follow [Install with Helm](operations/loco-cutover-runbook.md#helm) to create
+Follow [Install with Helm](operations/install-medtracker.md#helm) to create
 the service. Make sure the HTTPS origin and [SMTP](mail-setup.md) are working.
-Use [first sign-in](operations/loco-cutover-runbook.md#first-sign-in) to
+Use [first sign-in](operations/install-medtracker.md#first-sign-in) to
 register and verify the first household owner through the browser.
 
 ## Appoint the first system administrator
