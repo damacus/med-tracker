@@ -12,6 +12,7 @@ mod input;
 mod invitations;
 mod locations;
 mod me;
+mod measurements;
 mod medication_crud;
 mod medication_lookup;
 mod medication_reads;
@@ -155,6 +156,16 @@ pub fn routes() -> Routes {
                 .layer(axum::middleware::map_response(|response| async {
                     avatar::no_store(response)
                 })),
+        )
+        .add(
+            "/{household_id}/measurements",
+            get(measurements::index).post(measurements::create),
+        )
+        .add(
+            "/{household_id}/measurements/{id}",
+            get(measurements::show)
+                .patch(measurements::update)
+                .delete(measurements::delete),
         )
         .add(
             "/{household_id}/health_events",

@@ -1,10 +1,11 @@
 use crate::harness::{self, named};
-use med_tracker::models::_entities::person_medications;
+use med_tracker::models::_entities::{people, person_medications};
 use playwright_rs::{
     expect,
     protocol::{Animations, AriaRole, Page, ScreenshotOptions, Viewport},
 };
-use sea_orm::{ActiveModelTrait, ActiveValue::Set};
+use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait};
+use serde_json::{Value, json};
 use std::path::Path;
 
 async fn capture(page: &Page, name: &str) {
@@ -149,6 +150,311 @@ async fn typed_health_event_browser_reference_search() {
                 expect(empty).to_be_hidden().await.unwrap();
                 expect(visible).to_have_count(2).await.unwrap();
                 assert_eq!(page.url(), url);
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn measurements_show_figures_only_in_detail_views() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let person = format!(
+                    "{}/households/persistence-fixture/people/73001",
+                    journey.origin
+                );
+                page.goto(&format!("{person}/health?locale=en"), None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Weight history"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Weight", true)
+                    .fill("72.325", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save reading"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main [role=alert]"))
+                    .to_contain_text("two decimal places")
+                    .await
+                    .unwrap();
+                for (value, measured_at, note) in [
+                    ("72.35", "2026-12-08T08:15", "Before breakfast"),
+                    ("73.68", "2026-12-15T09:30", "After breakfast"),
+                ] {
+                    page.locator("input[name=local]")
+                        .fill(measured_at, None)
+                        .await
+                        .unwrap();
+                    page.locator("textarea[name=note]")
+                        .fill(note, None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Weight", true)
+                        .fill(value, None)
+                        .await
+                        .unwrap();
+                    page.get_by_role(AriaRole::Button, named("Save reading"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    expect(page.locator("main"))
+                        .to_contain_text(value)
+                        .await
+                        .unwrap();
+                }
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    for (size, width, height) in [("desktop", 1440, 1100), ("mobile", 390, 1440)] {
+                        page.set_viewport_size(Viewport { width, height })
+                            .await
+                            .unwrap();
+                        capture(page, &format!("weight-history-{theme}-{size}")).await;
+                    }
+                    let ratios = page.locator("main li").first().evaluate::<Vec<f64>>(r#"row => {
+                        const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
+                        const luminance = colour => {
+                            canvas.fillStyle = colour;
+                            canvas.fillRect(0, 0, 1, 1);
+                            const [r, g, b] = Array.from(canvas.getImageData(0, 0, 1, 1).data, byte => {
+                                const v = byte / 255;
+                                return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+                            });
+                            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                        };
+                        return [...row.querySelectorAll('button[value=edit], button[data-dialog-open]')].map(button => {
+                            const style = getComputedStyle(button);
+                            const pair = [luminance(style.color), luminance(style.backgroundColor)];
+                            return (Math.max(...pair) + 0.05) / (Math.min(...pair) + 0.05);
+                        });
+                    }"#, None::<()>).await.unwrap();
+                    assert_eq!(ratios.len(), 2);
+                    assert!(ratios.iter().all(|ratio| *ratio >= 4.5), "{theme} reading action contrast {ratios:?}");
+                }
+                page.goto(
+                    &format!("{}/profile/care-history/73001/measurements", journey.origin),
+                    None,
+                )
+                .await
+                .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("72.35")
+                    .await
+                    .unwrap();
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_both(page, &format!("personal-weight-history-{theme}")).await;
+                }
+                let overview = format!("{person}/health?locale=en");
+                page.goto(&overview, None).await.unwrap();
+                let html = page.content().await.unwrap();
+                assert!(!html.contains("72.35") && !html.contains("73.68"));
+                assert!(!html.contains("breakfast"));
+                assert!(!html.contains("Show figures") && !html.contains("Hide figures"));
+                page.get_by_role(AriaRole::Link, named("Weight history"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                for reading in ["72.35 kg", "73.68 kg"] {
+                    expect(page.locator("main ol"))
+                        .to_contain_text(reading)
+                        .await
+                        .unwrap();
+                }
+                let html = page.content().await.unwrap();
+                assert!(!html.contains("Show figures") && !html.contains("Hide figures"));
+                page.locator("button[value=edit]")
+                    .first()
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Weight", true)
+                    .fill("74.875", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save correction"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main [role=alert]"))
+                    .to_contain_text("two decimal places")
+                    .await
+                    .unwrap();
+                page.get_by_label("Weight", true)
+                    .fill("74,88", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save correction"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("74.88")
+                    .await
+                    .unwrap();
+                let delete = page.locator("main button[data-dialog-open]").first();
+                delete.press("Enter", None).await.unwrap();
+                let dialog = page.locator("main dialog[open]");
+                expect(dialog.clone())
+                    .to_contain_text("74.88")
+                    .await
+                    .unwrap();
+                dialog
+                    .locator("[data-dialog-close]")
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(delete.clone()).to_be_focused().await.unwrap();
+                delete.click(None).await.unwrap();
+                dialog
+                    .locator("button[value=delete]")
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main button[value=edit]"))
+                    .to_have_count(1)
+                    .await
+                    .unwrap();
+                assert!(!page.content().await.unwrap().contains("74.88"));
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn measurement_mass_correction_keeps_microsecond_observation() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                use crate::fixtures::browser::{GUARDIAN_SESSION_TOKEN, seed_dependent_sharing};
+
+                seed_dependent_sharing(&journey.admin).await;
+                let person = people::Entity::find_by_id(73001)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let id = uuid::Uuid::new_v4();
+                let observed_at = "2026-10-25T01:30:00.123456+01:00";
+                let client = reqwest::Client::builder().no_proxy().build().unwrap();
+                let endpoint = format!("{}/api/v1/households/72001/measurements", journey.origin);
+                let created = client
+                    .post(&endpoint)
+                    .bearer_auth(GUARDIAN_SESSION_TOKEN)
+                    .json(&json!({"measurement": {
+                        "portable_id": id,
+                        "person_id": person.portable_id,
+                        "kind": "body_weight",
+                        "observed_at": observed_at,
+                        "time_zone": "Europe/London",
+                        "components": [{"code": "mass", "value": "72.326", "unit": "kg"}]
+                    }}))
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(created.status(), reqwest::StatusCode::CREATED);
+
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/people/73001/measurements",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                page.locator(format!("button[data-reading='{id}']"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("input[name=local]"))
+                    .to_have_value("2026-10-25T01:30:00.123")
+                    .await
+                    .unwrap();
+                expect(page.locator("select[name=offset]"))
+                    .to_have_value("+01:00")
+                    .await
+                    .unwrap();
+                expect(page.get_by_label("Weight", true))
+                    .to_have_value("72.33")
+                    .await
+                    .unwrap();
+                page.locator("textarea[name=note]")
+                    .fill("Note only", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save correction"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("72.33 kg")
+                    .await
+                    .unwrap();
+                let unchanged = client
+                    .get(format!("{endpoint}/{id}"))
+                    .bearer_auth(GUARDIAN_SESSION_TOKEN)
+                    .send()
+                    .await
+                    .unwrap()
+                    .error_for_status()
+                    .unwrap()
+                    .json::<Value>()
+                    .await
+                    .unwrap();
+                assert_eq!(unchanged["data"]["components"][0]["value"], "72.326");
+                assert_eq!(unchanged["data"]["note"], "Note only");
+                page.locator(format!("button[data-reading='{id}']"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Weight", true)
+                    .fill("74.88", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save correction"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("74.88")
+                    .await
+                    .unwrap();
+                let saved = client
+                    .get(format!("{endpoint}/{id}"))
+                    .bearer_auth(GUARDIAN_SESSION_TOKEN)
+                    .send()
+                    .await
+                    .unwrap()
+                    .error_for_status()
+                    .unwrap()
+                    .json::<Value>()
+                    .await
+                    .unwrap();
+                assert_eq!(saved["data"]["components"][0]["value"], "74.88");
+                assert_eq!(saved["data"]["observed_at"], observed_at);
+                assert_eq!(saved["data"]["time_zone"], "Europe/London");
             })
         },
     )
@@ -403,7 +709,12 @@ async fn typed_health_event_browser_reference() {
                 );
                 for theme in ["light", "dark"] {
                     harness::device_appearance(page, theme).await;
-                    capture_both(page, &format!("health-overview-{theme}")).await;
+                    for (size, width, height) in [("desktop", 1440, 1100), ("mobile", 390, 1280)] {
+                        page.set_viewport_size(Viewport { width, height })
+                            .await
+                            .unwrap();
+                        capture(page, &format!("health-overview-{theme}-{size}")).await;
+                    }
                 }
                 page.get_by_role(AriaRole::Link, named("Synthetic edited reaction"))
                     .press("Enter", None)

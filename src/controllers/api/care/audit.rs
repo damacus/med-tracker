@@ -105,6 +105,21 @@ impl RequestAudit {
             query: if action == "show" { "show?" } else { "update?" },
         }
     }
+    pub fn measurement(method: &'static str, action: &'static str) -> Self {
+        Self {
+            method,
+            action,
+            controller: "api/v1/measurements",
+            policy: "MeasurementPolicy",
+            query: match action {
+                "create" => "create?",
+                "update" => "update?",
+                "delete" => "delete?",
+                "show" => "show?",
+                _ => "index?",
+            },
+        }
+    }
     pub fn health_event(method: &'static str, action: &'static str) -> Self {
         Self {
             method,

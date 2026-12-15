@@ -1,0 +1,47 @@
+# ADR 0025 — Manual weight readings
+
+15 December 2026 · Proposed
+
+## Context
+
+Routine readings can occur independently of an illness or a treatment. A
+person may record the same observation offline and later correct it from
+another device. Two observations can also have the same time and value.
+
+## Decision
+
+Give each observation a client-generated UUID. Keep it on retry, including
+when changing transport. A second observation needs a new UUID. Compare the
+original input and creator on a repeated create. Return only the identity
+when they match, even after a correction or deletion. An old sync receipt
+describes a past effect. Recheck authority before returning it and reconcile
+the current state separately.
+
+Store the entered decimal and unit, the exact mass in kilograms, observation
+instant, offset, named zone and local date. Use the observation's local date
+for date ranges. Accept one mass component in kilograms or avoirdupois pounds.
+Require the current ETag to correct or delete a reading. Preserve the original
+author and record the correcting actor separately.
+
+Apply current household care authority on each operation. Personal history
+uses the separate [personal history authority](0023-personal-care-history-and-guardian-access.md)
+so household removal does not erase a person's records or give the receiving
+household access to the previous household's notes.
+
+Clients explicitly request measurements on both snapshot and change reads.
+Revalidate access on reconnect, discard inaccessible records and pending work,
+then reconcile changes inclusively from the snapshot cursor. A disconnected
+device cannot know about a withdrawal until it reconnects.
+
+## Consequences
+
+The Health overview links to weight history without showing a weight.
+Both history views display the readings to authorised viewers. The option
+to hide figures belongs on the future trend graph.
+
+Web forms accept up to two decimal places in kilograms or pounds. Both history
+views round for display. Preserve the original mass and
+observation time when a correction leaves the displayed fields unchanged.
+
+Charts, episode links, device imports and other measurement kinds are separate
+decisions.

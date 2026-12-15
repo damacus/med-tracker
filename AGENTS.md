@@ -111,6 +111,19 @@ permission checks, RLS, replay protection, atomic stock deduction and mail outbo
   visible on desktop and mobile before adding labels or controls.
 - Read [the glossary](docs/glossary.md) before introducing domain terms.
   Prefer DaisyUI components and shared semantic theme tokens.
+- Compare actions with the equivalent signed-in screen on current main before
+  adding buttons. Check rendered size, shape and focus at both viewport sizes.
+  Shared layout selectors can override component styles.
+- Choose [DaisyUI buttons](https://daisyui.com/components/button/) by the
+  action's purpose and importance. Prefer a visible filled or soft surface for
+  editing. Avoid outline buttons where possible. Do not assume a nearby
+  screen's styles are the intended pattern. If the choice is unclear, ask
+  before implementing it.
+- In weight tracking use soft primary for Weight history and Correct reading,
+  soft error for Delete, standard for Cancel, primary for Save and solid error
+  for the final delete confirmation.
+- Identify the affected record in delete confirmations. Check keyboard
+  cancellation and focus return to the button that opened the dialog.
 - Give each card at most one prominent primary action. Make status labels
   visually distinct from controls. Use text alongside colour and show
   proportions only when the scale is meaningful.

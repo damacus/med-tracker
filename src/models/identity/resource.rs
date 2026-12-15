@@ -222,6 +222,16 @@ impl ValidatedPrincipal {
         self.time_zone
     }
 
+    pub(crate) async fn can_submit_sync_batch(
+        &self,
+        tenant: &TenantTransaction,
+    ) -> Result<bool, AuthenticationError> {
+        match &self.credential {
+            Credential::PersonalKey(principal) => principal.can_submit_sync_batch(tenant).await,
+            Credential::OAuth { .. } | Credential::Stored(_) => Ok(true),
+        }
+    }
+
     pub async fn begin_household(
         &self,
         db: &DatabaseConnection,

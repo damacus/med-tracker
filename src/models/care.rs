@@ -15,6 +15,7 @@ pub mod guardian_declarations;
 pub mod health_events;
 pub mod invitations;
 pub mod locations;
+pub(crate) mod measurements;
 pub mod medication_lookup;
 pub mod medications;
 pub mod native_device_tokens;

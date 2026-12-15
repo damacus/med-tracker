@@ -1,0 +1,40 @@
+{
+  "data": {
+    "cursor": "2026-07-08T07:32:00Z",
+    "changes": [
+      {
+        "id": 1,
+        "record_type": "HealthEvent",
+        "record_id": 1,
+        "record_portable_id": "5610bf2a-8d2f-4fa1-9152-c44b2588cf76",
+        "action": "create",
+        "occurred_at": "2026-07-08T07:32:00Z",
+        "metadata": {
+          "person_portable_id": "276bff14-dd94-41e8-b300-102de072dc81"
+        }
+      },
+      {
+        "id": 2,
+        "record_type": "Measurement",
+        "record_portable_id": "2410c17c-6763-4b21-973e-84e50d9d27d7",
+        "action": "create",
+        "occurred_at": "2026-07-08T07:32:00Z",
+        "metadata": {
+          "person_portable_id": "276bff14-dd94-41e8-b300-102de072dc81"
+        }
+      }
+    ],
+    "tombstones": [
+      {
+        "id": 3,
+        "record_type": "Measurement",
+        "record_portable_id": "2410c17c-6763-4b21-973e-84e50d9d27d7",
+        "action": "delete",
+        "deleted_at": "2026-07-08T07:32:00Z",
+        "metadata": {
+          "person_portable_id": "276bff14-dd94-41e8-b300-102de072dc81"
+        }
+      }
+    ]
+  }
+}

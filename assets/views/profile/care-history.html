@@ -4,6 +4,7 @@
   {% set personal = labels.profiles.personal %}
   {% set history = personal.care_history %}
   <h1 class="text-3xl font-semibold">{{ title }}</h1>
+  <a href="{{ weight_history_url }}" class="btn btn-soft btn-primary justify-self-start">{{ history.weight_title }}</a>
   <ul class="grid gap-4">
   {% for record in records %}
     <li class="card card-body gap-2 border border-base-300 bg-base-100">

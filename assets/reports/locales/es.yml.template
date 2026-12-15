@@ -211,6 +211,28 @@ es:
       too_short: es demasiado corto (mínimo %{count} caracteres)
       linked_to_health_event: ya se ha vinculado a este evento de salud
       on_or_after_start_date: debe ser igual o posterior a la fecha de inicio
+  weight:
+    precision: "Introduce un peso con un máximo de dos decimales."
+    history: "Historial de peso"
+    correct: "Corregir lectura"
+    record: "Registrar peso"
+    weight: "Peso"
+    unit: "Unidad"
+    when: "Fecha y hora"
+    offset: "Elige el desfase UTC para esta hora repetida"
+    note: "Nota (opcional)"
+    save_edit: "Guardar corrección"
+    cancel: "Cancelar"
+    save: "Guardar lectura"
+    readings: "Lecturas"
+    empty: "Todavía no hay lecturas."
+    by: "Registrado por"
+    edited: "Corregido por"
+    delete: "Eliminar"
+    confirm: "Confirmar eliminación"
+    older: "Lecturas anteriores"
+    invalid: "Introduce un peso positivo y una hora local válida. Comprueba el desfase UTC si cambió la hora."
+    stale: "Esta lectura ha cambiado. Ábrela de nuevo antes de corregirla."
   health_events:
     overview:
       title: "Resumen de salud"
@@ -2040,6 +2062,9 @@ es:
       history_empty: "No se han registrado dosis tomadas para ti."
       history_next: "Registros anteriores"
       care_history:
+        weight_title: "Historial de peso"
+        weight_empty: "No hay registros de peso."
+        corrected_by: "Corregido por"
         title: "Historial de cuidados"
         empty: "No hay registros de cuidados."
         administration: "Administración"

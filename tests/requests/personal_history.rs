@@ -13,6 +13,8 @@ use sea_orm::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const ENDPOINT: &str = "/api/v1/auth/profile/history";
 
+#[path = "personal_history/measurements.rs"]
+mod measurements;
 #[path = "personal_history/refusals.rs"]
 mod refusals;
 

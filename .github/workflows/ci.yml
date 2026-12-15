@@ -48,6 +48,7 @@ jobs:
             android:
               - 'assets/wordmark.txt'
               - 'mobile/android/**'
+              - 'mobile/fixtures/measurements/**'
               - 'docs/api/openapi.v1.yaml'
               - 'mise.toml'
               - 'Taskfile.yml'

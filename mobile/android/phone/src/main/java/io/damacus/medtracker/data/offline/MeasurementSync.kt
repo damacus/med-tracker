@@ -1,0 +1,236 @@
+package io.damacus.medtracker.data.offline
+
+import io.damacus.medtracker.data.SessionOwner
+import io.damacus.medtracker.data.api.ApiResult
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import java.time.OffsetDateTime
+
+class MeasurementSync(private val queue: OfflineQueueRepository) {
+    enum class Issue { CONFLICT, REJECTED }
+
+    class Scope internal constructor(
+        internal val owner: SessionOwner,
+        internal val revision: String,
+        internal val personId: String,
+        internal val queueSessionId: String?
+    ) {
+        internal val drain = Mutex()
+    }
+
+    private val scopeLock = Any()
+    private var scope: Scope? = null
+    private var mayWrite: Boolean? = null
+    private val _history = MutableStateFlow<List<WeightReading>>(emptyList())
+    val history = _history.asStateFlow()
+    private val _issue = MutableStateFlow<Issue?>(null)
+    val issue = _issue.asStateFlow()
+
+    fun select(owner: SessionOwner, revision: String, personId: String, queueSessionId: String? = null): Scope =
+        synchronized(scopeLock) {
+            val selected = Scope(owner, revision, personId, queueSessionId)
+            scope = selected
+            mayWrite = null
+            _history.value = emptyList()
+            _issue.value = null
+            selected
+        }
+
+    fun invalidate() = synchronized(scopeLock) {
+        scope = null
+        mayWrite = false
+        _history.value = emptyList()
+        _issue.value = null
+    }
+
+    suspend fun forgetSession(queueSessionId: String?, owner: SessionOwner?) {
+        queue.removeWhere {
+            it.type == MutationType.WRITE_WEIGHT && it.offlineQueueSessionId == queueSessionId &&
+                (queueSessionId != null || (owner != null && it.owner?.serverUrl == owner.serverUrl &&
+                    it.owner.accountId == owner.accountId))
+        }
+    }
+
+    suspend fun enqueue(selected: Scope, mutation: WeightMutation): Boolean = selected.drain.withLock {
+        val samePerson = synchronized(scopeLock) {
+            scope === selected && mayWrite != false && (mutation is WeightMutation.Create ||
+                _history.value.any { it.portableId == mutation.portableId && it.personId == selected.personId })
+        }
+        if (!samePerson) return@withLock false
+        queue.enqueue(
+            OfflineMutation(
+                householdId = selected.owner.householdId,
+                type = MutationType.WRITE_WEIGHT,
+                payloadJson = Json.encodeToString(mutation),
+                owner = selected.owner,
+                personPortableId = selected.personId,
+                offlineQueueSessionId = selected.queueSessionId
+            )
+        )
+        true
+    }
+
+    suspend fun refresh(selected: Scope, transport: WeightTransport) {
+        synchronized(scopeLock) {
+            if (scope !== selected) return
+            _history.value = emptyList()
+            _issue.value = null
+        }
+        selected.drain.withLock {
+            val state = RefreshState()
+            val snapshot = refreshSnapshot(selected, transport, state) ?: return
+            val cursor = reconcile(selected, transport, snapshot.cursor, state) ?: return
+            var issue: Issue? = null
+            if (state.writable) {
+                val pending = queue.pendingMutations.value.filter {
+                    it.belongsTo(selected) && it.personPortableId == selected.personId
+                }
+                var submitted = false
+                for (entry in pending) {
+                    if (!isCurrent(selected)) return
+                    val mutation = Json.decodeFromString<WeightMutation>(entry.payloadJson)
+                    when (val result = transport.submit(entry.id, selected.personId, mutation)) {
+                        is ApiResult.Success -> {
+                            queue.dequeue(entry.id)
+                            submitted = true
+                        }
+                        is ApiResult.Error -> {
+                            val status = result.statusCode
+                            if (status == 401 || status == 403) {
+                                deny(selected, household = status == 401)
+                                return
+                            }
+                            if (status == 404) {
+                                refreshSnapshot(selected, transport, state) ?: return
+                                if (!state.writable) return
+                                queue.dequeue(entry.id)
+                                issue = Issue.REJECTED
+                                submitted = true
+                                break
+                            }
+                            if (result.statusCode in setOf(400, 409, 412, 422)) {
+                                queue.dequeue(entry.id)
+                                issue = if (result.statusCode in setOf(409, 412)) Issue.CONFLICT else Issue.REJECTED
+                                submitted = true
+                                break
+                            }
+                            queue.markFailed(entry.id, "Weight could not be synced")
+                            break
+                        }
+                        is ApiResult.NetworkError -> break
+                    }
+                }
+                if (submitted && reconcile(selected, transport, cursor, state) == null) return
+            }
+            synchronized(scopeLock) {
+                if (scope !== selected) return
+                mayWrite = state.writable
+                _history.value = state.readings.values.sortedWith(
+                    compareBy({ OffsetDateTime.parse(it.observedAt).toInstant() }, { it.portableId })
+                )
+                _issue.value = issue
+            }
+        }
+    }
+
+    private class RefreshState {
+        var writable = false
+        val readings = mutableMapOf<String, WeightReading>()
+    }
+
+    private suspend fun refreshSnapshot(
+        selected: Scope,
+        transport: WeightTransport,
+        state: RefreshState
+    ): WeightSnapshot? {
+        if (!isCurrent(selected)) return null
+        val snapshot = when (val result = transport.snapshot()) {
+            is ApiResult.Success -> result.data
+            is ApiResult.Error -> {
+                if (result.statusCode in setOf(401, 403, 404)) deny(selected, household = true)
+                return null
+            }
+            is ApiResult.NetworkError -> return null
+        }
+        if (!isCurrent(selected)) return null
+        val writable = snapshot.permissions.filter { it.write }.mapTo(mutableSetOf()) { it.personId }
+        queue.removeWhere {
+            isCurrent(selected) && it.type == MutationType.WRITE_WEIGHT && it.owner == selected.owner &&
+                (it.offlineQueueSessionId != selected.queueSessionId || it.personPortableId !in writable)
+        }
+        val permission = snapshot.permissions.find { it.personId == selected.personId }
+        synchronized(scopeLock) {
+            if (scope !== selected) return null
+            if (permission?.write != true) mayWrite = false
+        }
+        if (permission == null) return null
+        state.writable = permission.write
+        state.readings.clear()
+        snapshot.readings.filter { it.personId == selected.personId }
+            .associateByTo(state.readings) { it.portableId }
+        return snapshot
+    }
+
+    private suspend fun reconcile(
+        selected: Scope,
+        transport: WeightTransport,
+        cursor: String,
+        state: RefreshState
+    ): String? {
+        if (!isCurrent(selected)) return null
+        val changes = when (val result = transport.changes(cursor)) {
+            is ApiResult.Success -> result.data
+            is ApiResult.Error -> {
+                if (result.statusCode in setOf(401, 403, 404)) deny(selected, household = true)
+                return null
+            }
+            is ApiResult.NetworkError -> return null
+        }
+        val deleted = changes.deletedIds.toSet()
+        for (id in changes.changedIds.toSet() - deleted) {
+            if (!isCurrent(selected)) return null
+            when (val result = transport.get(id)) {
+                is ApiResult.Success -> if (result.data.personId == selected.personId && result.data.portableId == id) {
+                    state.readings[id] = result.data
+                } else {
+                    state.readings.remove(id)
+                }
+                is ApiResult.Error -> when (result.statusCode) {
+                    401, 403 -> {
+                        deny(selected, household = result.statusCode == 401)
+                        return null
+                    }
+                    404 -> {
+                        refreshSnapshot(selected, transport, state) ?: return null
+                    }
+                    else -> return null
+                }
+                is ApiResult.NetworkError -> return null
+            }
+        }
+        deleted.forEach(state.readings::remove)
+        return changes.cursor
+    }
+
+    private fun isCurrent(selected: Scope): Boolean = synchronized(scopeLock) { scope === selected }
+
+    private suspend fun deny(selected: Scope, household: Boolean) {
+        synchronized(scopeLock) {
+            if (scope !== selected) return
+            mayWrite = false
+            _history.value = emptyList()
+            _issue.value = null
+        }
+        withContext(NonCancellable) {
+            queue.removeWhere { it.belongsTo(selected) && (household || it.personPortableId == selected.personId) }
+        }
+    }
+
+    private fun OfflineMutation.belongsTo(selected: Scope): Boolean =
+        type == MutationType.WRITE_WEIGHT && owner == selected.owner && offlineQueueSessionId == selected.queueSessionId
+}

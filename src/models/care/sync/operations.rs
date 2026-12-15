@@ -22,6 +22,7 @@ pub async fn apply(
 ) -> Result<SyncResult, OperationError> {
     let attribution = Some(provenance);
     match operation.resource_type.as_str() {
+        "measurement" => measurements::apply(tenant, operation, provenance).await,
         "medication_take" => {
             let invalid = |message: &str| OperationError::Validation {
                 details: json!({"code":"unprocessable_content","message":message}),

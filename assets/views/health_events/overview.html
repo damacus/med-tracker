@@ -13,6 +13,7 @@
     </div>
   </header>
   {% include "health_events/record_actions.html" %}
+  <a class="btn btn-soft btn-primary" href="{{ profile }}/measurements?locale={{ lang }}">{{ labels.weight.history }} <span aria-hidden="true">→</span></a>
   <section class="card shell-panel" aria-labelledby="recent-events">
     <div class="card-body">
       <div class="flex flex-wrap items-center justify-between gap-3">

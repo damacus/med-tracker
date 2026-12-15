@@ -722,6 +722,450 @@ async fn sync_operation(app: &Application, token: &str, operation: Value) -> (u1
 }
 
 #[tokio::test]
+async fn sync_measurement_batch_replay_and_opt_in_feed() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let base = format!(
+        "{}/api/v1/households/{}/sync",
+        app.origin, app.fixture.household.id
+    );
+    let id = uuid::Uuid::new_v4().to_string();
+    let weight = json!({"kind":"body_weight","observed_at":"2026-07-08T08:32:00+01:00",
+        "time_zone":"Europe/London","components":[{"code":"mass","value":"82.4","unit":"kg"}]});
+    let mut attributes = weight.clone();
+    attributes["person_id"] = json!(app.fixture.adult.portable_id);
+    let create =
+        json!({"resource_type":"measurement","action":"create","id":id,"attributes":attributes});
+    let batch = |key: &str, operations: Vec<Value>| {
+        app.client
+            .post(format!("{base}/batches"))
+            .bearer_auth(&token)
+            .header("idempotency-key", key)
+            .json(&json!({"batch":{"operations":operations}}))
+    };
+    let get = |route: &str, cursor: Option<&str>, opt_in: bool| {
+        let mut query = Vec::new();
+        if let Some(cursor) = cursor {
+            query.push(("cursor", cursor));
+        }
+        if opt_in {
+            query.push(("measurements", "true"));
+        }
+        let query = serde_urlencoded::to_string(query).unwrap();
+        app.client
+            .get(format!("{base}/{route}?{query}"))
+            .bearer_auth(&token)
+    };
+    let failed =
+        json!({"resource_type":"measurement","action":"update","id":id,"attributes":weight});
+    let rejected = batch("measurement-rolled-back", vec![create.clone(), failed])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status().as_u16(), 428);
+    let empty: Value = get("snapshot", None, true)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(empty["data"]["records"]["measurements"], json!([]));
+    let start = empty["data"]["cursor"].as_str().unwrap();
+    let posted = batch("measurement-create", vec![create.clone()])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(posted.status().as_u16(), 201);
+    let created: Value = posted.json().await.unwrap();
+    let receipt = &created["data"]["results"][0];
+    assert_eq!(receipt["record_portable_id"], id);
+    let etag = receipt["etag"].as_str().unwrap();
+    let snapshot: Value = get("snapshot", None, true)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let records = snapshot["data"]["records"]["measurements"]
+        .as_array()
+        .unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["portable_id"], id);
+    let legacy: Value = get("snapshot", None, false)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(legacy["data"]["records"].get("measurements").is_none());
+    let mut correction = weight;
+    correction["components"][0]["value"] = json!("82.5");
+    let update = json!({"resource_type":"measurement","action":"update","id":id,
+        "if_match":etag,"attributes":correction});
+    let corrected = batch("measurement-update", vec![update.clone()])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(corrected.status().as_u16(), 201);
+    let corrected: Value = corrected.json().await.unwrap();
+    let current = corrected["data"]["results"][0]["etag"].as_str().unwrap();
+    assert_ne!(etag, current);
+    let stale = batch("measurement-stale", vec![update.clone()])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status().as_u16(), 412);
+    let duplicate = batch("measurement-duplicate", vec![create.clone()])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(duplicate.status().as_u16(), 201);
+    let duplicate: Value = duplicate.json().await.unwrap();
+    assert_eq!(duplicate["data"]["results"][0]["record_portable_id"], id);
+    assert!(duplicate["data"]["results"][0].get("etag").is_none());
+    let refreshed: Value = get("snapshot", None, true)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        refreshed["data"]["records"]["measurements"][0]["components"][0]["value"],
+        "82.5"
+    );
+    let delete =
+        json!({"resource_type":"measurement","action":"delete","id":id,"if_match":current});
+    assert_eq!(
+        batch("measurement-delete", vec![delete])
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        201
+    );
+    let replay = batch("measurement-create", vec![create.clone()])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay.status().as_u16(), 201);
+    assert_eq!(replay.json::<Value>().await.unwrap(), created);
+    let stale = batch("measurement-stale", vec![update])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status().as_u16(), 412);
+    let duplicate = batch("measurement-deleted-duplicate", vec![create])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(duplicate.status().as_u16(), 201);
+    let final_snapshot: Value = get("snapshot", None, true)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(final_snapshot["data"]["records"]["measurements"], json!([]));
+    let feed: Value = get("changes", Some(start), true)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let events = feed["data"]["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["record_type"] == "Measurement")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["action"] == "create")
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["action"] == "update")
+            .count(),
+        1
+    );
+    let tombstones = feed["data"]["tombstones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["record_type"] == "Measurement")
+        .collect::<Vec<_>>();
+    assert_eq!(tombstones.len(), 1);
+    assert_eq!(tombstones[0]["record_portable_id"], id);
+    let deleted_at = tombstones[0]["deleted_at"].as_str().unwrap();
+    let inclusive: Value = get("changes", Some(deleted_at), true)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        inclusive["data"]["tombstones"]
+            .as_array()
+            .unwrap()
+            .contains(tombstones[0])
+    );
+    let legacy: Value = get("changes", Some(start), false)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!legacy.to_string().contains(&id));
+    use med_tracker::models::_entities::{api_change_events, versions};
+    let record_id = api_change_events::Entity::find()
+        .filter(api_change_events::Column::HouseholdId.eq(app.fixture.household.id))
+        .filter(api_change_events::Column::RecordType.eq("Measurement"))
+        .filter(api_change_events::Column::RecordPortableId.eq(id))
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap()
+        .record_id;
+    let audit = versions::Entity::find()
+        .filter(versions::Column::HouseholdId.eq(app.fixture.household.id))
+        .filter(versions::Column::ItemType.eq("Measurement"))
+        .filter(versions::Column::ItemId.eq(record_id))
+        .all(&app.fixture.admin)
+        .await
+        .unwrap();
+    assert_eq!(audit.len(), 3);
+    let actor = app.fixture.account.id.to_string();
+    assert!(
+        audit
+            .iter()
+            .all(|event| event.whodunnit.as_deref() == Some(actor.as_str()))
+    );
+    app.close().await;
+}
+
+#[tokio::test]
+async fn sync_measurement_replays_and_feed_deny_withdrawn_person() {
+    use med_tracker::models::_entities::household_memberships;
+
+    let app = Application::new().await;
+    let token = app.token().await;
+    let base = format!(
+        "{}/api/v1/households/{}/sync",
+        app.origin, app.fixture.household.id
+    );
+    let batch = |key: &str, operations: Vec<Value>| {
+        app.client
+            .post(format!("{base}/batches"))
+            .bearer_auth(&token)
+            .header("idempotency-key", key)
+            .json(&json!({"batch":{"operations":operations}}))
+    };
+    let dependent = batch(
+        "measurement-dependent",
+        vec![json!({
+            "resource_type":"person","action":"create","attributes":{
+                "name":"Synthetic weigh-in dependent","date_of_birth":"2020-02-01",
+                "person_type":"minor","has_capacity":false,"initial_guardian_declaration":true
+            }
+        })],
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(dependent.status().as_u16(), 201);
+    let dependent: Value = dependent.json().await.unwrap();
+    let person = &dependent["data"]["results"][0];
+    let person_id = person["record_id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
+    let person_portable_id = person["record_portable_id"].as_str().unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let own_id = uuid::Uuid::new_v4().to_string();
+    let create = |person: &str, id: &str| {
+        json!({
+            "resource_type":"measurement","action":"create","id":id,"attributes":{
+                "person_id":person,"kind":"body_weight","observed_at":"2026-07-08T08:32:00+01:00",
+                "time_zone":"Europe/London","components":[{"code":"mass","value":"82.4","unit":"kg"}]
+            }
+        })
+    };
+    let mixed_success = vec![
+        create(person_portable_id, &id),
+        create(&app.fixture.adult.portable_id, &own_id),
+    ];
+    let posted = batch("measurement-mixed-create", mixed_success.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(posted.status().as_u16(), 201);
+    let posted: Value = posted.json().await.unwrap();
+    let etag = posted["data"]["results"][0]["etag"].as_str().unwrap();
+    let delete = json!({"resource_type":"measurement","action":"delete","id":id,"if_match":etag});
+    let rejected = vec![
+        create(&app.fixture.adult.portable_id, &own_id),
+        json!({"resource_type":"measurement","action":"delete","id":id}),
+    ];
+    assert_eq!(
+        batch("measurement-mixed-error", rejected.clone())
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        428
+    );
+    assert_eq!(
+        batch("measurement-delete-minor", vec![delete])
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        201
+    );
+    let feed = || {
+        app.client
+            .get(format!(
+                "{base}/changes?cursor=2020-01-01T00%3A00%3A00Z&measurements=true"
+            ))
+            .bearer_auth(&token)
+    };
+    let before: Value = feed().send().await.unwrap().json().await.unwrap();
+    assert!(
+        before["data"]["tombstones"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["record_type"] == "Measurement" && row["record_portable_id"] == id)
+    );
+
+    household_memberships::Entity::update_many()
+        .col_expr(
+            household_memberships::Column::RevokedAt,
+            QueryExpr::value(Some(chrono::Utc::now().naive_utc())),
+        )
+        .filter(household_memberships::Column::HouseholdId.eq(app.fixture.household.id))
+        .filter(household_memberships::Column::PersonId.eq(person_id))
+        .exec(&app.fixture.admin)
+        .await
+        .unwrap();
+    for (key, operations) in [
+        ("measurement-mixed-create", mixed_success),
+        ("measurement-mixed-error", rejected),
+    ] {
+        let replay = batch(key, operations).send().await.unwrap();
+        assert_eq!(replay.status().as_u16(), 403);
+        let payload = replay.text().await.unwrap();
+        assert!(!payload.contains(&id) && !payload.contains(&own_id) && !payload.contains(etag));
+    }
+    let after = feed().send().await.unwrap();
+    assert_eq!(after.status().as_u16(), 200);
+    let after = after.text().await.unwrap();
+    assert!(!after.contains(&id));
+    assert!(after.contains(&own_id));
+    let snapshot: Value = app
+        .client
+        .get(format!("{base}/snapshot?measurements=true"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let capabilities = snapshot["data"]["capabilities"]["measurements"]
+        .as_array()
+        .unwrap();
+    assert!(
+        capabilities
+            .iter()
+            .any(|row| row["person_id"] == app.fixture.adult.portable_id && row["write"] == true)
+    );
+    assert!(
+        !capabilities
+            .iter()
+            .any(|row| row["person_id"] == person_portable_id)
+    );
+    app.close().await;
+}
+
+#[tokio::test]
+async fn sync_measurement_capabilities_require_sync_batch_permissions() {
+    use med_tracker::models::identity::better_auth::IdentityService;
+
+    let app = Application::new().await;
+    let service = app.context.shared_store.get::<IdentityService>().unwrap();
+    let endpoint = format!(
+        "{}/api/v1/households/{}/sync/snapshot?measurements=true",
+        app.origin, app.fixture.household.id
+    );
+    for (permissions, writable) in [
+        (vec!["care:read".into()], false),
+        (
+            vec![
+                "care:read".into(),
+                "care:write".into(),
+                "doses:write".into(),
+            ],
+            true,
+        ),
+    ] {
+        let issued = service
+            .api_keys()
+            .unwrap()
+            .create(
+                &app.fixture.account.id.to_string(),
+                better_auth::server_api::CreateKeyOptions {
+                    config_id: Some("medtracker-personal".into()),
+                    name: Some("Synthetic scoped sync key".into()),
+                    expires_in: Some(86_400.0),
+                    metadata: Some(json!({"households": [app.fixture.household.id]})),
+                    permissions: Some(std::collections::HashMap::from([(
+                        "medtracker".into(),
+                        permissions,
+                    )])),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let snapshot = app
+            .client
+            .get(&endpoint)
+            .bearer_auth(issued.key)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(snapshot.status().as_u16(), 200);
+        let snapshot: Value = snapshot.json().await.unwrap();
+        assert!(
+            snapshot["data"]["capabilities"]["measurements"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["person_id"] == app.fixture.adult.portable_id
+                    && row["write"] == writable)
+        );
+    }
+    app.close().await;
+}
+
+#[tokio::test]
 async fn sync_catalogue_creates_updates_and_retires_clinical_resources() {
     let app = Application::new().await;
     let fixture_household_id = app.fixture.household.id;
@@ -882,6 +1326,59 @@ async fn sync_catalogue_creates_updates_and_retires_clinical_resources() {
             ("schedule".to_owned(), "delete", None)
         ]
     );
+}
+
+#[tokio::test]
+async fn sync_measurement_and_legacy_invalid_requests_keep_their_error_contract() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let endpoint = format!(
+        "{}/api/v1/households/{}/sync/batches",
+        app.origin, app.fixture.household.id
+    );
+    let unsupported = json!({"resource_type":"medication_take","action":"delete","id":"1"});
+    let id = uuid::Uuid::new_v4();
+    for (key, operations, status, code, message) in [
+        (
+            "legacy-unsupported",
+            json!([unsupported]),
+            422,
+            "sync_operation_unsupported",
+            "Operation is not supported offline",
+        ),
+        (
+            "mixed-unsupported",
+            json!([{"resource_type":"measurement","action":"create","id":id},unsupported]),
+            422,
+            "sync_operation_unsupported",
+            "Operation is not supported offline",
+        ),
+        (
+            "legacy-precondition",
+            json!([{"resource_type":"medication","action":"update","id":app.fixture.medication.id.to_string(),"attributes":{"name":"Unchanged"}}]),
+            428,
+            "precondition_required",
+            "if_match is required",
+        ),
+    ] {
+        for _ in 0..2 {
+            let response = app
+                .client
+                .post(&endpoint)
+                .bearer_auth(&token)
+                .header("idempotency-key", key)
+                .json(&json!({"batch":{"operations":operations}}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status().as_u16(), status);
+            let result = response.json::<Value>().await.unwrap();
+            assert_eq!(result["error"]["code"], code);
+            assert_eq!(result["error"]["message"], message);
+            assert!(!result.to_string().contains(&id.to_string()));
+        }
+    }
+    app.close().await;
 }
 
 #[tokio::test]

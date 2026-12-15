@@ -63,13 +63,11 @@ pub(crate) struct Page {
     pub next: Option<Cursor>,
 }
 
-pub(crate) async fn page(
+pub(crate) async fn authorize_subject(
     transaction: &DatabaseTransaction,
     actor: &HistoryActor,
     subject: PersonId,
-    before: Option<Cursor>,
-    request_id: &str,
-) -> Result<Page, OperationError> {
+) -> Result<(), OperationError> {
     if !actor.permits_history() {
         return Err(OperationError::Forbidden);
     }
@@ -93,7 +91,17 @@ pub(crate) async fn page(
     if allowed != Some(subject.get()) {
         return Err(OperationError::Forbidden);
     }
+    Ok(())
+}
 
+pub(crate) async fn page(
+    transaction: &DatabaseTransaction,
+    actor: &HistoryActor,
+    subject: PersonId,
+    before: Option<Cursor>,
+    request_id: &str,
+) -> Result<Page, OperationError> {
+    authorize_subject(transaction, actor, subject).await?;
     let mut query = record::Entity::find().filter(record::Column::PersonId.eq(subject.get()));
     if let Some(before) = before {
         query = query.filter(
