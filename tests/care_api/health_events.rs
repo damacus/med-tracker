@@ -293,6 +293,73 @@ async fn health_episode_journal_requires_opt_in_for_api_entries() {
     app.close().await;
 }
 
+#[tokio::test]
+async fn health_episode_journal_rollback_delete_preserves_entries() {
+    use med_tracker::models::{access, entities::health_event};
+
+    let app = Application::new().await;
+    let token = app.token().await;
+    let person = app.fixture.adult.id;
+    let journalled = journal_episode(&app, person, &token).await;
+    let empty = journal_episode(&app, person, &token).await;
+    let (cookie, html) = platform::form_page(
+        &app,
+        &platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await,
+        &journalled,
+    )
+    .await;
+    let form = JournalForm::from_html(&html);
+    assert_eq!(
+        form.post(&app, &cookie, &journalled)
+            .await
+            .status()
+            .as_u16(),
+        200
+    );
+    let id = |path: &str| path.rsplit('/').next().unwrap().parse::<i64>().unwrap();
+
+    let scope = app.fixture.scope();
+    let tenant = access::begin(&app.fixture.runtime, &scope, None)
+        .await
+        .unwrap();
+    let ordinary = health_event::Entity::delete_by_id(id(&empty))
+        .exec(tenant.transaction())
+        .await
+        .unwrap();
+    assert_eq!(ordinary.rows_affected, 1);
+    tenant.commit().await.unwrap();
+
+    let tenant = access::begin(&app.fixture.runtime, &scope, None)
+        .await
+        .unwrap();
+    let error = health_event::Entity::delete_by_id(id(&journalled))
+        .exec(tenant.transaction())
+        .await
+        .expect_err("the legacy delete must fail before cascading to journal entries");
+    assert!(matches!(
+        error.sql_err(),
+        Some(sea_orm::SqlErr::ForeignKeyConstraintViolation(_))
+    ));
+    tenant.rollback().await.unwrap();
+
+    let reply = app
+        .client
+        .get(format!(
+            "{}/api/v1/households/{}/health_events/{}?include_entries=true",
+            app.origin,
+            app.fixture.household.id,
+            id(&journalled),
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reply.status().as_u16(), 200);
+    let body = reply.json::<Value>().await.unwrap();
+    assert_eq!(body["data"]["entries"][0]["body"], form.body);
+    app.close().await;
+}
+
 #[derive(Clone)]
 struct JournalForm {
     csrf: String,
