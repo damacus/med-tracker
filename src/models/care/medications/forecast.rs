@@ -24,13 +24,24 @@ pub async fn for_medications(
     if medications.is_empty() {
         return Ok(HashMap::new());
     }
-    let ids: Vec<i64> = medications.iter().map(|medication| medication.id).collect();
-    let mut daily_rates = HashMap::<i64, Decimal>::new();
     let today = date_in_zone(
         Utc::now(),
         crate::models::settings::text(settings, &["time_zone"]),
     )
     .map_err(DbErr::Custom)?;
+    for_medications_on(db, medications, today).await
+}
+
+pub(in crate::models::care) async fn for_medications_on(
+    db: &DatabaseTransaction,
+    medications: &[medication::Model],
+    today: NaiveDate,
+) -> Result<HashMap<i64, Forecast>, DbErr> {
+    if medications.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let ids: Vec<i64> = medications.iter().map(|medication| medication.id).collect();
+    let mut daily_rates = HashMap::<i64, Decimal>::new();
     let mut last_schedule_id = 0;
     loop {
         let rows = schedule::Entity::find()

@@ -28,6 +28,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+pub(crate) mod weekly;
+
 #[derive(Default, Deserialize)]
 struct Filters {
     person_id: Option<String>,
@@ -41,6 +43,7 @@ pub fn routes() -> Routes {
     Routes::new()
         .prefix("/households")
         .add("/{slug}/reports", get(index))
+        .add("/{slug}/reports/weekly/{week}", get(weekly::show))
         .add(
             "/{slug}/reports/health-history",
             get(gp_download).post(gp_download_post),
@@ -275,11 +278,7 @@ async fn index(
         Err(_) => return report_redirect(&slug),
     };
     let result = async {
-        let allowed = access::can_manage_household(&tenant)
-            || report_data::actor_adult(&tenant, today).await?;
-        if !allowed {
-            return Err(OperationError::Forbidden);
-        }
+        report_data::require_ordinary_report_access(&tenant, today).await?;
         let people = report_data::accessible_people(&tenant, PersonAccess::View).await?;
         let selected = selected_person(&people, filters.person_id.as_deref())?;
         let (start, end) = ordinary_dates(&filters, today).ok_or(OperationError::Validation {

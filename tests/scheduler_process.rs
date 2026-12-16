@@ -205,7 +205,7 @@ fn production_jobs_are_registered_native_tasks() {
         loco_rs::config::Config::from_folder(&Environment::Production, Path::new("config"))
             .unwrap();
     let configured = config.scheduler.unwrap();
-    assert_eq!(configured.jobs.len(), 4);
+    assert_eq!(configured.jobs.len(), 5);
     for task in configured.jobs.values() {
         assert!(!task.shell, "Production schedules require native execution");
     }
@@ -222,7 +222,8 @@ fn production_jobs_are_registered_native_tasks() {
             "browser-reminders",
             "medication-review-evidence-refresh",
             "nhs_dmd_reconcile",
-            "support-access-expire"
+            "support-access-expire",
+            "weekly-recaps"
         ]
     );
 }

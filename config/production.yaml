@@ -81,6 +81,8 @@ settings:
   invitation_mail:
     send_timeout_seconds: <%= get_env(name="MEDTRACKER_INVITATION_MAIL_TIMEOUT_SECONDS", default="30") %>
     from: <%= get_env(name="MEDTRACKER_MAIL_FROM", default="") %>
+  weekly_recap:
+    from: <%= get_env(name="MEDTRACKER_MAIL_FROM", default="") %>
   mail:
     from: <%= get_env(name="MEDTRACKER_MAIL_FROM", default="") %>
   browser_push:
@@ -153,6 +155,9 @@ scheduler:
       schedule: "0 */5 * * * *"
     browser_reminders:
       run: browser-reminders
+      schedule: "0 * * * * *"
+    weekly_recaps:
+      run: weekly-recaps
       schedule: "0 * * * * *"
     medication_review_evidence_refresh:
       run: medication-review-evidence-refresh

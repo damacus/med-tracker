@@ -342,6 +342,13 @@ A person's choices for reminder and stock-notification delivery.
 - The context that produces an administration or inventory outcome retains
   ownership of the event that triggered a notification.
 
+### Weekly Recap
+
+An optional household email that links to a signed-in review of the previous
+week’s recorded doses, missed doses and stock changes. The review also shows
+refills to arrange based on current supply. Each recipient opts in separately
+for each household.
+
 ## Usage Guidance
 
 - Use **Remaining Supply** where users need to know what is left now.

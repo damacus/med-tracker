@@ -170,6 +170,8 @@ impl Journey {
             command
                 .arg("--server-and-worker")
                 .env("MEDTRACKER_PUBLIC_ORIGIN", &origin)
+                .env("INVITE_ONLY", "false")
+                .env("MEDTRACKER_AUTH_LIMIT_EMAIL_MAXIMUM", "20")
                 .env(
                     "MEDTRACKER_INVITATION_MAIL_FROM",
                     "MedTracker <invitations@medtracker.test>",
@@ -250,6 +252,33 @@ impl Journey {
         let _ = self.context.close().await;
         self.db.close().await;
     }
+}
+
+pub async fn run_weekly_recap_task(journey: &Journey, smtp_port: u16) {
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_med-tracker"))
+        .args(["--environment", "test", "task", "weekly-recaps"])
+        .env("DATABASE_URL", &journey.db.runtime_uri)
+        .env("MEDTRACKER_SESSION_KEY", SESSION_KEY)
+        .env(
+            "AUTH_SESSION_SECRET",
+            "synthetic-browser-occurrence-signing-key-32",
+        )
+        .env("MEDTRACKER_CAPTURE_MAIL", "true")
+        .env("MEDTRACKER_PUBLIC_ORIGIN", &journey.origin)
+        .env("MEDTRACKER_SMTP_PORT", smtp_port.to_string())
+        .output()
+        .await
+        .expect("weekly recap task process");
+    assert!(
+        output.status.success(),
+        "weekly recap task: {} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+pub async fn clear_browser_cookies(journey: &Journey) {
+    journey.context.clear_cookies(None).await.unwrap();
 }
 
 async fn wait_for_server(
