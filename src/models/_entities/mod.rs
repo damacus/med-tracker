@@ -26,6 +26,7 @@ pub mod barcode_catalog_entries;
 pub mod browser_sessions;
 pub mod carer_relationships;
 pub mod dosages;
+pub mod health_event_entries;
 pub mod health_event_medications;
 pub mod health_events;
 pub mod household_exports;

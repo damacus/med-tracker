@@ -2,6 +2,451 @@ use super::*;
 use sea_orm::sea_query::{Expr as QueryExpr, ExprTrait as _, Func as QueryFunc, Query};
 
 #[tokio::test]
+async fn health_episode_journal_record_authority_can_append_but_other_tenant_cannot() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let path = journal_episode(&app, app.fixture.minor.id, &token).await;
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
+    assert!(html.contains("Add update"));
+    assert!(!html.contains("End episode"));
+    let mut form = JournalForm::from_html(&html);
+    let foreign = path.replace(&app.fixture.household.slug, "unrelated-household");
+    form.body = "Rejected household update";
+    let response = form.post(&app, &cookie, &foreign).await;
+    assert!([403, 404].contains(&response.status().as_u16()));
+    assert!(
+        !response
+            .text()
+            .await
+            .unwrap()
+            .contains("Original [episode] note")
+    );
+    let wrong_person = path.replace(
+        &format!("/people/{}/", app.fixture.minor.id),
+        &format!("/people/{}/", app.fixture.adult.id),
+    );
+    assert_eq!(
+        form.post(&app, &cookie, &wrong_person)
+            .await
+            .status()
+            .as_u16(),
+        404
+    );
+    form.body = "Record-only journal update";
+    let response = form.post(&app, &cookie, &path).await;
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.url().path(), path);
+    let html = response.text().await.unwrap();
+    assert!(html.contains("Record-only journal update"));
+    assert!(html.contains("Original [episode] note\nSecond line"));
+    assert!(!html.contains("Rejected household update"));
+    app.close().await;
+}
+
+#[tokio::test]
+async fn health_episode_journal_rejects_invalid_stale_and_closed_updates() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let path = journal_episode(&app, app.fixture.adult.id, &token).await;
+    let id = path.rsplit('/').next().unwrap();
+    let endpoint = format!(
+        "{}/api/v1/households/{}/health_events/{id}",
+        app.origin, app.fixture.household.id
+    );
+    let before = app
+        .client
+        .get(&endpoint)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(before.status().as_u16(), 200);
+    let previous = before.headers()["etag"].clone();
+    assert!(
+        before.json::<Value>().await.unwrap()["data"]
+            .get("entries")
+            .is_none()
+    );
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
+    assert!(html.contains("Add update"));
+    let mut form = JournalForm::from_html(&html);
+    let open = form.clone();
+    for (date, time, body) in [
+        ("2026-06-16", "", "Before episode start"),
+        ("2099-12-31", "", "After today"),
+        ("2026-06-19", "24:00", "Invalid time"),
+        ("2026-06-19", "", "Invalid\0body"),
+        ("2026-06-19", "", "   "),
+    ] {
+        form.date = date;
+        form.time = time;
+        form.body = body;
+        assert_eq!(form.post(&app, &cookie, &path).await.status().as_u16(), 422);
+    }
+    let updated_since = chrono::Utc::now().to_rfc3339();
+    let response = open.post(&app, &cookie, &path).await;
+    assert_eq!(response.status().as_u16(), 200);
+    let current = JournalForm::from_html(&response.text().await.unwrap());
+    assert_ne!(current.etag, open.etag);
+    let after = app
+        .client
+        .get(format!("{endpoint}?include_entries=true"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(after.status().as_u16(), 200);
+    assert_eq!(after.headers()["cache-control"], "no-store");
+    let revision = after.headers()["etag"].clone();
+    assert_ne!(revision, previous);
+    let data = after.json::<Value>().await.unwrap()["data"].clone();
+    assert_eq!(data["notes"], "Original [episode] note\nSecond line");
+    assert_eq!(data["entries"].as_array().unwrap().len(), 1);
+    let entry = &data["entries"][0];
+    assert_eq!(entry["occurred_on"], "2026-06-19");
+    assert_eq!(entry["body"], open.body);
+    assert_eq!(entry["occurred_time"], Value::Null);
+    assert_eq!(entry["time_zone"], Value::Null);
+    let collection = endpoint.rsplit_once('/').unwrap().0;
+    let mut changes_url = reqwest::Url::parse(collection).unwrap();
+    changes_url
+        .query_pairs_mut()
+        .append_pair("updated_since", &updated_since)
+        .append_pair("include_entries", "true");
+    let changes = app
+        .client
+        .get(changes_url)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(changes.status().as_u16(), 200);
+    assert!(
+        changes.json::<Value>().await.unwrap()["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|change| change["id"] == data["id"] && change["entries"] == data["entries"])
+    );
+    let stale = app
+        .client
+        .patch(&endpoint)
+        .bearer_auth(&token)
+        .header("if-match", previous)
+        .json(&json!({"health_event":{"title":"Rejected stale title"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status().as_u16(), 409);
+    let moved = app
+        .client
+        .patch(&endpoint)
+        .bearer_auth(&token)
+        .header("if-match", revision)
+        .json(&json!({"health_event":{"person_id":app.fixture.minor.id.to_string()}}))
+        .send()
+        .await
+        .unwrap();
+    assert!([403, 422].contains(&moved.status().as_u16()));
+    assert_eq!(open.post(&app, &cookie, &path).await.status().as_u16(), 409);
+    assert_eq!(
+        open.end(&app, &cookie, &path, "2026-06-19")
+            .await
+            .status()
+            .as_u16(),
+        409
+    );
+    assert_eq!(
+        current
+            .end(&app, &cookie, &path, "2026-06-18")
+            .await
+            .status()
+            .as_u16(),
+        422
+    );
+    let closed = current.end(&app, &cookie, &path, "2026-06-19").await;
+    assert_eq!(closed.status().as_u16(), 200);
+    let html = closed.text().await.unwrap();
+    assert!(!html.contains("Add update"));
+    assert!(html.contains(open.body));
+    assert_eq!(
+        current.post(&app, &cookie, &path).await.status().as_u16(),
+        409
+    );
+    app.close().await;
+}
+
+#[tokio::test]
+async fn health_episode_journal_requires_opt_in_for_api_entries() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let path = journal_episode(&app, app.fixture.adult.id, &token).await;
+    let id = path.rsplit('/').next().unwrap();
+    let household = format!(
+        "{}/api/v1/households/{}",
+        app.origin, app.fixture.household.id
+    );
+    let collection = format!("{household}/health_events");
+    let endpoint = format!("{collection}/{id}");
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
+    let form = JournalForm::from_html(&html);
+    assert_eq!(form.post(&app, &cookie, &path).await.status().as_u16(), 200);
+
+    let default = app
+        .client
+        .get(&endpoint)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(default.status().as_u16(), 200);
+    let revision = default.headers()["etag"].clone();
+    let legacy = default.json::<Value>().await.unwrap()["data"].clone();
+    assert!(legacy.get("entries").is_none());
+
+    for (url, shown) in [
+        (collection.clone(), false),
+        (format!("{collection}?include_entries=true"), true),
+    ] {
+        let reply = app
+            .client
+            .get(url)
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.status().as_u16(), 200);
+        let body = reply.json::<Value>().await.unwrap();
+        let item = body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == legacy["id"])
+            .unwrap();
+        assert_eq!(item.get("entries").is_some(), shown);
+    }
+
+    let opt_in = app
+        .client
+        .get(format!("{endpoint}?include_entries=true"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(opt_in.status().as_u16(), 200);
+    assert_eq!(opt_in.headers()["etag"], revision);
+    let data = opt_in.json::<Value>().await.unwrap()["data"].clone();
+    assert_eq!(data["entries"][0]["body"], form.body);
+
+    for route in ["sync/snapshot", "mobile_snapshot"] {
+        let sync = app
+            .client
+            .get(format!("{household}/{route}"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sync.status().as_u16(), 200);
+        let body = sync.json::<Value>().await.unwrap();
+        let event = body["data"]["records"]["health_events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["portable_id"] == legacy["portable_id"])
+            .unwrap();
+        assert!(event.get("entries").is_none(), "{route}");
+        assert_eq!(event["etag"], revision.to_str().unwrap());
+    }
+
+    let patch = app
+        .client
+        .patch(format!("{endpoint}?include_entries=true"))
+        .bearer_auth(&token)
+        .header("if-match", revision)
+        .json(&json!({"health_event":{"title":"Synthetic corrected title"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(patch.status().as_u16(), 200);
+    let updated = patch.headers()["etag"].clone();
+    assert!(
+        patch.json::<Value>().await.unwrap()["data"]
+            .get("entries")
+            .is_none()
+    );
+    let refreshed = app
+        .client
+        .get(format!("{endpoint}?include_entries=true"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refreshed.status().as_u16(), 200);
+    assert_eq!(refreshed.headers()["etag"], updated);
+    assert_eq!(
+        refreshed.json::<Value>().await.unwrap()["data"]["entries"],
+        data["entries"]
+    );
+    app.close().await;
+}
+
+#[tokio::test]
+async fn health_episode_journal_rollback_delete_preserves_entries() {
+    use med_tracker::models::{access, entities::health_event};
+
+    let app = Application::new().await;
+    let token = app.token().await;
+    let person = app.fixture.adult.id;
+    let journalled = journal_episode(&app, person, &token).await;
+    let empty = journal_episode(&app, person, &token).await;
+    let (cookie, html) = platform::form_page(
+        &app,
+        &platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await,
+        &journalled,
+    )
+    .await;
+    let form = JournalForm::from_html(&html);
+    assert_eq!(
+        form.post(&app, &cookie, &journalled)
+            .await
+            .status()
+            .as_u16(),
+        200
+    );
+    let id = |path: &str| path.rsplit('/').next().unwrap().parse::<i64>().unwrap();
+
+    let scope = app.fixture.scope();
+    let tenant = access::begin(&app.fixture.runtime, &scope, None)
+        .await
+        .unwrap();
+    let ordinary = health_event::Entity::delete_by_id(id(&empty))
+        .exec(tenant.transaction())
+        .await
+        .unwrap();
+    assert_eq!(ordinary.rows_affected, 1);
+    tenant.commit().await.unwrap();
+
+    let tenant = access::begin(&app.fixture.runtime, &scope, None)
+        .await
+        .unwrap();
+    let error = health_event::Entity::delete_by_id(id(&journalled))
+        .exec(tenant.transaction())
+        .await
+        .expect_err("the legacy delete must fail before cascading to journal entries");
+    assert!(matches!(
+        error.sql_err(),
+        Some(sea_orm::SqlErr::ForeignKeyConstraintViolation(_))
+    ));
+    tenant.rollback().await.unwrap();
+
+    let reply = app
+        .client
+        .get(format!(
+            "{}/api/v1/households/{}/health_events/{}?include_entries=true",
+            app.origin,
+            app.fixture.household.id,
+            id(&journalled),
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reply.status().as_u16(), 200);
+    let body = reply.json::<Value>().await.unwrap();
+    assert_eq!(body["data"]["entries"][0]["body"], form.body);
+    app.close().await;
+}
+
+#[derive(Clone)]
+struct JournalForm {
+    csrf: String,
+    etag: String,
+    date: &'static str,
+    time: &'static str,
+    body: &'static str,
+}
+
+impl JournalForm {
+    fn from_html(html: &str) -> Self {
+        let document = scraper::Html::parse_document(html);
+        let selector =
+            scraper::Selector::parse("form[action$='/entries'] input[name=etag]").unwrap();
+        let etag = document
+            .select(&selector)
+            .next()
+            .unwrap()
+            .value()
+            .attr("value")
+            .unwrap()
+            .to_owned();
+        Self {
+            csrf: platform::hidden_field(html, "authenticity_token"),
+            etag,
+            date: "2026-06-19",
+            time: "",
+            body: "Accepted journal note",
+        }
+    }
+
+    async fn post(&self, app: &Application, cookie: &str, path: &str) -> reqwest::Response {
+        platform::post_form(
+            app,
+            cookie,
+            &format!("{path}/entries"),
+            &[
+                ("authenticity_token", self.csrf.as_str()),
+                ("etag", self.etag.as_str()),
+                ("occurred_on", self.date),
+                ("occurred_time", self.time),
+                ("body", self.body),
+                ("locale", "en"),
+            ],
+        )
+        .await
+    }
+
+    async fn end(
+        &self,
+        app: &Application,
+        cookie: &str,
+        path: &str,
+        date: &str,
+    ) -> reqwest::Response {
+        platform::post_form(
+            app,
+            cookie,
+            &format!("{path}/end"),
+            &[
+                ("authenticity_token", self.csrf.as_str()),
+                ("etag", self.etag.as_str()),
+                ("ended_on", date),
+                ("locale", "en"),
+            ],
+        )
+        .await
+    }
+}
+
+async fn journal_episode(app: &Application, person: i64, token: &str) -> String {
+    let response = app.client.post(format!("{}/api/v1/households/{}/health_events", app.origin, app.fixture.household.id))
+        .bearer_auth(token).json(&json!({"health_event":{
+            "person_id":person.to_string(), "event_kind":"illness", "title":"Synthetic episode journal",
+            "started_on":"2026-06-17", "notes":"Original [episode] note\nSecond line",
+        }})).send().await.unwrap();
+    assert_eq!(response.status().as_u16(), 201);
+    let id = response.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+    format!(
+        "/households/{}/people/{person}/health_events/{id}",
+        app.fixture.household.slug
+    )
+}
+
+#[tokio::test]
 async fn health_episode_detail_end_preserves_the_authoritative_event() {
     let app = Application::new().await;
     let token = app.token().await;

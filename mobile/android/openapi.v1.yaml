@@ -3162,6 +3162,7 @@ paths:
         - $ref: "#/components/parameters/page"
         - $ref: "#/components/parameters/per_page"
         - $ref: "#/components/parameters/updated_since"
+        - $ref: "#/components/parameters/include_entries"
       responses:
         "200":
           description: Health event collection.
@@ -3229,6 +3230,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/household_id"
         - $ref: "#/components/parameters/resource_id"
+        - $ref: "#/components/parameters/include_entries"
       responses:
         "200":
           description: Health event resource.
@@ -6045,6 +6047,11 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    include_entries:
+      name: include_entries
+      in: query
+      description: Include dated episode notes in this response. Omitted by default.
+      schema: { type: boolean }
     updated_since:
       name: updated_since
       in: query
@@ -9113,6 +9120,41 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PortableId"
+        entries:
+          type: array
+          description: Returned on reads with include_entries=true when the episode has updates.
+          items:
+            $ref: "#/components/schemas/HealthEventEntry"
+    HealthEventEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - portable_id
+        - occurred_on
+        - occurred_time
+        - time_zone
+        - body
+        - created_at
+      properties:
+        portable_id:
+          $ref: "#/components/schemas/PortableId"
+        occurred_on:
+          $ref: "#/components/schemas/Date"
+        occurred_time:
+          type: string
+          nullable: true
+          pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+          description: Local time, or null when only the date is known.
+        time_zone:
+          type: string
+          nullable: true
+          description: IANA time zone for the local time, or null for a date alone.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 10000
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
     HealthEventResponse:
       type: object
       additionalProperties: false

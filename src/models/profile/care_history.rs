@@ -58,8 +58,75 @@ pub(crate) struct Cursor {
     pub kind: record::Kind,
 }
 
+mod entry {
+    use sea_orm::entity::prelude::*;
+    use serde::Serialize;
+
+    #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize)]
+    #[sea_orm(table_name = "personal_episode_entries")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: i64,
+        pub person_id: i64,
+        pub health_event_id: i64,
+        pub occurred_on: Date,
+        pub occurred_time: Option<Time>,
+        pub time_zone: Option<String>,
+        pub body: String,
+        pub recorded_by_membership_id: Option<i64>,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct CareRecord {
+    #[serde(flatten)]
+    record: record::Model,
+    entries: Vec<entry::Model>,
+}
+
+async fn with_episode_entries(
+    transaction: &DatabaseTransaction,
+    subject: PersonId,
+    records: Vec<record::Model>,
+) -> Result<Vec<CareRecord>, OperationError> {
+    let episode_ids: Vec<_> = records
+        .iter()
+        .filter(|row| row.kind == record::Kind::HealthEvent)
+        .map(|row| row.id)
+        .collect();
+    let mut entries = std::collections::HashMap::<i64, Vec<entry::Model>>::new();
+    if !episode_ids.is_empty() {
+        let rows = entry::Entity::find()
+            .filter(entry::Column::PersonId.eq(subject.get()))
+            .filter(entry::Column::HealthEventId.is_in(episode_ids))
+            .order_by_asc(entry::Column::OccurredOn)
+            .order_by_asc(entry::Column::OccurredTime)
+            .order_by_asc(entry::Column::Id)
+            .all(transaction)
+            .await?;
+        for row in rows {
+            entries.entry(row.health_event_id).or_default().push(row);
+        }
+    }
+    Ok(records
+        .into_iter()
+        .map(|record| {
+            let entries = if record.kind == record::Kind::HealthEvent {
+                entries.remove(&record.id).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            CareRecord { record, entries }
+        })
+        .collect())
+}
+
 pub(crate) struct Page {
-    pub records: Vec<record::Model>,
+    pub records: Vec<CareRecord>,
     pub next: Option<Cursor>,
 }
 
@@ -139,6 +206,7 @@ pub(crate) async fn page(
     } else {
         None
     };
+    let records = with_episode_entries(transaction, subject, records).await?;
     record_scoped_access(
         transaction,
         actor,

@@ -15,6 +15,18 @@ pub struct HealthEvent {
     pub updated_at: String,
     pub medication_ids: Vec<i64>,
     pub medication_portable_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<HealthEventEntry>,
+}
+
+#[derive(Serialize)]
+pub struct HealthEventEntry {
+    pub portable_id: String,
+    pub occurred_on: String,
+    pub occurred_time: Option<String>,
+    pub time_zone: Option<String>,
+    pub body: String,
+    pub created_at: String,
 }
 
 #[derive(Serialize)]

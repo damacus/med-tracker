@@ -2045,6 +2045,12 @@ en:
       ended: "Episode ended"
       others: "Other episodes"
       notes: "Episode notes"
+      add_update: "Add update"
+      entry_date: "Date"
+      entry_time: "Time (optional)"
+      entry_note: "Note"
+      entry_invalid: "Enter a note and choose a date between the start date and today. If you enter a time, choose a valid local time that has already passed."
+      end_update_range: "Choose an end date between the latest update and today."
       end_range: "Choose an end date between the start date and today."
     overview:
       title: "Health overview"

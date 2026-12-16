@@ -7,7 +7,7 @@ use crate::models::{
 use serde::Deserialize;
 
 mod episode;
-pub(super) use episode::{detail, end_episode};
+pub(super) use episode::{add_entry, detail, end_episode};
 
 #[derive(Default, Deserialize)]
 pub(super) struct Filters {

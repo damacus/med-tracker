@@ -2975,6 +2975,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * 
      * @param householdId 
      * @param id 
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return HealthEventResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -2984,8 +2985,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getHealthEvent(householdId: kotlin.Int, id: kotlin.String) : HealthEventResponse {
-        val localVarResponse = getHealthEventWithHttpInfo(householdId = householdId, id = id)
+    fun getHealthEvent(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean? = null) : HealthEventResponse {
+        val localVarResponse = getHealthEventWithHttpInfo(householdId = householdId, id = id, includeEntries = includeEntries)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventResponse
@@ -3008,14 +3009,15 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * 
      * @param householdId 
      * @param id 
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return ApiResponse<HealthEventResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String) : ApiResponse<HealthEventResponse?> {
-        val localVariableConfig = getHealthEventRequestConfig(householdId = householdId, id = id)
+    fun getHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?) : ApiResponse<HealthEventResponse?> {
+        val localVariableConfig = getHealthEventRequestConfig(householdId = householdId, id = id, includeEntries = includeEntries)
 
         return request<Unit, HealthEventResponse>(
             localVariableConfig
@@ -3027,11 +3029,17 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      *
      * @param householdId 
      * @param id 
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return RequestConfig
      */
-    fun getHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String) : RequestConfig<Unit> {
+    fun getHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
-        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (includeEntries != null) {
+                    put("include_entries", listOf(includeEntries.toString()))
+                }
+            }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
         localVariableHeaders["Accept"] = "application/json"
 
@@ -4577,6 +4585,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param page  (optional, default to 1)
      * @param perPage  (optional, default to 20)
      * @param updatedSince  (optional)
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return HealthEventCollectionResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -4586,8 +4595,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun listHealthEvents(householdId: kotlin.Int, page: kotlin.Int? = 1, perPage: kotlin.Int? = 20, updatedSince: java.time.OffsetDateTime? = null) : HealthEventCollectionResponse {
-        val localVarResponse = listHealthEventsWithHttpInfo(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince)
+    fun listHealthEvents(householdId: kotlin.Int, page: kotlin.Int? = 1, perPage: kotlin.Int? = 20, updatedSince: java.time.OffsetDateTime? = null, includeEntries: kotlin.Boolean? = null) : HealthEventCollectionResponse {
+        val localVarResponse = listHealthEventsWithHttpInfo(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, includeEntries = includeEntries)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventCollectionResponse
@@ -4612,14 +4621,15 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param page  (optional, default to 1)
      * @param perPage  (optional, default to 20)
      * @param updatedSince  (optional)
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return ApiResponse<HealthEventCollectionResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun listHealthEventsWithHttpInfo(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?) : ApiResponse<HealthEventCollectionResponse?> {
-        val localVariableConfig = listHealthEventsRequestConfig(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince)
+    fun listHealthEventsWithHttpInfo(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, includeEntries: kotlin.Boolean?) : ApiResponse<HealthEventCollectionResponse?> {
+        val localVariableConfig = listHealthEventsRequestConfig(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, includeEntries = includeEntries)
 
         return request<Unit, HealthEventCollectionResponse>(
             localVariableConfig
@@ -4633,9 +4643,10 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param page  (optional, default to 1)
      * @param perPage  (optional, default to 20)
      * @param updatedSince  (optional)
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return RequestConfig
      */
-    fun listHealthEventsRequestConfig(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?) : RequestConfig<Unit> {
+    fun listHealthEventsRequestConfig(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, includeEntries: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -4647,6 +4658,9 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
                 }
                 if (updatedSince != null) {
                     put("updated_since", listOf(parseDateToQueryString(updatedSince)))
+                }
+                if (includeEntries != null) {
+                    put("include_entries", listOf(includeEntries.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()

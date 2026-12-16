@@ -1,5 +1,6 @@
 use super::*;
 use crate::models::entities::version;
+use crate::models::{_entities::health_event_entries, care::health_events::entries};
 use crate::views::health_events::{
     HealthEvent, HealthEventKind, HealthEventResponse, HealthEventSeverity,
 };
@@ -47,12 +48,17 @@ pub(crate) async fn apply_browser(
 pub(crate) fn browser_etag(
     record: &health_event::Model,
     links: &[health_event_medication::Model],
+    entries: &[health_event_entries::Model],
 ) -> String {
     let links = links.iter().map(|link| json!({
         "id":link.id,"medication_id":link.medication_id,"medication_name":link.medication_name,
         "updated_at":link.updated_at
     })).collect::<Vec<_>>();
-    representation_etag(json!({"event":snapshot(record),"links":links}))
+    let mut value = json!({"event":snapshot(record),"links":links});
+    if !entries.is_empty() {
+        value["entries"] = json!(entries.iter().map(entries::value).collect::<Vec<_>>());
+    }
+    representation_etag(value)
 }
 
 fn database_error(_: sea_orm::DbErr) -> OperationError {
@@ -201,6 +207,38 @@ async fn record_change(
     )
     .await
 }
+pub(crate) async fn record_entry(
+    tenant: &TenantTransaction,
+    event: &health_event::Model,
+    person_portable_id: &str,
+    entry: &health_event_entries::Model,
+    provenance: &CredentialProvenance,
+) -> Result<(), OperationError> {
+    let context = AuthContext {
+        tenant,
+        provenance,
+        browser: None,
+    };
+    record_version(
+        &context,
+        "HealthEventEntry",
+        entry.id,
+        "create",
+        None,
+        Some(json!({"health_event_id": event.id, "portable_id": entry.portable_id})),
+    )
+    .await?;
+    super::persistence::change(
+        tenant,
+        "HealthEvent",
+        event.id,
+        &event.portable_id,
+        "update",
+        Some(person_portable_id),
+    )
+    .await
+}
+
 fn sync_error(status: StatusCode) -> OperationError {
     match status {
         StatusCode::NOT_FOUND => OperationError::NotFound,
@@ -536,6 +574,7 @@ pub(crate) async fn values(
         return Ok(Vec::new());
     }
     let event_ids = records.iter().map(|record| record.id).collect::<Vec<_>>();
+    let mut entries_by_event = entries::rows(db, event_ids.iter().copied()).await?;
     let person_ids = records
         .iter()
         .map(|record| record.person_id)
@@ -602,6 +641,12 @@ pub(crate) async fn values(
                 updated_at: record.updated_at.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
                 medication_ids,
                 medication_portable_ids,
+                entries: entries_by_event
+                    .remove(&record.id)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(entries::value)
+                    .collect(),
             }
         })
         .collect())
@@ -889,7 +934,7 @@ async fn apply_sync_operation(
     {
         return Err(OperationError::NotFound);
     }
-    let (_, current_etag) = representation(db, &record).await?;
+    let (current, current_etag) = representation(db, &record).await?;
     let expected = input
         .if_match
         .as_deref()
@@ -955,6 +1000,15 @@ async fn apply_sync_operation(
                 input.medical_help_sought
             });
             if ended_on.is_some_and(|date| date < started_on) {
+                return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
+            }
+            let start = started_on.to_string();
+            let end = ended_on.map(|date| date.to_string());
+            if current.data.entries.iter().any(|entry| {
+                target_person.id != record.person_id
+                    || entry.occurred_on < start
+                    || end.as_ref().is_some_and(|date| &entry.occurred_on > date)
+            }) {
                 return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
             }
             let selected_ids = selected
@@ -1038,6 +1092,9 @@ async fn apply_sync_operation(
             })
         }
         HealthAction::Delete => {
+            if !current.data.entries.is_empty() {
+                return Err(sync_error(StatusCode::CONFLICT));
+            }
             if !input.empty_attributes {
                 return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
             }

@@ -1,5 +1,5 @@
 use crate::harness::{self, named};
-use med_tracker::models::_entities::{people, person_medications};
+use med_tracker::models::_entities::{accounts, people, person_medications};
 use playwright_rs::{
     expect,
     protocol::{Animations, AriaRole, FulfillOptions, Page, ScreenshotOptions, Viewport},
@@ -49,6 +49,13 @@ async fn capture_trend(page: &Page, mode: &str) {
                 .unwrap();
             capture(page, &format!("weight-trend-{mode}-{theme}-{size}")).await;
         }
+    }
+}
+
+async fn capture_episode_journal(page: &Page, state: &str) {
+    for theme in ["light", "dark"] {
+        harness::device_appearance(page, theme).await;
+        capture_sizes(page, &format!("episode-journal-{state}-{theme}"), 1060).await;
     }
 }
 
@@ -444,6 +451,125 @@ async fn health_episode_detail_ends_the_original_episode_from_search() {
                     .await
                     .unwrap();
                 assert_eq!(page.url(), detail);
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn health_episode_journal_preserves_same_day_timed_and_untimed_notes() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                accounts::ActiveModel {
+                    id: Set(71001),
+                    preferences: Set(json!({"time_zone":"Europe/London"})),
+                    ..Default::default()
+                }
+                .update(&journey.admin)
+                .await
+                .unwrap();
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let history = format!(
+                    "{}/households/persistence-fixture/people/73001/health_events",
+                    journey.origin
+                );
+                record_illness(page, &history, "Synthetic journal episode", "2026-06-17").await;
+                page.locator("main article h2 a")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                for (note, time) in [
+                    ("[Literal original text]\nFirst separate note.", None),
+                    ("Second separate note.", Some("08:45")),
+                ] {
+                    page.get_by_role(AriaRole::Button, named("Add update"))
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    let dialog = page.get_by_role(AriaRole::Dialog, named("Add update"));
+                    expect(dialog.clone()).to_be_visible().await.unwrap();
+                    expect(dialog.clone())
+                        .to_contain_text("Europe/London")
+                        .await
+                        .unwrap();
+                    dialog
+                        .locator("input[name=occurred_on]")
+                        .fill("2026-06-19", None)
+                        .await
+                        .unwrap();
+                    if let Some(time) = time {
+                        dialog
+                            .locator("input[name=occurred_time]")
+                            .fill(time, None)
+                            .await
+                            .unwrap();
+                    } else {
+                        expect(dialog.locator("input[name=occurred_time]"))
+                            .to_have_value("")
+                            .await
+                            .unwrap();
+                    }
+                    dialog
+                        .locator("textarea[name=body]")
+                        .fill(note, None)
+                        .await
+                        .unwrap();
+                    if time.is_some() {
+                        capture_episode_journal(page, "entry").await;
+                    }
+                    dialog
+                        .get_by_role(AriaRole::Button, named("Save"))
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    expect(dialog).not().to_be_visible().await.unwrap();
+                    expect(page.get_by_text(note, true))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                }
+                let main = page.locator("main");
+                expect(main.clone())
+                    .to_contain_text("[Literal original text]")
+                    .await
+                    .unwrap();
+                expect(main.clone())
+                    .to_contain_text("First separate note.")
+                    .await
+                    .unwrap();
+                expect(main.clone())
+                    .to_contain_text("Second separate note.")
+                    .await
+                    .unwrap();
+                expect(main.clone())
+                    .to_contain_text("19 June 2026")
+                    .await
+                    .unwrap();
+                expect(main.clone()).to_contain_text("08:45").await.unwrap();
+                expect(main).not().to_contain_text("00:00").await.unwrap();
+                capture_episode_journal(page, "timeline").await;
+                page.get_by_role(AriaRole::Button, named("End episode"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                let end = page.get_by_role(AriaRole::Dialog, named("End episode"));
+                expect(end.locator("input[name=ended_on]"))
+                    .to_have_attribute("min", "2026-06-19")
+                    .await
+                    .unwrap();
+                page.keyboard().press("Escape", None).await.unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("08:45 Europe/London")
+                    .await
+                    .unwrap();
             })
         },
     )

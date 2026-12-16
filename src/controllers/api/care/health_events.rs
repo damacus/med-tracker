@@ -1,5 +1,21 @@
 use super::*;
 use crate::models::care::{health_events, people::Pagination};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub(super) struct ListQuery {
+    page: Option<i64>,
+    per_page: Option<i64>,
+    updated_since: Option<String>,
+    #[serde(default)]
+    include_entries: bool,
+}
+
+#[derive(Deserialize)]
+pub(super) struct ShowQuery {
+    #[serde(default)]
+    include_entries: bool,
+}
 
 fn operation(error: OperationError) -> response::Failure {
     match error {
@@ -15,8 +31,8 @@ pub(super) async fn index(
     ApiPath(household_id): ApiPath<i64>,
     headers: HeaderMap,
     request: Option<Extension<LocoRequestId>>,
-    page: std::result::Result<
-        axum::extract::Query<Pagination>,
+    query: std::result::Result<
+        axum::extract::Query<ListQuery>,
         axum::extract::rejection::QueryRejection,
     >,
 ) -> Response {
@@ -28,11 +44,25 @@ pub(super) async fn index(
         Ok(value) => value,
         Err(error) => return response::error(error, &request_id),
     };
-    let reply = match page {
-        Ok(axum::extract::Query(page)) => health_events::list(&tenant, page)
-            .await
-            .map(|body| (StatusCode::OK, body, None))
-            .map_err(operation),
+    let reply = match query {
+        Ok(axum::extract::Query(query)) => health_events::list(
+            &tenant,
+            Pagination {
+                page: query.page,
+                per_page: query.per_page,
+                updated_since: query.updated_since,
+            },
+        )
+        .await
+        .map(|mut body| {
+            if !query.include_entries {
+                for event in &mut body.data {
+                    event.entries.clear();
+                }
+            }
+            (StatusCode::OK, body, None)
+        })
+        .map_err(operation),
         Err(_) => Err(response::Failure::validation("Invalid pagination")),
     };
     finish_typed(
@@ -50,6 +80,10 @@ pub(super) async fn show(
     ApiPath((household_id, id)): ApiPath<(i64, String)>,
     headers: HeaderMap,
     request: Option<Extension<LocoRequestId>>,
+    query: std::result::Result<
+        axum::extract::Query<ShowQuery>,
+        axum::extract::rejection::QueryRejection,
+    >,
 ) -> Response {
     let request_id = request.map_or_else(
         || uuid::Uuid::new_v4().to_string(),
@@ -59,10 +93,20 @@ pub(super) async fn show(
         Ok(value) => value,
         Err(error) => return response::error(error, &request_id),
     };
-    let reply = health_events::read(&tenant, &id)
-        .await
-        .map(|(body, etag)| (StatusCode::OK, body, Some(etag)))
-        .map_err(operation);
+    let reply = match query {
+        Ok(axum::extract::Query(query)) => health_events::read(&tenant, &id)
+            .await
+            .map(|(mut body, etag)| {
+                if !query.include_entries {
+                    body.data.entries.clear();
+                }
+                (StatusCode::OK, body, Some(etag))
+            })
+            .map_err(operation),
+        Err(_) => Err(response::Failure::validation(
+            "include_entries must be a boolean",
+        )),
+    };
     finish_typed(
         tenant,
         principal.provenance(),
@@ -140,7 +184,8 @@ async fn mutate(
             principal.provenance(),
         )
         .await
-        .map(|(body, etag)| {
+        .map(|(mut body, etag)| {
+            body.data.entries.clear();
             (
                 if id.is_some() {
                     StatusCode::OK

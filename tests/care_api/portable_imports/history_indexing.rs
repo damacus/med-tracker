@@ -53,6 +53,217 @@ fn take_bundle(
             "dose_unit":"tablet"}]}})
 }
 
+async fn exported_episode(app: &Application, event: &str) -> Value {
+    let tenant = access::begin(&app.context.db, &app.fixture.scope(), None)
+        .await
+        .unwrap();
+    let download = med_tracker::models::care::profile_export::build(&tenant, "health_data_json")
+        .await
+        .unwrap();
+    tenant.commit().await.unwrap();
+    let exported: Value = serde_json::from_slice(&download.bytes).unwrap();
+    exported["records"]["health_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["portable_id"] == event)
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn portable_import_episode_entries_reject_future_provenance_and_impossible_local_days() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let person = portable_id(&app, "people", app.fixture.adult.id).await;
+    let mut payload = json!({
+        "format":"medtracker.portable.v3", "scope":"household",
+        "records":{"health_events":[{
+            "portable_id": uuid::Uuid::new_v4().to_string(), "person_portable_id": person,
+            "event_kind":"illness", "title":"Synthetic episode", "started_on":"2026-10-10",
+            "entries": [{
+                "portable_id": uuid::Uuid::new_v4().to_string(),
+                "occurred_on":"2026-10-12", "occurred_time":null, "time_zone":null,
+                "body":"Synthetic follow-up", "created_at":"2026-10-11T10:00:00Z"
+            }]
+        }]}
+    });
+    let preview = Application::assert_status(import(&app, &token, &payload, true).await, 200).await;
+    assert_eq!(preview["data"]["errors"], json!([]));
+    for (day, created_at) in [
+        ("2026-10-12", "2026-10-11T09:59:59Z"),
+        ("2099-12-31", "2026-10-11T10:00:00Z"),
+        ("2026-10-12", "2099-12-31T12:00:00Z"),
+    ] {
+        let note = &mut payload["records"]["health_events"][0]["entries"][0];
+        note["occurred_on"] = json!(day);
+        note["created_at"] = json!(created_at);
+        for dry_run in [true, false] {
+            Application::assert_status(import(&app, &token, &payload, dry_run).await, 422).await;
+        }
+    }
+    app.close().await;
+}
+
+#[tokio::test]
+async fn portable_import_episode_entries_preserve_exported_medication_snapshots_on_replay() {
+    use rows::health_event_medications as links;
+    let app = Application::new().await;
+    let token = app.token().await;
+    let household = app.fixture.household.id;
+    let person = portable_id(&app, "people", app.fixture.adult.id).await;
+    let event = uuid::Uuid::new_v4().to_string();
+    let original = json!({
+        "format":"medtracker.portable.v3", "scope":"household",
+        "records":{"health_events":[{
+            "portable_id": event, "person_portable_id": person,
+            "event_kind":"suspected_side_effect", "title":"Historical reaction",
+            "started_on":"2026-10-10"
+        }]}
+    });
+    Application::assert_status(import(&app, &token, &original, false).await, 201).await;
+    let id = rows::health_events::Entity::find()
+        .filter(rows::health_events::Column::HouseholdId.eq(household))
+        .filter(rows::health_events::Column::PortableId.eq(&event))
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let now = chrono::Utc::now().naive_utc();
+    let linked = links::Entity::find()
+        .filter(links::Column::HouseholdId.eq(household))
+        .filter(links::Column::HealthEventId.eq(id))
+        .order_by_asc(links::Column::Id);
+    for (medication_id, name) in [
+        (None, "Unavailable medicine"),
+        (Some(app.fixture.medication.id), "Original medicine name"),
+    ] {
+        links::ActiveModel {
+            household_id: Set(household),
+            health_event_id: Set(id),
+            medication_id: Set(medication_id),
+            medication_name: Set(name.to_owned()),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&app.fixture.admin)
+        .await
+        .unwrap();
+        let expected = linked.clone().all(&app.fixture.admin).await.unwrap();
+        let mut exported = exported_episode(&app, &event).await;
+        assert_eq!(
+            exported["medication_portable_ids"]
+                .as_array()
+                .unwrap()
+                .len(),
+            usize::from(medication_id.is_some())
+        );
+        exported["entries"] = json!([{
+            "portable_id": uuid::Uuid::new_v4().to_string(),
+            "occurred_on":"2026-10-11", "occurred_time":null, "time_zone":null,
+            "body":"Follow-up", "created_at":"2026-10-11T10:00:00Z"
+        }]);
+        let payload = json!({"format":"medtracker.portable.v3", "scope":"household", "records":{"health_events":[exported]}});
+        for _ in 0..2 {
+            Application::assert_status(import(&app, &token, &payload, false).await, 201).await;
+            assert_eq!(
+                linked.clone().all(&app.fixture.admin).await.unwrap(),
+                expected
+            );
+        }
+    }
+    app.close().await;
+}
+
+#[tokio::test]
+async fn portable_import_episode_entries_round_trip_and_preserve_existing_history() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let person = portable_id(&app, "people", app.fixture.adult.id).await;
+    let event = format!("episode-{}", app.fixture.client_uuid);
+    let entry = json!({
+        "portable_id": uuid::Uuid::new_v4().to_string(),
+        "occurred_on": "2026-10-11", "occurred_time": "10:15:00",
+        "time_zone": "Europe/London", "body": "Synthetic follow-up",
+        "created_at": "2026-10-11T09:21:13Z"
+    });
+    let legacy = json!({
+        "format":"medtracker.portable.v3", "scope":"household",
+        "records":{"health_events":[{
+            "portable_id": event, "person_portable_id": person,
+            "event_kind":"illness", "title":"Synthetic episode",
+            "started_on":"2026-10-10", "notes":"Original notes"
+        }]}
+    });
+    Application::assert_status(import(&app, &token, &legacy, false).await, 201).await;
+    let mut payload = legacy.clone();
+    payload["records"]["health_events"][0]["entries"] = json!([entry]);
+    let changes = rows::api_change_events::Entity::find()
+        .filter(rows::api_change_events::Column::HouseholdId.eq(app.fixture.household.id))
+        .filter(rows::api_change_events::Column::RecordPortableId.eq(event.as_str()));
+    let previous = changes.clone().count(&app.fixture.admin).await.unwrap();
+    for bundle in [&payload, &payload, &legacy] {
+        Application::assert_status(import(&app, &token, bundle, false).await, 201).await;
+        assert_eq!(
+            changes.clone().count(&app.fixture.admin).await.unwrap(),
+            previous + 1
+        );
+    }
+    let imported = rows::health_event_entries::Entity::find()
+        .filter(rows::health_event_entries::Column::HouseholdId.eq(app.fixture.household.id))
+        .filter(
+            rows::health_event_entries::Column::PortableId
+                .eq(entry["portable_id"].as_str().unwrap()),
+        )
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(imported.recorded_by_membership_id, None);
+    let mut changed = entry.clone();
+    changed["body"] = json!("Changed");
+    for (field, value) in [
+        ("started_on", json!("2026-10-12")),
+        ("ended_on", json!("2026-10-10")),
+        (
+            "portable_id",
+            json!(format!("other-{}", app.fixture.client_uuid)),
+        ),
+        ("entries", json!([changed])),
+    ] {
+        let mut conflict = if matches!(field, "started_on" | "ended_on") {
+            legacy.clone()
+        } else {
+            payload.clone()
+        };
+        conflict["records"]["health_events"][0][field] = value;
+        let preview =
+            Application::assert_status(import(&app, &token, &conflict, true).await, 200).await;
+        assert!(!preview["data"]["errors"].as_array().unwrap().is_empty());
+        Application::assert_status(import(&app, &token, &conflict, false).await, 422).await;
+    }
+    let restored = exported_episode(&app, &event).await;
+    assert_eq!(restored["notes"], "Original notes");
+    let entries = restored["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    for field in [
+        "portable_id",
+        "occurred_on",
+        "occurred_time",
+        "time_zone",
+        "body",
+    ] {
+        assert_eq!(entries[0][field], entry[field]);
+    }
+    assert_eq!(
+        chrono::DateTime::parse_from_rfc3339(entries[0]["created_at"].as_str().unwrap()).unwrap(),
+        chrono::DateTime::parse_from_rfc3339(entry["created_at"].as_str().unwrap()).unwrap()
+    );
+    app.close().await;
+}
+
 #[tokio::test]
 async fn portable_import_validates_and_restores_references_within_a_bundle() {
     let app = Application::new().await;
