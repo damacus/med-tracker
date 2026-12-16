@@ -3,7 +3,7 @@ mod audit;
 pub(crate) use audit::medication_snapshot;
 pub(crate) use projection::{decimal_string, serialize_many};
 pub mod crud;
-mod forecast;
+pub(super) mod forecast;
 mod inventory;
 mod projection;
 pub mod reading;

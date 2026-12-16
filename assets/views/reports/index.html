@@ -14,10 +14,12 @@
   {% set report_start = report.start_date | default(value="") %}
   {% set report_end = report.end_date | default(value="") %}
   {% set person_selector_query = "&start_date=" ~ report_start ~ "&end_date=" ~ report_end %}
+  {% if report.household_report_zone %}{% set person_selector_query = person_selector_query ~ "&report_zone=household" %}{% endif %}
   {% set person_selector_all = "" %}
   {% include "components/person-selector.html" %}
   {% if report.error %}<div role="alert" class="alert alert-error">{{ report.error }}</div>{% endif %}
   <form class="card bg-base-100 border border-base-300" method="get" action="/households/{{ slug }}/reports" data-reports-dates>
+    {% if report.household_report_zone %}<input type="hidden" name="report_zone" value="household">{% endif %}
     <input type="hidden" name="person_id" value="{{ person_selector.selected | default(value="") }}">
     <div class="card-body space-y-4">
       <div class="grid gap-4 sm:grid-cols-2">

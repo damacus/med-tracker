@@ -39,6 +39,7 @@ mod taper;
 pub(crate) mod treatment_command;
 pub mod treatments;
 pub mod ui_capabilities;
+pub mod weekly_recap;
 
 pub mod care_warning;
 

@@ -50,6 +50,17 @@ pub async fn actor_adult(
     Ok(actor.person_type == 0 || by_age)
 }
 
+pub async fn require_ordinary_report_access(
+    tenant: &TenantTransaction,
+    today: NaiveDate,
+) -> Result<(), OperationError> {
+    if access::can_manage_household(tenant) || actor_adult(tenant, today).await? {
+        Ok(())
+    } else {
+        Err(OperationError::Forbidden)
+    }
+}
+
 pub async fn accessible_people(
     tenant: &TenantTransaction,
     level: PersonAccess,

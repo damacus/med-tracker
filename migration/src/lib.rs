@@ -51,6 +51,7 @@ mod m20261212_000045_shared_named_slot_cap;
 mod m20261214_000046_person_avatar_keys;
 mod m20261214_000047_person_avatar_sources;
 mod m20261215_000048_measurements;
+mod m20261216_000049_weekly_recaps;
 mod native_authentication;
 pub mod provision;
 pub use m20261006_000003_canonical_take_identity::CANONICAL_CLIENT_UUID_SQL;
@@ -111,6 +112,7 @@ impl MigratorTrait for StandardMigrator {
             Box::new(m20261214_000046_person_avatar_keys::Migration),
             Box::new(m20261214_000047_person_avatar_sources::Migration),
             Box::new(m20261215_000048_measurements::Migration),
+            Box::new(m20261216_000049_weekly_recaps::Migration),
         ]
     }
 }

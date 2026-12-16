@@ -345,6 +345,11 @@ pub(crate) fn authenticated_redirect(session: &Session<SessionPgPool>) -> Respon
         session.remove("invitation_pending");
         return redirect(&destination);
     }
+    if let Some((household, week)) = session.get::<(i64, chrono::NaiveDate)>("weekly_recap_pending")
+    {
+        session.remove("weekly_recap_pending");
+        return redirect(&format!("/weekly-recaps/{household}/{week}"));
+    }
     redirect("/")
 }
 
