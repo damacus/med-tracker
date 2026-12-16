@@ -37,6 +37,24 @@
       {% elif record.recorder_membership_id %}
         <p>{{ history.recorded_by_membership }} {{ record.recorder_membership_id }}</p>
       {% endif %}
+      {% if record.entries %}
+        <ol class="grid gap-3 border-l-2 border-base-300 pl-4">
+          {% for entry in record.entries %}
+          <li class="grid gap-1">
+            <div class="font-semibold">
+              <time datetime="{{ entry.occurred_on }}">{{ entry.occurred_on }}</time>
+              {% if entry.occurred_time %}
+                <time datetime="{{ entry.occurred_time }}">{{ entry.occurred_time | truncate(length=5, end="") }}</time> {{ entry.time_zone | replace(from="Etc/UTC", to="UTC") }}
+              {% endif %}
+            </div>
+            <p class="whitespace-pre-wrap break-words">{{ entry.body }}</p>
+            {% if entry.recorded_by_membership_id %}
+              <p class="text-sm">{{ history.recorded_by_membership }} {{ entry.recorded_by_membership_id }}</p>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+      {% endif %}
     </li>
   {% else %}<li>{{ history.empty }}</li>{% endfor %}
   </ul>

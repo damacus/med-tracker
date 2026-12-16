@@ -61,11 +61,14 @@ async fn event_rows(
             .or_default()
             .push(link);
     }
+    let mut entries_by_event =
+        entries::rows(tenant.transaction(), rows.iter().map(|row| row.id)).await?;
     Ok(rows
         .into_iter()
         .map(|row| {
             let links = links_by_event.remove(&row.id).unwrap_or_default();
-            display(&row, &links)
+            let entries = entries_by_event.remove(&row.id).unwrap_or_default();
+            display(&row, &links, &entries)
         })
         .collect())
 }
@@ -73,8 +76,10 @@ async fn event_rows(
 pub(crate) fn display(
     row: &health_event::Model,
     links: &[health_event_medication::Model],
+    entries: &[crate::models::_entities::health_event_entries::Model],
 ) -> Value {
-    let etag = sync::health_events::browser_etag(row, links);
+    let etag = sync::health_events::browser_etag(row, links, entries);
+    let has_entries = !entries.is_empty();
     let medication_names = links
         .iter()
         .map(|link| &link.medication_name)
@@ -85,7 +90,7 @@ pub(crate) fn display(
             "severity":row.severity.map(|severity| match severity {0=>"mild",1=>"moderate",_=>"severe"}),
             "started_on":row.started_on,"ended_on":row.ended_on,"ongoing":row.ended_on.is_none(),
             "notes":row.notes,"action_taken":row.action_taken,"medical_help_sought":row.medical_help_sought,
-            "medication_names":medication_names,"etag":etag
+            "medication_names":medication_names,"etag":etag,"has_entries":has_entries
     })
 }
 
@@ -101,18 +106,33 @@ pub async fn event(
     ),
     OperationError,
 > {
-    let row = super::selected(tenant, id).await?;
-    if row.person_id != person_id {
-        return Err(OperationError::NotFound);
-    }
+    let (row, links, entries) = event_details(tenant, person_id, id, false).await?;
+    let etag = sync::health_events::browser_etag(&row, &links, &entries);
+    Ok((row, links, etag))
+}
+
+pub(crate) async fn event_details(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    id: &str,
+    lock: bool,
+) -> Result<
+    (
+        health_event::Model,
+        Vec<health_event_medication::Model>,
+        Vec<crate::models::_entities::health_event_entries::Model>,
+    ),
+    OperationError,
+> {
+    let row = super::selected_for(tenant, id, Some(person_id), lock).await?;
     let links = health_event_medication::Entity::find()
         .in_tenant(tenant.scope().household_id)
         .filter(health_event_medication::Column::HealthEventId.eq(row.id))
         .order_by_asc(health_event_medication::Column::Id)
         .all(tenant.transaction())
         .await?;
-    let etag = sync::health_events::browser_etag(&row, &links);
-    Ok((row, links, etag))
+    let entries = entries::for_event(tenant.transaction(), row.id).await?;
+    Ok((row, links, entries))
 }
 
 pub async fn medication_options(

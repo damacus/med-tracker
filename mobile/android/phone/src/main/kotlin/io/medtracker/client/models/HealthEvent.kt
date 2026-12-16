@@ -15,6 +15,7 @@
 
 package io.medtracker.client.models
 
+import io.medtracker.client.models.HealthEventEntry
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -35,6 +36,7 @@ import com.squareup.moshi.JsonClass
  * @param updatedAt 
  * @param medicationIds 
  * @param medicationPortableIds 
+ * @param propertyEntries Returned on reads with include_entries=true when the episode has updates.
  */
 
 
@@ -77,7 +79,11 @@ data class HealthEvent (
     val medicationIds: kotlin.collections.List<kotlin.Int>,
 
     @Json(name = "medication_portable_ids")
-    val medicationPortableIds: kotlin.collections.List<java.util.UUID>
+    val medicationPortableIds: kotlin.collections.List<java.util.UUID>,
+
+    /* Returned on reads with include_entries=true when the episode has updates. */
+    @Json(name = "entries")
+    val propertyEntries: kotlin.collections.List<HealthEventEntry>? = null
 
 ) {
 

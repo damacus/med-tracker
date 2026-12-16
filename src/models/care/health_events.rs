@@ -1,5 +1,6 @@
 use loco_rs::model::TenantQueryExt;
 pub mod browser;
+pub(crate) mod entries;
 
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
@@ -29,16 +30,29 @@ pub async fn selected(
     tenant: &TenantTransaction,
     id: &str,
 ) -> Result<health_event::Model, OperationError> {
+    selected_for(tenant, id, None, false).await
+}
+
+async fn selected_for(
+    tenant: &TenantTransaction,
+    id: &str,
+    subject: Option<i64>,
+    lock: bool,
+) -> Result<health_event::Model, OperationError> {
     access::recheck(tenant).await?;
     if !super::doses::valid_identifier(id) {
         return Err(OperationError::NotFound);
     }
-    let query = scope(tenant);
+    let query = scope(tenant).filter(
+        sea_orm::Condition::all()
+            .add_option(subject.map(|subject| health_event::Column::PersonId.eq(subject))),
+    );
     let query = if let Ok(id) = id.parse::<i64>() {
         query.filter(health_event::Column::Id.eq(id))
     } else {
         query.filter(health_event::Column::PortableId.eq(id))
     };
+    let query = if lock { query.lock_exclusive() } else { query };
     let row = query
         .one(tenant.transaction())
         .await?

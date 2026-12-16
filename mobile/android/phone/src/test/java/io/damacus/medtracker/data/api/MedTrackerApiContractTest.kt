@@ -3,6 +3,7 @@ package io.damacus.medtracker.data.api
 import io.damacus.medtracker.data.model.HouseholdSelection
 import io.damacus.medtracker.data.model.RecordDosePayload
 import io.medtracker.client.apis.AccountApi
+import io.medtracker.client.apis.HealthEventsApi
 import io.medtracker.client.apis.HouseholdApi
 import io.medtracker.client.apis.MedicationReviewsApi
 import io.medtracker.client.infrastructure.ClientException
@@ -27,6 +28,33 @@ import org.junit.Before
 import org.junit.Test
 
 class MedTrackerApiContractTest {
+    @Test
+    fun legacyEpisodesAndDateOnlyUpdatesDecodeWithoutInventingTimes() {
+        val events = HealthEventsApi(server.url("/").toString(), OkHttpClient())
+        val event = """
+            "id":1,"portable_id":"24453bbc-63b5-43f1-a569-77a586a97677",
+            "person_id":2,"person_portable_id":"875e3f60-e437-4573-a57a-a26b2571e691",
+            "event_kind":"illness","severity":null,"title":"Example","notes":null,
+            "started_on":"2026-10-01","ended_on":null,"updated_at":"2026-10-02T10:00:00Z",
+            "medication_ids":[],"medication_portable_ids":[]
+        """.trimIndent()
+        val entry = """
+            {"portable_id":"dc563d9a-3bf7-4216-9fb3-d8ed016b7154","body":"Rested",
+             "occurred_on":"2026-10-02","occurred_time":null,"time_zone":null,
+             "created_at":"2026-10-02T10:00:00Z"}
+        """.trimIndent()
+        server.enqueue(MockResponse().setBody("""{"data":{$event}}"""))
+        server.enqueue(MockResponse().setBody("""{"data":{$event,"entries":[$entry]}}"""))
+        assertNull(events.getHealthEvent(1, "1").data.propertyEntries)
+        assertNull(server.takeRequest().requestUrl!!.queryParameter("include_entries"))
+        val note = events.getHealthEvent(1, "1", includeEntries = true).data.propertyEntries!!.single()
+        assertEquals("true", server.takeRequest().requestUrl!!.queryParameter("include_entries"))
+        assertEquals("Rested", note.body)
+        assertEquals("2026-10-02", note.occurredOn.toString())
+        assertNull(note.occurredTime)
+        assertNull(note.timeZone)
+    }
+
     private lateinit var server: MockWebServer
     private lateinit var api: GeneratedMedTrackerApi
 

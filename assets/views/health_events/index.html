@@ -55,8 +55,11 @@
       {% if can_manage %}
       <div class="flex flex-wrap gap-3">
         <a class="btn btn-ghost w-fit" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>
+        {% if not event.has_entries %}
         <button type="button" class="btn btn-outline btn-error" data-dialog-open="health-delete-{{ event.id }}">{{ health_labels.actions.delete }}</button>
+        {% endif %}
       </div>
+      {% if not event.has_entries %}
       <dialog id="health-delete-{{ event.id }}" class="modal" aria-labelledby="health-delete-title-{{ event.id }}">
         <div class="modal-box space-y-4">
           <h2 id="health-delete-title-{{ event.id }}" class="text-xl font-semibold">{{ health_labels.browser.delete_confirm }}</h2>
@@ -70,6 +73,7 @@
           </form>
         </div>
       </dialog>
+      {% endif %}
       {% endif %}
     </div></article></li>
     {% endfor %}

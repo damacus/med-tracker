@@ -15,8 +15,12 @@
       <h1 class="text-3xl font-bold break-words">{{ event.title }}</h1>
       <p class="text-base-content/75">{{ health_labels.kinds[event.event_kind] }} · {% include "health_events/dates.html" %}</p>
     </div>
+    <div class="flex flex-wrap gap-2">
+    {% if can_append %}
+    <button type="button" data-dialog-open="add-update" class="btn btn-primary">{{ episode.add_update }}</button>
+    {% endif %}
     {% if can_end %}
-    <button type="button" data-dialog-open="end-episode" class="btn btn-primary">{{ episode.end }}</button>
+    <button type="button" data-dialog-open="end-episode" class="btn {% if can_append %}btn-outline{% else %}btn-primary{% endif %}">{{ episode.end }}</button>
     <dialog id="end-episode" class="modal" aria-labelledby="end-episode-title"{% if date_error %} data-dialog-auto-open{% endif %}>
       <form class="modal-box space-y-4" action="{{ history }}/{{ event.id }}/end" method="post">
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
@@ -28,7 +32,7 @@
         </div>
         {% if date_error %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
         <label class="grid gap-2 font-semibold">{{ health_labels.form.ended_on }}
-          <input class="input w-full" type="date" required name="ended_on" min="{{ start_date }}" max="{{ today }}" value="{{ end_draft }}">
+          <input class="input w-full" type="date" required name="ended_on" min="{{ end_min }}" max="{{ today }}" value="{{ end_draft }}">
         </label>
         <div class="modal-action">
           <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
@@ -37,8 +41,10 @@
       </form>
     </dialog>
     {% endif %}
+    </div>
   </header>
-  {% if error and (not date_error or not can_end) %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
+  {% if can_append %}{% include "health_events/add-update.html" %}{% endif %}
+  {% if error and not entry_error and (not date_error or not can_end) %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
   <div class="grid items-start gap-5 lg:grid-cols-5">
     <section class="rounded-2xl bg-[var(--card)] p-5 sm:p-6 lg:col-span-3">
       <h2 class="text-lg font-bold">{{ episode.timeline }}</h2>
@@ -49,6 +55,15 @@
           <div><p class="text-sm text-base-content/75">{{ event.ended_on }}</p><strong>{{ episode.ended }}</strong></div>
         </li>
         {% endif %}
+        {% for entry in entries %}
+        <li class="flex items-start gap-3 py-4">
+          {% set symbol = "note" %}{% include "health_events/episode-icon.html" %}
+          <div class="min-w-0 space-y-1">
+            <p class="text-sm text-base-content/75">{{ entry.date }}{% if entry.time %} · <time datetime="{{ entry.time }}">{{ entry.time }}</time> {{ entry.time_zone | replace(from="Etc/UTC", to="UTC") }}{% endif %}</p>
+            <p class="whitespace-pre-wrap break-words">{{ entry.body }}</p>
+          </div>
+        </li>
+        {% endfor %}
         <li class="flex items-center gap-3 py-4">
           {% set symbol = "pulse" %}{% include "health_events/episode-icon.html" %}
           <div><p class="text-sm text-base-content/75">{{ event.started_on }}</p><strong>{{ episode.started }}</strong></div>

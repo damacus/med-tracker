@@ -274,6 +274,12 @@ cy:
       ended: "Daeth y cyfnod i ben"
       others: "Cyfnodau eraill"
       notes: "Nodiadau’r cyfnod"
+      add_update: "Ychwanegu diweddariad"
+      entry_date: "Dyddiad"
+      entry_time: "Am (dewisol)"
+      entry_note: "Nodyn"
+      entry_invalid: "Ysgrifennwch nodyn a dewiswch ddyddiad rhwng y dyddiad dechrau a heddiw. Os nodwch amser, dewiswch amser lleol dilys sydd eisoes wedi mynd heibio."
+      end_update_range: "Dewiswch ddyddiad gorffen rhwng y diweddariad diweddaraf a heddiw."
       end_range: "Dewiswch ddyddiad gorffen rhwng y dyddiad dechrau a heddiw."
     overview:
       title: "Trosolwg iechyd"
