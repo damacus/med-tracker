@@ -52,6 +52,22 @@
       {% if event.notes %}<p class="whitespace-pre-wrap">{{ health_labels.form.notes }}: <span data-health-text>{{ event.notes }}</span></p>{% endif %}
       {% if event.action_taken %}<p class="whitespace-pre-wrap">{{ health_labels.form.action_taken }}: <span data-health-text>{{ event.action_taken }}</span></p>{% endif %}
       {% if event.medical_help_sought %}<p>{{ health_labels.form.medical_help_sought }}</p>{% endif %}
+      {% if event.search_entries %}
+      <ul data-health-entry-results hidden class="mt-2 divide-y divide-base-300 border-y border-base-300"></ul>
+      <template data-health-entry-template>
+        {% for entry in event.search_entries %}
+        <li>
+          <a class="flex items-center justify-between gap-3 rounded-lg px-2 py-3 no-underline hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}#update-{{ entry.id }}">
+            <span class="min-w-0">
+              <span class="block text-sm font-semibold text-primary">{{ entry.date }}{% if entry.time %} · <time datetime="{{ entry.time }}">{{ entry.time }}</time> {{ entry.time_zone | replace(from="Etc/UTC", to="UTC") }}{% endif %}</span>
+              <span class="block break-words" data-health-entry-text>{{ entry.body }}</span>
+            </span>
+            <span class="shrink-0 text-primary" aria-hidden="true">›</span>
+          </a>
+        </li>
+        {% endfor %}
+      </template>
+      {% endif %}
       {% if can_manage %}
       <div class="flex flex-wrap gap-3">
         <a class="btn btn-ghost w-fit" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>

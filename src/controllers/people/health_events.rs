@@ -62,6 +62,15 @@ pub(super) async fn index<const OVERVIEW: bool>(
         };
         for event in &mut events {
             localise_dates(event, &labels)?;
+            if let Some(entries) = event["search_entries"].as_array_mut() {
+                for entry in entries {
+                    let date = entry["date"]
+                        .as_str()
+                        .and_then(|value| value.parse().ok())
+                        .ok_or(OperationError::Unavailable)?;
+                    entry["date"] = json!(crate::views::local_date(date, &labels));
+                }
+            }
         }
         data["events"] = Value::Array(events);
         data["title"] = json!(title);

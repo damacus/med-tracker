@@ -1,5 +1,6 @@
 {% extends "layouts/base.html" %}
 {% block content %}
+{% if entries %}<script src="/static/js/health-filters.js?v={{ asset_version }}" defer></script>{% endif %}
 {% set profile = "/households/" ~ slug ~ "/people/" ~ person.id %}
 {% set history = profile ~ "/health_events" %}
 {% set episode = health_labels.episode %}
@@ -56,7 +57,7 @@
         </li>
         {% endif %}
         {% for entry in entries %}
-        <li class="flex items-start gap-3 py-4">
+        <li id="update-{{ entry.id }}" data-health-update tabindex="-1" class="flex scroll-mt-24 items-start gap-3 rounded-sm py-4 target:outline-2 target:outline-offset-4 target:outline-primary">
           {% set symbol = "note" %}{% include "health_events/episode-icon.html" %}
           <div class="min-w-0 space-y-1">
             <p class="text-sm text-base-content/75">{{ entry.date }}{% if entry.time %} · <time datetime="{{ entry.time }}">{{ entry.time }}</time> {{ entry.time_zone | replace(from="Etc/UTC", to="UTC") }}{% endif %}</p>

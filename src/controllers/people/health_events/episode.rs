@@ -62,6 +62,7 @@ impl FormPage<'_> {
                 .rev()
                 .map(|entry| {
                     json!({
+                        "id": entry.portable_id,
                         "date": crate::views::local_date(entry.occurred_on, &labels),
                         "time": entry.occurred_time.map(|time| time.format("%H:%M").to_string()),
                         "time_zone": entry.time_zone,

@@ -578,6 +578,247 @@ async fn health_episode_journal_preserves_same_day_timed_and_untimed_notes() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn health_episode_history_search_opens_matching_journal_update() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                accounts::ActiveModel {
+                    id: Set(71001),
+                    preferences: Set(json!({"time_zone":"Europe/London"})),
+                    ..Default::default()
+                }
+                .update(&journey.admin)
+                .await
+                .unwrap();
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let profile = format!(
+                    "{}/households/persistence-fixture/people/73001",
+                    journey.origin
+                );
+                let history = format!("{profile}/health_events");
+                record_illness(page, &history, "Weather-related episode", "2026-06-15").await;
+                page.locator("main article h2 a")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                let earliest = "Steam eased the cough in the morning.";
+                let earlier = "Steam made breathing easier that evening.";
+                let literal = "Steam eased breathing after dinner.";
+                let html_like = "Steam helped before bed <em>again</em>. ΔΥΣΠΝΟΙΑ";
+                let prefix = "The rest of the afternoon was uneventful. ".repeat(7);
+                let latest = format!("{prefix}{literal}");
+                for (date, note, time) in [
+                    ("2026-06-16", earliest, None),
+                    ("2026-06-17", earlier, Some("18:40")),
+                    ("2026-06-18", html_like, None),
+                    ("2026-06-19", latest.as_str(), None),
+                ] {
+                    page.get_by_role(AriaRole::Button, named("Add update"))
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    let dialog = page.get_by_role(AriaRole::Dialog, named("Add update"));
+                    dialog
+                        .locator("input[name=occurred_on]")
+                        .fill(date, None)
+                        .await
+                        .unwrap();
+                    if let Some(time) = time {
+                        dialog
+                            .locator("input[name=occurred_time]")
+                            .fill(time, None)
+                            .await
+                            .unwrap();
+                    }
+                    dialog
+                        .locator("textarea[name=body]")
+                        .fill(note, None)
+                        .await
+                        .unwrap();
+                    dialog
+                        .get_by_role(AriaRole::Button, named("Save"))
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    expect(dialog).not().to_be_visible().await.unwrap();
+                    expect(page.get_by_text(note, true))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                }
+                record_illness(page, &history, "Unrelated episode", "2026-06-16").await;
+
+                let unrelated = page
+                    .get_by_role(
+                        AriaRole::Link,
+                        named("Unrelated episode Ongoing since 16 June 2026"),
+                    )
+                    .get_attribute("href")
+                    .await
+                    .unwrap()
+                    .unwrap();
+                for path in [
+                    format!("{profile}/health?locale=en"),
+                    format!("{}{unrelated}", journey.origin),
+                    format!(
+                        "{}/households/persistence-fixture/people/73002/health_events?locale=en",
+                        journey.origin
+                    ),
+                ] {
+                    let response = page.goto(&path, None).await.unwrap().unwrap();
+                    assert_eq!(response.status(), 200);
+                    assert!(!response.text().await.unwrap().contains("after dinner"));
+                }
+                let full = page
+                    .goto(&format!("{history}?locale=en"), None)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    full.header_value("cache-control").await.unwrap().as_deref(),
+                    Some("no-store")
+                );
+                let url = page.url();
+                let visible = page.locator("main article:visible");
+                let search = page.locator("[data-health-search]");
+                let status = page.locator("[data-health-status]");
+                expect(visible.clone()).to_have_count(2).await.unwrap();
+                expect(page.locator("main"))
+                    .not()
+                    .to_contain_text(literal)
+                    .await
+                    .unwrap();
+                search.fill("ΔΥΣ", None).await.unwrap();
+                expect(visible.clone()).to_have_count(1).await.unwrap();
+                expect(visible.clone())
+                    .to_contain_text("ΔΥΣΠΝΟΙΑ")
+                    .await
+                    .unwrap();
+                search.fill("sTeAm", None).await.unwrap();
+                expect(visible.clone()).to_have_count(1).await.unwrap();
+                expect(page.locator("[data-health-count]"))
+                    .to_have_text("1")
+                    .await
+                    .unwrap();
+                expect(visible.clone())
+                    .to_contain_text("19 June 2026")
+                    .await
+                    .unwrap();
+                expect(visible.clone())
+                    .to_contain_text(literal)
+                    .await
+                    .unwrap();
+                expect(visible.clone())
+                    .to_contain_text(earlier)
+                    .await
+                    .unwrap();
+                expect(visible.clone())
+                    .to_contain_text(html_like)
+                    .await
+                    .unwrap();
+                expect(visible.locator("a[href*='#']:has-text('Steam made breathing')"))
+                    .to_contain_text("18:40 Europe/London")
+                    .await
+                    .unwrap();
+                let earliest_link =
+                    visible.locator("a[href*='#']:has-text('Steam eased the cough')");
+                expect(earliest_link.clone()).to_be_visible().await.unwrap();
+                expect(earliest_link.clone())
+                    .to_contain_text("16 June 2026")
+                    .await
+                    .unwrap();
+                let updates = visible.locator("a[href*='#']");
+                expect(updates.clone()).to_have_count(4).await.unwrap();
+                updates.nth(2).press("Tab", None).await.unwrap();
+                expect(earliest_link).to_be_focused().await.unwrap();
+                expect(visible.clone())
+                    .not()
+                    .to_contain_text(&prefix)
+                    .await
+                    .unwrap();
+                assert_eq!(page.url(), url);
+                search.fill("breathing", None).await.unwrap();
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_sizes(page, &format!("episode-journal-search-{theme}"), 1060).await;
+                }
+                status.select_option("ended", None).await.unwrap();
+                expect(visible.clone()).to_have_count(0).await.unwrap();
+                expect(page.locator("[data-health-count]"))
+                    .to_have_text("0")
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .not()
+                    .to_contain_text(literal)
+                    .await
+                    .unwrap();
+                let clear = page.locator("[data-health-clear]");
+                clear.press("Enter", None).await.unwrap();
+                expect(search.clone()).to_be_focused().await.unwrap();
+                expect(search.clone()).to_have_value("").await.unwrap();
+                expect(status).to_have_value("all").await.unwrap();
+                expect(visible.clone()).to_have_count(2).await.unwrap();
+                search.fill("after dinner", None).await.unwrap();
+                let link = visible.locator("a[href*='#']:has-text('after dinner')");
+                visible
+                    .get_by_role(
+                        AriaRole::Link,
+                        named("Weather-related episode Ongoing since 15 June 2026"),
+                    )
+                    .press("Tab", None)
+                    .await
+                    .unwrap();
+                expect(link.clone()).to_be_focused().await.unwrap();
+                link.press("Enter", None).await.unwrap();
+                expect(page.locator("main :focus"))
+                    .to_contain_text(literal)
+                    .await
+                    .unwrap();
+                expect(page.locator("main :focus"))
+                    .to_contain_text("19 June 2026")
+                    .await
+                    .unwrap();
+                assert!(!page.url().contains("dinner"));
+                page.go_back(None).await.unwrap();
+                expect(search.clone()).to_have_value("").await.unwrap();
+                expect(page.locator("main"))
+                    .not()
+                    .to_contain_text(literal)
+                    .await
+                    .unwrap();
+
+                search.fill("after dinner", None).await.unwrap();
+                expect(visible).to_contain_text(literal).await.unwrap();
+                page.locator("[data-app-drawer]")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                let logout = page.locator("#app-drawer[open] form[action='/logout'] button");
+                expect(logout.clone()).to_be_visible().await.unwrap();
+                logout.press("Enter", None).await.unwrap();
+                let sign_in = page.get_by_role(AriaRole::Heading, named("Welcome back"));
+                expect(sign_in.clone()).to_be_visible().await.unwrap();
+                page.go_back(None).await.unwrap();
+                expect(sign_in).to_be_visible().await.unwrap();
+                expect(page.locator("main"))
+                    .not()
+                    .to_contain_text(literal)
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn weight_trend_direction_only_survives_reading_history_and_back_navigation() {
     harness::journey(
         Viewport {

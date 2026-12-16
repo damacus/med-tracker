@@ -8,14 +8,14 @@ pub async fn collection(
     tenant: &TenantTransaction,
     person_id: i64,
 ) -> Result<Vec<Value>, OperationError> {
-    event_rows(tenant, person_id, None, None).await
+    event_rows(tenant, person_id, None, None, true).await
 }
 
 pub(crate) async fn recent(
     tenant: &TenantTransaction,
     person_id: i64,
 ) -> Result<Vec<Value>, OperationError> {
-    event_rows(tenant, person_id, Some(3), None).await
+    event_rows(tenant, person_id, Some(3), None, false).await
 }
 
 pub(crate) async fn other_episodes(
@@ -23,7 +23,7 @@ pub(crate) async fn other_episodes(
     person_id: i64,
     event_id: i64,
 ) -> Result<Vec<Value>, OperationError> {
-    event_rows(tenant, person_id, Some(3), Some(event_id)).await
+    event_rows(tenant, person_id, Some(3), Some(event_id), false).await
 }
 
 async fn event_rows(
@@ -31,6 +31,7 @@ async fn event_rows(
     person_id: i64,
     limit: Option<u64>,
     exclude: Option<i64>,
+    include_search_entries: bool,
 ) -> Result<Vec<Value>, OperationError> {
     access::recheck(tenant).await?;
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
@@ -68,7 +69,17 @@ async fn event_rows(
         .map(|row| {
             let links = links_by_event.remove(&row.id).unwrap_or_default();
             let entries = entries_by_event.remove(&row.id).unwrap_or_default();
-            display(&row, &links, &entries)
+            let mut event = display(&row, &links, &entries);
+            if include_search_entries {
+                event["search_entries"] = json!(entries.iter().rev().map(|entry| json!({
+                    "id": entry.portable_id,
+                    "date": entry.occurred_on,
+                    "time": entry.occurred_time.map(|time| time.format("%H:%M").to_string()),
+                    "time_zone": entry.time_zone,
+                    "body": entry.body,
+                })).collect::<Vec<_>>());
+            }
+            event
         })
         .collect())
 }
