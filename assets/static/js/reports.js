@@ -13,7 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const gp = report.querySelector('[data-reports-gp]');
   const gpPerson = gp.querySelector('select[name="person_id"]');
   const dateSubmit = dates.querySelector('button[type="submit"]');
-  const gpSubmit = gp.querySelector('button[type="submit"]');
+  const gpSubmitters = gp.querySelectorAll('button[type="submit"]');
   const path = location.pathname;
   const start = report.dataset.reportsStart;
   const end = report.dataset.reportsEnd;
@@ -33,7 +33,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function setPending(busy) {
     dateSubmit.disabled = busy;
-    gpSubmit.disabled = busy;
+    gpSubmitters.forEach(button => { button.disabled = busy; });
     content().setAttribute('aria-busy', String(busy));
   }
 

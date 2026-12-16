@@ -2,6 +2,310 @@ use super::*;
 use sea_orm::sea_query::{Expr as QueryExpr, ExprTrait as _, Func as QueryFunc, Query};
 
 #[tokio::test]
+async fn health_episode_detail_end_preserves_the_authoritative_event() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let endpoint = format!(
+        "{}/api/v1/households/{}/health_events",
+        app.origin, app.fixture.household.id
+    );
+    let original = app
+        .client
+        .post(&endpoint)
+        .bearer_auth(&token)
+        .json(&json!({"health_event":{
+            "person_id":app.fixture.adult.id.to_string(),"event_kind":"suspected_side_effect",
+            "title":"Synthetic episode detail","started_on":"2026-06-17","severity":"moderate",
+            "notes":"Literal [episode] note\nSecond line",
+            "medication_ids":[app.fixture.medication.id.to_string()]
+        }}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(original.status().as_u16(), 201);
+    let original = original.json::<Value>().await.unwrap();
+    let id = original["data"]["id"].as_i64().unwrap();
+    let path = format!(
+        "/households/{}/people/{}/health_events/{id}",
+        app.fixture.household.slug, app.fixture.adult.id
+    );
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
+    assert!(html.contains("Literal [episode] note\nSecond line"));
+    let csrf = platform::hidden_field(&html, "authenticity_token");
+    let etag = episode_browser_revision(&html);
+    let end = format!("{path}/end");
+    for (date, revision, authenticity, expected) in [
+        ("2026-06-16", etag.as_str(), csrf.as_str(), 422),
+        ("9999-12-31", etag.as_str(), csrf.as_str(), 422),
+        ("2026-06-19", "stale", csrf.as_str(), 409),
+        ("2026-06-19", etag.as_str(), "", 403),
+    ] {
+        let response = platform::post_form(
+            &app,
+            &cookie,
+            &end,
+            &[
+                ("authenticity_token", authenticity),
+                ("etag", revision),
+                ("ended_on", date),
+                ("locale", "en"),
+            ],
+        )
+        .await;
+        assert_eq!(response.status().as_u16(), expected);
+    }
+    let wrong = path.replace(
+        &format!("/people/{}/", app.fixture.adult.id),
+        &format!("/people/{}/", app.fixture.minor.id),
+    );
+    let form = [
+        ("authenticity_token", csrf.as_str()),
+        ("etag", etag.as_str()),
+        ("ended_on", "2026-06-19"),
+        ("locale", "en"),
+    ];
+    let denied = platform::post_form(&app, &cookie, &format!("{wrong}/end"), &form).await;
+    assert!([403, 404].contains(&denied.status().as_u16()));
+    assert!(
+        !denied
+            .text()
+            .await
+            .unwrap()
+            .contains("Synthetic episode detail")
+    );
+    let wrong_household = path.replace(&app.fixture.household.slug, "unrelated-household");
+    let denied = platform::post_form(&app, &cookie, &format!("{wrong_household}/end"), &form).await;
+    assert!([403, 404].contains(&denied.status().as_u16()));
+    assert!(
+        !denied
+            .text()
+            .await
+            .unwrap()
+            .contains("Synthetic episode detail")
+    );
+    let forged = [form.as_slice(), &[("notes", "Replacement")]].concat();
+    assert_eq!(
+        platform::post_form(&app, &cookie, &end, &forged)
+            .await
+            .status()
+            .as_u16(),
+        422
+    );
+    for missing in ["etag", "ended_on"] {
+        let incomplete = form
+            .into_iter()
+            .filter(|(name, _)| *name != missing)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            platform::post_form(&app, &cookie, &end, &incomplete)
+                .await
+                .status()
+                .as_u16(),
+            422
+        );
+    }
+    assert_eq!(episode_update_counts(&app, id).await, (0, 0));
+    let response = platform::post_form(&app, &cookie, &end, &form).await;
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.url().path(), path);
+    let fresh = app
+        .client
+        .get(format!("{endpoint}/{id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(fresh["data"]["ended_on"], "2026-06-19");
+    for field in [
+        "title",
+        "started_on",
+        "event_kind",
+        "severity",
+        "notes",
+        "medication_ids",
+    ] {
+        assert_eq!(fresh["data"][field], original["data"][field], "{field}");
+    }
+    assert_eq!(
+        platform::post_form(&app, &cookie, &end, &form)
+            .await
+            .status()
+            .as_u16(),
+        409
+    );
+    let (cookie, html) = platform::form_page(&app, &cookie, &format!("{path}/edit")).await;
+    let csrf = platform::hidden_field(&html, "authenticity_token");
+    let ended_etag = episode_browser_revision(&html);
+    assert!(!ended_etag.is_empty() && ended_etag != etag);
+    let replay = platform::post_form(
+        &app,
+        &cookie,
+        &end,
+        &[
+            ("authenticity_token", &csrf),
+            ("etag", &ended_etag),
+            ("ended_on", "2026-06-19"),
+            ("locale", "en"),
+        ],
+    )
+    .await;
+    assert_eq!(replay.status().as_u16(), 409);
+    assert_eq!(episode_update_counts(&app, id).await, (1, 1));
+    app.close().await;
+}
+
+fn episode_browser_revision(html: &str) -> String {
+    let document = scraper::Html::parse_document(html);
+    let etag = scraper::Selector::parse("input[name=etag]").unwrap();
+    document
+        .select(&etag)
+        .next()
+        .unwrap()
+        .value()
+        .attr("value")
+        .unwrap()
+        .to_owned()
+}
+
+async fn episode_update_counts(app: &Application, id: i64) -> (u64, u64) {
+    use med_tracker::models::_entities::{api_change_events as change, versions as version};
+    let household = app.fixture.household.id;
+    let versions = version::Entity::find()
+        .filter(version::Column::HouseholdId.eq(household))
+        .filter(version::Column::ItemType.eq("HealthEvent"))
+        .filter(version::Column::ItemId.eq(id))
+        .filter(version::Column::Event.eq("update"))
+        .count(&app.fixture.admin)
+        .await
+        .unwrap();
+    let changes = change::Entity::find()
+        .filter(change::Column::HouseholdId.eq(household))
+        .filter(change::Column::RecordType.eq("HealthEvent"))
+        .filter(change::Column::RecordId.eq(id))
+        .filter(change::Column::Action.eq("update"))
+        .count(&app.fixture.admin)
+        .await
+        .unwrap();
+    (versions, changes)
+}
+
+#[tokio::test]
+async fn health_episode_detail_end_rechecks_withdrawn_guardian_while_record_access_remains() {
+    use med_tracker::models::_entities::carer_relationships as relationship;
+    let app = Application::new().await;
+    let token = app.token().await;
+    let household = format!(
+        "{}/api/v1/households/{}",
+        app.origin, app.fixture.household.id
+    );
+    let child = app
+        .client
+        .post(format!("{household}/people"))
+        .bearer_auth(&token)
+        .json(
+            &json!({"person":{"name":"Synthetic episode child","date_of_birth":"2020-01-01",
+            "person_type":"minor","has_capacity":false,"initial_guardian_declaration":true}}),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(child.status().as_u16(), 201);
+    let child_id = child.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+    let original = json!({"health_event":{"person_id":child_id.to_string(),"event_kind":"illness",
+        "title":"Synthetic guardian episode","started_on":"2026-06-17"}});
+    let recorded = app
+        .client
+        .post(format!("{household}/health_events"))
+        .bearer_auth(&token)
+        .json(&original)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(recorded.status().as_u16(), 201);
+    let id = recorded.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+    let path = format!(
+        "/households/{}/people/{child_id}/health_events/{id}",
+        app.fixture.household.slug
+    );
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
+    let csrf = platform::hidden_field(&html, "authenticity_token");
+    let etag = episode_browser_revision(&html);
+    assert!(!etag.is_empty());
+    let form = [
+        ("authenticity_token", csrf.as_str()),
+        ("etag", etag.as_str()),
+        ("ended_on", "2026-06-19"),
+        ("locale", "en"),
+    ];
+    let wrong = path.replace(
+        &format!("/people/{child_id}/"),
+        &format!("/people/{}/", app.fixture.adult.id),
+    );
+    let hidden = app
+        .client
+        .get(format!("{}{wrong}", app.origin))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(hidden.status().as_u16(), 404);
+    assert!(
+        !hidden
+            .text()
+            .await
+            .unwrap()
+            .contains("Synthetic guardian episode")
+    );
+    let hidden = platform::post_form(&app, &cookie, &format!("{wrong}/end"), &form).await;
+    assert_eq!(hidden.status().as_u16(), 404);
+    let declaration = relationship::Entity::find()
+        .filter(relationship::Column::PatientId.eq(child_id))
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap()
+        .guardian_declaration_id
+        .unwrap();
+    let withdrawn = app
+        .client
+        .patch(format!(
+            "{}/api/v1/auth/guardian-declarations/{declaration}",
+            app.origin
+        ))
+        .bearer_auth(&token)
+        .json(&json!({"guardian_declaration":{"withdrawn":true,"revision":"1"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(withdrawn.status().as_u16(), 200);
+    let denied = platform::post_form(&app, &cookie, &format!("{path}/end"), &form).await;
+    assert_eq!(denied.status().as_u16(), 403);
+    let (_, html) = platform::form_page(&app, &cookie, &path).await;
+    assert!(html.contains("Synthetic guardian episode"));
+    assert!(!html.contains("End episode"));
+    let can_record = app
+        .client
+        .post(format!("{household}/health_events"))
+        .bearer_auth(&token)
+        .json(&original)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(can_record.status().as_u16(), 201);
+    assert_eq!(episode_update_counts(&app, id).await, (0, 0));
+    app.close().await;
+}
+
+#[tokio::test]
 async fn health_events_documented_routes_create_read_update_and_revoke() {
     let app = Application::new().await;
     let fixture_household_id = app.fixture.household.id;

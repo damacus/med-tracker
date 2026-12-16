@@ -123,6 +123,8 @@ pub struct GpHistoryReport {
     pub chronology: Vec<GpEvent>,
     pub medication_takes: Vec<GpTake>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) weekly_weight: Option<Vec<crate::models::care::measurements::trends::ReportWeek>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub time_zone: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub include_medication_takes: Option<bool>,

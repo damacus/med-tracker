@@ -348,6 +348,9 @@ class MeasurementSyncTest {
             snapshotCalls++
             return ApiResult.Success(snapshots.removeFirstOrNull() ?: snapshot)
         }
+
+        override suspend fun permissionsSnapshot() = ApiResult.Success(snapshot.copy(readings = emptyList()))
+
         override suspend fun changes(inclusiveCursor: String): ApiResult<WeightChanges> {
             cursors += inclusiveCursor
             return changeError ?: ApiResult.Success(feed)

@@ -5,25 +5,30 @@ use super::medications::{
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
-    care::{person_selector, report_pdf, reports as report_data},
+    care::{measurements::trends, person_selector, report_pdf, reports as report_data},
     entities::person,
     errors::OperationError,
 };
 use axum::{
     Extension,
-    extract::{Query, rejection::QueryRejection},
+    extract::{
+        Form, Query,
+        rejection::{FormRejection, QueryRejection},
+    },
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Redirect},
 };
 use axum_csrf::CsrfToken;
 use axum_session::Session;
 use axum_session_sqlx::SessionPgPool;
-use chrono::{Duration, Months, NaiveDate, Utc};
+use chrono::{Datelike, Duration, Months, NaiveDate, Utc};
 use loco_rs::{controller::middleware::request_id::LocoRequestId, prelude::*};
 use sea_orm::{ColumnTrait, QueryFilter};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+
+pub(crate) mod weekly;
 
 #[derive(Default, Deserialize)]
 struct Filters {
@@ -32,13 +37,24 @@ struct Filters {
     end_date: Option<String>,
     include_medication_takes: Option<String>,
     status: Option<String>,
+    report_zone: Option<ReportZone>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ReportZone {
+    Household,
 }
 
 pub fn routes() -> Routes {
     Routes::new()
         .prefix("/households")
         .add("/{slug}/reports", get(index))
-        .add("/{slug}/reports/health-history", get(gp_download))
+        .add("/{slug}/reports/weekly/{week}", get(weekly::show))
+        .add(
+            "/{slug}/reports/health-history",
+            get(gp_download).post(gp_download_post),
+        )
         .add("/{slug}/medicine-reviews/report", get(review_download))
 }
 
@@ -84,6 +100,9 @@ fn page(
     let Ok(labels) = report_pdf::translations(selected) else {
         return unavailable();
     };
+    let Ok(authenticity_token) = token.authenticity_token() else {
+        return unavailable();
+    };
     if let Some(key) = data["error_key"].as_str() {
         data["error"] = labels["reports"][key].clone();
     }
@@ -92,6 +111,7 @@ fn page(
     context["title"] = json!(labels["reports"]["index"]["title"]);
     context["lang"] = json!(selected);
     context["labels"] = labels;
+    context["authenticity_token"] = json!(authenticity_token);
     context["report"] = data;
     match format::render().view(view, "reports/index.html", context) {
         Ok(response) => (
@@ -148,15 +168,25 @@ fn view_people(rows: &[person::Model]) -> Vec<report_data::ReportPerson> {
         .collect()
 }
 
+struct InvalidReport<'a> {
+    filters: &'a Filters,
+    key: &'a str,
+    gp_draft: Option<Value>,
+}
+
 async fn invalid_page(
     view: &TeraView,
     token: &CsrfToken,
     slug: &str,
     language: &str,
     tenant: TenantTransaction,
-    filters: &Filters,
-    error_key: &str,
+    invalid: InvalidReport<'_>,
 ) -> Response {
+    let InvalidReport {
+        filters,
+        key,
+        gp_draft,
+    } = invalid;
     let people = match report_data::accessible_people(&tenant, PersonAccess::View).await {
         Ok(people) => people,
         Err(error) => return operation_error(error),
@@ -173,6 +203,7 @@ async fn invalid_page(
         Ok(value) => value,
         Err(error) => return operation_error(error),
     };
+    let viewer_id = tenant.scope().actor.account_id;
     if tenant.commit().await.is_err() {
         return unavailable();
     }
@@ -181,12 +212,15 @@ async fn invalid_page(
         token,
         slug,
         json!({
-            "error_key": error_key,
+            "error_key": key,
             "selector": selector,
             "manageable_people": view_people(&manageable),
             "start_date": filters.start_date,
             "end_date": filters.end_date,
             "include_medication_takes": filters.include_medication_takes.as_deref() == Some("1"),
+            "household_report_zone": filters.report_zone.is_some(),
+            "viewer_id": viewer_id,
+            "gp_draft": gp_draft,
         }),
         StatusCode::UNPROCESSABLE_ENTITY,
         language,
@@ -240,9 +274,6 @@ async fn index(
         Ok(value) => value,
         Err(error) => return authentication_error(error),
     };
-    let today = Utc::now()
-        .with_timezone(&principal.time_zone())
-        .date_naive();
     let language = headers
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|value| value.to_str().ok())
@@ -251,53 +282,59 @@ async fn index(
         Ok(value) => value,
         Err(_) => return report_redirect(&slug),
     };
-    let result = async {
-        let allowed = access::can_manage_household(&tenant)
-            || report_data::actor_adult(&tenant, today).await?;
-        if !allowed {
-            return Err(OperationError::Forbidden);
+    let now = Utc::now();
+    let personal_zone = principal.time_zone();
+    let today = now.with_timezone(&personal_zone).date_naive();
+    let zone = match filters.report_zone {
+        Some(ReportZone::Household) => {
+            match crate::models::care::weekly_recap::household_zone(&tenant).await {
+                Ok(zone) => zone,
+                Err(error) => return operation_error(error),
+            }
         }
+        None => personal_zone,
+    };
+    let report_today = now.with_timezone(&zone).date_naive();
+    let result = async {
+        report_data::require_ordinary_report_access(&tenant, today).await?;
         let people = report_data::accessible_people(&tenant, PersonAccess::View).await?;
         let selected = selected_person(&people, filters.person_id.as_deref())?;
-        let (start, end) = ordinary_dates(&filters, today).ok_or(OperationError::Validation {
-            details: json!({"error":"Report date range is invalid"}),
-        })?;
+        let (start, end) =
+            ordinary_dates(&filters, report_today).ok_or(OperationError::Validation {
+                details: json!({"error":"Report date range is invalid"}),
+            })?;
         let manageable = report_data::accessible_people(&tenant, PersonAccess::Manage).await?;
         let selected_rows = selected.map_or(people.as_slice(), std::slice::from_ref);
-        let mut data = report_data::ordinary_history(
-            &tenant,
-            selected_rows,
-            start,
-            end,
-            Utc::now(),
-            principal.time_zone(),
-        )
-        .await?;
+        let mut data =
+            report_data::ordinary_history(&tenant, selected_rows, start, end, now, zone).await?;
         let selector = selector(&tenant, &people, selected).await?;
         data.manageable_people = Some(view_people(&manageable));
         data.include_medication_takes =
             Some(filters.include_medication_takes.as_deref() == Some("1"));
         let membership = tenant.membership();
         let viewer = hex::encode(Sha256::digest(format!(
-            "reports-view:{}:{}:{}:{}:{}:{}",
+            "reports-view:{}:{}:{}:{}:{}:{}:{}",
             principal.provenance().reference,
             membership.household_id,
             membership.id,
             membership.person_id,
             membership.permissions_version,
-            membership.role
+            membership.role,
+            zone
         )));
         access::recheck(&tenant).await?;
         let mut page = json!(data);
         page["selector"] = selector;
         page["viewer"] = json!(viewer);
+        page["viewer_id"] = json!(principal.account_id());
+        page["household_report_zone"] = json!(filters.report_zone.is_some());
         Ok::<_, OperationError>(page)
     }
     .await;
     let data = match result {
         Ok(data) => data,
         Err(error @ OperationError::Validation { .. }) => {
-            let end = date(filters.end_date.as_deref(), today);
+            let end = date(filters.end_date.as_deref(), report_today);
             let start =
                 end.and_then(|end| date(filters.start_date.as_deref(), end - Duration::days(6)));
             let Some((start, end)) = start
@@ -316,7 +353,19 @@ async fn index(
             } else {
                 "end_before_start"
             };
-            return invalid_page(&view, &token, &slug, language, tenant, &filters, key).await;
+            return invalid_page(
+                &view,
+                &token,
+                &slug,
+                language,
+                tenant,
+                InvalidReport {
+                    filters: &filters,
+                    key,
+                    gp_draft: None,
+                },
+            )
+            .await;
         }
         Err(error) => return operation_error(error),
     };
@@ -335,45 +384,207 @@ async fn gp_download(
     ViewEngine(view): ViewEngine<TeraView>,
     query: std::result::Result<Query<Filters>, QueryRejection>,
 ) -> Response {
-    let request_id = request_id(request);
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
+    let filters = query.ok().map(|Query(filters)| filters);
+    gp_response(
+        DownloadContext {
+            ctx: &ctx,
+            session: &session,
+            slug: &slug,
+        },
+        &view,
+        &headers,
+        &request_id(request),
+        filters,
+        None,
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GpDownloadForm {
+    authenticity_token: String,
+    viewer_id: i64,
+    person_id: String,
+    start_date: String,
+    end_date: String,
+    include_medication_takes: Option<String>,
+    weekly_weight: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+struct GpConsent<'a> {
+    token: &'a CsrfToken,
+    viewer_id: i64,
+    weekly_weight: bool,
+}
+
+async fn gp_download_post(
+    State(ctx): State<AppContext>,
+    Path(slug): Path<String>,
+    session: Session<SessionPgPool>,
+    (headers, request): (HeaderMap, Option<Extension<LocoRequestId>>),
+    token: CsrfToken,
+    ViewEngine(view): ViewEngine<TeraView>,
+    form: std::result::Result<Form<GpDownloadForm>, FormRejection>,
+) -> Response {
+    let Ok(Form(form)) = form else {
+        return no_store(StatusCode::UNPROCESSABLE_ENTITY.into_response());
     };
-    let Query(filters) = match query {
-        Ok(value) => value,
-        Err(_) => return report_redirect(&slug),
+    if token.verify(&form.authenticity_token).is_err() {
+        return no_store(operation_error(OperationError::Forbidden));
+    }
+    for choice in [
+        form.include_medication_takes.as_deref(),
+        form.weekly_weight.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if choice != "1" {
+            return no_store(StatusCode::UNPROCESSABLE_ENTITY.into_response());
+        }
+    }
+    let consent = GpConsent {
+        token: &token,
+        viewer_id: form.viewer_id,
+        weekly_weight: form.weekly_weight.is_some(),
     };
-    let today = Utc::now()
-        .with_timezone(&principal.time_zone())
-        .date_naive();
-    let result = async {
-        let allowed = access::can_manage_household(&tenant) || report_data::actor_adult(&tenant, today).await?;
-        if !allowed { return Err(OperationError::Forbidden); }
-        let id = filters.person_id.as_deref().filter(|id| id.parse::<i64>().is_ok_and(|value| value > 0)).ok_or(OperationError::Validation { details: json!({"error":"Select one person"}) })?;
-        let person = selection(&tenant, id, PersonAccess::Manage).await?;
-        let (start, end) = gp_dates(&filters, today).ok_or(OperationError::Validation { details: json!({"error":"Report date range is invalid"}) })?;
-        let include_takes = filters.include_medication_takes.as_deref() == Some("1");
-        let data = report_data::gp_history_pdf(report_data::gp_history(&tenant, &person, start, end, include_takes, Utc::now(), principal.time_zone()).await?, principal.time_zone(), include_takes);
-        Ok::<_, OperationError>((data, format!("medtracker-health-history-{start}-to-{end}.pdf"), json!({"person_id":person.id,"start_date":start.to_string(),"end_date":end.to_string(),"include_medication_takes":include_takes}), vec![person.id]))
-    }.await;
-    let (data, filename, metadata, people) = match result {
-        Ok(value) => value,
-        Err(OperationError::Validation { .. }) => return report_redirect(&slug),
+    let filters = Filters {
+        person_id: Some(form.person_id),
+        start_date: Some(form.start_date),
+        end_date: Some(form.end_date),
+        include_medication_takes: form.include_medication_takes,
+        ..Filters::default()
+    };
+    no_store(
+        gp_response(
+            DownloadContext {
+                ctx: &ctx,
+                session: &session,
+                slug: &slug,
+            },
+            &view,
+            &headers,
+            &request_id(request),
+            Some(filters),
+            Some(consent),
+        )
+        .await,
+    )
+}
+
+async fn gp_response(
+    context: DownloadContext<'_>,
+    view: &TeraView,
+    headers: &HeaderMap,
+    request_id: &str,
+    filters: Option<Filters>,
+    consent: Option<GpConsent<'_>>,
+) -> Response {
+    let (principal, tenant) =
+        match begin(context.ctx, context.session, context.slug, request_id).await {
+            Ok(value) => value,
+            Err(error) => return authentication_error(error),
+        };
+    if consent.is_some_and(|consent| consent.viewer_id != principal.account_id()) {
+        return operation_error(OperationError::Forbidden);
+    }
+    let Some(filters) = filters else {
+        return report_redirect(context.slug);
+    };
+    let now = Utc::now();
+    let today = now.with_timezone(&principal.time_zone()).date_naive();
+    let include_weight = consent.is_some_and(|consent| consent.weekly_weight);
+    let selected = async {
+        if !access::can_manage_household(&tenant)
+            && !report_data::actor_adult(&tenant, today).await?
+        {
+            return Err(OperationError::Forbidden);
+        }
+        let id = filters
+            .person_id
+            .as_deref()
+            .filter(|id| id.parse::<i64>().is_ok_and(|value| value > 0))
+            .ok_or(OperationError::Validation {
+                details: json!({"error":"Select one person"}),
+            })?;
+        selection(&tenant, id, PersonAccess::Manage).await
+    }
+    .await;
+    let person = match selected {
+        Ok(person) => person,
+        Err(OperationError::Validation { .. }) if consent.is_none() => {
+            return report_redirect(context.slug);
+        }
         Err(error) => return operation_error(error),
     };
     let language = headers
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("en");
+    let include_takes = filters.include_medication_takes.as_deref() == Some("1");
+    let valid_range = gp_dates(&filters, today)
+        .filter(|(start, end)| consent.is_none() || (start.year() > 0 && end.year() > 0));
+    let Some((start, end)) = valid_range else {
+        let Some(consent) = consent else {
+            return report_redirect(context.slug);
+        };
+        let selected_dates = date(filters.start_date.as_deref(), today)
+            .zip(date(filters.end_date.as_deref(), today))
+            .filter(|(start, end)| start.year() > 0 && end.year() > 0);
+        let Some((start, end)) = selected_dates else {
+            return operation_error(OperationError::Validation {
+                details: json!({"error":"Report date range is invalid"}),
+            });
+        };
+        let key = if start > end {
+            "end_before_start"
+        } else {
+            "gp_date_range_too_large"
+        };
+        let main_filters = Filters {
+            start_date: Some((today - Duration::days(6)).to_string()),
+            end_date: Some(today.to_string()),
+            ..Filters::default()
+        };
+        return invalid_page(
+            view,
+            consent.token,
+            context.slug,
+            language,
+            tenant,
+            InvalidReport {
+                filters: &main_filters,
+                key,
+                gp_draft: Some(json!({
+                    "person_id": person.id,
+                    "start_date": start,
+                    "end_date": end,
+                    "include_medication_takes": include_takes,
+                })),
+            },
+        )
+        .await;
+    };
+    let result = async {
+        let mut data = report_data::gp_history_pdf(report_data::gp_history(&tenant, &person, start, end, include_takes, now, principal.time_zone()).await?, principal.time_zone(), include_takes);
+        if include_weight {
+            data.weekly_weight = Some(trends::report_weeks(&tenant, &person.portable_id, start, end, today).await?);
+        }
+        Ok::<_, OperationError>((data, format!("medtracker-health-history-{start}-to-{end}.pdf"), json!({"person_id":person.id,"start_date":start.to_string(),"end_date":end.to_string(),"include_medication_takes":include_takes}), vec![person.id]))
+    }.await;
+    let (data, filename, metadata, people) = match result {
+        Ok(value) => value,
+        Err(OperationError::Validation { .. }) if consent.is_none() => {
+            return report_redirect(context.slug);
+        }
+        Err(error) => return operation_error(error),
+    };
     download(
-        DownloadContext {
-            ctx: &ctx,
-            session: &session,
-            slug: &slug,
-        },
+        context,
         tenant,
-        &view,
+        view,
         DownloadPayload {
             data: report_pdf::Document::Gp(data),
             filename: &filename,
@@ -383,7 +594,7 @@ async fn gp_download(
             level: PersonAccess::Manage,
             people,
         },
-        &request_id,
+        request_id,
         language,
     )
     .await

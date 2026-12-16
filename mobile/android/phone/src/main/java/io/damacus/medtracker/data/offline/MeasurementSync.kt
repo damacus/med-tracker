@@ -13,12 +13,16 @@ import java.time.OffsetDateTime
 
 class MeasurementSync(private val queue: OfflineQueueRepository) {
     enum class Issue { CONFLICT, REJECTED }
+    enum class Access { LOADING, DENIED, READ_ONLY, WRITABLE, OFFLINE, UNAVAILABLE }
+    data class Receipt(val queueId: String, val applied: Boolean)
 
     class Scope internal constructor(
         internal val owner: SessionOwner,
         internal val revision: String,
         internal val personId: String,
-        internal val queueSessionId: String?
+        internal val queueSessionId: String?,
+        internal val includeHistory: Boolean,
+        internal val requireWriteAccess: Boolean
     ) {
         internal val drain = Mutex()
     }
@@ -30,14 +34,27 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
     val history = _history.asStateFlow()
     private val _issue = MutableStateFlow<Issue?>(null)
     val issue = _issue.asStateFlow()
+    private val _access = MutableStateFlow(Access.LOADING)
+    val access = _access.asStateFlow()
+    private val _receipt = MutableStateFlow<Receipt?>(null)
+    val receipt = _receipt.asStateFlow()
 
-    fun select(owner: SessionOwner, revision: String, personId: String, queueSessionId: String? = null): Scope =
+    fun select(
+        owner: SessionOwner,
+        revision: String,
+        personId: String,
+        queueSessionId: String? = null,
+        includeHistory: Boolean = true,
+        requireWriteAccess: Boolean = false
+    ): Scope =
         synchronized(scopeLock) {
-            val selected = Scope(owner, revision, personId, queueSessionId)
+            val selected = Scope(owner, revision, personId, queueSessionId, includeHistory, requireWriteAccess)
             scope = selected
             mayWrite = null
             _history.value = emptyList()
             _issue.value = null
+            _access.value = Access.LOADING
+            _receipt.value = null
             selected
         }
 
@@ -46,6 +63,18 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         mayWrite = false
         _history.value = emptyList()
         _issue.value = null
+        _access.value = Access.LOADING
+        _receipt.value = null
+    }
+
+    fun offline(selected: Scope) = synchronized(scopeLock) {
+        if (scope === selected) {
+            if (selected.requireWriteAccess) {
+                _history.value = emptyList()
+                mayWrite = false
+            }
+            _access.value = Access.OFFLINE
+        }
     }
 
     suspend fun forgetSession(queueSessionId: String?, owner: SessionOwner?) {
@@ -58,20 +87,25 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
 
     suspend fun enqueue(selected: Scope, mutation: WeightMutation): Boolean = selected.drain.withLock {
         val samePerson = synchronized(scopeLock) {
-            scope === selected && mayWrite != false && (mutation is WeightMutation.Create ||
+            scope === selected && mayWrite != false &&
+                (!selected.requireWriteAccess || mayWrite == true) && (mutation is WeightMutation.Create ||
                 _history.value.any { it.portableId == mutation.portableId && it.personId == selected.personId })
         }
         if (!samePerson) return@withLock false
-        queue.enqueue(
-            OfflineMutation(
-                householdId = selected.owner.householdId,
-                type = MutationType.WRITE_WEIGHT,
-                payloadJson = Json.encodeToString(mutation),
-                owner = selected.owner,
-                personPortableId = selected.personId,
-                offlineQueueSessionId = selected.queueSessionId
-            )
+        val strictCreate = selected.requireWriteAccess && mutation is WeightMutation.Create
+        if (strictCreate && queue.pendingMutations.value.any {
+                it.id == mutation.portableId && it.personPortableId == selected.personId && it.belongsTo(selected)
+            }
+        ) return@withLock true
+        val upload = OfflineMutation(
+            householdId = selected.owner.householdId,
+            type = MutationType.WRITE_WEIGHT,
+            payloadJson = Json.encodeToString(mutation),
+            owner = selected.owner,
+            personPortableId = selected.personId,
+            offlineQueueSessionId = selected.queueSessionId
         )
+        queue.enqueue(if (strictCreate) upload.copy(id = mutation.portableId) else upload)
         true
     }
 
@@ -80,11 +114,14 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
             if (scope !== selected) return
             _history.value = emptyList()
             _issue.value = null
+            if (selected.requireWriteAccess) mayWrite = null
+            _access.value = Access.LOADING
         }
         selected.drain.withLock {
             val state = RefreshState()
             val snapshot = refreshSnapshot(selected, transport, state) ?: return
-            val cursor = reconcile(selected, transport, snapshot.cursor, state) ?: return
+            val cursor = if (selected.includeHistory) reconcile(selected, transport, snapshot.cursor, state) ?: return
+                else snapshot.cursor
             var issue: Issue? = null
             if (state.writable) {
                 val pending = queue.pendingMutations.value.filter {
@@ -97,6 +134,7 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
                     when (val result = transport.submit(entry.id, selected.personId, mutation)) {
                         is ApiResult.Success -> {
                             queue.dequeue(entry.id)
+                            receipt(selected, entry.id, applied = true)
                             submitted = true
                         }
                         is ApiResult.Error -> {
@@ -107,14 +145,16 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
                             }
                             if (status == 404) {
                                 refreshSnapshot(selected, transport, state) ?: return
-                                if (!state.writable) return
+                                if (!state.writable) break
                                 queue.dequeue(entry.id)
+                                receipt(selected, entry.id, applied = false)
                                 issue = Issue.REJECTED
                                 submitted = true
                                 break
                             }
                             if (result.statusCode in setOf(400, 409, 412, 422)) {
                                 queue.dequeue(entry.id)
+                                receipt(selected, entry.id, applied = false)
                                 issue = if (result.statusCode in setOf(409, 412)) Issue.CONFLICT else Issue.REJECTED
                                 submitted = true
                                 break
@@ -125,11 +165,12 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
                         is ApiResult.NetworkError -> break
                     }
                 }
-                if (submitted && reconcile(selected, transport, cursor, state) == null) return
+                if (submitted && selected.includeHistory && reconcile(selected, transport, cursor, state) == null) return
             }
             synchronized(scopeLock) {
                 if (scope !== selected) return
                 mayWrite = state.writable
+                _access.value = if (state.writable) Access.WRITABLE else Access.READ_ONLY
                 _history.value = state.readings.values.sortedWith(
                     compareBy({ OffsetDateTime.parse(it.observedAt).toInstant() }, { it.portableId })
                 )
@@ -149,13 +190,18 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         state: RefreshState
     ): WeightSnapshot? {
         if (!isCurrent(selected)) return null
-        val snapshot = when (val result = transport.snapshot()) {
-            is ApiResult.Success -> result.data
+        val response = if (selected.includeHistory) transport.snapshot() else transport.permissionsSnapshot()
+        val snapshot = when (response) {
+            is ApiResult.Success -> response.data
             is ApiResult.Error -> {
-                if (result.statusCode in setOf(401, 403, 404)) deny(selected, household = true)
+                if (response.statusCode in setOf(401, 403, 404)) deny(selected, household = true)
+                else unavailable(selected, Access.UNAVAILABLE)
                 return null
             }
-            is ApiResult.NetworkError -> return null
+            is ApiResult.NetworkError -> {
+                unavailable(selected, Access.OFFLINE)
+                return null
+            }
         }
         if (!isCurrent(selected)) return null
         val writable = snapshot.permissions.filter { it.write }.mapTo(mutableSetOf()) { it.personId }
@@ -168,11 +214,16 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
             if (scope !== selected) return null
             if (permission?.write != true) mayWrite = false
         }
-        if (permission == null) return null
+        if (permission == null) {
+            unavailable(selected, Access.DENIED)
+            return null
+        }
         state.writable = permission.write
         state.readings.clear()
-        snapshot.readings.filter { it.personId == selected.personId }
-            .associateByTo(state.readings) { it.portableId }
+        if (selected.includeHistory) {
+            snapshot.readings.filter { it.personId == selected.personId }
+                .associateByTo(state.readings) { it.portableId }
+        }
         return snapshot
     }
 
@@ -187,9 +238,13 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
             is ApiResult.Success -> result.data
             is ApiResult.Error -> {
                 if (result.statusCode in setOf(401, 403, 404)) deny(selected, household = true)
+                else unavailable(selected, Access.UNAVAILABLE)
                 return null
             }
-            is ApiResult.NetworkError -> return null
+            is ApiResult.NetworkError -> {
+                unavailable(selected, Access.OFFLINE)
+                return null
+            }
         }
         val deleted = changes.deletedIds.toSet()
         for (id in changes.changedIds.toSet() - deleted) {
@@ -208,9 +263,15 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
                     404 -> {
                         refreshSnapshot(selected, transport, state) ?: return null
                     }
-                    else -> return null
+                    else -> {
+                        unavailable(selected, Access.UNAVAILABLE)
+                        return null
+                    }
                 }
-                is ApiResult.NetworkError -> return null
+                is ApiResult.NetworkError -> {
+                    unavailable(selected, Access.OFFLINE)
+                    return null
+                }
             }
         }
         deleted.forEach(state.readings::remove)
@@ -219,12 +280,25 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
 
     private fun isCurrent(selected: Scope): Boolean = synchronized(scopeLock) { scope === selected }
 
+    private fun receipt(selected: Scope, queueId: String, applied: Boolean) = synchronized(scopeLock) {
+        if (scope === selected) _receipt.value = Receipt(queueId, applied)
+    }
+
+    private fun unavailable(selected: Scope, access: Access) = synchronized(scopeLock) {
+        if (scope === selected) {
+            mayWrite = false
+            _history.value = emptyList()
+            _access.value = access
+        }
+    }
+
     private suspend fun deny(selected: Scope, household: Boolean) {
         synchronized(scopeLock) {
             if (scope !== selected) return
             mayWrite = false
             _history.value = emptyList()
             _issue.value = null
+            _access.value = Access.DENIED
         }
         withContext(NonCancellable) {
             queue.removeWhere { it.belongsTo(selected) && (household || it.personPortableId == selected.personId) }

@@ -266,6 +266,15 @@ cy:
       gap: "Dim darlleniadau"
       details: "Manylion y cyfnod"
   health_events:
+    episode:
+      timeline: "Llinell amser y cyfnod"
+      details: "Manylion y cyfnod"
+      end: "Dod â’r cyfnod i ben"
+      started: "Dechreuodd y cyfnod"
+      ended: "Daeth y cyfnod i ben"
+      others: "Cyfnodau eraill"
+      notes: "Nodiadau’r cyfnod"
+      end_range: "Dewiswch ddyddiad gorffen rhwng y dyddiad dechrau a heddiw."
     overview:
       title: "Trosolwg iechyd"
       recent: "Digwyddiadau iechyd diweddar"
@@ -3034,6 +3043,7 @@ cy:
           last_word_connector: ", a "
         reporting_period: "Cyfnod adrodd: %{start_date} i %{end_date}"
         medication_takes_appendix: Atodiad gweinyddu meddyginiaeth
+        weekly_weight_title: Cyfartaleddau pwysau wythnosol
         page_number: Tudalen <page> o <total>
         identity:
           title: Manylion y person
@@ -3165,6 +3175,7 @@ cy:
       timeline_title: Llinell Amser Cydymffurfiaeth
       timeline_no_doses_expected: Dim dosau disgwyliedig
       download_pdf: Lawrlwytho PDF
+      download_pdf_weekly_weight: Lawrlwytho PDF gyda chyfartaleddau pwysau wythnosol
       gp_person_label: Person ar gyfer adroddiad meddyg teulu
       gp_person_prompt: Dewiswch berson
       include_medication_takes: Cynnwys cofnod gweinyddu meddyginiaeth

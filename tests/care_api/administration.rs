@@ -516,6 +516,67 @@ async fn household_membership_status_and_person_link_transitions_are_scoped() {
 }
 
 #[tokio::test]
+async fn reactivating_revoked_membership_requires_fresh_weekly_recap_consent() {
+    use med_tracker::models::{
+        access::{self, Actor, HouseholdScope},
+        care::weekly_recap,
+    };
+    let app = administration_app().await;
+    let target = additional_member(&app).await;
+    let household_id = app.fixture.household.id;
+    let account = med_tracker::models::entities::account::Entity::find()
+        .filter(med_tracker::models::entities::account::Column::PersonId.eq(target.person_id))
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    let scope = HouseholdScope {
+        actor: Actor {
+            account_id: account.id,
+        },
+        household_id,
+        request_id: "synthetic-recap-consent".into(),
+    };
+    let tenant = access::begin(&app.fixture.runtime, &scope, None)
+        .await
+        .unwrap();
+    weekly_recap::set_enabled(&tenant, true).await.unwrap();
+    assert!(weekly_recap::enabled(&tenant).await.unwrap());
+    tenant.commit().await.unwrap();
+
+    let endpoint = format!(
+        "{}/api/v1/households/{household_id}/admin/memberships/{}",
+        app.origin, target.id
+    );
+    let token = app.token().await;
+    for status in ["revoked", "suspended", "active"] {
+        let response = app
+            .client
+            .patch(&endpoint)
+            .bearer_auth(&token)
+            .json(&json!({"household_membership":{"status":status}}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status().as_u16(),
+            200,
+            "{}",
+            response.text().await.unwrap()
+        );
+    }
+    let tenant = access::begin(&app.fixture.runtime, &scope, None)
+        .await
+        .unwrap();
+    assert!(tenant.membership().joined_at > target.joined_at);
+    assert!(!weekly_recap::enabled(&tenant).await.unwrap());
+    weekly_recap::set_enabled(&tenant, true).await.unwrap();
+    assert!(weekly_recap::enabled(&tenant).await.unwrap());
+    tenant.commit().await.unwrap();
+    app.close().await;
+}
+
+#[tokio::test]
 async fn household_grant_validation_permission_and_relationship_ownership_prevent_writes() {
     let app = administration_app().await;
     let household_id = app.fixture.household.id;

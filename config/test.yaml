@@ -55,6 +55,8 @@ settings:
   invitation_mail:
     send_timeout_seconds: <%= get_env(name="MEDTRACKER_INVITATION_MAIL_TIMEOUT_SECONDS", default="30") %>
     from: <%= get_env(name="MEDTRACKER_INVITATION_MAIL_FROM", default="") %>
+  weekly_recap:
+    from: <%= get_env(name="MEDTRACKER_INVITATION_MAIL_FROM", default="no-reply@example.test") %>
   browser_push:
     private_key: <%= get_env(name="MEDTRACKER_WEB_PUSH_PRIVATE_KEY", default="") %>
     subject: <%= get_env(name="MEDTRACKER_WEB_PUSH_SUBJECT", default="") %>

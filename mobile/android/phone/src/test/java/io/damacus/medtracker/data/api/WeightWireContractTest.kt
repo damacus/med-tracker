@@ -1,6 +1,9 @@
 package io.damacus.medtracker.data.api
 
+import io.damacus.medtracker.data.SessionOwner
 import io.damacus.medtracker.data.offline.MeasurementComponent
+import io.damacus.medtracker.data.offline.MeasurementSync
+import io.damacus.medtracker.data.offline.OfflineQueueRepository
 import io.damacus.medtracker.data.offline.WeightAttributes
 import io.damacus.medtracker.data.offline.WeightMutation
 import io.medtracker.client.infrastructure.Serializer
@@ -56,6 +59,27 @@ class WeightWireContractTest {
             assertEquals("true", changeRequest.queryParameter("measurements"))
             assertEquals(cursor, changeRequest.queryParameter("cursor"))
             assertEquals("/api/v1/households/2/measurements/$id", server.takeRequest().path)
+        }
+    }
+
+    @Test
+    fun entryAuthorisationDoesNotDecodeUnrelatedHistory() = runBlocking {
+        MockWebServer().use { server ->
+            val url = server.url("/").toString()
+            val transport = HttpWeightTransport(url, 2, "token", person, OkHttpClient())
+            server.enqueue(MockResponse().setBody("""
+                {"data":{"cursor":"$cursor","capabilities":{"measurements":[{"person_id":"$person","write":true}]},
+                "records":{"measurements":[{"unexpected":"invalid for a reading"}]}}}
+            """.trimIndent()))
+            val sync = MeasurementSync(OfflineQueueRepository())
+            val scope = sync.select(SessionOwner(url, 1, 2), "revision", person,
+                includeHistory = false, requireWriteAccess = true)
+            sync.refresh(scope, transport)
+
+            assertEquals(MeasurementSync.Access.WRITABLE, sync.access.value)
+            assertEquals(emptyList<Any>(), sync.history.value)
+            assertEquals(1, server.requestCount)
+            assertEquals("/api/v1/households/2/sync/snapshot?measurements=true", server.takeRequest().path)
         }
     }
 

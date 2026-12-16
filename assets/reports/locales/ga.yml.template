@@ -266,6 +266,15 @@ ga:
       gap: "Gan léamha"
       details: "Sonraí na tréimhse"
   health_events:
+    episode:
+      timeline: "Amlíne na heipeasóide"
+      details: "Sonraí na heipeasóide"
+      end: "Cuir deireadh leis an eipeasóid"
+      started: "Thosaigh an eipeasóid"
+      ended: "Tháinig deireadh leis an eipeasóid"
+      others: "Eipeasóidí eile"
+      notes: "Nótaí na heipeasóide"
+      end_range: "Roghnaigh dáta deiridh idir an dáta tosaithe agus inniu."
     overview:
       title: "Forbhreathnú sláinte"
       recent: "Imeachtaí sláinte le déanaí"
@@ -2739,6 +2748,7 @@ ga:
           last_word_connector: ", agus "
         reporting_period: "Tréimhse tuairisce: %{start_date} go %{end_date}"
         medication_takes_appendix: Aguisín riaracháin cógais
+        weekly_weight_title: Meánmheáchain sheachtainiúla
         page_number: Leathanach <page> de <total>
         identity:
           title: Sonraí an duine
@@ -2870,6 +2880,7 @@ ga:
       timeline_title: Amlíne Cloí
       timeline_no_doses_expected: Níltear ag súil le haon dáileoga
       download_pdf: Íoslódáil PDF
+      download_pdf_weekly_weight: Íoslódáil PDF le meánmheáchain sheachtainiúla
       gp_person_label: Duine don tuarascáil don dochtúir teaghlaigh
       gp_person_prompt: Roghnaigh duine
       include_medication_takes: Cuir log riaracháin cógais san áireamh

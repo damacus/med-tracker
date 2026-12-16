@@ -10,6 +10,19 @@ content out of operator logs.
 Configure the `MEDTRACKER_SMTP_*` variables and sender address described in
 [Mail setup](../mail-setup.md).
 
+### Weekly recap email
+
+People can turn on **Weekly recap email** in their household notification
+settings. A recap runs at 08:00 on Monday in the household time zone and
+contains a link to the signed-in report. When a new recap enters delivery, it
+replaces an older pending recap for the same recipient and household. The
+worker records delivery transitions and attempts in the security audit.
+Actionable carer alerts use push.
+
+Use `task test:local-mail` to check signup verification, resend, account
+recovery, account closure and recap email in disposable Mailpit.
+`task test:invitation-mail` covers invitation delivery and SMTP failure.
+
 ## Browser push
 
 Configure `MEDTRACKER_WEB_PUSH_PRIVATE_KEY` with a base64url-encoded VAPID

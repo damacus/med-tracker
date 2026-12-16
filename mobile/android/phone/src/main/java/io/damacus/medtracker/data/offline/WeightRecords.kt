@@ -67,6 +67,7 @@ data class WeightChanges(val cursor: String, val changedIds: List<String>, val d
 
 interface WeightTransport {
     suspend fun snapshot(): ApiResult<WeightSnapshot>
+    suspend fun permissionsSnapshot(): ApiResult<WeightSnapshot>
     suspend fun changes(inclusiveCursor: String): ApiResult<WeightChanges>
     suspend fun get(portableId: String): ApiResult<WeightReading>
     suspend fun submit(key: String, personId: String, mutation: WeightMutation): ApiResult<Unit>

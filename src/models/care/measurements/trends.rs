@@ -441,6 +441,75 @@ async fn daily_averages(
         .collect())
 }
 
+#[derive(Serialize)]
+pub(crate) struct ReportWeek {
+    #[serde(skip)]
+    pub(crate) start_date: NaiveDate,
+    #[serde(skip)]
+    pub(crate) end_date: NaiveDate,
+    pub(crate) period_label: Option<String>,
+    pub(crate) recorded_days: u32,
+    pub(crate) possible_days: u32,
+    pub(crate) average_kg: Option<String>,
+}
+
+pub(crate) async fn report_weeks(
+    tenant: &TenantTransaction,
+    person: &str,
+    start: NaiveDate,
+    end: NaiveDate,
+    today: NaiveDate,
+) -> Result<Vec<ReportWeek>, OperationError> {
+    let last = end.min(today);
+    let select = store::trend_query(tenant, person, start, last).await?;
+    let daily = if start <= last {
+        daily_averages(select, tenant.transaction()).await?
+    } else {
+        DailyAverages::new()
+    };
+    Ok(report_week_rows(start, end, today, &daily))
+}
+
+fn report_week_rows(
+    mut start: NaiveDate,
+    end: NaiveDate,
+    today: NaiveDate,
+    daily: &DailyAverages,
+) -> Vec<ReportWeek> {
+    let end = end.min(today);
+    let mut weeks = Vec::new();
+    while start <= end {
+        let remaining = (end - start).num_days() as u64;
+        let span = remaining.min(u64::from(6 - start.weekday().num_days_from_monday()));
+        let last = start + Days::new(span);
+        let average = PeriodAverage::calculate(
+            Coverage {
+                start_date: start,
+                end_date: last,
+                recorded_days: 0,
+                possible_days: span as u32 + 1,
+                in_progress: false,
+            },
+            Some(daily),
+        );
+        weeks.push(ReportWeek {
+            start_date: start,
+            end_date: last,
+            period_label: None,
+            recorded_days: average.coverage.recorded_days,
+            possible_days: average.coverage.possible_days,
+            average_kg: average
+                .average
+                .map(|value| format!("{:.2}", value.round_dp(2))),
+        });
+        if last == end {
+            break;
+        }
+        start = last + Days::new(1);
+    }
+    weeks
+}
+
 pub(crate) async fn read(
     tenant: &TenantTransaction,
     query: &TrendQuery,
@@ -501,6 +570,43 @@ pub(crate) struct RecordedDay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gp_weekly_weight_rows_give_each_recorded_day_equal_weight_and_clip_dates() {
+        let day = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).unwrap();
+        let daily = DailyAverages::from([
+            (day(2025, 12, 29), Decimal::new(13051, 2)),
+            (day(2025, 12, 30), Decimal::new(75, 0)),
+            (day(2025, 12, 31), Decimal::new(8562, 2)),
+            (day(2026, 1, 12), Decimal::new(8143, 2)),
+            (day(2026, 1, 14), Decimal::new(12017, 2)),
+        ]);
+        let today = day(2026, 1, 13);
+        let rows = report_week_rows(day(2025, 12, 30), day(2026, 1, 16), today, &daily);
+        let actual = rows
+            .iter()
+            .map(|week| {
+                (
+                    week.start_date,
+                    week.end_date,
+                    week.recorded_days,
+                    week.possible_days,
+                    week.average_kg.as_deref(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual,
+            [
+                (day(2025, 12, 30), day(2026, 1, 4), 2, 6, Some("80.31")),
+                (day(2026, 1, 5), day(2026, 1, 11), 0, 7, None),
+                (day(2026, 1, 12), day(2026, 1, 13), 1, 2, Some("81.43")),
+            ]
+        );
+        assert!(report_week_rows(day(2026, 1, 14), day(2026, 1, 16), today, &daily).is_empty());
+        let long = report_week_rows(day(2024, 1, 1), day(2025, 1, 1), today, &daily);
+        assert_eq!(long.iter().map(|week| week.possible_days).sum::<u32>(), 367);
+    }
 
     #[test]
     fn measurement_trend_calendar_week_counts_elapsed_days_through_sunday() {

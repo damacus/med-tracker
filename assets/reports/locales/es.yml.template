@@ -266,6 +266,15 @@ es:
       gap: "Sin lecturas"
       details: "Detalles del periodo"
   health_events:
+    episode:
+      timeline: "Cronología del episodio"
+      details: "Detalles del episodio"
+      end: "Finalizar episodio"
+      started: "Inicio del episodio"
+      ended: "Fin del episodio"
+      others: "Otros episodios"
+      notes: "Notas del episodio"
+      end_range: "Elige una fecha de finalización entre la fecha de inicio y hoy."
     overview:
       title: "Resumen de salud"
       recent: "Eventos de salud recientes"
@@ -3096,6 +3105,7 @@ es:
           last_word_connector: " y "
         reporting_period: "Periodo del informe: %{start_date} a %{end_date}"
         medication_takes_appendix: Apéndice de administraciones de medicamentos
+        weekly_weight_title: Promedios semanales de peso
         page_number: Página <page> de <total>
         identity:
           title: Datos de la persona
@@ -3227,6 +3237,7 @@ es:
       timeline_title: Cronología de adherencia
       timeline_no_doses_expected: No se esperan dosis
       download_pdf: Descargar PDF
+      download_pdf_weekly_weight: Descargar PDF con promedios semanales de peso
       gp_person_label: Persona para el informe del médico de cabecera
       gp_person_prompt: Selecciona una persona
       include_medication_takes: Incluir registro de administraciones de medicamentos

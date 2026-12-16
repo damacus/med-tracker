@@ -3,6 +3,8 @@ package io.damacus.medtracker.ui.dashboard
 import io.damacus.medtracker.BuildConfig
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -302,6 +304,7 @@ internal fun SidebarNavigation(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -344,6 +347,7 @@ internal fun SidebarNavigation(
                     NavigationItem("People", Icons.Default.Person, isSelected = activeSection == "Family" || activeSection == "People"),
                     NavigationItem("Medication Finder", Icons.Default.Search, isSelected = activeSection == "Finder" || activeSection == "Medication Finder"),
                     NavigationItem("Medicine reviews", Icons.AutoMirrored.Filled.InsertDriveFile, isSelected = activeSection == "Reviews" || activeSection == "Medicine reviews"),
+                    NavigationItem("Weight", Icons.AutoMirrored.Filled.ShowChart, isSelected = activeSection == "Weight"),
                     NavigationItem("Reports", Icons.Default.Warning, isSelected = activeSection == "Reports"),
                     NavigationItem("Administration", Icons.Default.AdminPanelSettings, isSelected = activeSection == "Admin" || activeSection == "Administration")
                 )

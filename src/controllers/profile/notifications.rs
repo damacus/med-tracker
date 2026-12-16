@@ -1,7 +1,7 @@
 use super::*;
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 use crate::models::entities::{medication, schedule};
-use crate::models::{access::TenantTransaction, notification_preferences};
+use crate::models::{access::TenantTransaction, care::weekly_recap, notification_preferences};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 
 const FLAGS: [&str; 5] = [
@@ -35,6 +35,7 @@ pub(super) async fn context(
         }
         Err(error) => return Err(error),
     };
+    values["weekly_recap"] = json!(weekly_recap::enabled(tenant).await?);
     for field in TIMES {
         values[field] = json!(
             values[field]
@@ -53,6 +54,11 @@ pub(super) async fn context(
         for field in FLAGS {
             values[field] = json!(draft.get(field).is_some_and(|value| value == "true"));
         }
+        values["weekly_recap"] = json!(
+            draft
+                .get("weekly_recap")
+                .is_some_and(|value| value == "true")
+        );
         for field in TIMES {
             values[field] = json!(draft.get(field).cloned().unwrap_or_default());
         }
@@ -169,7 +175,7 @@ fn parse(
     if draft.keys().any(|key| {
         !FLAGS.contains(&key.as_str())
             && !TIMES.contains(&key.as_str())
-            && !["authenticity_token", "setting"].contains(&key.as_str())
+            && !["authenticity_token", "setting", "weekly_recap"].contains(&key.as_str())
             && !key.starts_with("managed_")
             && !key.starts_with("reminder_schedule_")
     }) {
@@ -249,13 +255,20 @@ pub(super) async fn save(
         Err(error) => return authentication_error(error),
     };
     let result = async {
+        if draft
+            .get("weekly_recap")
+            .is_some_and(|value| value != "true")
+        {
+            return Err(profile::validation("weekly_recap", "is invalid"));
+        }
         notification_preferences::managed::update(
             &tenant,
             principal.account_id(),
             parse(&draft)?,
             &selected_people(&draft)?,
         )
-        .await
+        .await?;
+        weekly_recap::set_enabled(&tenant, draft.contains_key("weekly_recap")).await
     }
     .await;
     match result {
