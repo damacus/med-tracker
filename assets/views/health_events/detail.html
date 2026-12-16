@@ -1,0 +1,107 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set profile = "/households/" ~ slug ~ "/people/" ~ person.id %}
+{% set history = profile ~ "/health_events" %}
+{% set episode = health_labels.episode %}
+<section class="max-w-5xl mx-auto space-y-6 pb-24">
+  <nav aria-label="{{ health_labels.overview.title }}" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold">
+    <a class="text-primary no-underline hover:text-primary/80 focus-visible:outline-2 focus-visible:outline-primary" href="{{ profile }}/health?locale={{ lang }}">{{ health_labels.overview.title }}</a>
+    <span aria-hidden="true">/</span>
+    <a class="text-primary no-underline hover:text-primary/80 focus-visible:outline-2 focus-visible:outline-primary" href="{{ history }}?locale={{ lang }}#event-{{ event.id }}">{{ health_labels.overview.all }}</a>
+    <span aria-hidden="true">/</span><span>{{ person.name }}</span>
+  </nav>
+  <header class="flex flex-wrap items-center justify-between gap-4">
+    <div class="min-w-0 space-y-1">
+      <h1 class="text-3xl font-bold break-words">{{ event.title }}</h1>
+      <p class="text-base-content/75">{{ health_labels.kinds[event.event_kind] }} · {% include "health_events/dates.html" %}</p>
+    </div>
+    {% if can_end %}
+    <button type="button" data-dialog-open="end-episode" class="btn btn-primary">{{ episode.end }}</button>
+    <dialog id="end-episode" class="modal" aria-labelledby="end-episode-title"{% if date_error %} data-dialog-auto-open{% endif %}>
+      <form class="modal-box space-y-4" action="{{ history }}/{{ event.id }}/end" method="post">
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="locale" value="{{ lang }}">
+        <input type="hidden" name="etag" value="{{ event.etag }}">
+        <div>
+          <h2 class="text-xl font-bold" id="end-episode-title">{{ episode.end }}</h2>
+          <p class="break-words">{{ event.title }}</p>
+        </div>
+        {% if date_error %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
+        <label class="grid gap-2 font-semibold">{{ health_labels.form.ended_on }}
+          <input class="input w-full" type="date" required name="ended_on" min="{{ start_date }}" max="{{ today }}" value="{{ end_draft }}">
+        </label>
+        <div class="modal-action">
+          <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
+          <button type="submit" class="btn btn-primary">{{ health_labels.actions.save }}</button>
+        </div>
+      </form>
+    </dialog>
+    {% endif %}
+  </header>
+  {% if error and (not date_error or not can_end) %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
+  <div class="grid items-start gap-5 lg:grid-cols-5">
+    <section class="rounded-2xl bg-[var(--card)] p-5 sm:p-6 lg:col-span-3">
+      <h2 class="text-lg font-bold">{{ episode.timeline }}</h2>
+      <ol class="divide-y divide-base-300">
+        {% if event.ended_on %}
+        <li class="flex items-center gap-3 py-4">
+          {% set symbol = "end" %}{% include "health_events/episode-icon.html" %}
+          <div><p class="text-sm text-base-content/75">{{ event.ended_on }}</p><strong>{{ episode.ended }}</strong></div>
+        </li>
+        {% endif %}
+        <li class="flex items-center gap-3 py-4">
+          {% set symbol = "pulse" %}{% include "health_events/episode-icon.html" %}
+          <div><p class="text-sm text-base-content/75">{{ event.started_on }}</p><strong>{{ episode.started }}</strong></div>
+        </li>
+      </ol>
+      {% if event.notes or event.action_taken or event.medical_help_sought %}
+      <div class="space-y-3 border-t border-base-300 pt-4">
+        {% if event.notes %}<div><h3 class="font-bold">{{ episode.notes }}</h3><p class="whitespace-pre-wrap break-words">{{ event.notes }}</p></div>{% endif %}
+        {% if event.action_taken %}<div><h3 class="font-bold">{{ health_labels.form.action_taken }}</h3><p class="whitespace-pre-wrap break-words">{{ event.action_taken }}</p></div>{% endif %}
+        {% if event.medical_help_sought %}<p>{{ health_labels.form.medical_help_sought }}</p>{% endif %}
+      </div>
+      {% endif %}
+    </section>
+    {% if event.medication_names or event.severity or others %}
+    <div class="space-y-5 lg:col-span-2">
+      {% if event.medication_names or event.severity %}
+      <section class="rounded-2xl bg-[var(--card)] p-5 sm:p-6 space-y-3">
+        <h2 class="text-lg font-bold">{{ episode.details }}</h2>
+        {% if event.medication_names %}
+        <div class="flex items-start gap-3">
+          {% set symbol = "medicine" %}{% include "health_events/episode-icon.html" %}
+          <div class="min-w-0">
+            <h3 class="font-semibold">{{ health_labels.form.suspected_medications }}</h3>
+            <ul class="break-words">{% for name in event.medication_names %}<li>{{ name }}</li>{% endfor %}</ul>
+          </div>
+        </div>
+        {% endif %}
+        {% if event.severity %}
+        <div><h3 class="font-semibold">{{ health_labels.form.severity }}</h3><p>{{ health_labels.severities[event.severity] }}</p></div>
+        {% endif %}
+      </section>
+      {% endif %}
+      {% if others %}
+      <section class="rounded-2xl bg-[var(--card)] p-5 sm:p-6">
+        <h2 class="text-lg font-bold mb-2">{{ episode.others }}</h2>
+        <ul class="divide-y divide-base-300">
+          {% for other in others %}
+          <li>
+            <a class="flex items-center gap-3 rounded-lg py-3 no-underline hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" href="{{ history }}/{{ other.id }}?locale={{ lang }}" aria-labelledby="other-{{ other.id }} other-date-{{ other.id }}">
+              {% set symbol = "pulse" %}{% include "health_events/episode-icon.html" %}
+              <span class="min-w-0 grow">
+                <span id="other-{{ other.id }}" class="block font-semibold break-words">{{ other.title }}</span>
+                <span id="other-date-{{ other.id }}" class="block text-sm text-base-content/75">{% set event = other %}{% include "health_events/dates.html" %}</span>
+              </span>
+              <span class="shrink-0 text-xl text-primary" aria-hidden="true">›</span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock content %}

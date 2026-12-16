@@ -40,8 +40,13 @@
     {% for event in events %}
     <li id="event-{{ event.id }}" tabindex="-1" class="scroll-mt-24 rounded-box target:ring-2 target:ring-primary target:ring-offset-2 target:ring-offset-base-100"><article class="card bg-base-100 border border-base-300" data-health-state="{% if event.ongoing %}ongoing{% else %}ended{% endif %}"><div class="card-body">
       <span class="badge badge-outline">{{ health_labels.kinds[event.event_kind] }}</span>
-      <h2 class="card-title" data-health-text>{{ event.title }}</h2>
-      <p>{% include "health_events/dates.html" %}</p>
+      <h2 class="card-title">
+        <a class="flex w-full min-w-0 items-center justify-between gap-3 rounded-lg py-2 text-primary no-underline hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}" aria-labelledby="event-title-{{ event.id }} event-date-{{ event.id }}">
+          <span id="event-title-{{ event.id }}" class="min-w-0 break-words" data-health-text>{{ event.title }}</span>
+          <span class="shrink-0 text-xl" aria-hidden="true">›</span>
+        </a>
+      </h2>
+      <p id="event-date-{{ event.id }}">{% include "health_events/dates.html" %}</p>
       {% if event.severity %}<p>{{ health_labels.form.severity }}: {{ health_labels.severities[event.severity] }}</p>{% endif %}
       {% if event.medication_names | length > 0 %}<p>{{ health_labels.form.suspected_medications }}: <span data-health-text>{{ event.medication_names | join(sep=", ") }}</span></p>{% endif %}
       {% if event.notes %}<p class="whitespace-pre-wrap">{{ health_labels.form.notes }}: <span data-health-text>{{ event.notes }}</span></p>{% endif %}

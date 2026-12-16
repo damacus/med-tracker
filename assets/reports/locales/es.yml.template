@@ -266,6 +266,15 @@ es:
       gap: "Sin lecturas"
       details: "Detalles del periodo"
   health_events:
+    episode:
+      timeline: "Cronología del episodio"
+      details: "Detalles del episodio"
+      end: "Finalizar episodio"
+      started: "Inicio del episodio"
+      ended: "Fin del episodio"
+      others: "Otros episodios"
+      notes: "Notas del episodio"
+      end_range: "Elige una fecha de finalización entre la fecha de inicio y hoy."
     overview:
       title: "Resumen de salud"
       recent: "Eventos de salud recientes"

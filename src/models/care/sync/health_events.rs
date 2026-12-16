@@ -218,7 +218,7 @@ fn sync_error(status: StatusCode) -> OperationError {
         },
     }
 }
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct Attributes {
     person_id: Option<String>,
     event_kind: Option<i32>,
@@ -442,6 +442,19 @@ impl HealthInput {
             id: id.map(str::to_owned),
             if_match,
             attributes,
+            empty_attributes: false,
+        }
+    }
+
+    pub(crate) fn end_episode(id: &str, if_match: String, ended_on: NaiveDate) -> Self {
+        Self {
+            action: HealthAction::Update,
+            id: Some(id.to_owned()),
+            if_match: Some(if_match),
+            attributes: Ok(Attributes {
+                ended_on: Some(ended_on),
+                ..Attributes::default()
+            }),
             empty_attributes: false,
         }
     }

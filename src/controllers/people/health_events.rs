@@ -6,6 +6,9 @@ use crate::models::{
 };
 use serde::Deserialize;
 
+mod episode;
+pub(super) use episode::{detail, end_episode};
+
 #[derive(Default, Deserialize)]
 pub(super) struct Filters {
     locale: Option<String>,
@@ -58,12 +61,7 @@ pub(super) async fn index<const OVERVIEW: bool>(
             browser::collection(&tenant, person_id).await?
         };
         for event in &mut events {
-            for field in ["started_on", "ended_on"] {
-                if let Some(value) = event[field].as_str() {
-                    let date = value.parse().map_err(|_| OperationError::Unavailable)?;
-                    event[field] = json!(crate::views::local_date(date, &labels));
-                }
-            }
+            localise_dates(event, &labels)?;
         }
         data["events"] = Value::Array(events);
         data["title"] = json!(title);
@@ -89,6 +87,16 @@ pub(super) async fn index<const OVERVIEW: bool>(
         return unavailable();
     }
     response
+}
+
+fn localise_dates(event: &mut Value, labels: &Value) -> Result<(), OperationError> {
+    for field in ["started_on", "ended_on"] {
+        if let Some(value) = event[field].as_str() {
+            let date = value.parse().map_err(|_| OperationError::Unavailable)?;
+            event[field] = json!(crate::views::local_date(date, labels));
+        }
+    }
+    Ok(())
 }
 
 struct FormPage<'a> {
