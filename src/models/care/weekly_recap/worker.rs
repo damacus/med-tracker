@@ -203,7 +203,7 @@ async fn lock_authority(
 ) -> Result<(String, household::Model), OperationError> {
     let db = tenant.transaction();
     let account = user::Entity::find_by_id(tenant.scope().actor.account_id)
-        .lock(LockType::NoKeyUpdate)
+        .lock(LockType::Share)
         .one(db)
         .await?
         .filter(|account| account.email_verified)

@@ -1,6 +1,6 @@
 use crate::models::care::taper::{covering_step, parse_date};
 use crate::models::care::{dose_occurrences::configured_count, treatment_command::DoseCycle};
-use crate::models::entities::{medication, person_medication, schedule};
+use crate::models::entities::{dosage, medication, person_medication, schedule};
 use chrono::{DateTime, NaiveDate, Utc};
 use sea_orm::prelude::Decimal;
 use sea_orm::{
@@ -32,16 +32,131 @@ pub async fn for_medications(
     for_medications_on(db, medications, today).await
 }
 
-pub(in crate::models::care) async fn for_medications_on(
+async fn for_medications_on(
     db: &DatabaseTransaction,
     medications: &[medication::Model],
     today: NaiveDate,
 ) -> Result<HashMap<i64, Forecast>, DbErr> {
+    let mut daily_rates = HashMap::<i64, Decimal>::new();
+    collect_usage(db, medications, today, |medication_id, _, usage| {
+        if let Some(rate) = usage.rate(usage.unit) {
+            *daily_rates.entry(medication_id).or_default() += rate;
+        }
+    })
+    .await?;
+    Ok(medications
+        .iter()
+        .map(|medication| {
+            let rate = daily_rates.get(&medication.id).copied().unwrap_or_default();
+            (medication.id, forecast(medication, rate))
+        })
+        .collect())
+}
+
+pub(in crate::models::care) struct RecapForecast {
+    pub medicines: HashMap<i64, Forecast>,
+    pub options: HashMap<i64, Forecast>,
+}
+
+pub(in crate::models::care) async fn for_recap(
+    db: &DatabaseTransaction,
+    medications: &[medication::Model],
+    options: &HashMap<i64, Vec<dosage::Model>>,
+    today: NaiveDate,
+) -> Result<RecapForecast, DbErr> {
+    let mut medicine_rates = HashMap::<i64, Decimal>::new();
+    let mut option_rates = HashMap::<i64, Decimal>::new();
+    let source_options: HashMap<_, _> = options
+        .values()
+        .flatten()
+        .map(|option| (option.id, option))
+        .collect();
+    let tracked: HashMap<i64, Vec<dosage::Model>> = options
+        .iter()
+        .filter_map(|(&id, rows)| {
+            let filtered: Vec<_> = rows
+                .iter()
+                .filter(|row| row.current_supply.is_some())
+                .cloned()
+                .collect();
+            (!filtered.is_empty()).then_some((id, filtered))
+        })
+        .collect();
+    collect_usage(db, medications, today, |medicine_id, source_id, usage| {
+        if let Some(tracked) = tracked.get(&medicine_id) {
+            let source = source_id.and_then(|id| source_options.get(&id).copied());
+            if source_id.is_some() && source.is_none() {
+                return;
+            }
+            if let Some(option) = super::super::doses::selected_tracked_dosage(
+                tracked,
+                medicine_id,
+                source,
+                usage.amount,
+                usage.unit,
+            ) && let Some(rate) = usage.rate(Some(&option.unit))
+            {
+                *option_rates.entry(option.id).or_default() += rate;
+            }
+        } else if let Some(rate) = usage.rate(usage.unit) {
+            *medicine_rates.entry(medicine_id).or_default() += rate;
+        }
+    })
+    .await?;
+    Ok(RecapForecast {
+        medicines: medications
+            .iter()
+            .filter(|row| !tracked.contains_key(&row.id))
+            .map(|row| {
+                let rate = medicine_rates.get(&row.id).copied().unwrap_or_default();
+                (row.id, forecast(row, rate))
+            })
+            .collect(),
+        options: tracked
+            .values()
+            .flatten()
+            .map(|row| {
+                let rate = option_rates.get(&row.id).copied().unwrap_or_default();
+                (
+                    row.id,
+                    supply_forecast(
+                        row.current_supply,
+                        row.reorder_threshold.unwrap_or_default(),
+                        rate,
+                    ),
+                )
+            })
+            .collect(),
+    })
+}
+
+struct Usage<'a> {
+    amount: Option<Decimal>,
+    unit: Option<&'a str>,
+    max: i32,
+    cycle: Option<i32>,
+}
+
+impl Usage<'_> {
+    fn rate(&self, unit: Option<&str>) -> Option<Decimal> {
+        Some(daily_rate(
+            self.max,
+            stock_quantity(self.amount, unit)?,
+            self.cycle,
+        ))
+    }
+}
+
+async fn collect_usage(
+    db: &DatabaseTransaction,
+    medications: &[medication::Model],
+    today: NaiveDate,
+    mut add: impl FnMut(i64, Option<i64>, Usage<'_>),
+) -> Result<(), DbErr> {
     if medications.is_empty() {
-        return Ok(HashMap::new());
+        return Ok(());
     }
     let ids: Vec<i64> = medications.iter().map(|medication| medication.id).collect();
-    let mut daily_rates = HashMap::<i64, Decimal>::new();
     let mut last_schedule_id = 0;
     loop {
         let rows = schedule::Entity::find()
@@ -61,8 +176,8 @@ pub(in crate::models::care) async fn for_medications_on(
             break;
         }
         for row in &rows {
-            if let Some(rate) = schedule_rate(row, today) {
-                *daily_rates.entry(row.medication_id).or_default() += rate;
+            if let Some(usage) = schedule_usage(row, today) {
+                add(row.medication_id, row.source_dosage_option_id, usage);
             }
         }
         last_schedule_id = rows.last().map(|row| row.id).unwrap_or(last_schedule_id);
@@ -89,12 +204,17 @@ pub(in crate::models::care) async fn for_medications_on(
             break;
         }
         for row in &rows {
-            if let (Some(max), Some(quantity)) = (
-                row.max_daily_doses,
-                stock_quantity(row.dose_amount, row.dose_unit.as_deref()),
-            ) {
-                *daily_rates.entry(row.medication_id).or_default() +=
-                    daily_rate(max, quantity, row.dose_cycle);
+            if let Some(max) = row.max_daily_doses {
+                add(
+                    row.medication_id,
+                    row.source_dosage_option_id,
+                    Usage {
+                        amount: row.dose_amount,
+                        unit: row.dose_unit.as_deref(),
+                        max,
+                        cycle: row.dose_cycle,
+                    },
+                );
             }
         }
         last_assignment_id = rows.last().map(|row| row.id).unwrap_or(last_assignment_id);
@@ -102,13 +222,7 @@ pub(in crate::models::care) async fn for_medications_on(
             break;
         }
     }
-    Ok(medications
-        .iter()
-        .map(|medication| {
-            let rate = daily_rates.get(&medication.id).copied().unwrap_or_default();
-            (medication.id, forecast(medication, rate))
-        })
-        .collect())
+    Ok(())
 }
 
 fn date_in_zone(now: DateTime<Utc>, configured_zone: Option<&str>) -> Result<NaiveDate, String> {
@@ -121,16 +235,33 @@ fn date_in_zone(now: DateTime<Utc>, configured_zone: Option<&str>) -> Result<Nai
     }
 }
 
+#[cfg(test)]
 fn schedule_rate(schedule: &schedule::Model, today: NaiveDate) -> Option<Decimal> {
+    let usage = schedule_usage(schedule, today)?;
+    usage.rate(usage.unit)
+}
+
+fn schedule_usage(schedule: &schedule::Model, today: NaiveDate) -> Option<Usage<'_>> {
     let config = effective_config(schedule, today);
+    let defaults = &schedule.schedule_config;
     let max = configured_count(config)
         .filter(|count| *count > 0)
+        .or_else(|| configured_count(defaults).filter(|count| *count > 0))
         .or(schedule.max_daily_doses)
-        .or_else(|| crate::models::care::dose_slots::count(config))?;
-    let amount = config_decimal(config, &["amount", "dose_amount"]).or(schedule.dose_amount);
-    let unit = config_string(config, &["unit", "dose_unit"]).or(schedule.dose_unit.as_deref());
-    let quantity = stock_quantity(amount, unit)?;
-    Some(daily_rate(max, quantity, schedule.dose_cycle))
+        .or_else(|| crate::models::care::dose_slots::count(config))
+        .or_else(|| crate::models::care::dose_slots::count(defaults))?;
+    let amount = config_decimal(config, &["amount", "dose_amount"])
+        .or_else(|| config_decimal(defaults, &["amount", "dose_amount"]))
+        .or(schedule.dose_amount);
+    let unit = config_string(config, &["unit", "dose_unit"])
+        .or_else(|| config_string(defaults, &["unit", "dose_unit"]))
+        .or(schedule.dose_unit.as_deref());
+    Some(Usage {
+        amount,
+        unit,
+        max,
+        cycle: schedule.dose_cycle,
+    })
 }
 
 fn daily_rate(max: i32, quantity: Decimal, cycle: Option<i32>) -> Decimal {
@@ -182,14 +313,26 @@ fn stock_quantity(amount: Option<Decimal>, unit: Option<&str>) -> Option<Decimal
 }
 
 fn forecast(medication: &medication::Model, daily_rate: Decimal) -> Forecast {
-    let Some(current) = medication.current_supply else {
+    supply_forecast(
+        medication.current_supply,
+        medication.reorder_threshold,
+        daily_rate,
+    )
+}
+
+fn supply_forecast(
+    current: Option<Decimal>,
+    reorder_threshold: Decimal,
+    daily_rate: Decimal,
+) -> Forecast {
+    let Some(current) = current else {
         return Forecast::default();
     };
     if daily_rate <= Decimal::ZERO {
         return Forecast::default();
     }
     Forecast {
-        days_until_low_stock: days(current - medication.reorder_threshold, daily_rate),
+        days_until_low_stock: days(current - reorder_threshold, daily_rate),
         days_until_out_of_stock: days(current, daily_rate),
     }
 }
@@ -383,6 +526,22 @@ mod tests {
             Some(Decimal::from(6))
         );
         assert_eq!(schedule_rate(&schedule, day(2026, 6, 10)), None);
+    }
+
+    #[test]
+    fn taper_usage_inherits_the_prescribed_unit_and_limit() {
+        let mut schedule = schedule_model(json!({
+            "unit": "mg", "max_daily_doses": 2, "taper_steps": [
+                {"start_date": "2026-06-01", "end_date": "2026-06-07", "amount": "5"},
+            ],
+        }));
+        schedule.schedule_type = 5;
+        schedule.dose_unit = None;
+        schedule.max_daily_doses = None;
+        let usage = schedule_usage(&schedule, day(2026, 6, 3)).unwrap();
+        assert_eq!(usage.amount, Some(Decimal::from(5)));
+        assert_eq!(usage.unit, Some("mg"));
+        assert_eq!(usage.rate(usage.unit), Some(Decimal::from(2)));
     }
 
     #[test]

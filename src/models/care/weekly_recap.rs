@@ -7,14 +7,16 @@ pub use worker::{RecapTask, RecapWorker};
 use super::{medications, reports};
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
-    entities::{household, medication, version},
+    entities::{dosage, household, medication, version},
     errors::OperationError,
 };
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
 use records::preference;
+use sea_orm::prelude::Decimal;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
 use serde::Serialize;
+use std::collections::HashMap;
 
 const SEND_HOUR: u32 = 8;
 
@@ -111,7 +113,88 @@ pub async fn set_enabled(tenant: &TenantTransaction, enabled: bool) -> Result<()
 #[derive(Serialize)]
 pub struct Refill {
     name: String,
+    option: Option<String>,
     days: Option<i64>,
+}
+
+fn refill(
+    name: &str,
+    option: Option<String>,
+    supply: Option<Decimal>,
+    threshold: Decimal,
+    forecast: &medications::forecast::Forecast,
+) -> Option<Refill> {
+    let supply = supply?;
+    let days = if supply.is_zero() {
+        Some(0)
+    } else {
+        forecast.days_until_out_of_stock.filter(|days| *days <= 7)
+    };
+    (supply <= threshold || days.is_some()).then(|| Refill {
+        name: name.to_owned(),
+        option,
+        days,
+    })
+}
+
+async fn refills(
+    tenant: &TenantTransaction,
+    medicines: &[medication::Model],
+    today: NaiveDate,
+) -> Result<Vec<Refill>, OperationError> {
+    let db = tenant.transaction();
+    let options = dosage::Entity::find()
+        .filter(dosage::Column::HouseholdId.eq(tenant.scope().household_id))
+        .filter(dosage::Column::MedicationId.is_in(medicines.iter().map(|medicine| medicine.id)))
+        .all(db)
+        .await?
+        .into_iter()
+        .fold(HashMap::<i64, Vec<_>>::new(), |mut grouped, option| {
+            grouped
+                .entry(option.medication_id)
+                .or_default()
+                .push(option);
+            grouped
+        });
+    let forecast = medications::forecast::for_recap(db, medicines, &options, today).await?;
+    let mut refills = Vec::new();
+    for medicine in medicines {
+        let name = medicine
+            .friendly_name
+            .as_deref()
+            .filter(|name| !name.is_empty())
+            .or(medicine.name.as_deref())
+            .unwrap_or("Unnamed medicine");
+        if let Some(forecast) = forecast.medicines.get(&medicine.id) {
+            refills.extend(refill(
+                name,
+                None,
+                medicine.current_supply,
+                medicine.reorder_threshold,
+                forecast,
+            ));
+        } else if let Some(options) = options.get(&medicine.id) {
+            for option in options {
+                if let Some(forecast) = forecast.options.get(&option.id) {
+                    refills.extend(refill(
+                        name,
+                        Some(format!("{} {}", option.amount.normalize(), option.unit)),
+                        option.current_supply,
+                        option.reorder_threshold.unwrap_or_default(),
+                        forecast,
+                    ));
+                }
+            }
+        }
+    }
+    refills.sort_by(|left, right| {
+        left.days
+            .unwrap_or(i64::MAX)
+            .cmp(&right.days.unwrap_or(i64::MAX))
+            .then(left.name.cmp(&right.name))
+            .then(left.option.cmp(&right.option))
+    });
+    Ok(refills)
 }
 
 #[derive(Serialize)]
@@ -128,6 +211,14 @@ impl Recap {
     fn has_content(&self) -> bool {
         self.recorded > 0 || self.missed > 0 || self.stock_changes > 0 || !self.refills.is_empty()
     }
+}
+
+fn missed_cycles(cycles: &[reports::CycleSummary], start: NaiveDate, end: NaiveDate) -> usize {
+    cycles
+        .iter()
+        .filter(|cycle| (start..=end).contains(&cycle.window_ends_on))
+        .map(|cycle| cycle.unexplained_missed)
+        .sum()
 }
 
 pub async fn report(
@@ -148,48 +239,10 @@ pub async fn report(
         .iter()
         .map(|day| day.unexplained_missed)
         .sum::<usize>()
-        + history
-            .cycle_summaries
-            .iter()
-            .map(|cycle| cycle.unexplained_missed)
-            .sum::<usize>();
+        + missed_cycles(&history.cycle_summaries, start, end);
     let db = tenant.transaction();
     let medicines = access::medication_scope(tenant).all(db).await?;
-    let forecast = medications::forecast::for_medications_on(
-        db,
-        &medicines,
-        now.with_timezone(&zone).date_naive(),
-    )
-    .await?;
-    let mut refills = medicines
-        .iter()
-        .filter_map(|item| {
-            let current = item.current_supply?;
-            let days = if current.is_zero() {
-                Some(0)
-            } else {
-                forecast
-                    .get(&item.id)?
-                    .days_until_out_of_stock
-                    .filter(|days| *days <= 7)
-            };
-            (current <= item.reorder_threshold || days.is_some()).then(|| Refill {
-                name: item
-                    .friendly_name
-                    .clone()
-                    .filter(|name| !name.is_empty())
-                    .or_else(|| item.name.clone())
-                    .unwrap_or_else(|| "Unnamed medicine".into()),
-                days,
-            })
-        })
-        .collect::<Vec<_>>();
-    refills.sort_by(|left, right| {
-        left.days
-            .unwrap_or(i64::MAX)
-            .cmp(&right.days.unwrap_or(i64::MAX))
-            .then(left.name.cmp(&right.name))
-    });
+    let refills = refills(tenant, &medicines, now.with_timezone(&zone).date_naive()).await?;
 
     let midnight = |date: NaiveDate| {
         date.and_hms_opt(0, 0, 0)
@@ -197,14 +250,16 @@ pub async fn report(
             .map(|instant| instant.naive_utc())
             .ok_or(OperationError::Unavailable)
     };
-    let changes: Vec<Option<String>> = version::Entity::find()
+    let mut stock_history = version::Entity::find()
         .filter(version::Column::HouseholdId.eq(tenant.scope().household_id))
         .filter(version::Column::ItemType.eq("Medication"))
-        .filter(
-            version::Column::ItemId.is_in(medicines.iter().map(|item: &medication::Model| item.id)),
-        )
         .filter(version::Column::CreatedAt.gte(midnight(start)?))
-        .filter(version::Column::CreatedAt.lt(midnight(end + Duration::days(1))?))
+        .filter(version::Column::CreatedAt.lt(midnight(end + Duration::days(1))?));
+    if !access::can_manage_household(tenant) {
+        stock_history = stock_history
+            .filter(version::Column::ItemId.is_in(medicines.iter().map(|item| item.id)));
+    }
+    let changes: Vec<Option<String>> = stock_history
         .select_only()
         .column(version::Column::ObjectChanges)
         .into_tuple()
@@ -241,5 +296,26 @@ mod tests {
         assert_eq!(next.to_rfc3339(), "2026-03-30T07:00:00+00:00");
         let (_, current, _) = due(next, zone).unwrap();
         assert_eq!(current.to_string(), "2026-03-23");
+    }
+
+    #[test]
+    fn monthly_miss_only_counts_in_the_week_the_cycle_ends() {
+        let date = |day| NaiveDate::from_ymd_opt(2026, 7, day).unwrap();
+        let cycles = [reports::CycleSummary {
+            window_starts_on: date(1),
+            window_ends_on: date(31),
+            source_id: 1,
+            person_name: "Synthetic person".into(),
+            medication_name: "Synthetic medicine".into(),
+            expected: 1,
+            actual: 0,
+            not_taken: 0,
+            unexplained_missed: 1,
+        }];
+        assert_eq!(missed_cycles(&cycles, date(20), date(26)), 0);
+        assert_eq!(
+            missed_cycles(&cycles, date(27), date(27) + Duration::days(6)),
+            1
+        );
     }
 }

@@ -37,6 +37,13 @@ struct Filters {
     end_date: Option<String>,
     include_medication_takes: Option<String>,
     status: Option<String>,
+    report_zone: Option<ReportZone>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ReportZone {
+    Household,
 }
 
 pub fn routes() -> Routes {
@@ -211,6 +218,7 @@ async fn invalid_page(
             "start_date": filters.start_date,
             "end_date": filters.end_date,
             "include_medication_takes": filters.include_medication_takes.as_deref() == Some("1"),
+            "household_report_zone": filters.report_zone.is_some(),
             "viewer_id": viewer_id,
             "gp_draft": gp_draft,
         }),
@@ -266,9 +274,6 @@ async fn index(
         Ok(value) => value,
         Err(error) => return authentication_error(error),
     };
-    let today = Utc::now()
-        .with_timezone(&principal.time_zone())
-        .date_naive();
     let language = headers
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|value| value.to_str().ok())
@@ -277,50 +282,59 @@ async fn index(
         Ok(value) => value,
         Err(_) => return report_redirect(&slug),
     };
+    let now = Utc::now();
+    let personal_zone = principal.time_zone();
+    let today = now.with_timezone(&personal_zone).date_naive();
+    let zone = match filters.report_zone {
+        Some(ReportZone::Household) => {
+            match crate::models::care::weekly_recap::household_zone(&tenant).await {
+                Ok(zone) => zone,
+                Err(error) => return operation_error(error),
+            }
+        }
+        None => personal_zone,
+    };
+    let report_today = now.with_timezone(&zone).date_naive();
     let result = async {
         report_data::require_ordinary_report_access(&tenant, today).await?;
         let people = report_data::accessible_people(&tenant, PersonAccess::View).await?;
         let selected = selected_person(&people, filters.person_id.as_deref())?;
-        let (start, end) = ordinary_dates(&filters, today).ok_or(OperationError::Validation {
-            details: json!({"error":"Report date range is invalid"}),
-        })?;
+        let (start, end) =
+            ordinary_dates(&filters, report_today).ok_or(OperationError::Validation {
+                details: json!({"error":"Report date range is invalid"}),
+            })?;
         let manageable = report_data::accessible_people(&tenant, PersonAccess::Manage).await?;
         let selected_rows = selected.map_or(people.as_slice(), std::slice::from_ref);
-        let mut data = report_data::ordinary_history(
-            &tenant,
-            selected_rows,
-            start,
-            end,
-            Utc::now(),
-            principal.time_zone(),
-        )
-        .await?;
+        let mut data =
+            report_data::ordinary_history(&tenant, selected_rows, start, end, now, zone).await?;
         let selector = selector(&tenant, &people, selected).await?;
         data.manageable_people = Some(view_people(&manageable));
         data.include_medication_takes =
             Some(filters.include_medication_takes.as_deref() == Some("1"));
         let membership = tenant.membership();
         let viewer = hex::encode(Sha256::digest(format!(
-            "reports-view:{}:{}:{}:{}:{}:{}",
+            "reports-view:{}:{}:{}:{}:{}:{}:{}",
             principal.provenance().reference,
             membership.household_id,
             membership.id,
             membership.person_id,
             membership.permissions_version,
-            membership.role
+            membership.role,
+            zone
         )));
         access::recheck(&tenant).await?;
         let mut page = json!(data);
         page["selector"] = selector;
         page["viewer"] = json!(viewer);
         page["viewer_id"] = json!(principal.account_id());
+        page["household_report_zone"] = json!(filters.report_zone.is_some());
         Ok::<_, OperationError>(page)
     }
     .await;
     let data = match result {
         Ok(data) => data,
         Err(error @ OperationError::Validation { .. }) => {
-            let end = date(filters.end_date.as_deref(), today);
+            let end = date(filters.end_date.as_deref(), report_today);
             let start =
                 end.and_then(|end| date(filters.start_date.as_deref(), end - Duration::days(6)));
             let Some((start, end)) = start

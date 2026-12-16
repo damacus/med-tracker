@@ -2,6 +2,73 @@ use super::*;
 use sea_orm::sea_query::{Expr as QueryExpr, ExprTrait as _, Func as QueryFunc, Query};
 
 #[tokio::test]
+async fn weekly_recap_retains_stock_changes_after_medicine_deletion() {
+    use chrono::{Datelike, Duration, Utc};
+    use med_tracker::models::{
+        access::{self, Actor, HouseholdScope},
+        care::{medications, weekly_recap},
+        entities::medication,
+    };
+    use sea_orm::prelude::Decimal;
+    let app = Application::new().await;
+    let scope = HouseholdScope {
+        actor: Actor {
+            account_id: app.fixture.account.id,
+        },
+        household_id: app.fixture.household.id,
+        request_id: "synthetic-recap-retired-stock".into(),
+    };
+    let now = Utc::now();
+    let medicine = medication::ActiveModel {
+        household_id: Set(scope.household_id),
+        location_id: Set(app.fixture.location.id),
+        name: Set(Some("Synthetic retired stock".into())),
+        current_supply: Set(Some(Decimal::TEN)),
+        created_at: Set(now.naive_utc()),
+        updated_at: Set(now.naive_utc()),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let tenant = access::begin(&app.fixture.runtime, &scope, None)
+        .await
+        .unwrap();
+    let medication_id = medicine.id.to_string();
+    medications::execute(
+        &tenant,
+        medications::Command::AdjustStock(medications::AdjustStock {
+            medication_id: medication_id.clone(),
+            new_quantity: "8".into(),
+            reason: Some("Synthetic count".into()),
+        }),
+    )
+    .await
+    .unwrap();
+    let week = now.date_naive() - Duration::days(i64::from(now.weekday().num_days_from_monday()));
+    let later = (week + Duration::weeks(1))
+        .and_hms_opt(9, 0, 0)
+        .unwrap()
+        .and_utc();
+    let read = async |tenant: &access::TenantTransaction| {
+        let recap = weekly_recap::report(tenant, week, later, chrono_tz::UTC)
+            .await
+            .unwrap();
+        serde_json::to_value(recap).unwrap()["stock_changes"]
+            .as_u64()
+            .unwrap()
+    };
+    let before = read(&tenant).await;
+    assert!(before > 0);
+    medications::crud::retire(&tenant, &medication_id, None, None)
+        .await
+        .unwrap();
+    assert!(read(&tenant).await >= before);
+    tenant.commit().await.unwrap();
+    app.close().await;
+}
+
+#[tokio::test]
 async fn reports_conformance_real_pdf_downloads_have_protected_headers_and_embedded_font() {
     let app = Application::new().await;
     let fixture_household_id = app.fixture.household.id;

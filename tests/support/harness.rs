@@ -281,6 +281,12 @@ pub async fn clear_browser_cookies(journey: &Journey) {
     journey.context.clear_cookies(None).await.unwrap();
 }
 
+pub async fn runtime_connection(journey: &Journey) -> DatabaseConnection {
+    sea_orm::Database::connect(&journey.db.runtime_uri)
+        .await
+        .unwrap()
+}
+
 async fn wait_for_server(
     request: &APIRequestContext,
     origin: &str,
