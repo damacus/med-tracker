@@ -28,7 +28,11 @@ async fn capture(page: &Page, name: &str) {
 }
 
 async fn capture_both(page: &Page, name: &str) {
-    for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+    capture_sizes(page, name, 844).await;
+}
+
+async fn capture_sizes(page: &Page, name: &str, mobile_height: u32) {
+    for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, mobile_height)] {
         page.set_viewport_size(Viewport { width, height })
             .await
             .unwrap();
@@ -191,8 +195,30 @@ async fn typed_health_event_browser_reference_search() {
                 assert_eq!(page.url(), url);
                 for theme in ["light", "dark"] {
                     harness::device_appearance(page, theme).await;
-                    capture_both(page, &format!("health-search-{theme}")).await;
+                    capture_sizes(page, &format!("health-search-{theme}"), 1240).await;
                 }
+                page.set_viewport_size(Viewport {
+                    width: 390,
+                    height: 844,
+                })
+                .await
+                .unwrap();
+                let title = visible.get_by_role(
+                    AriaRole::Link,
+                    named("Skin reaction Ongoing since 17 June 2026"),
+                );
+                let edit = visible.get_by_role(AriaRole::Link, named("Edit"));
+                let delete = visible.locator("button[data-dialog-open]");
+                title.press("Tab", None).await.unwrap();
+                expect(edit.clone()).to_be_focused().await.unwrap();
+                edit.press("Tab", None).await.unwrap();
+                expect(delete.clone()).to_be_focused().await.unwrap();
+                delete.press("Enter", None).await.unwrap();
+                let confirmation = page.locator("dialog[open]");
+                expect(confirmation.clone()).to_be_visible().await.unwrap();
+                page.keyboard().press("Escape", None).await.unwrap();
+                expect(confirmation).to_have_count(0).await.unwrap();
+                expect(delete).to_be_focused().await.unwrap();
                 search.fill("sore throat", None).await.unwrap();
                 expect(visible.clone()).to_have_count(1).await.unwrap();
                 expect(visible.clone())
@@ -226,6 +252,198 @@ async fn typed_health_event_browser_reference_search() {
                 expect(empty).to_be_hidden().await.unwrap();
                 expect(visible).to_have_count(2).await.unwrap();
                 assert_eq!(page.url(), url);
+            })
+        },
+    )
+    .await;
+}
+
+async fn record_illness(page: &Page, history: &str, title: &str, date: &str) {
+    page.goto(&format!("{history}/new?event_kind=illness&locale=en"), None)
+        .await
+        .unwrap();
+    page.get_by_label("Title", true)
+        .fill(title, None)
+        .await
+        .unwrap();
+    page.get_by_label("Start date", true)
+        .fill(date, None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn health_episode_detail_future_start_has_no_end_action() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let history = format!(
+                    "{}/households/persistence-fixture/people/73001/health_events",
+                    journey.origin
+                );
+                record_illness(page, &history, "Future episode", "2099-12-31").await;
+                page.locator("main article h2 a")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Future episode")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Button, named("End episode")))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn health_episode_detail_ends_the_original_episode_from_search() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let history = format!(
+                    "{}/households/persistence-fixture/people/73001/health_events",
+                    journey.origin
+                );
+                let recurrence_labels = [
+                    "Recurring cold Ongoing since 21 March 2026",
+                    "Recurring cold Ongoing since 12 June 2026",
+                ];
+                for date in ["2026-03-21", "2026-06-12"] {
+                    record_illness(page, &history, "Recurring cold", date).await;
+                }
+                for label in recurrence_labels {
+                    expect(page.get_by_role(AriaRole::Link, named(label)))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                }
+                page.goto(
+                    &format!("{history}/new?event_kind=suspected_side_effect&locale=en"),
+                    None,
+                )
+                .await
+                .unwrap();
+                page.get_by_label("Title", true)
+                    .fill("Synthetic episode", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Start date", true)
+                    .fill("2026-06-17", None)
+                    .await
+                    .unwrap();
+                page.locator("textarea[name=notes]")
+                    .fill("First line\n[Literal note]", None)
+                    .await
+                    .unwrap();
+                page.locator("textarea[name=action_taken]")
+                    .fill("Rested until morning.", None)
+                    .await
+                    .unwrap();
+                page.locator("input[name='medication_80001']")
+                    .check(None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save"))
+                    .click(None)
+                    .await
+                    .unwrap();
+
+                page.locator("[data-health-search]")
+                    .fill("synthetic", None)
+                    .await
+                    .unwrap();
+                let title = page.get_by_role(
+                    AriaRole::Link,
+                    named("Synthetic episode Ongoing since 17 June 2026"),
+                );
+                expect(title.clone()).to_be_visible().await.unwrap();
+                title.press("Enter", None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Synthetic episode")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                let document_title: String = page
+                    .evaluate("() => document.title", None::<&()>)
+                    .await
+                    .unwrap();
+                assert!(
+                    document_title.contains("Episode details"),
+                    "{document_title}"
+                );
+                assert!(!document_title.contains("Synthetic episode"));
+                assert!(!page.url().contains("Synthetic%20episode"));
+                expect(page.locator("main"))
+                    .to_contain_text("[Literal note]")
+                    .await
+                    .unwrap();
+                for label in recurrence_labels {
+                    expect(page.get_by_role(AriaRole::Link, named(label)))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                }
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_sizes(page, &format!("health-detail-{theme}"), 1240).await;
+                }
+                page.set_viewport_size(Viewport {
+                    width: 390,
+                    height: 844,
+                })
+                .await
+                .unwrap();
+                let detail = page.url();
+                let end = page.get_by_role(AriaRole::Button, named("End episode"));
+                end.press("Enter", None).await.unwrap();
+                let dialog = page.get_by_role(AriaRole::Dialog, named("End episode"));
+                expect(dialog.clone()).to_be_visible().await.unwrap();
+                dialog
+                    .get_by_label("End date", true)
+                    .fill("2026-06-19", None)
+                    .await
+                    .unwrap();
+                dialog
+                    .get_by_role(AriaRole::Button, named("Save"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(end).to_have_count(0).await.unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("[Literal note]")
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Rested until morning.")
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("19 June 2026")
+                    .await
+                    .unwrap();
+                assert_eq!(page.url(), detail);
             })
         },
     )

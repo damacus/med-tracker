@@ -2037,6 +2037,15 @@ en:
       gap: "No readings"
       details: "Period details"
   health_events:
+    episode:
+      timeline: "Episode timeline"
+      details: "Episode details"
+      end: "End episode"
+      started: "Episode started"
+      ended: "Episode ended"
+      others: "Other episodes"
+      notes: "Episode notes"
+      end_range: "Choose an end date between the start date and today."
     overview:
       title: "Health overview"
       recent: "Recent health events"

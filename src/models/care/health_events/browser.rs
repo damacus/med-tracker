@@ -8,26 +8,38 @@ pub async fn collection(
     tenant: &TenantTransaction,
     person_id: i64,
 ) -> Result<Vec<Value>, OperationError> {
-    event_rows(tenant, person_id, None).await
+    event_rows(tenant, person_id, None, None).await
 }
 
 pub(crate) async fn recent(
     tenant: &TenantTransaction,
     person_id: i64,
 ) -> Result<Vec<Value>, OperationError> {
-    event_rows(tenant, person_id, Some(3)).await
+    event_rows(tenant, person_id, Some(3), None).await
+}
+
+pub(crate) async fn other_episodes(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    event_id: i64,
+) -> Result<Vec<Value>, OperationError> {
+    event_rows(tenant, person_id, Some(3), Some(event_id)).await
 }
 
 async fn event_rows(
     tenant: &TenantTransaction,
     person_id: i64,
     limit: Option<u64>,
+    exclude: Option<i64>,
 ) -> Result<Vec<Value>, OperationError> {
     access::recheck(tenant).await?;
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
     let rows = health_event::Entity::find()
         .in_tenant(tenant.scope().household_id)
         .filter(health_event::Column::PersonId.eq(person_id))
+        .filter(
+            sea_orm::Condition::all().add_option(exclude.map(|id| health_event::Column::Id.ne(id))),
+        )
         .order_by_desc(health_event::Column::StartedOn)
         .order_by_desc(health_event::Column::Id)
         .limit(limit)
@@ -49,19 +61,32 @@ async fn event_rows(
             .or_default()
             .push(link);
     }
-    Ok(rows.into_iter().map(|row| {
-        let links = links_by_event.remove(&row.id).unwrap_or_default();
-        let etag = sync::health_events::browser_etag(&row,&links);
-        let medication_names = links.into_iter().map(|link|link.medication_name).collect::<Vec<_>>();
-        json!({
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let links = links_by_event.remove(&row.id).unwrap_or_default();
+            display(&row, &links)
+        })
+        .collect())
+}
+
+pub(crate) fn display(
+    row: &health_event::Model,
+    links: &[health_event_medication::Model],
+) -> Value {
+    let etag = sync::health_events::browser_etag(row, links);
+    let medication_names = links
+        .iter()
+        .map(|link| &link.medication_name)
+        .collect::<Vec<_>>();
+    json!({
             "id":row.id,"portable_id":row.portable_id,"title":row.title,
             "event_kind":if row.event_kind==0 {"illness"} else {"suspected_side_effect"},
             "severity":row.severity.map(|severity| match severity {0=>"mild",1=>"moderate",_=>"severe"}),
             "started_on":row.started_on,"ended_on":row.ended_on,"ongoing":row.ended_on.is_none(),
             "notes":row.notes,"action_taken":row.action_taken,"medical_help_sought":row.medical_help_sought,
             "medication_names":medication_names,"etag":etag
-        })
-    }).collect())
+    })
 }
 
 pub async fn event(
@@ -229,6 +254,39 @@ pub async fn delete(
     sync::health_events::apply_typed(
         tenant,
         &sync::health_events::HealthInput::delete(id, api_etag),
+        provenance,
+    )
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn end_episode(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    id: &str,
+    expected: &str,
+    date: &str,
+    today: chrono::NaiveDate,
+    provenance: &CredentialProvenance,
+) -> Result<(), OperationError> {
+    sync::lock(tenant).await?;
+    access::require_person_access(tenant, person_id, PersonAccess::Manage).await?;
+    let (row, _, revision) = event(tenant, person_id, id).await?;
+    if expected != revision || row.ended_on.is_some() {
+        return Err(OperationError::Conflict {
+            code: "sync_conflict".into(),
+            details: json!({"error":"Record has changed since it was last read"}),
+        });
+    }
+    let ended_on = date
+        .parse::<chrono::NaiveDate>()
+        .ok()
+        .filter(|value| value.to_string() == date && (row.started_on..=today).contains(value))
+        .ok_or_else(|| invalid("ended_on"))?;
+    let (_, api_etag) = sync::health_events::representation(tenant.transaction(), &row).await?;
+    sync::health_events::apply_typed(
+        tenant,
+        &sync::health_events::HealthInput::end_episode(id, api_etag, ended_on),
         provenance,
     )
     .await?;

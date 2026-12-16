@@ -94,7 +94,11 @@ pub fn routes() -> Routes {
         )
         .add(
             "/{slug}/people/{id}/health_events/{event_id}",
-            post(health_events::update),
+            get(health_events::detail).post(health_events::update),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/end",
+            post(health_events::end_episode),
         )
         .add(
             "/{slug}/people/{id}/health_events/{event_id}/delete",

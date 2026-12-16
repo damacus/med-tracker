@@ -266,6 +266,15 @@ cy:
       gap: "Dim darlleniadau"
       details: "Manylion y cyfnod"
   health_events:
+    episode:
+      timeline: "Llinell amser y cyfnod"
+      details: "Manylion y cyfnod"
+      end: "Dod â’r cyfnod i ben"
+      started: "Dechreuodd y cyfnod"
+      ended: "Daeth y cyfnod i ben"
+      others: "Cyfnodau eraill"
+      notes: "Nodiadau’r cyfnod"
+      end_range: "Dewiswch ddyddiad gorffen rhwng y dyddiad dechrau a heddiw."
     overview:
       title: "Trosolwg iechyd"
       recent: "Digwyddiadau iechyd diweddar"
