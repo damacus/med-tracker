@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.17](https://github.com/damacus/med-tracker/compare/v0.6.16...v0.6.17) (2026-12-16)
+
+
+### Features
+
+* **android:** show and record weight trends ([#3361](https://github.com/damacus/med-tracker/issues/3361)) ([84c035d](https://github.com/damacus/med-tracker/commit/84c035da1f46d044841695d0c573af4b1411abb9))
+* **health:** add dated updates to episode timelines ([#3366](https://github.com/damacus/med-tracker/issues/3366)) ([5c13ef6](https://github.com/damacus/med-tracker/commit/5c13ef6436c306fe8cf66a89e282c7a66eaf33b1))
+* **health:** find dated episode updates in event history ([#3367](https://github.com/damacus/med-tracker/issues/3367)) ([ad8101d](https://github.com/damacus/med-tracker/commit/ad8101d48f9b7f4ed3ef99d4adc6b6f77b470580))
+* **health:** open and end episodes from event history ([#3364](https://github.com/damacus/med-tracker/issues/3364)) ([90ad480](https://github.com/damacus/med-tracker/commit/90ad4801afaf05334b2a0e3ad4039abd1e79605d))
+* send opt-in weekly recaps ([#3363](https://github.com/damacus/med-tracker/issues/3363)) ([c6f4dba](https://github.com/damacus/med-tracker/commit/c6f4dba9473cf1a501106c45e7622ff849419dc1))
+
 ## [0.6.16](https://github.com/damacus/med-tracker/compare/v0.6.15...v0.6.16) (2026-12-15)
 
 
