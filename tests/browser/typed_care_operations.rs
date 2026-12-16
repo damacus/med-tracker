@@ -609,7 +609,7 @@ async fn health_episode_history_search_opens_matching_journal_update() {
                 let earliest = "Steam eased the cough in the morning.";
                 let earlier = "Steam made breathing easier that evening.";
                 let literal = "Steam eased breathing after dinner.";
-                let html_like = "Steam helped before bed <em>again</em>.";
+                let html_like = "Steam helped before bed <em>again</em>. ΔΥΣΠΝΟΙΑ";
                 let prefix = "The rest of the afternoon was uneventful. ".repeat(7);
                 let latest = format!("{prefix}{literal}");
                 for (date, note, time) in [
@@ -691,6 +691,12 @@ async fn health_episode_history_search_opens_matching_journal_update() {
                 expect(page.locator("main"))
                     .not()
                     .to_contain_text(literal)
+                    .await
+                    .unwrap();
+                search.fill("ΔΥΣ", None).await.unwrap();
+                expect(visible.clone()).to_have_count(1).await.unwrap();
+                expect(visible.clone())
+                    .to_contain_text("ΔΥΣΠΝΟΙΑ")
                     .await
                     .unwrap();
                 search.fill("sTeAm", None).await.unwrap();

@@ -19,7 +19,7 @@
   const count = panel.querySelector('[data-health-count]');
   const locale = document.documentElement.lang || 'en';
   const tidy = text => text.normalize().trim().replace(/\s+/g, ' ');
-  const lower = text => text.toLocaleLowerCase(locale);
+  const lower = text => text.toLocaleLowerCase(locale).replaceAll('ς', 'σ');
   const normalise = text => lower(tidy(text));
   const rows = Array.from(document.querySelectorAll('[data-health-state]'), card => {
     const template = card.querySelector('[data-health-entry-template]');
