@@ -4,22 +4,18 @@ MedTracker uses the NHS Dictionary of Medicines and Devices (dm+d) as its main
 UK medication catalogue. It combines dm+d with local barcode records, curated
 fallbacks, and Open Food Facts supplement data.
 
-## Loco migration checkout
+## Catalogue and upload requirements
 
-The root Loco application searches local NHS release records, custom CSV
+MedTracker searches local NHS release records, custom CSV
 products, cached products and the curated catalogue. The scanner and Medicine
 Finder can also query Open Food Facts for an exact barcode. The platform
 medicine settings list Open Food Facts after the local sources by default.
 This lookup returns dietary supplements and sends only the public product code.
-The live NHS terminology and supplement text lookup described below apply to
-the Rails reference application.
 
-Accounts with an active platform administrator record upload releases at
-`/administration/nhs-dmd`. Household owner or administrator access alone does not qualify.
-The development/test seed does not create a platform administrator, and the
-current administration navigation has no importer link. See [platform
-administrators](user-management.md#platform-administrators) and the [seed and
-navigation audit](operations/roles-and-importer-audit.md).
+Accounts with an active platform administrator record can open
+**Administration → NHS dm+d** to upload releases. See
+[Platform administrators](user-management.md#platform-administrators) for
+how to obtain that role.
 Configure the same
 private object store for the web process and worker:
 
@@ -48,8 +44,7 @@ These local migration capabilities do not authorise production cutover.
 
 ## What dm+d provides
 
-dm+d assigns SNOMED CT identifiers to medicines and packs used in the UK. The
-live terminology search can return:
+dm+d assigns SNOMED CT identifiers to medicines and packs used in the UK. The imported release includes:
 
 - virtual medicinal products (VMP);
 - actual medicinal products (AMP); and
@@ -63,81 +58,33 @@ guidance links, directions, or warnings.
 dm+d is a product catalogue. It is not a drug-interaction checker and does not
 replace prescribing guidance.
 
-## Lookup order
+## Lookup sources
 
-`NhsDmd::Search` uses several sources:
-
-1. A barcode query first checks the local barcode catalogue populated by dm+d
-   release imports and curated records.
-2. A barcode without a local match can use Open Food Facts.
-3. A text query uses the live NHS terminology service when credentials are
-   available.
-4. Supplement-like text queries can also use Open Food Facts.
-
-MedTracker merges and deduplicates suitable results. A supplement lookup can
-make a remote Open Food Facts request even when NHS credentials are absent.
-Do not state that disabling NHS credentials prevents every external lookup.
-
-External lookups write source, outcome, and result-count metadata to the audit
-trail. Query text is handled by the external-lookup audit policy.
-
-## NHS terminology credentials
-
-Live dm+d text search needs a system-to-system account from the NHS England
-Terminology Server. This is separate from the NHS API Platform.
-
-1. Read the [system-to-system account
-   agreement](https://digital.nhs.uk/services/terminology-server/system-to-system-account-agreement).
-2. Complete the [account request
-   form](https://digital.nhs.uk/services/terminology-server/request-a-system-to-system-account/request-form).
-3. Request read-only consumer access for the application's clinical use.
-4. Store the issued client ID and secret outside the repository.
-
-Configure both values:
-
-| Variable                | Purpose                          |
-|-------------------------|----------------------------------|
-| `NHS_DMD_CLIENT_ID`     | OAuth client ID from NHS England |
-| `NHS_DMD_CLIENT_SECRET` | OAuth client secret              |
-
-Set Fish shell variables before starting local development:
-
-```fish
-set -x NHS_DMD_CLIENT_ID "your-client-id"
-set -x NHS_DMD_CLIENT_SECRET "your-client-secret"
-task dev:up
-```
-
-Use a Secret or ExternalSecret in production. Never put either value in a
-ConfigMap, image, or committed environment file.
-
-When one of these values is absent, live NHS terminology search is unavailable.
-Local barcode data, curated data, and eligible supplement lookups can still
-return results.
+Medicine Finder searches imported NHS dm+d records, custom CSV products,
+cached products, and the curated catalogue according to the installation's
+source settings. For an exact barcode, the scanner and Medicine Finder can
+also look up supplements in Open Food Facts. To configure that external
+service, see [Optional integrations](operations/optional-integrations.md).
 
 ## Import NHS release data
 
-In the root Rust application, system administrators open `/administration/nhs-dmd`
-directly and upload the NHSBSA release ZIP. There is currently no importer link
-in the administration menus. MedTracker stores the archive, queues the import,
+Open **Administration → NHS dm+d** and upload the NHSBSA release ZIP.
+MedTracker stores the archive, queues the import,
 shows progress and record counts, and removes the archive when the run ends.
 
-In the archived Rails application, operators could use a one-off Job with an extracted release directory
-when the admin upload is unsuitable. See [Import an NHS dm+d
-release](kubernetes-nhs-dmd-import.md).
-
-The staged-release import wrappers belonged to the archived Rails application. Use the admin upload or the scheduled `nhs_dmd_reconcile` job configured in `config/*.yaml`.
+For cluster setup and worker checks, see
+[Import an NHS dm+d release](kubernetes-nhs-dmd-import.md).
 
 ## Verify the integration
 
 1. Search for a known generic medicine and confirm a VMP result.
 2. Search for a known branded product and confirm an AMP or AMPP result.
 3. Enter a GTIN from the imported release and confirm the expected pack.
-4. Try a supplement query and identify its source before saving it.
+4. Try an exact supplement barcode and identify its source before saving it.
 5. Confirm that failed external lookups do not expose credentials in logs.
 
-Automated tests stub remote services. A green test suite does not prove that
-deployment credentials or NHS access are valid.
+Verify against the configured object store and enabled lookup sources on
+your own installation.
 
 ## Measure local release imports
 

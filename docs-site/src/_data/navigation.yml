@@ -1,11 +1,15 @@
 - title: "Home"
   path: index.md
+- title: "Get started"
+  pages:
+    - title: "Hosted private beta"
+      path: operations/hosted-private-beta-runbook.md
+    - title: "Docker Compose"
+      path: self-hosting.md
+    - title: "Kubernetes deployment"
+      path: deployment.md
 - title: "0.6 Release Notes"
   path: releases/0.6.md
-- title: "Articles"
-  pages:
-    - title: "Moving MedTracker from Rails to Rust: memory, latency and trade-offs"
-      path: articles/from-yolo-rails-to-yolo-rust.md
 - title: "🏠 For Families"
   pages:
     - title: "Quick Setup"
@@ -20,16 +24,10 @@
   pages:
     - title: "Quick Start"
       path: quick-start.md
-    - title: "Self-Hosting Setup"
-      path: self-hosting.md
-    - title: "Deployment"
-      path: deployment.md
-    - title: "Fresh Rust rollout"
-      path: operations/loco-cutover-runbook.md
+    - title: "Install MedTracker"
+      path: operations/install-medtracker.md
     - title: "Testing"
       path: testing.md
-    - title: "Rails and Loco runtime comparison"
-      path: development/runtime-benchmark-2026-10-23.md
     - title: "Bolt performance agent"
       path: development/bolt-agent.md
     - title: "Maintaining release notes"
@@ -58,8 +56,8 @@
       path: operations/record-lifecycle.md
     - title: "Production environment"
       path: operations/production-environment.md
-    - title: "Loco Linux images"
-      path: operations/loco-images.md
+    - title: "MedTracker container images"
+      path: operations/container-images.md
     - title: "Notification delivery"
       path: operations/notification-delivery.md
     - title: "Optional integrations"

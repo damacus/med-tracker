@@ -95,7 +95,6 @@ deployment may delete a source merely because application finalization passed.
 ## Related documents
 
 - `docs/operations/upload-storage-backup-and-restore.md`
-- `docs/operations/home-ops-portable-storage-handoff.md`
 - `config/storage.yml`
 - `config/environments/production.rb`
 - GitHub issues #1551 and #1774

@@ -9,9 +9,9 @@ An open release PR is preparation, not proof of deployment or milestone completi
 
 The main-branch release-please workflow reads `release-please-config.json` and
 `.release-please-manifest.json`. It generates the pending `CHANGELOG.md` entry,
-the release PR body and the configured version update. The current configuration
-still uses the Ruby strategy and `rails/lib/med_tracker/version.rb` as its version
-file. That bookkeeping does not select a Rails runtime or migrate credentials.
+the release PR body and the configured version update. It uses the Rust release
+strategy and synchronises configured versions in the Helm values and production
+Compose file.
 
 Do not hand-edit the generated breaking note alone: a later run can restore the
 old wording from commit metadata. Release-please supports a

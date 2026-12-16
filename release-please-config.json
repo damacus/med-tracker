@@ -18,5 +18,5 @@
 	"release-search-depth": 100,
 	"bump-minor-pre-major": true,
 	"bump-patch-for-minor-pre-major": true,
-	"pull-request-header": "Releases MedTracker with the Rust/Loco application.\n\nSee the [0.6 release notes](https://github.com/damacus/med-tracker/blob/main/docs/releases/0.6.md) for changes and known limitations, and the [installation guide](https://github.com/damacus/med-tracker/blob/main/docs/operations/loco-cutover-runbook.md) for setup.\n"
+	"pull-request-header": "Releases MedTracker with the Rust/Loco application.\n\nSee the [0.6 release notes](https://github.com/damacus/med-tracker/blob/main/docs/releases/0.6.md) for changes and known limitations, and the [installation guide](https://github.com/damacus/med-tracker/blob/main/docs/operations/install-medtracker.md) for setup.\n"
 }

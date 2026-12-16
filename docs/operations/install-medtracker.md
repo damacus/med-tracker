@@ -1,17 +1,16 @@
 # Install MedTracker
 
-MedTracker 0.6 runs on PostgreSQL 18 with a fresh database and new accounts.
+MedTracker 0.6 requires PostgreSQL 18 or later. Start with a fresh database and new accounts.
 One installation serves multiple accounts and households, with application
-permissions and PostgreSQL row-level security separating their data. Keep any
-previous Rails database separately: setup does not import, reset or adopt it.
+permissions and PostgreSQL row-level security separating their data.
 
 Docker Compose and Helm use the same application binary. Initial setup creates
 the schema, internal roles and restricted application access. Routine upgrades
 run automatically with a separate non-superuser schema-update login. Operators
 do not create roles, assign grants or maintain database setup scripts.
 
-Use a released image and BJW's app-template chart, preferably pinning the image digest.
-Expose the application through HTTPS and keep secure production cookies enabled.
+Use a released image and keep secure production cookies enabled. Set up HTTPS and
+[mail](../mail-setup.md) before creating the first account.
 See [release notes](../releases/0.6.md) for remaining limitations and
 [configuration](../../config/production.yaml) for all available settings.
 
@@ -47,6 +46,11 @@ generating and storing separate credentials as before.
 
 ## Docker Compose
 
+The supplied Compose files default to PostgreSQL 19. To start a fresh
+installation on PostgreSQL 18, add `MEDTRACKER_POSTGRES_IMAGE=postgres:18-alpine`
+to your `.env` before the first setup. Reuse the existing PostgreSQL major
+version on an existing data volume until you perform a database upgrade.
+
 Check out the release you want to install. Create a private `.env` file
 (`chmod 600 .env`) with a strong PostgreSQL bootstrap password, the public
 hostname and your mail configuration:
@@ -72,6 +76,7 @@ Run initial setup, then start the application:
 ```fish
 docker compose -f compose.yaml -f compose.production.yaml --profile setup run --rm setup
 docker compose -f compose.yaml -f compose.production.yaml up -d
+docker compose -f compose.yaml -f compose.production.yaml ps
 ```
 
 Setup generates runtime and schema-update credentials and persistent session
@@ -86,7 +91,10 @@ configuration. The current production template is supplied as a Compose config,
 so mail and other environment settings remain configurable after installation.
 
 The web service listens on loopback port 5150. Connect your HTTPS reverse proxy
-to it. Set `MEDTRACKER_PORT` if that local port is occupied.
+to it. Set `MEDTRACKER_PORT` if that local port is occupied. When the proxy can
+reach the service, follow [first sign-in](#first-sign-in).
+
+### Upgrade Docker Compose
 
 For a routine upgrade, check out the desired release. If your `.env` pins
 `LOCO_IMAGE`, update the pin to the desired image digest or remove it to use
@@ -108,12 +116,12 @@ Do not remove volumes as part of an upgrade.
 Use upstream [BJW app-template](https://bjw-s-labs.github.io/helm-charts/docs/app-template/)
 5.3.0 directly. MedTracker supplies ordinary values files, with no custom chart,
 templates or chart archive to maintain. Check out the application release and
-copy [the runtime values](https://github.com/damacus/med-tracker/blob/main/deploy/helm/values.yaml) to your own `values.yaml`.
+copy the release's `deploy/helm/values.yaml` to your own `values.yaml`.
 Set both public-origin variables under `controllers.web.containers.app.env` to
 your HTTPS origin. YAML anchors share these settings with the worker and scheduler.
 Configure your existing ingress or Gateway to the web Service on port 5150.
 
-Provision a fresh PostgreSQL 18 database and these Secrets through your existing
+Provision a fresh database on PostgreSQL 18 or later and these Secrets through your existing
 secret manager. For example, HomeOps uses 1Password and ExternalSecrets.
 
 | Secret | Required keys | Used by |
@@ -121,7 +129,7 @@ secret manager. For example, HomeOps uses 1Password and ExternalSecrets.
 | `med-tracker-bootstrap` | `DATABASE_URL` for the empty database's administrator | Initial setup only |
 | `med-tracker-runtime` | `DATABASE_URL`, `AUTH_SESSION_SECRET`, `MEDTRACKER_SESSION_KEY` | Web, worker and scheduler |
 | `med-tracker-update` | `DATABASE_URL` for a separate schema-update login | Automatic schema updates |
-| `med-tracker-integrations` | SMTP variables above, plus any enabled storage and `OIDC_*` settings | Web, worker and scheduler |
+| `med-tracker-integrations` | [SMTP variables](../mail-setup.md), plus any enabled storage and `OIDC_*` settings | Web, worker and scheduler |
 
 Choose distinct runtime and update usernames and strong URL-encoded passwords;
 all three connection URIs must identify the same database. Loco's native setup
@@ -130,7 +138,7 @@ Use a persistent random session secret and a base64-encoded 64-byte random sessi
 key. Keep these credentials stable and back them up with the database. The values
 files reference Secrets; they neither generate nor manage their lifecycle.
 
-Install with [the initial-setup overlay](https://github.com/damacus/med-tracker/blob/main/deploy/helm/setup.values.yaml):
+Install with the release's `deploy/helm/setup.values.yaml` overlay:
 
 ```fish
 helm install med-tracker oci://ghcr.io/bjw-s-labs/helm/app-template --version 5.3.0 --values values.yaml --values deploy/helm/setup.values.yaml --wait --timeout 10m
@@ -139,8 +147,10 @@ helm install med-tracker oci://ghcr.io/bjw-s-labs/helm/app-template --version 5.
 The setup hook runs `task database-setup` with administrator access, followed by
 `db migrate` with the non-superuser update login. Failed hooks stop the rollout.
 The web, worker and scheduler receive only runtime credentials and integrations.
-The setup overlay also supports an existing release pointed at a new empty
-database; it does not import or reset the old database.
+After the hooks and workloads are ready, verify the HTTPS ingress and follow
+[first sign-in](#first-sign-in).
+
+### Upgrade Helm
 
 For routine upgrades, update the image tag or digest in your runtime values and
 omit the setup overlay. Reset stored Helm values so the initial setup controller
@@ -156,6 +166,29 @@ runs before each upgrade. Ordinary upgrades and Pod restarts need no administrat
 Secret. With Flux, use the same upstream chart and values and remove the setup
 controller after successful initial setup. The chart version is independent of
 the application image version; existing HomeOps deployments already use this chart.
+
+## First sign-in
+
+1. Confirm the application's HTTPS `/health` endpoint responds and SMTP is
+   configured. For a private installation, restrict the site to the operator
+   while initial registration is open.
+2. Open `/create-account` on that origin. Enter your name, date of birth and
+   email address. Choose a sign-in method and submit the form.
+3. Open the verification link sent to your address and confirm the account.
+   Sign in and finish any credential setup shown. The application creates a
+   household from your account name and makes you its first owner.
+4. If you need to restrict subsequent sign-ups, appoint the
+   [first system administrator](../kubernetes-user-seeding.md#appoint-the-first-system-administrator)
+   and select **Invite only** under **Administration** → **Service settings**,
+   or pin the environment policy as described in the
+   [production reference](production-environment.md#registration-policy).
+   Before widening access to the site, confirm that a signed-out browser
+   cannot register without an invitation.
+5. Use [Manage people and household access](../user-management.md) to invite
+   other members of the household.
+
+This first-run sequence applies to your own new installation. For the shared
+hosted service, see the [hosted private beta runbook](hosted-private-beta-runbook.md).
 
 ## Configuration and schema changes
 
@@ -174,6 +207,5 @@ private S3-compatible storage settings for enabled avatar and dm+d features.
 Keep session keys stable across replicas and restarts; never substitute the
 committed development fixtures. Production seeding is not an installation step.
 
-Supported encrypted portable import/export remains subject to the
-[portable-data contract](../api/portable-data.md). It is not a general Rails
-database or credential migration mechanism.
+For supported encrypted imports and exports, see the
+[portable-data contract](../api/portable-data.md).

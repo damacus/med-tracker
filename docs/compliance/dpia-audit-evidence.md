@@ -1,5 +1,9 @@
 # DPIA Addendum: Audit Evidence
 
+!!! note "Historical Rails evidence"
+    This record describes the previous implementation. For current controls
+    and verification gaps, see [Security audit](../audit-trail.md).
+
 This addendum supplies technical evidence for a deployment Data Protection
 Impact Assessment (DPIA). The deploying organisation must complete and approve
 its own DPIA.

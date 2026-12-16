@@ -29,6 +29,7 @@ Bridgetown.configure do
 
     resource.data.layout = "documentation"
     resource.data.source_path = path
+    resource.data.exclude_from_pagefind = true if Documentation.archived?(path)
     resource.data.permalink = Documentation.route(path) == "/" ? "/" : "/:documentation_path/"
     resource.data.title ||= resource.content[/^# (.+)$/, 1] || File.basename(path, ".md")
   end
@@ -43,6 +44,7 @@ Bridgetown.configure do
     site.collections["pages"].resources.reject! do |resource|
       path = resource.relative_path.to_s
       origin = resource.model.origin.original_path.to_s
+      next true if origin.start_with?("#{Documentation::ROOT}/") && Documentation.internal?(path.delete_prefix("/"))
       if origin.start_with?("#{Documentation::ROOT}/") && File.extname(path) != ".md"
         unless path == "Taskfile.yml"
           site.static_files << Bridgetown::StaticFile.new(
@@ -56,6 +58,7 @@ Bridgetown.configure do
     end
     site.static_files.reject! do |file|
       Pathname.new(file.path).cleanpath == Documentation::ROOT.join("Taskfile.yml") ||
+        Documentation.internal?(file.relative_path.delete_prefix("/")) ||
         file.relative_path.start_with?("/willamette/")
     end
   end
