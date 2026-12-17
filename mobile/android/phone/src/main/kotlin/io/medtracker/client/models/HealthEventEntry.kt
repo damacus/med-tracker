@@ -22,39 +22,141 @@ import com.squareup.moshi.JsonClass
 /**
  * 
  *
+ * @param id 
  * @param portableId 
+ * @param healthEventId 
+ * @param healthEventPortableId 
+ * @param personId 
+ * @param personPortableId 
+ * @param entryKind 
  * @param occurredOn 
- * @param occurredTime Local time, or null when only the date is known.
- * @param timeZone IANA time zone for the local time, or null for a date alone.
+ * @param occurredTime 
+ * @param timeZone 
+ * @param title 
  * @param body 
+ * @param severity 
+ * @param measurementKind 
+ * @param measurementValue 
+ * @param measurementUnit 
+ * @param measurementSource 
+ * @param contactKind 
+ * @param clinicianName 
+ * @param practiceName 
+ * @param actionTaken 
+ * @param source 
+ * @param tags 
+ * @param recordedByMembershipId 
  * @param createdAt 
+ * @param updatedAt 
  */
 
 
 data class HealthEventEntry (
 
+    @Json(name = "id")
+    val id: kotlin.Int,
+
     @Json(name = "portable_id")
     val portableId: java.util.UUID,
+
+    @Json(name = "health_event_id")
+    val healthEventId: kotlin.Int,
+
+    @Json(name = "health_event_portable_id")
+    val healthEventPortableId: java.util.UUID,
+
+    @Json(name = "person_id")
+    val personId: kotlin.Int,
+
+    @Json(name = "person_portable_id")
+    val personPortableId: java.util.UUID,
+
+    @Json(name = "entry_kind")
+    val entryKind: HealthEventEntry.EntryKind,
 
     @Json(name = "occurred_on")
     val occurredOn: java.time.LocalDate,
 
-    /* Local time, or null when only the date is known. */
     @Json(name = "occurred_time")
     val occurredTime: kotlin.String?,
 
-    /* IANA time zone for the local time, or null for a date alone. */
     @Json(name = "time_zone")
     val timeZone: kotlin.String?,
 
+    @Json(name = "title")
+    val title: kotlin.String?,
+
     @Json(name = "body")
-    val body: kotlin.String,
+    val body: kotlin.String?,
+
+    @Json(name = "severity")
+    val severity: HealthEventEntry.Severity?,
+
+    @Json(name = "measurement_kind")
+    val measurementKind: kotlin.String?,
+
+    @Json(name = "measurement_value")
+    val measurementValue: kotlin.String?,
+
+    @Json(name = "measurement_unit")
+    val measurementUnit: kotlin.String?,
+
+    @Json(name = "measurement_source")
+    val measurementSource: kotlin.String?,
+
+    @Json(name = "contact_kind")
+    val contactKind: kotlin.String?,
+
+    @Json(name = "clinician_name")
+    val clinicianName: kotlin.String?,
+
+    @Json(name = "practice_name")
+    val practiceName: kotlin.String?,
+
+    @Json(name = "action_taken")
+    val actionTaken: kotlin.String?,
+
+    @Json(name = "source")
+    val source: kotlin.String?,
+
+    @Json(name = "tags")
+    val tags: kotlin.collections.List<kotlin.String>,
+
+    @Json(name = "recorded_by_membership_id")
+    val recordedByMembershipId: kotlin.Int,
 
     @Json(name = "created_at")
-    val createdAt: java.time.OffsetDateTime
+    val createdAt: java.time.OffsetDateTime,
+
+    @Json(name = "updated_at")
+    val updatedAt: java.time.OffsetDateTime
 
 ) {
 
+    /**
+     * 
+     *
+     * Values: note,observation,care_contact,unknown_default_open_api
+     */
+    @JsonClass(generateAdapter = false)
+    enum class EntryKind(val value: kotlin.String) {
+        @Json(name = "note") note("note"),
+        @Json(name = "observation") observation("observation"),
+        @Json(name = "care_contact") care_contact("care_contact"),
+        @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
+    /**
+     * 
+     *
+     * Values: mild,moderate,severe,unknown_default_open_api
+     */
+    @JsonClass(generateAdapter = false)
+    enum class Severity(val value: kotlin.String) {
+        @Json(name = "mild") mild("mild"),
+        @Json(name = "moderate") moderate("moderate"),
+        @Json(name = "severe") severe("severe"),
+        @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
 
 }
 

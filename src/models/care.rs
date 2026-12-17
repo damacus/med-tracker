@@ -28,6 +28,7 @@ pub mod portable_crypto;
 pub mod portable_imports;
 pub mod profile_export;
 pub mod push_subscriptions;
+pub(crate) mod referrals;
 pub mod report_pdf;
 pub mod reports;
 pub mod review_prompts;

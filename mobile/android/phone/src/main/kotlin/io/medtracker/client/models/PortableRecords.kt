@@ -36,6 +36,11 @@ import com.squareup.moshi.JsonClass
  * @param medicationPausePeriods 
  * @param doseOccurrences Persisted outcomes included in portable v2 bundles.
  * @param healthEvents 
+ * @param conditions 
+ * @param healthEventEntries 
+ * @param healthEventConditions 
+ * @param healthEventRelations 
+ * @param healthEventDoseLinks 
  * @param measurements Only returned for explicitly opted-in sync snapshots.
  */
 
@@ -75,6 +80,21 @@ data class PortableRecords (
 
     @Json(name = "health_events")
     val healthEvents: kotlin.collections.List<PortableRecord>? = null,
+
+    @Json(name = "conditions")
+    val conditions: kotlin.collections.List<PortableRecord>? = null,
+
+    @Json(name = "health_event_entries")
+    val healthEventEntries: kotlin.collections.List<PortableRecord>? = null,
+
+    @Json(name = "health_event_conditions")
+    val healthEventConditions: kotlin.collections.List<kotlin.collections.Map<kotlin.String, kotlin.Any>>? = null,
+
+    @Json(name = "health_event_relations")
+    val healthEventRelations: kotlin.collections.List<kotlin.collections.Map<kotlin.String, kotlin.Any>>? = null,
+
+    @Json(name = "health_event_dose_links")
+    val healthEventDoseLinks: kotlin.collections.List<kotlin.collections.Map<kotlin.String, kotlin.Any>>? = null,
 
     /* Only returned for explicitly opted-in sync snapshots. */
     @Json(name = "measurements")

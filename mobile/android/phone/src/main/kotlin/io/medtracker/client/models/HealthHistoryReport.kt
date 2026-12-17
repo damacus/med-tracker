@@ -15,6 +15,7 @@
 
 package io.medtracker.client.models
 
+import io.medtracker.client.models.ReportCondition
 import io.medtracker.client.models.ReportHealthEvent
 import io.medtracker.client.models.ReportMedicationTake
 import io.medtracker.client.models.ReportMedicine
@@ -33,6 +34,7 @@ import com.squareup.moshi.JsonClass
  * @param currentMedicines 
  * @param chronology 
  * @param medicationTakes 
+ * @param activeConditions 
  */
 
 
@@ -57,7 +59,10 @@ data class HealthHistoryReport (
     val chronology: kotlin.collections.List<ReportHealthEvent>,
 
     @Json(name = "medication_takes")
-    val medicationTakes: kotlin.collections.List<ReportMedicationTake>
+    val medicationTakes: kotlin.collections.List<ReportMedicationTake>,
+
+    @Json(name = "active_conditions")
+    val activeConditions: kotlin.collections.List<ReportCondition>? = null
 
 ) {
 

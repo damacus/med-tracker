@@ -55,6 +55,7 @@ mod m20261216_000049_weekly_recaps;
 mod m20261216_000050_health_event_entries;
 mod m20261216_000051_retained_episode_entries;
 mod m20261217_000052_health_event_episodes_and_conditions;
+mod m20261217_000053_referrals;
 mod native_authentication;
 pub mod provision;
 pub use m20261006_000003_canonical_take_identity::CANONICAL_CLIENT_UUID_SQL;
@@ -119,6 +120,7 @@ impl MigratorTrait for StandardMigrator {
             Box::new(m20261216_000051_retained_episode_entries::Migration),
             Box::new(m20261216_000049_weekly_recaps::Migration),
             Box::new(m20261217_000052_health_event_episodes_and_conditions::Migration),
+            Box::new(m20261217_000053_referrals::Migration),
         ]
     }
 }

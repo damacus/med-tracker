@@ -1,9 +1,9 @@
 # Android OpenAPI generated-client provenance
 
 - Pinned OpenAPI source: docs/api/openapi.v1.yaml
-- Source revision: 6e83cefe5ba7166bc65e6723750c3fb7dc21a9aa
-- Pinned OpenAPI SHA-256: 1492fc31e81a75b71daedea04ba6b436ce97fce5889880fdb2366a631ab37af2
-- Derived generator-input SHA-256: 8b539977b723737645a2e91161a6441992a1c06cf3b9ec7d2bb71e93f7b9af78
+- Source revision: combined working-tree contract based on d6b827755c7ffeed27052197a815dbefa453997f
+- Pinned OpenAPI SHA-256: 1ff8ee29837095520a4974cc5afe99758ff142544d5159a8e638a9c87e6d6214
+- Derived generator-input SHA-256: 4089af12a2729c31d1d6a05fc567d66752a1c1cb227829e63b841defccea851c
 - Generator input: -i /output/openapi-generator-input.yaml, derived from the exact canonical pin
 - Generator-input adapter: mobile/android/scripts/api-generator-input.fish
 - Transformed schemas: #/components/schemas/PortableImportUnprocessableResponse and #/components/schemas/MeasurementTrendData

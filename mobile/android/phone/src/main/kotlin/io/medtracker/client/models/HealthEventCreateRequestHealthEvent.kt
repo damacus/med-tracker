@@ -29,7 +29,19 @@ import com.squareup.moshi.JsonClass
  * @param severity 
  * @param notes 
  * @param endedOn 
+ * @param startedTime 
+ * @param endedTime 
+ * @param timeZone 
+ * @param tags 
+ * @param clinicianName 
+ * @param practiceName 
+ * @param source 
+ * @param actionTaken 
+ * @param medicalHelpSought 
  * @param medicationIds 
+ * @param conditionIds 
+ * @param relatedHealthEventIds 
+ * @param medicationTakeIds 
  */
 
 
@@ -56,8 +68,44 @@ data class HealthEventCreateRequestHealthEvent (
     @Json(name = "ended_on")
     val endedOn: java.time.LocalDate? = null,
 
+    @Json(name = "started_time")
+    val startedTime: kotlin.String? = null,
+
+    @Json(name = "ended_time")
+    val endedTime: kotlin.String? = null,
+
+    @Json(name = "time_zone")
+    val timeZone: kotlin.String? = null,
+
+    @Json(name = "tags")
+    val tags: kotlin.collections.List<kotlin.String>? = null,
+
+    @Json(name = "clinician_name")
+    val clinicianName: kotlin.String? = null,
+
+    @Json(name = "practice_name")
+    val practiceName: kotlin.String? = null,
+
+    @Json(name = "source")
+    val source: HealthEventCreateRequestHealthEvent.Source? = null,
+
+    @Json(name = "action_taken")
+    val actionTaken: kotlin.String? = null,
+
+    @Json(name = "medical_help_sought")
+    val medicalHelpSought: kotlin.Boolean? = null,
+
     @Json(name = "medication_ids")
-    val medicationIds: kotlin.collections.Set<kotlin.String>? = null
+    val medicationIds: kotlin.collections.Set<kotlin.String>? = null,
+
+    @Json(name = "condition_ids")
+    val conditionIds: kotlin.collections.Set<kotlin.String>? = null,
+
+    @Json(name = "related_health_event_ids")
+    val relatedHealthEventIds: kotlin.collections.Set<kotlin.String>? = null,
+
+    @Json(name = "medication_take_ids")
+    val medicationTakeIds: kotlin.collections.Set<kotlin.String>? = null
 
 ) {
 
@@ -82,6 +130,20 @@ data class HealthEventCreateRequestHealthEvent (
         @Json(name = "mild") mild("mild"),
         @Json(name = "moderate") moderate("moderate"),
         @Json(name = "severe") severe("severe"),
+        @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
+    /**
+     * 
+     *
+     * Values: patient,carer,clinician,pharmacy,imported,unknown_default_open_api
+     */
+    @JsonClass(generateAdapter = false)
+    enum class Source(val value: kotlin.String) {
+        @Json(name = "patient") patient("patient"),
+        @Json(name = "carer") carer("carer"),
+        @Json(name = "clinician") clinician("clinician"),
+        @Json(name = "pharmacy") pharmacy("pharmacy"),
+        @Json(name = "imported") imported("imported"),
         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
     }
 
