@@ -196,8 +196,8 @@ tasks:
         sh: uuidgen
     cmds:
       - defer: target/debug/examples/api-fixtures cleanup
-      - '{{.PREBUILT_TESTS}} --profile api -E "kind(test)" --no-tests=fail'
-      - '{{.PREBUILT_TESTS}} -E "binary(=template_concurrency) & test(=competing_processes_prepare_once)" --run-ignored only --no-tests=fail'
+      - '{{.PREBUILT_TESTS}} --profile api -E "kind(test)" --no-tests=fail{{if .PARTITION}} --partition hash:{{.PARTITION}}/2{{end}}'
+      - '{{if ne (.PARTITION | default "1") "2"}}{{.PREBUILT_TESTS}} -E "binary(=template_concurrency) & test(=competing_processes_prepare_once)" --run-ignored only --no-tests=fail{{else}}true{{end}}'
   test:browser:prebuilt:
     deps: [":frontend:prepare"]
     cmds:

@@ -241,3 +241,17 @@ test("each host job transfers only its executables", () => {
   assert.deepEqual(files("loco_browser"), [lib, browser, app, "target/playwright-driver"].sort());
   assert.deepEqual(files("loco_integration"), [app, browser, "target/debug/deps/med-tracker::care_api", "target/debug/examples/api-fixtures"].sort());
 });
+
+test("integration partitions cover the suite and run the concurrency check once", () => {
+  const workflow = read(".github/workflows/ci.yml");
+  assert.ok(workflow.includes("partition: [1, 2]"));
+  assert.ok(workflow.includes("PARTITION=${{ matrix.partition }}"));
+  for (const partition of [1, 2]) {
+    const result = spawnSync("task", ["--dry", "--verbose", "host:test:integration:prebuilt", "PARTITION=" + partition], {encoding: "utf8"});
+    assert.equal(result.status, 0, result.stderr);
+    const commands = result.stdout + result.stderr;
+    assert.ok(commands.includes("--partition hash:" + partition + "/2"));
+    assert.equal(commands.includes("competing_processes_prepare_once"), partition === 1);
+    assert.ok(commands.includes("api-fixtures cleanup"));
+  }
+});

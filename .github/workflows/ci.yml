@@ -261,6 +261,10 @@ jobs:
     needs: [changes, host_build]
     if: needs.changes.outputs.application == 'true'
     name: API, security and database integration tests (PostgreSQL)
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     services:
@@ -329,7 +333,7 @@ jobs:
           echo "ACTIVE_STORAGE_S3_ENDPOINT=http://127.0.0.1:${STORAGE_PORT}" >> "$GITHUB_ENV"
           task foundation:storage-init STORAGE_ENDPOINT="http://127.0.0.1:${STORAGE_PORT}"
           psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE medtracker_reference"
-      - run: task host:test:integration:prebuilt
+      - run: task host:test:integration:prebuilt PARTITION=${{ matrix.partition }}
 
   loco_browser:
     needs: [changes, host_build]
