@@ -1907,10 +1907,59 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         }
         .update(&app.fixture.admin)
         .await?;
+        let receiving_membership = household_memberships::Entity::find()
+            .filter(household_memberships::Column::HouseholdId.eq(household))
+            .filter(household_memberships::Column::PersonId.eq(subject))
+            .one(&app.fixture.admin)
+            .await?
+            .ok_or_else(|| DbErr::Custom("Missing receiving membership".into()))?;
+        household_memberships::ActiveModel {
+            id: Set(receiving_membership.id),
+            joined_at: Set(previous_membership.joined_at - chrono::Duration::days(1)),
+            ..Default::default()
+        }
+        .update(&app.fixture.admin)
+        .await?;
+        let timeline = format!("/profile/care-history/{subject}/timeline");
+        let authority = format!("{}{timeline}/authority", app.origin);
+        let authority_request = |cookie: &str, stamp: &str| {
+            app.client
+                .get(&authority)
+                .header(reqwest::header::COOKIE, cookie)
+                .header("x-medtracker-timeline-state", stamp)
+                .send()
+        };
+        let old_guardian = super::super::platform::fixture_session(&app, account).await;
+        let (_, before_move) = super::super::platform::form_page(
+            &app,
+            &old_guardian,
+            &format!("{timeline}?from={journal_date}&to={journal_date}&kind=notes"),
+        )
+        .await;
+        assert!(before_move.contains("Journal entry"));
+        let before_move = before_move
+            .split_once("data-timeline-state=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(stamp, _)| stamp)
+            .ok_or_else(|| DbErr::Custom("Missing before-move timeline authority".into()))?;
+        assert_eq!(
+            authority_request(&old_guardian, before_move)
+                .await
+                .map_err(db_error)?
+                .status()
+                .as_u16(),
+            204
+        );
         let mut previous_membership = previous_membership.into_active_model();
         previous_membership.status = Set("revoked".into());
         previous_membership.revoked_at = Set(Some(now));
         previous_membership.update(&app.fixture.admin).await?;
+        let stale = authority_request(&old_guardian, before_move)
+            .await
+            .map_err(db_error)?;
+        assert_eq!(stale.status().as_u16(), 409);
+        assert_eq!(stale.headers()["cache-control"], "no-store");
+        assert!(stale.text().await.map_err(db_error)?.is_empty());
         let stock_quantity = sea_orm::prelude::Decimal::new(20, 0);
         let supply = previous
             .medication("Former household tablets", stock_quantity)
@@ -2005,10 +2054,8 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         let refusal = refusal.insert(&app.fixture.admin).await?;
         let untimed = untimed.insert(&app.fixture.admin).await?;
 
-        let timeline = format!("/profile/care-history/{subject}/timeline");
         let weights_filter = "?from=2026-10-25&to=2026-10-25&kind=measurements";
         let timeline_weight_source = format!("{timeline}/source/weight/{measurement}");
-        let old_guardian = super::super::platform::fixture_session(&app, account).await;
         let (csrf_cookie, own_timeline) = super::super::platform::form_page(
             &app,
             &old_guardian,
@@ -2494,6 +2541,19 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         assert_eq!(source.status().as_u16(), 200);
         let text = source.text().await.map_err(db_error)?;
         assert!(text.contains(DATED_NOTE) && text.contains(TIMED_NOTE));
+        let before_withdrawal = text
+            .split_once("data-timeline-state=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(stamp, _)| stamp)
+            .ok_or_else(|| DbErr::Custom("Missing before-withdrawal timeline authority".into()))?;
+        assert_eq!(
+            authority_request(&new_guardian_cookie, before_withdrawal)
+                .await
+                .map_err(db_error)?
+                .status()
+                .as_u16(),
+            204
+        );
         assert!(text.contains(&format!(
             "Recorded by membership {}",
             previous.membership.id
@@ -2575,6 +2635,12 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             withdraw.status().as_u16() == 200,
             "New guardian must retain personal withdrawal",
         )?;
+        let stale = authority_request(&new_guardian_cookie, before_withdrawal)
+            .await
+            .map_err(db_error)?;
+        assert_eq!(stale.status().as_u16(), 403);
+        assert_eq!(stale.headers()["cache-control"], "no-store");
+        assert!(!stale.text().await.map_err(db_error)?.contains(TIMED_NOTE));
         let withdrawn_history = app
             .client
             .get(&history)

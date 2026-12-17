@@ -4,10 +4,90 @@ use med_tracker::models::_entities::{
 };
 use playwright_rs::expect;
 use playwright_rs::protocol::{
-    Animations, AriaRole, BrowserContextOptions, EmulateMediaOptions, FulfillOptions,
+    Animations, AriaRole, BrowserContextOptions, EmulateMediaOptions, FulfillOptions, Page,
     ReducedMotion, ScreenshotOptions, Viewport,
 };
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use std::{
+    future::Future,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+#[derive(Clone, Copy)]
+enum Navigation {
+    Superseded,
+    Delivered,
+}
+
+async fn release_timeline_after(
+    page: &Page,
+    url: &str,
+    pattern: &str,
+    expected: &'static str,
+    navigation: Navigation,
+    change: impl Future<Output = ()>,
+) {
+    let (captured, mut observed) = tokio::sync::mpsc::unbounded_channel();
+    let (delivered, mut delivery) = tokio::sync::mpsc::unbounded_channel();
+    let release = Arc::new(tokio::sync::Notify::new());
+    page.route(pattern, {
+        let release = release.clone();
+        let first = Arc::new(AtomicBool::new(true));
+        move |route| {
+            let captured = captured.clone();
+            let delivered = delivered.clone();
+            let release = release.clone();
+            let first = first.clone();
+            async move {
+                if !first.swap(false, Ordering::Relaxed) {
+                    return route.continue_(None).await;
+                }
+                let response = route.fetch(None).await.inspect_err(|error| {
+                    let _ = captured.send(Err(error.to_string()));
+                })?;
+                let body = response.text()?;
+                let _ = captured.send(Ok(response.status() == 200 && body.contains(expected)));
+                release.notified().await;
+                let result = route
+                    .fulfill(
+                        FulfillOptions::builder()
+                            .status(200)
+                            .content_type("text/html")
+                            .body_string(body)
+                            .build(),
+                    )
+                    .await;
+                let _ = delivered.send(result);
+                Ok(())
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let (response, ()) = tokio::join!(page.goto(url, None), async {
+        let captured = tokio::time::timeout(Duration::from_secs(15), observed.recv())
+            .await
+            .expect("The earlier timeline navigation must reach the test route")
+            .expect("The intercepted response must send an outcome")
+            .expect("The test route must fetch the earlier response");
+        assert!(captured, "The earlier response must contain {expected}");
+        change.await;
+        release.notify_one();
+    });
+    if matches!(navigation, Navigation::Delivered) {
+        assert_eq!(response.unwrap().unwrap().status(), 200);
+        tokio::time::timeout(Duration::from_secs(15), delivery.recv())
+            .await
+            .expect("The test route must release the earlier document")
+            .unwrap()
+            .unwrap();
+    }
+    page.unroute(pattern).await.unwrap();
+}
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
@@ -286,49 +366,10 @@ async fn health_timeline_browser_restores_keyboard_position_without_cached_notes
                     .await
                     .unwrap();
                 let routed_page = routed_context.new_page().await.unwrap();
-                let (fetched, mut observed) = tokio::sync::mpsc::unbounded_channel();
-                let release = std::sync::Arc::new(tokio::sync::Notify::new());
-                routed_page
-                    .route("**/timeline?kind=notes", {
-                        let fetched = fetched.clone();
-                        let release = release.clone();
-                        move |route| {
-                            let fetched = fetched.clone();
-                            let release = release.clone();
-                            async move {
-                                let response = route.fetch(None).await.inspect_err(|error| {
-                                    let _ = fetched.send(Err(error.to_string()));
-                                })?;
-                                let body = response.text()?;
-                                let _ = fetched.send(Ok(body.contains("Journal entry")));
-                                release.notified().await;
-                                let _ = route
-                                    .fulfill(
-                                        FulfillOptions::builder()
-                                            .status(response.status())
-                                            .content_type("text/html")
-                                            .body_string(body)
-                                            .build(),
-                                    )
-                                    .await;
-                                Ok(())
-                            }
-                        }
-                    })
-                    .await
-                    .unwrap();
-                let (_, ()) = tokio::join!(routed_page.goto(&old_path, None), async {
-                    let old_had_entry =
-                        tokio::time::timeout(std::time::Duration::from_secs(15), observed.recv())
-                            .await
-                            .expect("The older timeline navigation must reach the test route")
-                            .expect("The intercepted response must send an outcome")
-                            .expect("The test route must fetch the older response");
-                    assert!(old_had_entry);
+                release_timeline_after(&routed_page, &old_path, "**/timeline?kind=notes", "Journal entry", Navigation::Superseded, async {
                     let switched = routed_page.goto(&new_path, None).await.unwrap().unwrap();
-                    release.notify_one();
                     assert_eq!(switched.status(), 200);
-                });
+                }).await;
                 expect(routed_page.get_by_text("Synthetic timeline child", true))
                     .to_be_visible()
                     .await
@@ -337,6 +378,38 @@ async fn health_timeline_browser_restores_keyboard_position_without_cached_notes
                     .to_have_count(0)
                     .await
                     .unwrap();
+
+                let health = format!(
+                    "{}/households/persistence-fixture/people/{}/health?locale=en",
+                    journey.origin, account.person_id
+                );
+                page.goto(&health, None).await.unwrap();
+                page.get_by_role(AriaRole::Link, named("Weight trends")).press("Enter", None).await.unwrap();
+                page.get_by_role(AriaRole::Link, named("Record weight")).press("Enter", None).await.unwrap();
+                page.locator("input[name=local]").fill(&format!("{today}T09:00"), None).await.unwrap();
+                page.get_by_label("Weight", true).fill("77.63", None).await.unwrap();
+                page.get_by_role(AriaRole::Button, named("Save reading")).press("Enter", None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Reading history"))).to_be_visible().await.unwrap();
+
+                let weights = format!("{history}/timeline?kind=measurements");
+                page.goto(&weights, None).await.unwrap();
+                page.get_by_role(AriaRole::Button, named("Show weights")).press("Enter", None).await.unwrap();
+                expect(page.get_by_text("77.63 kg", true)).to_be_visible().await.unwrap();
+                release_timeline_after(&routed_page, &weights, "**/timeline?kind=measurements", "77.63 kg", Navigation::Delivered, async {
+                    page.get_by_role(AriaRole::Button, named("Hide weights")).press("Enter", None).await.unwrap();
+                    expect(page.get_by_role(AriaRole::Button, named("Show weights"))).to_be_visible().await.unwrap();
+                }).await;
+                expect(routed_page.get_by_text("Weight recorded", true)).to_be_visible().await.unwrap();
+                expect(routed_page.get_by_role(AriaRole::Button, named("Show weights"))).to_be_visible().await.unwrap();
+                assert!(!routed_page.content().await.unwrap().contains("77.63 kg"));
+
+                page.goto(&format!("{}/account/security", journey.origin), None).await.unwrap();
+                release_timeline_after(&routed_page, &old_path, "**/timeline?kind=notes", "Journal entry", Navigation::Delivered, async {
+                    page.locator("#security form[action='/logout'] button").click(None).await.unwrap();
+                    expect(page.get_by_role(AriaRole::Heading, named("Welcome back"))).to_be_visible().await.unwrap();
+                }).await;
+                expect(routed_page.locator("#timeline-unavailable")).to_be_visible().await.unwrap();
+                assert!(!routed_page.content().await.unwrap().contains("Journal entry"));
                 routed_context.close().await.unwrap();
             })
         },

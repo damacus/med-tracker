@@ -139,6 +139,84 @@ async fn health_timeline_uses_the_care_day_and_only_current_dose_outcomes() -> T
     assert_eq!(html.matches(">Dose taken</a>").count(), 1);
     assert_eq!(html.matches(">Not taken</a>").count(), 1);
     assert!(html.contains("08:00"));
+    let window_starts_on = day - chrono::Days::new(3);
+    let window_ends_on = day - chrono::Days::new(1);
+    medication_dose_occurrences::ActiveModel {
+        household_id: Set(fixture.household.id),
+        person_medication_id: Set(Some(assignment.id)),
+        portable_id: Set(uuid::Uuid::new_v4().to_string()),
+        window_starts_on: Set(window_starts_on),
+        window_ends_on: Set(Some(window_ends_on)),
+        position: Set(4),
+        outcome: Set("not_taken".into()),
+        resolved_at: Set(Some(recorded_at)),
+        resolved_by_membership_id: Set(Some(fixture.membership.id)),
+        created_at: Set(taken_at),
+        updated_at: Set(recorded_at),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
+    let timeline = format!(
+        "/profile/care-history/{}/timeline",
+        fixture.account.person_id
+    );
+    let recorded_day = recorded_at.date();
+    let response = browser
+        .get(&format!(
+            "{timeline}?from={recorded_day}&to={recorded_day}&kind=doses"
+        ))
+        .await;
+    let html = response.text();
+    assert_eq!(response.status_code(), 200, "{html}");
+    assert_eq!(html.matches(">Not taken</a>").count(), 1);
+    let refusal = html
+        .split_once(">Not taken</a>")
+        .and_then(|(_, rest)| rest.split_once("</li>"))
+        .map(|(row, _)| row)
+        .ok_or("missing refusal row")?;
+    assert!(refusal.contains("Recorded") && refusal.contains("08:00"));
+    assert!(refusal.contains(&window_starts_on.to_string()));
+    assert!(refusal.contains(&window_ends_on.to_string()));
+    let empty = browser
+        .get(&format!(
+            "{timeline}?from={window_starts_on}&to={window_ends_on}&kind=doses"
+        ))
+        .await;
+    assert_eq!(empty.status_code(), 200);
+    assert!(!empty.text().contains(">Not taken</a>"));
+
+    let transition = "2026-10-25";
+    let mut administrations = Vec::new();
+    for clock in ["00:30:00", "01:30:00"] {
+        let instant = format!("{transition}T{clock}").parse::<chrono::NaiveDateTime>()?;
+        let take = medication_takes::ActiveModel {
+            household_id: Set(fixture.household.id),
+            person_medication_id: Set(Some(assignment.id)),
+            taken_from_medication_id: Set(Some(fixture.medication.id)),
+            taken_at: Set(Some(instant)),
+            created_at: Set(instant),
+            updated_at: Set(instant),
+            ..Default::default()
+        }
+        .insert(&fixture.admin)
+        .await?;
+        administrations.push(format!("row-administration-{}", take.id));
+    }
+    let response = browser
+        .get(&format!(
+            "{timeline}?from={transition}&to={transition}&kind=doses"
+        ))
+        .await;
+    let html = response.text();
+    assert_eq!(response.status_code(), 200, "{html}");
+    assert!(html.contains("02:30 +01:00 Europe/Paris"));
+    assert!(html.contains("02:30 +02:00 Europe/Paris"));
+    let earlier = html
+        .find(&administrations[0])
+        .ok_or("missing earlier dose")?;
+    let later = html.find(&administrations[1]).ok_or("missing later dose")?;
+    assert!(later < earlier);
     drop(browser);
     close_request(fixture, boot).await;
     Ok(())
