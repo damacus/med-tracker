@@ -6109,9 +6109,9 @@ paths:
       summary: Read a portable v2 sync snapshot.
       parameters:
         - $ref: "#/components/parameters/measurements"
-        - $ref: "#/components/parameters/measurement_catalogue"
         - $ref: "#/components/parameters/include_details"
         - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/measurement_catalogue"
       responses:
         "200":
           description: Sync snapshot.
@@ -6138,7 +6138,6 @@ paths:
       summary: Read sync changes after a cursor.
       parameters:
         - $ref: "#/components/parameters/measurements"
-        - $ref: "#/components/parameters/measurement_catalogue"
         - $ref: "#/components/parameters/include_details"
         - $ref: "#/components/parameters/household_id"
         - name: cursor
@@ -6147,6 +6146,7 @@ paths:
           description: Return changes and tombstones at or after this timestamp.
           schema:
             $ref: "#/components/schemas/Timestamp"
+        - $ref: "#/components/parameters/measurement_catalogue"
       responses:
         "200":
           description: Change feed.
