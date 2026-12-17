@@ -60,6 +60,14 @@ class ImageChecksTest < Minitest::Test
     refute_includes SOURCE, ".mjs"
   end
 
+  def test_native_build_uses_runner_parallelism
+    build = BUILD.find { |step| step["uses"].to_s.start_with?("docker/build-push-action@") }
+    before_build = BUILD.take_while { |step| step != build }
+    assert_includes before_build.map { |step| step["run"] }, 'echo "CARGO_BUILD_JOBS=$(nproc)" >> "$GITHUB_ENV"'
+    assert_includes build.dig("with", "build-args").lines.map(&:chomp), 'CARGO_BUILD_JOBS=${{ env.CARGO_BUILD_JOBS }}'
+    assert_includes DOCKER, "ARG CARGO_BUILD_JOBS=2"
+  end
+
   def test_docker_toolchains_match_ci
     rust = Gem::Version.new(DOCKER[/^FROM rust:([\d.]+)/, 1])
     assert_equal rust.segments.first(2), %x(rustc --version).split[1].split(".").first(2).map(&:to_i)

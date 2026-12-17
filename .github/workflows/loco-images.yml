@@ -166,6 +166,7 @@ jobs:
               "${{ runner.temp }}/loco-cargo-cache/git": {"id": "loco-git-${{ env.ARCH }}", "target": "/usr/local/cargo/git", "sharing": "locked"},
               "${{ runner.temp }}/loco-cargo-cache/target": {"id": "loco-target-${{ env.ARCH }}", "target": "/app/target", "sharing": "locked"}
             }
+      - run: echo "CARGO_BUILD_JOBS=$(nproc)" >> "$GITHUB_ENV"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           builder: ${{ steps.buildx.outputs.name }}
@@ -174,6 +175,7 @@ jobs:
           tags: medtracker-loco:local
           platforms: linux/${{ env.ARCH }}
           build-args: |
+            CARGO_BUILD_JOBS=${{ env.CARGO_BUILD_JOBS }}
             MEDTRACKER_COMMIT=${{ github.sha }}
             CARGO_CACHE_PRIME=${{ env.WRITE_BUILD_CACHE == 'true' && (steps.cargo_cache.outputs['cache-hit'] != 'true' || steps.cargo_mounts.outcome != 'success') && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
           cache-from: type=gha,scope=loco-checked-${{ env.ARCH }}
