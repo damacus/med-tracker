@@ -36,7 +36,9 @@ the new time.
 
 Changing one named slot can change multiple schedules. Authorisation, schedule
 revisions, dose projection and reminder delivery must account for the same
-change. The schedule’s time zone still governs dose dates and times. Existing
+change. Under [ADR 0028](0028-household-time-zone.md), new household schedules
+capture the household zone for dose dates and times. Existing schedules keep
+their recorded timing until explicitly revised. Existing
 daily schedules can adopt named slots when their times match unambiguously.
 Other schedules retain their explicit times. Before a schedule has a canonical
 personal plan, its times also stay explicit if the person has another active or
