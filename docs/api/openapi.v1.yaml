@@ -10035,9 +10035,7 @@ components:
         entries:
           type: array
           items:
-            oneOf:
-              - $ref: "#/components/schemas/HealthEventJournalNote"
-              - $ref: "#/components/schemas/HealthEventEntry"
+            $ref: "#/components/schemas/HealthEventJournalItem"
         conditions:
           type: array
           items:
@@ -10050,7 +10048,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/HealthEventDoseLink"
-    HealthEventJournalNote:
+    HealthEventJournalItem:
+      description: With include_entries alone only the six required journal fields are returned. With include_details as well, each item contains all HealthEventEntry fields.
       type: object
       additionalProperties: false
       required:
@@ -10061,24 +10060,77 @@ components:
         - body
         - created_at
       properties:
+        id:
+          $ref: "#/components/schemas/NumericId"
         portable_id:
           $ref: "#/components/schemas/PortableId"
+        health_event_id:
+          $ref: "#/components/schemas/NumericId"
+        health_event_portable_id:
+          $ref: "#/components/schemas/PortableId"
+        person_id:
+          $ref: "#/components/schemas/NumericId"
+        person_portable_id:
+          $ref: "#/components/schemas/PortableId"
+          nullable: true
+        entry_kind:
+          type: string
+          enum: [note, observation, care_contact]
         occurred_on:
           $ref: "#/components/schemas/Date"
         occurred_time:
           type: string
           nullable: true
-          pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
-          description: Local time, or null when only the date is known.
         time_zone:
           type: string
           nullable: true
-          description: IANA time zone for the local time, or null for a date alone.
+        title:
+          type: string
+          nullable: true
         body:
           type: string
-          minLength: 1
-          maxLength: 10000
+          nullable: true
+        severity:
+          type: string
+          nullable: true
+          enum: [mild, moderate, severe]
+        measurement_kind:
+          type: string
+          nullable: true
+        measurement_value:
+          type: string
+          nullable: true
+        measurement_unit:
+          type: string
+          nullable: true
+        measurement_source:
+          type: string
+          nullable: true
+        contact_kind:
+          type: string
+          nullable: true
+        clinician_name:
+          type: string
+          nullable: true
+        practice_name:
+          type: string
+          nullable: true
+        action_taken:
+          type: string
+          nullable: true
+        source:
+          type: string
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+        recorded_by_membership_id:
+          $ref: "#/components/schemas/NumericId"
+          nullable: true
         created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
           $ref: "#/components/schemas/Timestamp"
     HealthEventResponse:
       type: object

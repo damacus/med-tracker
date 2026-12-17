@@ -9,6 +9,48 @@ pub(super) fn decimal(value: &Value) -> Option<Decimal> {
     }
 }
 
+fn validate_episode_entry(object: &Map<String, Value>, label: &str, errors: &mut Vec<String>) {
+    use crate::models::care::health_events::entries;
+
+    let attributes = object
+        .iter()
+        .filter(|(key, value)| {
+            !(matches!(
+                key.as_str(),
+                "portable_id"
+                    | "updated_at"
+                    | "etag"
+                    | "created_at"
+                    | "person_portable_id"
+                    | "health_event_portable_id"
+            ) || key.as_str() == "tags" && **value == Value::Null)
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    let validated = entries::parse_attributes(&attributes, true, false).and_then(|entry| {
+        let kind = entry
+            .entry_kind
+            .ok_or_else(|| import_invalid("Entry kind missing"))?;
+        entries::validate_entry_fields(kind, &entry)
+    });
+    if let Err(error) = validated {
+        match error {
+            OperationError::Validation { details } => {
+                if let Some(fields) = details["errors"].as_object() {
+                    errors.extend(
+                        fields
+                            .keys()
+                            .map(|field| format!("{label}.{field} is invalid")),
+                    );
+                } else {
+                    errors.push(format!("{label} is invalid"));
+                }
+            }
+            _ => errors.push(format!("{label} is invalid")),
+        }
+    }
+}
+
 pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String> {
     let mut errors = Vec::new();
     let object = row.as_object().expect("validated object");
@@ -429,18 +471,8 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
             errors.push(format!("{label}.ended_time must follow started_time"));
         }
     }
-    if kind == "health_event_entries"
-        && let Some(val) = object.get("measurement_value").filter(|v| !v.is_null())
-    {
-        let valid = val
-            .as_str()
-            .and_then(|s| s.trim().parse::<f64>().ok())
-            .is_some_and(f64::is_finite);
-        if !valid {
-            errors.push(format!(
-                "{label}.measurement_value must be a finite numeric string"
-            ));
-        }
+    if kind == "health_event_entries" {
+        validate_episode_entry(object, &label, &mut errors);
     }
     if kind == "health_event_relations"
         && let (Some(left), Some(right)) = (
@@ -523,19 +555,6 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
             && et < st
         {
             errors.push(format!("{label}.ended_time must follow started_time"));
-        }
-    }
-    if kind == "health_event_entries"
-        && let Some(val) = object.get("measurement_value").filter(|v| !v.is_null())
-    {
-        let valid = val
-            .as_str()
-            .and_then(|s| s.trim().parse::<f64>().ok())
-            .is_some_and(f64::is_finite);
-        if !valid {
-            errors.push(format!(
-                "{label}.measurement_value must be a finite numeric string"
-            ));
         }
     }
     if kind == "health_event_relations"

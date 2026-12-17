@@ -727,10 +727,21 @@ pub async fn close(
 ) -> Result<health_event::Model, OperationError> {
     sync::lock(tenant).await?;
     access::require_person_access(tenant, person_id, PersonAccess::Manage).await?;
+    if draft.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "authenticity_token" | "etag" | "ended_on" | "ended_time" | "locale"
+        )
+    }) {
+        return Err(invalid("health_event"));
+    }
+    let supplied = draft
+        .get("etag")
+        .filter(|tag| !tag.trim().is_empty())
+        .ok_or_else(|| invalid("etag"))?;
     let (row, _, etag) = event(tenant, person_id, id).await?;
     let (_, api_etag) = sync::health_events::representation(tenant.transaction(), &row).await?;
-    let supplied = draft.get("etag").map(String::as_str);
-    if supplied != Some(etag.as_str()) && supplied != Some(api_etag.as_str()) {
+    if row.ended_on.is_some() || (supplied != &etag && supplied != &api_etag) {
         return Err(OperationError::Conflict {
             code: "sync_conflict".into(),
             details: json!({"error":"Record has changed since it was last read"}),
@@ -746,11 +757,9 @@ pub async fn close(
             .map(|entry| entry.occurred_on)
             .max();
     let earliest_end = std::cmp::max(latest_entry.unwrap_or(row.started_on), row.started_on);
-    let ended_on = match draft.get("ended_on").map(|s| s.trim()) {
-        Some(raw) if !raw.is_empty() => entries::parse_date_text(raw, "ended_on")?,
-        _ => today,
-    };
-    if row.ended_on.is_some() || !(earliest_end..=today).contains(&ended_on) {
+    let date = draft.get("ended_on").ok_or_else(|| invalid("ended_on"))?;
+    let ended_on = entries::parse_date_text(date, "ended_on")?;
+    if !(earliest_end..=today).contains(&ended_on) {
         return Err(invalid("ended_on"));
     }
     let ended_time = match draft.get("ended_time").map(|s| s.trim()) {
@@ -869,6 +878,10 @@ fn entry_attrs_from_draft(
         if map.get("occurred_time").is_some_and(Value::is_null) {
             map.entry("time_zone".to_owned()).or_insert(Value::Null);
         }
+    }
+    if create {
+        map.entry("entry_kind".to_owned())
+            .or_insert_with(|| Value::String("note".to_owned()));
     }
     entries::parse_attributes(&map, create, false)
 }

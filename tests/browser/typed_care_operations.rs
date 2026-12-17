@@ -514,7 +514,7 @@ async fn health_episode_journal_preserves_same_day_timed_and_untimed_notes() {
                     ("[Literal original text]\nFirst separate note.", None),
                     ("Second separate note.", Some("08:45")),
                 ] {
-                    page.get_by_role(AriaRole::Button, named("+ Add update"))
+                    page.get_by_role(AriaRole::Button, named("Add update"))
                         .press("Enter", None)
                         .await
                         .unwrap();
@@ -2214,7 +2214,7 @@ async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
         .unwrap();
 
     // Open "+ Add update" with keyboard Enter, close with Escape, then reopen to submit.
-    let add_btn = page.get_by_role(AriaRole::Button, named("+ Add update"));
+    let add_btn = page.get_by_role(AriaRole::Button, named("Add update"));
     add_btn.focus().await.unwrap();
     page.keyboard().press("Enter", None).await.unwrap();
     let dialog = page.locator("#add-entry-dialog");
@@ -2276,7 +2276,7 @@ async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
         .unwrap();
 
     // 2. Date-only patient note on 2026-07-10 (no invented 00:00).
-    page.get_by_role(AriaRole::Button, named("+ Add update"))
+    page.get_by_role(AriaRole::Button, named("Add update"))
         .click(None)
         .await
         .unwrap();
@@ -2312,7 +2312,7 @@ async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
         .unwrap();
 
     // 3. Care contact at 14:30 on 2026-07-10.
-    page.get_by_role(AriaRole::Button, named("+ Add update"))
+    page.get_by_role(AriaRole::Button, named("Add update"))
         .click(None)
         .await
         .unwrap();
@@ -2432,8 +2432,9 @@ async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
         item_texts
     );
     assert!(
-        item_texts[1].contains("Linked as-needed dose") && item_texts[1].contains("19:30"),
-        "expected linked dose at 19:30 second: {:?}",
+        item_texts[1].contains("Linked as-needed dose")
+            && item_texts[1].contains("20:30 Europe/London"),
+        "expected linked dose at 20:30 in the household zone second: {:?}",
         item_texts
     );
     assert!(
@@ -2451,9 +2452,7 @@ async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
         item_texts
     );
     assert!(
-        item_texts[4].contains("Episode started")
-            && item_texts[4].contains("July chest infection")
-            && item_texts[4].contains("08:30"),
+        item_texts[4].contains("Episode started") && item_texts[4].contains("08:30"),
         "expected episode onset fifth: {:?}",
         item_texts
     );
@@ -2609,7 +2608,7 @@ async fn verify_record_vs_manage_permissions(
         .unwrap();
 
     // Record user CAN add a timeline update and link an eligible PRN take.
-    page.get_by_role(AriaRole::Button, named("+ Add update"))
+    page.get_by_role(AriaRole::Button, named("Add update"))
         .click(None)
         .await
         .unwrap();

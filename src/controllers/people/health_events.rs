@@ -220,7 +220,7 @@ fn build_timeline(
             .as_str()
             .unwrap_or("Episode started")
             .to_owned(),
-        title: Some(detail.event.title.clone()),
+        title: None,
         subtitle: None,
         body: None,
         action_taken: None,

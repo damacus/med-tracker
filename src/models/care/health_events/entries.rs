@@ -574,7 +574,7 @@ pub(crate) async fn find_entry(
         .ok_or(OperationError::NotFound)
 }
 
-fn validate_entry_fields(
+pub(in crate::models::care) fn validate_entry_fields(
     kind: HealthEventEntryKind,
     attrs: &EntryAttributes,
 ) -> Result<(), OperationError> {

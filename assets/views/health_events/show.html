@@ -3,10 +3,12 @@
 <script src="/static/js/health-filters.js?v={{ asset_version }}" defer></script>
 <section class="max-w-5xl mx-auto space-y-6 pb-24 md:pb-0">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <nav class="flex flex-wrap items-center gap-4" aria-label="{{ health_labels.overview.title }}">
+    <nav class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold" aria-label="{{ health_labels.overview.title }}">
       <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health?locale={{ lang }}">{{ health_labels.overview.title }}</a>
+      <span aria-hidden="true">/</span>
       <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events?locale={{ lang }}#event-{{ event.id }}">{{ health_labels.overview.all }}</a>
-      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }}</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page" class="break-words">{{ health_labels.episode.details }}</span>
     </nav>
     <div class="flex items-center gap-2 text-sm text-base-content/80">
       {% set photo = "" %}{% if avatar_attached | default(value=false) %}{% set photo = "/households/" ~ slug ~ "/people/" ~ person.id ~ "/avatar" %}{% endif %}
@@ -55,7 +57,7 @@
     </div>
     <div class="flex flex-wrap items-center gap-2">
       {% if can_append %}
-      <button type="button" class="btn btn-primary" data-dialog-open="add-entry-dialog">{{ health_labels.actions.add_update }}</button>
+      <button type="button" class="btn btn-primary" data-dialog-open="add-entry-dialog">{{ health_labels.episode.add_update }}</button>
       {% endif %}
       {% if can_manage and can_end %}
       <button type="button" class="btn btn-outline" data-dialog-open="close-episode-dialog">{{ health_labels.actions.end_episode }}</button>
@@ -221,7 +223,10 @@
 
       <section class="card bg-base-100 border border-base-300" aria-labelledby="linked-conditions-heading">
         <div class="card-body gap-3">
-          <h2 id="linked-conditions-heading" class="card-title text-lg">{{ health_labels.show.linked_conditions }}</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="linked-conditions-heading" class="card-title text-lg">{{ health_labels.show.linked_conditions }}</h2>
+            <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }}</a>
+          </div>
           {% if linked_conditions | default(value=[]) | length == 0 %}
           <p class="text-sm text-base-content/70">{{ health_labels.show.conditions_empty }}</p>
           {% else %}

@@ -9,15 +9,16 @@ async fn upsert(
     let table = table(kind);
     let columns: Vec<&str> = fields.keys().map(String::as_str).collect();
     let names = columns.join(", ");
-    let updates = columns
-        .iter()
-        .filter(|column| !matches!(**column, "household_id" | "portable_id" | "created_at"))
+    let mutable_columns = columns.iter().copied().filter(|column| {
+        !(matches!(*column, "household_id" | "portable_id" | "created_at")
+            || kind == "health_event_entries" && matches!(*column, "health_event_id" | "person_id"))
+    });
+    let updates = mutable_columns
+        .clone()
         .map(|column| format!("{column} = EXCLUDED.{column}"))
         .collect::<Vec<_>>()
         .join(", ");
-    let changed = columns
-        .iter()
-        .filter(|column| !matches!(**column, "household_id" | "portable_id" | "created_at"))
+    let changed = mutable_columns
         .map(|column| format!("{table}.{column} IS DISTINCT FROM EXCLUDED.{column}"))
         .collect::<Vec<_>>()
         .join(" OR ");
@@ -191,6 +192,16 @@ pub(crate) async fn write_records(
                 None
             };
             let mut fields = mapped_row(kind, row, index, tenant).map_err(import_invalid)?;
+            if kind == "health_event_entries"
+                && let Some(before) = &before
+                && ["health_event_id", "person_id"]
+                    .iter()
+                    .any(|key| before[*key] != fields[*key])
+            {
+                return Err(import_invalid(
+                    "Episode entry cannot move to another episode or person",
+                ));
+            }
             if kind == "schedules"
                 && let Some(before) = &before
             {

@@ -4335,6 +4335,23 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         .unwrap();
     assert_eq!(entry_resp.status().as_u16(), 201);
 
+    let observation = app
+        .client
+        .post(format!("{base}/health_events/{ev_id}/entries"))
+        .bearer_auth(&token)
+        .json(&json!({"health_event_entry": {
+            "entry_kind": "observation",
+            "occurred_on": "2026-10-01",
+            "measurement_kind": "blood_pressure",
+            "measurement_value": "120/80",
+            "measurement_unit": "mmHg",
+            "source": "device"
+        }}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(observation.status().as_u16(), 201);
+
     // Verify V2 health_data_json preserves exact V2 health_events keys
     let v2_export = app
         .client
@@ -4413,7 +4430,7 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
             .as_array()
             .unwrap()
             .len(),
-        1
+        2
     );
     assert_eq!(
         v3_payload["records"]["health_event_conditions"]
@@ -4444,6 +4461,16 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
     let mut bad_v3 = v3_payload.clone();
     bad_v3["records"]["health_event_dose_links"][0]["medication_take_portable_id"] =
         json!(routine_take.portable_id);
+    for entry in bad_v3["records"]["health_event_entries"]
+        .as_array_mut()
+        .unwrap()
+    {
+        match entry["entry_kind"].as_str().unwrap() {
+            "care_contact" => entry["contact_kind"] = json!("email"),
+            "observation" => entry["source"] = json!("pharmacy"),
+            _ => unreachable!(),
+        }
+    }
     let bad_bundle = portable_crypto::encrypt(&bad_v3, passphrase).unwrap();
     let bad_resp = app
         .client
@@ -4456,7 +4483,10 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         .unwrap();
     assert_eq!(bad_resp.status().as_u16(), 200);
     let bad_body: Value = bad_resp.json().await.unwrap();
-    assert!(!bad_body["data"]["errors"].as_array().unwrap().is_empty());
+    let errors = bad_body["data"]["errors"].to_string();
+    assert!(errors.contains(".contact_kind"), "{errors}");
+    assert!(errors.contains(".source"), "{errors}");
+    assert!(errors.contains("as-needed dose"), "{errors}");
 
     // Round-trip V3 into fresh household -> preserves times/provenance, zero stock/reminder/AI side effects
     let target = Application::new().await;
@@ -4530,7 +4560,7 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
             .as_array()
             .unwrap()
             .len(),
-        1
+        2
     );
     assert_eq!(
         target_events["data"][0]["conditions"]
@@ -4546,6 +4576,16 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
             .len(),
         1
     );
+
+    let observation = target_events["data"][0]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["entry_kind"] == "observation")
+        .unwrap();
+    assert_eq!(observation["measurement_value"], "120/80");
+    assert_eq!(observation["measurement_unit"], "mmHg");
+    assert_eq!(observation["source"], "device");
 
     target.close().await;
     app.close().await;
@@ -4567,20 +4607,53 @@ async fn med2_rls_restricted_role_and_upgrade_grants_enforced() {
         "health_event_dose_links",
         "health_event_summaries",
     ] {
+        let role = QueryExpr::val("med_tracker_app");
+        let name = QueryExpr::val(format!("public.{table}"));
+        let privilege = |action: &'static str| {
+            QueryFunc::cust("has_table_privilege").args([
+                role.clone(),
+                QueryExpr::col("oid"),
+                QueryExpr::val(action),
+            ])
+        };
+        let writable = |field: &'static str| {
+            QueryFunc::cust("has_column_privilege").args([
+                role.clone(),
+                QueryExpr::col("oid"),
+                QueryExpr::val(field),
+                QueryExpr::val("UPDATE"),
+            ])
+        };
+        let mut query = Query::select();
+        query
+            .expr_as(QueryExpr::col("relrowsecurity"), "rls")
+            .expr_as(QueryExpr::col("relforcerowsecurity"), "force_rls")
+            .expr_as(privilege("SELECT"), "sel")
+            .expr_as(privilege("INSERT"), "ins")
+            .expr_as(privilege("UPDATE"), "upd")
+            .expr_as(privilege("DELETE"), "del")
+            .expr_as(
+                QueryFunc::cust("has_sequence_privilege").args([
+                    role.clone(),
+                    QueryFunc::cust("pg_get_serial_sequence")
+                        .args([name.clone(), QueryExpr::val("id")])
+                        .into(),
+                    QueryExpr::val("USAGE"),
+                ]),
+                "seq_usage",
+            )
+            .from(("pg_catalog", "pg_class"))
+            .and_where(QueryExpr::col("oid").eq(QueryFunc::cust("to_regclass").arg(name)));
+        if table == "health_event_entries" {
+            query
+                .expr_as(writable("body"), "body_write")
+                .expr_as(writable("person_id"), "person_write")
+                .expr_as(writable("household_id"), "tenant_write");
+        }
         let row = app
             .fixture
             .admin
-            .query_one_raw(sea_orm::Statement::from_sql_and_values(
-                backend,
-                "SELECT c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls,
-                    has_table_privilege('med_tracker_app', c.oid, 'SELECT') AS sel,
-                    has_table_privilege('med_tracker_app', c.oid, 'INSERT') AS ins,
-                    has_table_privilege('med_tracker_app', c.oid, 'UPDATE') AS upd,
-                    has_table_privilege('med_tracker_app', c.oid, 'DELETE') AS del,
-                    has_sequence_privilege('med_tracker_app', pg_get_serial_sequence('public.' || $1, 'id'), 'USAGE') AS seq_usage
-                 FROM pg_class c WHERE c.oid = ('public.' || $1)::regclass",
-                [table.into()],
-            ))
+            .query_one_raw(backend.build(&query))
             .await
             .unwrap()
             .unwrap();
@@ -4600,10 +4673,17 @@ async fn med2_rls_restricted_role_and_upgrade_grants_enforced() {
             row.try_get::<bool>("", "ins").unwrap(),
             "{table} missing INSERT"
         );
-        assert!(
-            row.try_get::<bool>("", "upd").unwrap(),
-            "{table} missing UPDATE"
-        );
+        if table == "health_event_entries" {
+            assert!(!row.try_get::<bool>("", "upd").unwrap());
+            assert!(row.try_get::<bool>("", "body_write").unwrap());
+            assert!(!row.try_get::<bool>("", "person_write").unwrap());
+            assert!(!row.try_get::<bool>("", "tenant_write").unwrap());
+        } else {
+            assert!(
+                row.try_get::<bool>("", "upd").unwrap(),
+                "{table} missing UPDATE"
+            );
+        }
         assert!(
             row.try_get::<bool>("", "del").unwrap(),
             "{table} missing DELETE"
