@@ -339,6 +339,10 @@ jobs:
     needs: [changes, host_build]
     if: needs.changes.outputs.application == 'true'
     name: Browser journeys (PostgreSQL)
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     services:
@@ -408,7 +412,7 @@ jobs:
           echo "S3_ENDPOINT=http://127.0.0.1:${STORAGE_PORT}" >> "$GITHUB_ENV"
           echo "ACTIVE_STORAGE_S3_ENDPOINT=http://127.0.0.1:${STORAGE_PORT}" >> "$GITHUB_ENV"
           task foundation:storage-init STORAGE_ENDPOINT="http://127.0.0.1:${STORAGE_PORT}"
-      - run: task host:test:browser:prebuilt
+      - run: task host:test:browser:prebuilt PARTITION=${{ matrix.partition }}
         env:
           S3_BUCKET: scanner-fixture
           AWS_REGION: us-east-1
@@ -419,7 +423,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: browser-journey-screenshots
+          name: browser-journey-screenshots-${{ matrix.partition }}
           path: docs/screenshots/browser-journeys/
           if-no-files-found: ignore
 

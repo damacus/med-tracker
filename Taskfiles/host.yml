@@ -201,7 +201,7 @@ tasks:
   test:browser:prebuilt:
     deps: [":frontend:prepare"]
     cmds:
-      - '{{.PREBUILT_TESTS}} -E "binary(=browser)" --run-ignored only --no-tests=fail'
+      - '{{.PREBUILT_TESTS}} -E "binary(=browser)" --run-ignored only --no-tests=fail{{if .PARTITION}} --partition hash:{{.PARTITION}}/2{{end}}'
   test:canary:
     desc: Verify synthetic canary seed and full application gate with disposable PostgreSQL
     deps: [":frontend:prepare"]

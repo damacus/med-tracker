@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 test("browser CI configures dm+d storage on the provisioned RustFS port", () => {
-  const browser = read(".github/workflows/ci.yml").split("  loco_browser:")[1].split("NEXTEST_PROFILE: browser-ci")[0];
+  const browser = read(".github/workflows/ci.yml").split("\n  loco_browser:\n")[1].split("NEXTEST_PROFILE: browser-ci")[0];
   for (const variable of ["S3_BUCKET: scanner-fixture", "AWS_REGION: us-east-1", "AWS_ACCESS_KEY_ID: storage-smoke-access", "AWS_SECRET_ACCESS_KEY: storage-smoke-secret"]) {
     assert.ok(browser.includes(variable), variable);
   }
@@ -253,5 +253,18 @@ test("integration partitions cover the suite and run the concurrency check once"
     assert.ok(commands.includes("--partition hash:" + partition + "/2"));
     assert.equal(commands.includes("competing_processes_prepare_once"), partition === 1);
     assert.ok(commands.includes("api-fixtures cleanup"));
+  }
+});
+
+test("both browser partitions verify the demo gate and retain separate screenshots", () => {
+  const browser = read(".github/workflows/ci.yml").split("\n  loco_browser:\n")[1].split("  client_tools:")[0];
+  assert.ok(browser.includes("partition: [1, 2]"));
+  assert.ok(browser.includes("task host:test:canary PREBUILT=1"));
+  assert.ok(browser.includes("task host:test:browser:prebuilt PARTITION=${{ matrix.partition }}"));
+  assert.ok(browser.includes("browser-journey-screenshots-${{ matrix.partition }}"));
+  for (const partition of [1, 2]) {
+    const result = spawnSync("task", ["--dry", "--verbose", "host:test:browser:prebuilt", "PARTITION=" + partition], {encoding: "utf8"});
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok((result.stdout + result.stderr).includes("--partition hash:" + partition + "/2"));
   }
 });
