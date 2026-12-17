@@ -103,6 +103,7 @@ pub(crate) fn for_audit(preferences: &Value) -> Value {
     let mut public = preferences.clone();
     if let Some(fields) = public.as_object_mut() {
         fields.remove(KEY);
+        fields.remove(crate::models::profile::health_timeline::WEIGHT_PREFERENCE);
     }
     public
 }

@@ -1907,10 +1907,59 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         }
         .update(&app.fixture.admin)
         .await?;
+        let receiving_membership = household_memberships::Entity::find()
+            .filter(household_memberships::Column::HouseholdId.eq(household))
+            .filter(household_memberships::Column::PersonId.eq(subject))
+            .one(&app.fixture.admin)
+            .await?
+            .ok_or_else(|| DbErr::Custom("Missing receiving membership".into()))?;
+        household_memberships::ActiveModel {
+            id: Set(receiving_membership.id),
+            joined_at: Set(previous_membership.joined_at - chrono::Duration::days(1)),
+            ..Default::default()
+        }
+        .update(&app.fixture.admin)
+        .await?;
+        let timeline = format!("/profile/care-history/{subject}/timeline");
+        let authority = format!("{}{timeline}/authority", app.origin);
+        let authority_request = |cookie: &str, stamp: &str| {
+            app.client
+                .get(&authority)
+                .header(reqwest::header::COOKIE, cookie)
+                .header("x-medtracker-timeline-state", stamp)
+                .send()
+        };
+        let old_guardian = super::super::platform::fixture_session(&app, account).await;
+        let (_, before_move) = super::super::platform::form_page(
+            &app,
+            &old_guardian,
+            &format!("{timeline}?from={journal_date}&to={journal_date}&kind=notes"),
+        )
+        .await;
+        assert!(before_move.contains("Journal entry"));
+        let before_move = before_move
+            .split_once("data-timeline-state=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(stamp, _)| stamp)
+            .ok_or_else(|| DbErr::Custom("Missing before-move timeline authority".into()))?;
+        assert_eq!(
+            authority_request(&old_guardian, before_move)
+                .await
+                .map_err(db_error)?
+                .status()
+                .as_u16(),
+            204
+        );
         let mut previous_membership = previous_membership.into_active_model();
         previous_membership.status = Set("revoked".into());
         previous_membership.revoked_at = Set(Some(now));
         previous_membership.update(&app.fixture.admin).await?;
+        let stale = authority_request(&old_guardian, before_move)
+            .await
+            .map_err(db_error)?;
+        assert_eq!(stale.status().as_u16(), 409);
+        assert_eq!(stale.headers()["cache-control"], "no-store");
+        assert!(stale.text().await.map_err(db_error)?.is_empty());
         let stock_quantity = sea_orm::prelude::Decimal::new(20, 0);
         let supply = previous
             .medication("Former household tablets", stock_quantity)
@@ -2004,6 +2053,50 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         };
         let refusal = refusal.insert(&app.fixture.admin).await?;
         let untimed = untimed.insert(&app.fixture.admin).await?;
+
+        let weights_filter = "?from=2026-10-25&to=2026-10-25&kind=measurements";
+        let timeline_weight_source = format!("{timeline}/source/weight/{measurement}");
+        let (csrf_cookie, own_timeline) = super::super::platform::form_page(
+            &app,
+            &old_guardian,
+            &format!("{timeline}{weights_filter}"),
+        )
+        .await;
+        let field = |name| super::super::platform::hidden_field(&own_timeline, name);
+        let visibility = super::super::platform::post_form(
+            &app,
+            &csrf_cookie,
+            &format!("{timeline}/weights{weights_filter}"),
+            &[
+                ("authenticity_token", &field("authenticity_token")),
+                ("viewer", &field("viewer")),
+                ("subject", &field("subject")),
+                ("revision", &field("revision")),
+                ("visible", "true"),
+            ],
+        )
+        .await;
+        assert_eq!(visibility.status().as_u16(), 200);
+        assert!(
+            visibility
+                .text()
+                .await
+                .map_err(db_error)?
+                .contains(">Hide weights</button>")
+        );
+        let (_, shown) =
+            super::super::platform::form_page(&app, &old_guardian, &timeline_weight_source).await;
+        assert!(shown.contains("76.35 kg"));
+        let (_, other_person) = super::super::platform::form_page(
+            &app,
+            &old_guardian,
+            &format!(
+                "/profile/care-history/{}/timeline",
+                app.fixture.account.person_id
+            ),
+        )
+        .await;
+        assert!(other_person.contains(">Show weights</button>"));
 
         app.fixture
             .admin
@@ -2148,6 +2241,11 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         let new_guardian_cookie =
             super::super::platform::fixture_session(&app, candidate.account.id).await;
         let former_guardian_cookie = super::super::platform::fixture_session(&app, account).await;
+        let (_, new_viewer_weight) =
+            super::super::platform::form_page(&app, &new_guardian_cookie, &timeline_weight_source)
+                .await;
+        assert!(new_viewer_weight.contains("Weight recorded"));
+        assert!(!new_viewer_weight.contains("76.35") && !new_viewer_weight.contains(" kg"));
         let weight_history = format!("{history}/measurements");
         let former_weight = app
             .client
@@ -2402,6 +2500,84 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             }),
             "Clinical history retains notes and refusal outcomes after the origin rows are purged",
         )?;
+        let timeline_link =
+            format!("{history}/timeline?from={journal_date}&to={journal_date}&kind=notes");
+        let saved_note = {
+            let response = app
+                .client
+                .get(&timeline_link)
+                .header(reqwest::header::COOKIE, &new_guardian_cookie)
+                .send()
+                .await
+                .map_err(db_error)?;
+            assert_eq!(response.status().as_u16(), 200);
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            let html = response.text().await.map_err(db_error)?;
+            assert!(!html.contains(DATED_NOTE) && !html.contains(TIMED_NOTE));
+            assert!(!html.contains("Historical care observation"));
+            let content = html
+                .split_once("<template data-private-care-template>")
+                .and_then(|(_, rest)| rest.split_once("</template>"))
+                .ok_or_else(|| DbErr::Custom("Missing timeline template".into()))?
+                .0;
+            let doc = scraper::Html::parse_fragment(content);
+            let links = scraper::Selector::parse("a[href*='/timeline/source/note/']").unwrap();
+            assert_eq!(doc.select(&links).count(), 2);
+            let path = doc
+                .select(&links)
+                .next()
+                .and_then(|link| link.value().attr("href"))
+                .ok_or_else(|| DbErr::Custom("Missing retained journal source".into()))?;
+            let path = path.split_once('#').map_or(path, |(path, _)| path);
+            format!("{}{path}", app.origin)
+        };
+        let source = app
+            .client
+            .get(&saved_note)
+            .header(reqwest::header::COOKIE, &new_guardian_cookie)
+            .send()
+            .await
+            .map_err(|error| DbErr::Custom(format!("Retained journal source failed: {error:?}")))?;
+        assert_eq!(source.status().as_u16(), 200);
+        let text = source.text().await.map_err(db_error)?;
+        assert!(text.contains(DATED_NOTE) && text.contains(TIMED_NOTE));
+        let before_withdrawal = text
+            .split_once("data-timeline-state=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(stamp, _)| stamp)
+            .ok_or_else(|| DbErr::Custom("Missing before-withdrawal timeline authority".into()))?;
+        assert_eq!(
+            authority_request(&new_guardian_cookie, before_withdrawal)
+                .await
+                .map_err(db_error)?
+                .status()
+                .as_u16(),
+            204
+        );
+        assert!(text.contains(&format!(
+            "Recorded by membership {}",
+            previous.membership.id
+        )));
+        for cookie in [&former_guardian_cookie, &ordinary_cookie] {
+            for path in [&timeline_link, &saved_note] {
+                let response = app
+                    .client
+                    .get(path)
+                    .header(reqwest::header::COOKIE, cookie)
+                    .send()
+                    .await
+                    .map_err(db_error)?;
+                assert_eq!(response.status().as_u16(), 403);
+                assert_eq!(response.headers()["cache-control"], "no-store");
+                assert!(
+                    !response
+                        .text()
+                        .await
+                        .map_err(db_error)?
+                        .contains(TIMED_NOTE)
+                );
+            }
+        }
         let reader = app.fixture.runtime.begin().await?;
         set_history_context(
             &reader,
@@ -2459,6 +2635,12 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             withdraw.status().as_u16() == 200,
             "New guardian must retain personal withdrawal",
         )?;
+        let stale = authority_request(&new_guardian_cookie, before_withdrawal)
+            .await
+            .map_err(db_error)?;
+        assert_eq!(stale.status().as_u16(), 403);
+        assert_eq!(stale.headers()["cache-control"], "no-store");
+        assert!(!stale.text().await.map_err(db_error)?.contains(TIMED_NOTE));
         let withdrawn_history = app
             .client
             .get(&history)
@@ -2470,6 +2652,24 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             withdrawn_history.status().as_u16() == 403,
             "Withdrawing authority also ends access through an existing session",
         )?;
+        for path in [timeline_link, saved_note] {
+            let response = app
+                .client
+                .get(path)
+                .header(reqwest::header::COOKIE, &new_guardian_cookie)
+                .send()
+                .await
+                .map_err(db_error)?;
+            assert_eq!(response.status().as_u16(), 403);
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            assert!(
+                !response
+                    .text()
+                    .await
+                    .map_err(db_error)?
+                    .contains(TIMED_NOTE)
+            );
+        }
         Ok(())
     }
     .await;

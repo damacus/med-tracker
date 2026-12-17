@@ -262,6 +262,122 @@ async fn person_avatar_upgrade_preserves_assignments_and_photos() {
 }
 
 #[tokio::test]
+async fn health_timeline_upgrade_preserves_an_intended_day_without_a_legacy_zone() {
+    use med_tracker::models::_entities::medication_dose_occurrences;
+    use migration::provision::{Access, provision};
+    use sea_orm::{
+        ActiveModelTrait, Database, Set, TransactionTrait,
+        sea_query::{Expr, ExprTrait, Func, Query},
+    };
+
+    schema_case(async {
+        let db = restored_database().await;
+        let timeline = migration::Migrator::migrations()
+            .iter()
+            .position(|migration| migration.name() == "m20261217_000054_personal_health_timeline")
+            .unwrap();
+        migration::Migrator::up(&db, Some(u32::try_from(timeline).unwrap()))
+            .await
+            .unwrap();
+        let fixture = scenario::Scenario::new().await;
+        let medicine = fixture
+            .medication(
+                "Synthetic legacy timeline medicine",
+                sea_orm::prelude::Decimal::new(10, 0),
+            )
+            .await;
+        let assignment = fixture.personal_assignment(medicine.id, 0).await;
+        let due = "2026-12-11T23:30:00"
+            .parse::<chrono::NaiveDateTime>()
+            .unwrap();
+        let intended_day = due.date().succ_opt().unwrap();
+        let refusal = medication_dose_occurrences::ActiveModel {
+            household_id: Set(fixture.household.id),
+            person_medication_id: Set(Some(assignment.id)),
+            portable_id: Set(uuid::Uuid::new_v4().to_string()),
+            scheduled_at: Set(Some(due)),
+            window_starts_on: Set(intended_day),
+            window_ends_on: Set(Some(intended_day)),
+            position: Set(1),
+            outcome: Set("not_taken".into()),
+            resolved_at: Set(Some(due)),
+            resolved_by_membership_id: Set(Some(fixture.membership.id)),
+            created_at: Set(due),
+            updated_at: Set(due),
+            ..Default::default()
+        }
+        .insert(&fixture.admin)
+        .await
+        .unwrap();
+        let update_user = format!("timeline_update_{}", uuid::Uuid::new_v4().simple());
+        provision(&db, &update_user, "password", Access::Update)
+            .await
+            .unwrap();
+        let mut uri =
+            url::Url::parse(&std::env::var("MEDTRACKER_TEST_SETUP_DATABASE_URL").unwrap()).unwrap();
+        uri.set_username(&update_user).unwrap();
+        uri.set_password(Some("password")).unwrap();
+        let upgrade = std::panic::AssertUnwindSafe(async {
+            let update = Database::connect(uri.to_string()).await.unwrap();
+            migration::Migrator::up(&update, None).await.unwrap();
+            update.close().await.unwrap();
+            let reader = fixture.runtime.begin().await.unwrap();
+            let backend = reader.get_database_backend();
+            for (setting, id) in [
+                ("med_tracker.current_account_id", fixture.account.id),
+                (
+                    "med_tracker.care_history_subject_id",
+                    fixture.account.person_id,
+                ),
+            ] {
+                let scope = Query::select()
+                    .expr(Func::cust("pg_catalog.set_config").args([
+                        Expr::val(setting),
+                        Expr::val(id.to_string()),
+                        Expr::val(true),
+                    ]))
+                    .to_owned();
+                reader.execute_raw(backend.build(&scope)).await.unwrap();
+            }
+            let old_row = Query::select()
+                .columns(["day", "sort_at", "zone"])
+                .from("personal_timeline_rows")
+                .and_where(Expr::col("id").eq(refusal.id))
+                .and_where(Expr::col("kind").eq(4))
+                .to_owned();
+            let projected = reader
+                .query_one_raw(backend.build(&old_row))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                projected.try_get::<chrono::NaiveDate>("", "day").unwrap(),
+                intended_day
+            );
+            assert_eq!(
+                projected
+                    .try_get::<chrono::NaiveDateTime>("", "sort_at")
+                    .unwrap(),
+                due
+            );
+            assert_eq!(projected.try_get::<String>("", "zone").unwrap(), "UTC");
+            reader.rollback().await.unwrap();
+        })
+        .catch_unwind()
+        .await;
+        db.execute_unprepared(&format!("DROP ROLE {update_user}"))
+            .await
+            .unwrap();
+        fixture.close().await;
+        db.close().await.unwrap();
+        if let Err(payload) = upgrade {
+            std::panic::resume_unwind(payload);
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn household_ai_consent_upgrade_and_new_households_default_off() {
     schema_case(async {
         use med_tracker::models::_entities::households;

@@ -3,6 +3,7 @@ pub mod avatar;
 pub(crate) mod avatar_choice;
 pub(crate) mod builtin_avatar;
 pub mod gravatar;
+pub(crate) mod health_timeline;
 pub(crate) mod personal_history;
 pub(crate) mod self_account;
 

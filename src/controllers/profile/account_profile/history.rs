@@ -10,6 +10,7 @@ use sea_orm::ActiveEnum;
 use serde::Deserialize;
 
 pub(super) mod measurements;
+pub(super) mod timeline;
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -174,6 +175,7 @@ async fn read_care_history(
     data["records"] = json!(page.records);
     data["next_page"] = json!(next);
     data["weight_history_url"] = json!(format!("/profile/care-history/{person_id}/measurements"));
+    data["timeline_url"] = json!(format!("/profile/care-history/{person_id}/timeline"));
     match format::render().view(view, "profile/care-history.html", data) {
         Ok(response) => response.into_response(),
         Err(_error) => {

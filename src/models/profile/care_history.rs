@@ -73,7 +73,7 @@ pub(crate) struct Cursor {
     pub kind: record::Kind,
 }
 
-mod entry {
+pub(crate) mod entry {
     use sea_orm::entity::prelude::*;
     use serde::Serialize;
 

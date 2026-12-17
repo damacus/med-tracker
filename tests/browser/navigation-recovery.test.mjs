@@ -1,8 +1,79 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 const read = path => readFileSync(path, 'utf8');
+
+test('personal timeline removes clinical rows before browser restore and requests a fresh document', () => {
+  const events = new Map();
+  let rows = ['Fictional private row'];
+  let reloads = 0;
+  const state = {};
+  const root = {
+    querySelector: () => null,
+    addEventListener: () => {},
+    replaceChildren() { rows = []; },
+  };
+  const document = {
+    activeElement: null,
+    addEventListener() {},
+    querySelector: selector => selector.includes('template') ? null : root,
+    getElementById: () => null,
+  };
+  const window = { addEventListener: (event, listener) => events.set(event, listener) };
+  const code = read('assets/static/js/care-history-restore.js');
+  runInNewContext(code, {
+    document,
+    window,
+    history: { state, replaceState: () => {} },
+    location: { hash: '', reload() { reloads++; } },
+  });
+  events.get('pagehide')?.({});
+  assert.deepEqual(rows, [], 'the stored document must contain no clinical rows');
+  events.get('pageshow')?.({ persisted: true });
+  assert.equal(reloads, 1);
+  assert.deepEqual(rows, []);
+});
+
+test('personal timeline mounts a delayed response only after its current authority is confirmed', async () => {
+  const code = read('assets/static/js/care-history-restore.js');
+  for (const status of [204, 403]) {
+    let answer;
+    let requests = 0;
+    const shell = {
+      dataset: { timelineCheck: '/profile/care-history/1/timeline/authority', timelineState: 'original' },
+      addEventListener() {},
+      contains: () => false,
+      replaceChildren(...nodes) { this.nodes = nodes; },
+      nodes: [],
+    };
+    const template = {
+      content: {
+        cloneNode: () => 'Fictional private row',
+        replaceChildren() {},
+      },
+      remove() {},
+    };
+    const document = {
+      addEventListener() {},
+      querySelector: selector => selector.includes('template') ? template :
+        selector === '[data-private-care-history]' ? shell : null,
+      getElementById: () => null,
+    };
+    runInNewContext(code, {
+      window: { addEventListener() {} },
+      document, AbortController,
+      history: {}, location: { hash: '' },
+      fetch: () => { requests++; return new Promise(resolve => { answer = resolve; }); },
+    });
+    assert.equal(requests, 1, 'first paint requires a fresh server check');
+    assert.deepEqual(shell.nodes, []);
+    answer({ status });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(shell.nodes.includes('Fictional private row'), status === 204);
+  }
+});
 
 test('shared chrome links to canonical Profile and has one Administration entry', () => {
   const links = read('assets/views/components/shell-links.html');

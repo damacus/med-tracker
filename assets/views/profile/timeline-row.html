@@ -1,0 +1,7 @@
+  {% set row = item.row %}
+  <li class="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3">
+    <a class="link link-primary min-w-0 font-semibold scroll-mt-52 scroll-mb-20" id="{{ item.anchor }}" data-timeline-row href="{{ item.url }}" aria-label="{{ words[row.kind] }}{% if row.medicine %}, {{ row.medicine }}{% endif %}, {{ day.label }}, {% if row.clock %}{% if row.clock_day %}{{ words.scheduled }} {{ row.clock_day }} {% endif %}{{ row.clock }}{% if row.offset %} {{ row.offset }}{% endif %}{% if row.zone %} {{ row.zone }}{% endif %}{% else %}{{ words.untimed }}{% endif %}, {{ words.item }} {{ item.position }}">{{ words[row.kind] }}</a>
+    {% if row.medicine %}<span class="wrap-anywhere">{{ row.medicine }}</span>{% endif %}
+    {% if row.weight %}<span>{{ row.weight }}</span>{% endif %}
+    <span class="text-sm text-base-content/80">{% include "profile/timeline-timing.html" %}</span>
+  </li>
