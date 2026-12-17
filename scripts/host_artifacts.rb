@@ -30,6 +30,20 @@ class HostArtifactsTest < Minitest::Test
     assert_includes commands, "--profile dev --doc"
   end
 
+  def test_exact_inputs_can_reuse_only_the_suite_archives
+    steps = JOBS.fetch("host_build").fetch("steps")
+    restore = steps.find { |step| step["id"] == "restore_host_archives" }
+    assert_match(%r{actions/cache/restore@}, restore.fetch("uses"))
+    refute restore.fetch("with").key?("restore-keys")
+    assert_includes restore.dig("with", "key"), "steps.host_archive_key.outputs.key"
+    assert_equal %w[loco_unit.tar.zst loco_integration.tar.zst loco_browser.tar.zst host-archives.sha256].sort,
+                 restore.dig("with", "path").split.sort
+    build = steps.find { |step| step["run"] == "task host:build:tests" }
+    assert_equal "steps.reuse_host_archives.outputs.hit != 'true'", build.fetch("if")
+    assert_equal build.fetch("if"), steps.find { |step| step["id"] == "pack" }.fetch("if")
+    assert_equal 3, steps.count { |step| step["uses"]&.include?("actions/upload-artifact@") && !step.key?("if") }
+  end
+
   def test_consumers_run_prebuilt_executables
     runs = dry_run("host:test:unit:prebuilt", "host:test:integration:prebuilt",
                    "host:test:canary", "host:test:browser:prebuilt", "PREBUILT=1")
