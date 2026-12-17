@@ -4641,14 +4641,15 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
     assert_eq!(observation["measurement_unit"], "mmHg");
     assert_eq!(observation["source"], "device");
 
+    let mut changes_url = reqwest::Url::parse(&format!("{target_base}/sync/changes")).unwrap();
+    changes_url
+        .query_pairs_mut()
+        .append_pair("cursor", &restore_cursor)
+        .append_pair("include_details", "true");
     let changes = target
         .client
-        .get(format!("{target_base}/sync/changes"))
+        .get(changes_url)
         .bearer_auth(&target_token)
-        .query(&[
-            ("cursor", restore_cursor.as_str()),
-            ("include_details", "true"),
-        ])
         .send()
         .await
         .unwrap()
