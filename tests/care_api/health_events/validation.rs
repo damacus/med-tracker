@@ -124,9 +124,8 @@ async fn health_episode_search_folds_greek_sigma_in_journal_entries() {
     assert_eq!(entry.status().as_u16(), 201);
     let reply = app
         .client
-        .get(&collection)
+        .get(format!("{collection}?q=ΤΕΛΙΚΌΣ&include_entries=true"))
         .bearer_auth(&token)
-        .query(&[("q", "ΤΕΛΙΚΌΣ"), ("include_entries", "true")])
         .send()
         .await
         .unwrap()

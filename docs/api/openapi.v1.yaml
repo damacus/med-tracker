@@ -8486,7 +8486,8 @@ components:
         [id, title, activity_status, certainty, provenance, started_on, ended_on]
       properties:
         id:
-          $ref: "#/components/schemas/NumericIdText"
+          type: string
+          pattern: "^[1-9][0-9]*$"
         title:
           type: string
         activity_status:
@@ -8512,7 +8513,8 @@ components:
       required: [id, entry_kind, occurred_on, occurred_time, title, body, severity, measurement_kind, measurement_value, measurement_unit, contact_kind, clinician_name, practice_name, action_taken]
       properties:
         id:
-          $ref: "#/components/schemas/NumericIdText"
+          type: string
+          pattern: "^[1-9][0-9]*$"
         entry_kind:
           type: string
           enum: [note, observation, care_contact]
@@ -8577,7 +8579,8 @@ components:
       required: [id, title, relation_kind, started_on, ended_on]
       properties:
         id:
-          $ref: "#/components/schemas/NumericIdText"
+          type: string
+          pattern: "^[1-9][0-9]*$"
         title:
           type: string
         relation_kind:

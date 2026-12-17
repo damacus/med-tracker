@@ -3929,7 +3929,20 @@ async fn med2_ai_summary_adr0021_zero_send_and_withdrawal_lock() {
         .unwrap();
     assert_eq!(get_after.status().as_u16(), 404);
     assert_eq!(live_count.load(std::sync::atomic::Ordering::SeqCst), 1);
-    let _ = (gen_res.status(), ok_count);
+    assert_eq!(gen_res.status().as_u16(), 404);
+    let persisted = med_tracker::models::_entities::health_event_summaries::Entity::find()
+        .filter(
+            med_tracker::models::_entities::health_event_summaries::Column::HouseholdId
+                .eq(household_id),
+        )
+        .filter(
+            med_tracker::models::_entities::health_event_summaries::Column::HealthEventId
+                .eq(event_id),
+        )
+        .count(&app.fixture.admin)
+        .await
+        .unwrap();
+    assert_eq!(persisted, 0);
 
     race_server.abort();
     ok2_server.abort();
