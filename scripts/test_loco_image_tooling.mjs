@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { check } from "./check_loco_image_tooling.mjs";
+import { check, needsDockerBuild, builderKey } from "./check_loco_image_tooling.mjs";
 
 test("image jobs restore only compatible Cargo caches and populate them on misses", () => {
   const workflow = readFileSync(new URL("../.github/workflows/loco-images.yml", import.meta.url), "utf8");
@@ -16,8 +16,11 @@ test("image jobs restore only compatible Cargo caches and populate them on misse
   const cache = steps.match(/      - name: Cache Cargo build mounts\n([\s\S]+?)(?=\n      - )/)?.[1];
   assert.ok(cache, "image jobs restore a Cargo mount archive");
   const key = cache.match(/^          key: (.+)$/m)[1];
-  const prefix = cache.match(/^          restore-keys: (.+)$/m)[1];
-  assert.equal(prefix, "loco-cargo-v1-${{ runner.os }}-${{ env.ARCH }}-${{ hashFiles('Dockerfile') }}-");
+  const prefixes = cache.split("          restore-keys: |\n")[1]?.trim().split(/\n\s+/);
+  assert.equal(prefixes?.length, 2);
+  const [prefix, previous] = prefixes;
+  assert.equal(previous, "loco-cargo-v1-${{ runner.os }}-${{ env.ARCH }}-${{ hashFiles('Dockerfile') }}-");
+  assert.equal(prefix, "loco-cargo-v2-${{ runner.os }}-${{ env.ARCH }}-${{ steps.builder_key.outputs.key }}-");
   assert.equal(key, prefix + "${{ hashFiles('Cargo.toml', 'Cargo.lock', 'migration/Cargo.toml') }}");
   assert.match(cache, /^        continue-on-error: true$/m);
 
@@ -126,4 +129,28 @@ test("Rust image must meet application MSRV", (t) => {
   const path = join(root, "Cargo.toml");
   writeFileSync(path, readFileSync(path, "utf8").replace(/rust-version = "[\d.]+"/, 'rust-version = "999.0"'));
   assert.throws(() => check(root, rust), /MSRV/);
+});
+
+test("only runtime and delivery changes select native Docker builds", () => {
+  const ordinary = ["src/controllers/people.rs", "src/models/care/health_events.rs", "assets/views/a.html",
+    "assets/static/js/a.js", "tests/care_api.rs", "docs/design.md", ".github/workflows/ci.yml"];
+  assert.equal(needsDockerBuild(ordinary), false);
+  for (const path of ["Dockerfile", ".dockerignore", "Cargo.lock", "build.rs", "migration/src/m.rs",
+    "config/production.yaml", "src/app.rs", "src/models/platform/expiry.rs", "src/models/care/foo/worker.rs",
+    "src/models/care/browser_push/scheduler.rs", "tests/care_api/scheduler_image.rs", "scripts/test_loco_image.mjs",
+    "src/models/nhs_dmd.rs", "src/models/profile/avatar.rs", "src/models/care/review_prompts/refresh.rs",
+    "src/models/care/data_exports/jobs.rs", "src/models/canary.rs", "src/models/care/weekly_recap.rs",
+    "assets/reports/fonts/NotoSans-Regular.ttf", "assets/static/css/app.css",
+    "deploy/helm/values.yaml", ".github/workflows/loco-images.yml", "Taskfiles/host.yml"]) {
+    assert.equal(needsDockerBuild([...ordinary, path]), true, path);
+  }
+});
+
+test("Rust builder cache survives frontend changes and invalidates on builder changes", () => {
+  const source = readFileSync("Dockerfile", "utf8");
+  assert.equal(builderKey(source), builderKey(source.replace("FROM node:", "FROM node:changed-")));
+  for (const input of ["FROM rust:", "FROM ubuntu:", "libicu-dev"]) {
+    assert.notEqual(builderKey(source), builderKey(source.replace(input, input + "changed-")));
+  }
+  assert.throws(() => builderKey(""), /builder/);
 });

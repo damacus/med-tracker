@@ -41,6 +41,24 @@ expose completion markers from their validation jobs, so a skipped child job
 cannot appear as successful validation. Each run includes its path selections
 and gate result in the job summaries.
 
+## Docker builds
+
+Every PR checks the Docker tooling. Changes to the Rust toolchain, dependencies,
+migrations, server startup, workers, scheduler, production configuration or
+packaging select both native builds. The selector in
+[check_loco_image_tooling.mjs](../../scripts/check_loco_image_tooling.mjs)
+checks both sides of renames and includes deletions. Ordinary application and
+template changes skip these builds, so production container coverage for those
+changes runs at release time.
+
+Release and manual runs always build amd64 and arm64, boot each image and test
+the restricted upgrade from a published version. Scheduler acceptance uses the
+tested amd64 image. Publication verifies the saved images and reuses them.
+
+Cargo caches are specific to each architecture and Rust builder environment.
+A lockfile change can reuse compatible dependencies. Frontend image updates
+leave the Rust builder key intact. Each new revision compiles its own application.
+
 ## Local checks
 
 Lefthook runs `task whitespace` before every commit. It checks staged, unstaged

@@ -1,7 +1,31 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { dirname, join, matchesGlob, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+const dockerInputs = [
+  "Dockerfile", ".dockerignore", "Cargo.toml", "Cargo.lock", "build.rs", ".cargo/**", "migration/**",
+  "src/*.rs", "src/bin/**", "src/telemetry/**", "src/models/platform.rs", "src/models/platform/**",
+  "src/models/settings.rs", "src/models/storage.rs", "src/**/scheduler.rs", "src/**/worker.rs",
+  "src/models/nhs_dmd.rs", "src/models/profile/avatar.rs", "src/models/care/review_prompts/refresh.rs",
+  "src/models/care/data_exports/jobs.rs", "src/models/canary.rs", "src/models/care/weekly_recap.rs",
+  "assets/reports/fonts/**", "assets/static/css/app.css",
+  "config/production.yaml", "deploy/helm/**", "compose.production.yaml", "package.json", "package-lock.json",
+  "scripts/*loco_image*.mjs", "scripts/*upgrade_release*.mjs", "tests/care_api/scheduler_image.rs",
+  "tests/scheduler_process.rs", "examples/api-fixtures.rs", "Taskfile.yml", "Taskfiles/host.yml",
+  ".github/workflows/loco-images.yml", ".github/workflows/release-please.yml", "release-please-config.json",
+];
+
+export function needsDockerBuild(paths) {
+  return paths.some(path => dockerInputs.some(pattern => matchesGlob(path, pattern)));
+}
+
+export function builderKey(dockerfile) {
+  const builder = dockerfile.match(/^FROM rust:[\s\S]+?(?=^FROM dependencies AS development$)/m);
+  if (!builder) throw new Error("Missing Rust builder stages");
+  return createHash("sha256").update(builder[0]).digest("hex");
+}
 
 export function check(root, rustVersion) {
   const read = (name) => readFileSync(join(root, name), "utf8");
@@ -42,6 +66,15 @@ export function check(root, rustVersion) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === "--select") {
+    const paths = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"], { encoding: "utf8" });
+    console.log("build=" + needsDockerBuild(paths.split("\0")));
+    process.exit(0);
+  }
+  if (process.argv[2] === "--builder-key") {
+    console.log("key=" + builderKey(readFileSync("Dockerfile", "utf8")));
+    process.exit(0);
+  }
   const rustVersion = execFileSync("rustc", ["--version"], { encoding: "utf8" }).split(" ")[1];
   console.log(check(resolve(dirname(fileURLToPath(import.meta.url)), ".."), rustVersion));
 }

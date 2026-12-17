@@ -1,28 +1,7 @@
-name: Loco Linux images
+name: Docker builds
 
 on:
   pull_request:
-    paths:
-      - Dockerfile
-      - .dockerignore
-      - Cargo.toml
-      - Cargo.lock
-      - build.rs
-      - src/**
-      - migration/**
-      - assets/**
-      - config/production.yaml
-      - deploy/helm/**
-      - package.json
-      - package-lock.json
-      - scripts/*loco_image*.mjs
-      - scripts/*upgrade_release*.mjs
-      - mise.toml
-      - .github/workflows/ci.yml
-      - Taskfile.yml
-      - .github/workflows/loco-images.yml
-      - .github/workflows/release-please.yml
-      - release-please-config.json
   workflow_call:
     inputs:
       tag_name:
@@ -52,14 +31,16 @@ concurrency:
 
 jobs:
   tooling:
-    name: Image tool alignment
+    name: Check Docker build inputs
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
+      build: ${{ steps.select.outputs.build }}
       release_version: ${{ steps.release.outputs.release_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
           ref: ${{ inputs.tag_name || github.sha }}
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
@@ -70,6 +51,10 @@ jobs:
         with:
           node-version: "26"
           check-latest: true
+      - name: Select native Docker builds
+        id: select
+        if: github.event_name == 'pull_request'
+        run: node scripts/check_loco_image_tooling.mjs --select >> "$GITHUB_OUTPUT"
       - name: Validate release source and version
         id: release
         env:
@@ -86,7 +71,8 @@ jobs:
 
   image_amd64:
     needs: tooling
-    name: Loco image (amd64)
+    if: needs.tooling.outputs.build != 'false'
+    name: Docker build (amd64)
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
@@ -127,14 +113,19 @@ jobs:
           cache-binary: false
           buildkitd-flags: --debug=false
           driver-opts: image=moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c
+      - name: Identify Rust builder inputs
+        id: builder_key
+        run: node scripts/check_loco_image_tooling.mjs --builder-key >> "$GITHUB_OUTPUT"
       - name: Cache Cargo build mounts
         id: cargo_cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/loco-cargo-cache
-          key: loco-cargo-v1-${{ runner.os }}-${{ env.ARCH }}-${{ hashFiles('Dockerfile') }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'migration/Cargo.toml') }}
-          restore-keys: loco-cargo-v1-${{ runner.os }}-${{ env.ARCH }}-${{ hashFiles('Dockerfile') }}-
+          key: loco-cargo-v2-${{ runner.os }}-${{ env.ARCH }}-${{ steps.builder_key.outputs.key }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'migration/Cargo.toml') }}
+          restore-keys: |
+            loco-cargo-v2-${{ runner.os }}-${{ env.ARCH }}-${{ steps.builder_key.outputs.key }}-
+            loco-cargo-v1-${{ runner.os }}-${{ env.ARCH }}-${{ hashFiles('Dockerfile') }}-
       - name: Transfer Cargo build mounts
         id: cargo_mounts
         uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
@@ -206,7 +197,8 @@ jobs:
 
   image_arm64:
     needs: tooling
-    name: Loco image (arm64)
+    if: needs.tooling.outputs.build != 'false'
+    name: Docker build (arm64)
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     env:
