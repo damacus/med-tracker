@@ -63,6 +63,12 @@ The transactional workflow that coordinates responsibility and authority.
 - An independent manual grant is preserved and must be resolved explicitly
   when it conflicts with delegation changes.
 
+## Household time zone
+
+The **household time zone** defines the local calendar day for everyone receiving
+care in that household. A guardian viewing the record from elsewhere sees the
+same care day. See [ADR 0028](adrs/0028-household-time-zone.md).
+
 ## Household Access Terms
 
 ### Pending invitation
