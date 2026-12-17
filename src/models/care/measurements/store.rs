@@ -9,7 +9,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{HistoryQuery, WeightInput};
+use super::{HistoryQuery, Input, Kind, Payload};
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
     care::sync,
@@ -21,6 +21,8 @@ use crate::models::{
 pub(crate) mod measurement {
     use sea_orm::entity::prelude::*;
 
+    use crate::models::care::measurements::Vitals;
+
     #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
     #[sea_orm(table_name = "measurements")]
     pub struct Model {
@@ -30,14 +32,16 @@ pub(crate) mod measurement {
         pub person_id: i64,
         pub person_portable_id: String,
         pub household_id: i64,
-        pub observed_at: DateTime,
-        pub original_observed_at: DateTime,
-        pub offset_seconds: i32,
-        pub time_zone: String,
-        pub local_date: Date,
-        pub value: Decimal,
-        pub unit: String,
-        pub kg: Decimal,
+        pub kind: String,
+        pub vitals: Option<Vitals>,
+        pub observed_at: Option<DateTime>,
+        pub original_observed_at: Option<DateTime>,
+        pub offset_seconds: Option<i32>,
+        pub time_zone: Option<String>,
+        pub local_date: Option<Date>,
+        pub value: Option<Decimal>,
+        pub unit: Option<String>,
+        pub kg: Option<Decimal>,
         pub note: Option<String>,
         pub version: i64,
         pub created_at: DateTime,
@@ -154,6 +158,7 @@ pub(super) async fn trend_query(
     Ok(household_scope(tenant)
         .filter(measurement::Column::PersonId.eq(person.id))
         .filter(measurement::Column::DeletedAt.is_null())
+        .filter(measurement::Column::Kind.eq(Kind::BodyWeight.as_str()))
         .filter(measurement::Column::LocalDate.between(first, last)))
 }
 
@@ -171,6 +176,7 @@ async fn page(
     mut query: Select<measurement::Entity>,
     history: &HistoryQuery,
 ) -> Result<Vec<measurement::Model>, OperationError> {
+    query = query.filter(measurement::Column::Kind.eq(history.kind.as_str()));
     if let Some(from) = history.from {
         query = query.filter(measurement::Column::LocalDate.gte(from));
     }
@@ -199,9 +205,16 @@ async fn page(
 
 pub(crate) async fn household_snapshot(
     tenant: &TenantTransaction,
+    people: Vec<String>,
+    measurement_catalogue: bool,
 ) -> Result<Vec<measurement::Model>, OperationError> {
     access::recheck(tenant).await?;
-    Ok(household_scope(tenant)
+    let mut query =
+        household_scope(tenant).filter(measurement::Column::PersonPortableId.is_in(people));
+    if !measurement_catalogue {
+        query = query.filter(measurement::Column::Kind.eq(Kind::BodyWeight.as_str()));
+    }
+    Ok(query
         .filter(measurement::Column::DeletedAt.is_null())
         .order_by_asc(measurement::Column::ObservedAt)
         .order_by_asc(measurement::Column::Id)
@@ -238,37 +251,52 @@ async fn writer_name(tenant: &TenantTransaction) -> Result<String, OperationErro
         .ok_or_else(|| OperationError::unavailable("measurement_writer_identity"))
 }
 
-fn assign(mut model: measurement::ActiveModel, input: &WeightInput) -> measurement::ActiveModel {
-    model.observed_at = Set(input.observed_at.naive_utc());
-    model.offset_seconds = Set(input.observed_at.offset().local_minus_utc());
-    model.time_zone = Set(input.time_zone.to_string());
-    model.local_date = Set(input.observed_at.date_naive());
-    model.value = Set(input.value);
-    model.unit = Set(input.unit.as_str().into());
-    model.kg = Set(input.kg);
+fn assign(mut model: measurement::ActiveModel, input: &Input) -> measurement::ActiveModel {
+    model.observed_at = Set(Some(input.observed_at.naive_utc()));
+    model.offset_seconds = Set(Some(input.observed_at.offset().local_minus_utc()));
+    model.time_zone = Set(Some(input.time_zone.to_string()));
+    model.local_date = Set(Some(input.observed_at.date_naive()));
+    match &input.payload {
+        Payload::Weight { value, unit, kg } => {
+            model.value = Set(Some(*value));
+            model.unit = Set(Some(unit.as_str().into()));
+            model.kg = Set(Some(*kg));
+            model.vitals = Set(None);
+        }
+        Payload::Vitals(vitals) => {
+            model.value = Set(None);
+            model.unit = Set(None);
+            model.kg = Set(None);
+            model.vitals = Set(Some(vitals.clone()));
+        }
+    }
     model.note = Set(input.note.clone());
     model
+}
+
+fn fingerprint(input: &Input) -> Result<String, OperationError> {
+    let at = input.observed_at.to_rfc3339();
+    let zone = input.time_zone.name();
+    let bytes = match &input.payload {
+        Payload::Weight { value, unit, .. } => {
+            serde_json::to_vec(&(at, zone, value.to_string(), unit.as_str(), &input.note))
+        }
+        Payload::Vitals(vitals) => serde_json::to_vec(&(at, zone, vitals, &input.note)),
+    }
+    .map_err(|_| OperationError::unavailable("measurement_fingerprint_encoding"))?;
+    Ok(hex::encode(Sha256::digest(bytes)))
 }
 
 pub(crate) async fn create(
     tenant: &TenantTransaction,
     person_portable_id: &str,
     id: Uuid,
-    input: &WeightInput,
+    input: &Input,
     provenance: &CredentialProvenance,
 ) -> Result<Option<measurement::Model>, OperationError> {
     sync::lock(tenant).await?;
     let person = subject(tenant, person_portable_id, PersonAccess::Record).await?;
-    let original = (
-        input.observed_at.to_rfc3339(),
-        input.time_zone.name(),
-        input.value.to_string(),
-        input.unit.as_str(),
-        &input.note,
-    );
-    let bytes = serde_json::to_vec(&original)
-        .map_err(|_| OperationError::unavailable("measurement_fingerprint_encoding"))?;
-    let fingerprint = hex::encode(Sha256::digest(bytes));
+    let fingerprint = fingerprint(input)?;
     let writer = writer_name(tenant).await?;
     let now = Utc::now().naive_utc();
     let writer_id = tenant.scope().actor.account_id;
@@ -278,7 +306,8 @@ pub(crate) async fn create(
             person_id: Set(person.id),
             person_portable_id: Set(person.portable_id),
             household_id: Set(tenant.scope().household_id),
-            original_observed_at: Set(input.observed_at.naive_utc()),
+            kind: Set(input.payload.kind().as_str().into()),
+            original_observed_at: Set(Some(input.observed_at.naive_utc())),
             version: Set(1),
             created_at: Set(now),
             updated_at: Set(now),
@@ -354,10 +383,13 @@ pub(crate) async fn correct(
     tenant: &TenantTransaction,
     id: Uuid,
     expected_version: i64,
-    input: &WeightInput,
+    input: &Input,
     provenance: &CredentialProvenance,
 ) -> Result<measurement::Model, OperationError> {
     let active = prepare_change(tenant, id, expected_version).await?;
+    if active.kind.as_ref() != input.payload.kind().as_str() {
+        return Err(super::invalid());
+    }
     let row = assign(active, input).update(tenant.transaction()).await?;
     effects(tenant, &row, "update", provenance).await?;
     Ok(row)
@@ -371,6 +403,16 @@ pub(crate) async fn delete(
 ) -> Result<(), OperationError> {
     let mut active = prepare_change(tenant, id, expected_version).await?;
     active.deleted_at = Set(Some(*active.updated_at.as_ref()));
+    active.observed_at = Set(None);
+    active.original_observed_at = Set(None);
+    active.offset_seconds = Set(None);
+    active.time_zone = Set(None);
+    active.local_date = Set(None);
+    active.value = Set(None);
+    active.unit = Set(None);
+    active.kg = Set(None);
+    active.vitals = Set(None);
+    active.note = Set(None);
     let row = active.update(tenant.transaction()).await?;
     effects(tenant, &row, "delete", provenance).await
 }
@@ -410,10 +452,15 @@ async fn effects(
     .exec_without_returning(tenant.transaction())
     .await?;
     let id = row.id.to_string();
+    let record_type = if row.kind == Kind::BodyWeight.as_str() {
+        "Measurement"
+    } else {
+        super::VITAL_MEASUREMENT_RECORD_TYPE
+    };
     if action == "delete" {
         sync::persistence::tombstone(
             tenant,
-            "Measurement",
+            record_type,
             row.internal_id,
             &id,
             &row.person_portable_id,
@@ -422,7 +469,7 @@ async fn effects(
     } else {
         sync::persistence::change(
             tenant,
-            "Measurement",
+            record_type,
             row.internal_id,
             &id,
             action,

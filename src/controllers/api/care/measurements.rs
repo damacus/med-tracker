@@ -1,7 +1,7 @@
 use super::administration::request_id;
 use super::*;
 use crate::models::care::measurements::{
-    self as weight, Attributes, Correction, Filters, Reading, store, trends as weight_trends,
+    self as weight, Attributes, Correction, Filters, Kind, Reading, store, trends as weight_trends,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -11,7 +11,7 @@ pub(super) struct List {
     person_id: String,
     from: Option<chrono::NaiveDate>,
     until: Option<chrono::NaiveDate>,
-    kind: Option<String>,
+    kind: Option<Kind>,
     limit: Option<u64>,
     cursor: Option<String>,
 }
@@ -44,7 +44,7 @@ struct Identity {
 }
 
 fn observation(status: StatusCode, row: store::measurement::Model) -> Reply<ResultBody> {
-    let data = Box::new(Reading::from(row));
+    let data = Box::new(Reading::try_from(row).map_err(failure)?);
     let etag = data.etag.clone();
     Ok((status, ResultBody::Observation { data }, Some(etag)))
 }
@@ -119,7 +119,7 @@ impl Action {
                     .map_err(failure)?;
                 Ok((
                     StatusCode::OK,
-                    ResultBody::History(weight::history(rows, &query, &scope)),
+                    ResultBody::History(weight::history(rows, &query, &scope).map_err(failure)?),
                     None,
                 ))
             }

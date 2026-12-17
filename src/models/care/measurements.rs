@@ -1,5 +1,10 @@
 pub(crate) mod store;
 pub(crate) mod trends;
+mod vitals;
+
+pub(crate) use vitals::{Context, Vitals};
+
+pub(crate) const VITAL_MEASUREMENT_RECORD_TYPE: &str = "VitalMeasurement";
 
 use crate::models::errors::OperationError;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Offset, Utc};
@@ -13,7 +18,26 @@ use uuid::Uuid;
 
 pub(crate) fn invalid() -> OperationError {
     OperationError::Validation {
-        details: json!({"measurement":["Invalid weight, date, time zone or unit"]}),
+        details: json!({"measurement":["Invalid measurement, date, time zone or unit"]}),
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Kind {
+    #[default]
+    BodyWeight,
+    Temperature,
+    BloodPressure,
+}
+
+impl Kind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::BodyWeight => "body_weight",
+            Self::Temperature => "temperature",
+            Self::BloodPressure => "blood_pressure",
+        }
     }
 }
 
@@ -39,6 +63,16 @@ pub(crate) struct Component {
     pub unit: String,
 }
 
+impl Component {
+    fn new(code: &str, value: Decimal, unit: &str) -> Self {
+        Self {
+            code: code.into(),
+            value: value.to_string(),
+            unit: unit.into(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Attributes {
     pub person_id: String,
@@ -46,7 +80,7 @@ pub(crate) struct Attributes {
     pub observation: Correction,
 }
 impl Attributes {
-    pub(crate) fn validate(self) -> Result<(String, WeightInput), OperationError> {
+    pub(crate) fn validate(self) -> Result<(String, Input), OperationError> {
         if self.person_id.is_empty() {
             return Err(invalid());
         }
@@ -57,50 +91,48 @@ impl Attributes {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Correction {
-    pub kind: String,
+    pub kind: Kind,
     pub observed_at: String,
     pub time_zone: String,
     pub components: Vec<Component>,
+    pub context: Option<Context>,
     pub note: Option<String>,
 }
 
 #[derive(Debug)]
-pub(crate) struct WeightInput {
+pub(crate) struct Input {
     pub observed_at: DateTime<FixedOffset>,
     pub time_zone: Tz,
-    pub value: Decimal,
-    pub unit: Unit,
-    pub kg: Decimal,
+    pub payload: Payload,
     pub note: Option<String>,
 }
 
-impl Correction {
-    pub(crate) fn validate(self) -> Result<WeightInput, OperationError> {
-        let [mass] = self.components.as_slice() else {
+#[derive(Debug)]
+pub(crate) enum Payload {
+    Weight {
+        value: Decimal,
+        unit: Unit,
+        kg: Decimal,
+    },
+    Vitals(Vitals),
+}
+
+impl Payload {
+    pub(super) fn kind(&self) -> Kind {
+        match self {
+            Self::Weight { .. } => Kind::BodyWeight,
+            Self::Vitals(vitals) => vitals.kind(),
+        }
+    }
+
+    fn weight(components: &[Component]) -> Result<Self, OperationError> {
+        let [mass] = components else {
             return Err(invalid());
         };
-        let (whole, fraction) = mass.value.split_once('.').unwrap_or((&mass.value, "0"));
-        if self.kind != "body_weight"
-            || mass.code != "mass"
-            || whole.is_empty()
-            || fraction.is_empty()
-            || !whole
-                .bytes()
-                .chain(fraction.bytes())
-                .all(|b| b.is_ascii_digit())
-            || fraction.len() > 8
-            || mass.value.replace('.', "").len() > 16
-            || self
-                .note
-                .as_ref()
-                .is_some_and(|n| n.chars().count() > 1000 || n.contains('\0'))
-        {
+        if mass.code != "mass" {
             return Err(invalid());
         }
-        let value = Decimal::from_str_exact(&mass.value).map_err(|_| invalid())?;
-        if value <= Decimal::ZERO {
-            return Err(invalid());
-        }
+        let value = decimal(&mass.value, false)?;
         let (unit, kg) = match mass.unit.as_str() {
             "kg" => (Unit::Kg, value),
             "[lb_av]" => (
@@ -111,20 +143,70 @@ impl Correction {
             ),
             _ => return Err(invalid()),
         };
+        Ok(Self::Weight { value, unit, kg })
+    }
+}
+
+fn decimal(raw: &str, signed: bool) -> Result<Decimal, OperationError> {
+    let digits = if signed {
+        raw.strip_prefix('-').unwrap_or(raw)
+    } else {
+        raw
+    };
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, "0"));
+    if whole.is_empty()
+        || fraction.is_empty()
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+        || fraction.len() > 8
+        || whole.len()
+            + digits
+                .split_once('.')
+                .map_or(0, |(_, fraction)| fraction.len())
+            > 16
+    {
+        return Err(invalid());
+    }
+    let value = Decimal::from_str_exact(raw).map_err(|_| invalid())?;
+    if !signed && value <= Decimal::ZERO {
+        return Err(invalid());
+    }
+    Ok(value)
+}
+
+impl Correction {
+    pub(crate) fn validate(self) -> Result<Input, OperationError> {
+        let payload = match self.kind {
+            Kind::BodyWeight if self.context.is_none() => Payload::weight(&self.components)?,
+            Kind::BodyWeight => return Err(invalid()),
+            Kind::Temperature => Payload::Vitals(Vitals::temperature(
+                &self.components,
+                self.context.unwrap_or_default(),
+            )?),
+            Kind::BloodPressure => Payload::Vitals(Vitals::blood_pressure(
+                &self.components,
+                self.context.unwrap_or_default(),
+            )?),
+        };
         let observed_at = DateTime::parse_from_rfc3339(&self.observed_at).map_err(|_| invalid())?;
         let time_zone = self.time_zone.parse::<Tz>().map_err(|_| invalid())?;
         if observed_at.with_timezone(&time_zone).offset().fix() != *observed_at.offset()
             || !observed_at.timestamp_subsec_nanos().is_multiple_of(1000)
             || observed_at.timestamp_subsec_nanos() >= 1_000_000_000
+            || observed_at.date_naive() > Utc::now().with_timezone(&time_zone).date_naive()
+            || self
+                .note
+                .as_ref()
+                .is_some_and(|note| note.chars().count() > 1000 || note.contains('\0'))
         {
             return Err(invalid());
         }
-        Ok(WeightInput {
+        Ok(Input {
             observed_at,
             time_zone,
-            value,
-            unit,
-            kg,
+            payload,
             note: self.note,
         })
     }
@@ -149,12 +231,14 @@ pub(crate) fn parse_etag(id: Uuid, tag: &str) -> Result<i64, OperationError> {
 pub(crate) struct Reading {
     pub portable_id: Uuid,
     pub person_id: String,
-    pub kind: &'static str,
+    pub kind: Kind,
     pub observed_at: DateTime<FixedOffset>,
     pub time_zone: String,
     pub local_date: NaiveDate,
-    pub components: [Component; 1],
-    pub normalised_components: [Component; 1],
+    pub components: Vec<Component>,
+    pub normalised_components: Vec<Component>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<Context>,
     pub note: Option<String>,
     pub source: &'static str,
     pub version: i64,
@@ -165,26 +249,44 @@ pub(crate) struct Reading {
     pub updated_by: String,
 }
 
-impl From<Model> for Reading {
-    fn from(row: Model) -> Self {
-        let offset = FixedOffset::east_opt(row.offset_seconds).expect("Stored observation offset");
-        Self {
+impl TryFrom<Model> for Reading {
+    type Error = OperationError;
+
+    fn try_from(row: Model) -> Result<Self, OperationError> {
+        let bad_row = || OperationError::unavailable("measurement_observation");
+        let offset = row
+            .offset_seconds
+            .and_then(FixedOffset::east_opt)
+            .ok_or_else(bad_row)?;
+        let observed_at = row
+            .observed_at
+            .ok_or_else(bad_row)?
+            .and_utc()
+            .with_timezone(&offset);
+        let (kind, components, normalised_components, context) = if let Some(vitals) = row.vitals {
+            let (components, normalised, context) = vitals.components();
+            (vitals.kind(), components, normalised, Some(context))
+        } else {
+            let value = row.value.ok_or_else(bad_row)?;
+            let unit = row.unit.ok_or_else(bad_row)?;
+            let kg = row.kg.ok_or_else(bad_row)?;
+            (
+                Kind::BodyWeight,
+                vec![Component::new("mass", value, &unit)],
+                vec![Component::new("mass", kg.normalize(), "kg")],
+                None,
+            )
+        };
+        Ok(Self {
             portable_id: row.id,
             person_id: row.person_portable_id,
-            kind: "body_weight",
-            observed_at: row.observed_at.and_utc().with_timezone(&offset),
-            time_zone: row.time_zone,
-            local_date: row.local_date,
-            components: [Component {
-                code: "mass".into(),
-                value: row.value.to_string(),
-                unit: row.unit,
-            }],
-            normalised_components: [Component {
-                code: "mass".into(),
-                value: row.kg.normalize().to_string(),
-                unit: "kg".into(),
-            }],
+            kind,
+            observed_at,
+            time_zone: row.time_zone.ok_or_else(bad_row)?,
+            local_date: row.local_date.ok_or_else(bad_row)?,
+            components,
+            normalised_components,
+            context,
             note: row.note,
             source: "manual",
             version: row.version,
@@ -193,7 +295,7 @@ impl From<Model> for Reading {
             updated_at: row.updated_at.and_utc(),
             created_by: row.created_by,
             updated_by: row.updated_by,
-        }
+        })
     }
 }
 
@@ -201,12 +303,13 @@ impl From<Model> for Reading {
 pub(crate) struct Filters {
     pub from: Option<NaiveDate>,
     pub until: Option<NaiveDate>,
-    pub kind: Option<String>,
+    pub kind: Option<Kind>,
     pub limit: Option<u64>,
     pub cursor: Option<String>,
 }
 
 pub(crate) struct HistoryQuery {
+    pub kind: Kind,
     pub from: Option<NaiveDate>,
     pub until: Option<NaiveDate>,
     pub before: Option<(NaiveDateTime, Uuid)>,
@@ -215,6 +318,11 @@ pub(crate) struct HistoryQuery {
 
 impl HistoryQuery {
     fn prefix(&self, scope: &str) -> String {
+        let scope = if self.kind == Kind::BodyWeight {
+            scope.to_owned()
+        } else {
+            format!("{scope}/{}", self.kind.as_str())
+        };
         hex::encode(Sha256::digest(format!(
             "{scope}/{:?}/{:?}",
             self.from, self.until
@@ -225,16 +333,13 @@ impl HistoryQuery {
 impl Filters {
     pub(crate) fn query(&self, scope: &str) -> Result<HistoryQuery, OperationError> {
         let mut query = HistoryQuery {
+            kind: self.kind.unwrap_or_default(),
             from: self.from,
             until: self.until,
             before: None,
             limit: self.limit.unwrap_or(20),
         };
-        if self
-            .kind
-            .as_deref()
-            .is_some_and(|kind| kind != "body_weight")
-            || matches!((self.from,self.until),(Some(a),Some(b)) if a>=b)
+        if matches!((self.from,self.until),(Some(a),Some(b)) if a>=b)
             || !(1..=100).contains(&query.limit)
         {
             return Err(invalid());
@@ -270,21 +375,26 @@ pub(crate) struct History {
     pub next_cursor: Option<String>,
 }
 
-pub(crate) fn history(mut rows: Vec<Model>, query: &HistoryQuery, scope: &str) -> History {
+pub(crate) fn history(
+    mut rows: Vec<Model>,
+    query: &HistoryQuery,
+    scope: &str,
+) -> Result<History, OperationError> {
     let more = rows.len() > query.limit as usize;
     rows.truncate(query.limit as usize);
-    let next_cursor = rows.last().filter(|_| more).map(|row| {
+    let data = rows
+        .into_iter()
+        .map(Reading::try_from)
+        .collect::<Result<Vec<_>, _>>()?;
+    let next_cursor = data.last().filter(|_| more).map(|reading| {
         hex::encode(format!(
             "{}/{}/{}",
             query.prefix(scope),
-            row.observed_at.and_utc().timestamp_micros(),
-            row.id
+            reading.observed_at.timestamp_micros(),
+            reading.portable_id,
         ))
     });
-    History {
-        data: rows.into_iter().map(Reading::from).collect(),
-        next_cursor,
-    }
+    Ok(History { data, next_cursor })
 }
 
 pub(crate) fn scope(tenant: &crate::models::access::TenantTransaction, person: &str) -> String {

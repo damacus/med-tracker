@@ -45,3 +45,26 @@ observation time when a correction leaves the displayed fields unchanged.
 
 Charts, episode links, device imports and other measurement kinds are separate
 decisions.
+
+## Standalone temperature and blood pressure
+
+Temperature and blood pressure use the same reading identity, version and
+access rules. Blood pressure stores systolic, diastolic and optional pulse
+together. Corrections replace the complete observation and cannot change its
+kind. Each observation retains the entered decimal values and units.
+Temperature also returns a Celsius value for comparison.
+
+Check the observation date against today in the observation's named zone.
+Require its offset to match that zone at the recorded instant. An observation
+can be recorded for any time on its local date, including later that day.
+
+When deleting a reading, clear its clinical values, observation time and zone,
+context and note. Retain the identity, attribution, version and retry
+fingerprint for accountability and to prevent a replay from restoring it.
+Clinical content stays out of audit records and sync change metadata.
+
+The existing default measurement history and sync feed continue to return
+Weight. Clients pass the kind when requesting a different history. Clients
+pass both `measurements=true` and `measurement_catalogue=true` on the sync
+snapshot and change endpoints to receive all supported manual kinds.
+Enabling the catalogue starts with a fresh snapshot.

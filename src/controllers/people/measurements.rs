@@ -5,7 +5,7 @@ use super::*;
 use crate::models::{
     access::{self, PersonAccess},
     care::{
-        measurements::{self as weight, Component, Correction, Filters, Reading, store},
+        measurements::{self as weight, Component, Correction, Filters, Kind, Reading, store},
         report_pdf,
     },
     identity::browser::BrowserPrincipal,
@@ -80,9 +80,9 @@ struct HistoryRow {
 }
 
 impl HistoryRow {
-    fn project(row: Reading, labels: &Value) -> Self {
-        let [mass] = row.components;
-        Self {
+    fn project(row: Reading, labels: &Value) -> DomainResult<Self, OperationError> {
+        let [mass]: [Component; 1] = row.components.try_into().map_err(|_| weight::invalid())?;
+        Ok(Self {
             id: row.portable_id,
             etag: row.etag,
             date: format!(
@@ -96,7 +96,7 @@ impl HistoryRow {
             value: display_weight(&mass.value),
             unit: if mass.unit == "kg" { "kg" } else { "lb" },
             note: row.note,
-        }
+        })
     }
 }
 
@@ -122,7 +122,7 @@ fn local_time(fields: &Draft) -> DomainResult<LocalResult<chrono::DateTime<Tz>>,
 fn observation(
     fields: &Draft,
     current: Option<Reading>,
-) -> DomainResult<weight::WeightInput, OperationError> {
+) -> DomainResult<weight::Input, OperationError> {
     let observed = match local_time(fields)? {
         LocalResult::Single(time) => time,
         LocalResult::Ambiguous(a, b) => [a, b]
@@ -135,7 +135,9 @@ fn observation(
     if fields.too_precise() {
         return Err(weight::invalid());
     }
-    if let Some([mass]) = current.as_ref().map(|reading| &reading.components)
+    if let Some([mass]) = current
+        .as_ref()
+        .map(|reading| reading.components.as_slice())
         && mass.unit == fields.unit
         && display_weight(&mass.value) == value
     {
@@ -151,7 +153,7 @@ fn observation(
         })
         .map_or(observed_at, |reading| reading.observed_at);
     Correction {
-        kind: "body_weight".into(),
+        kind: Kind::BodyWeight,
         observed_at: observed_at.to_rfc3339(),
         time_zone: observed.timezone().to_string(),
         components: vec![Component {
@@ -159,6 +161,7 @@ fn observation(
             value,
             unit: fields.unit.clone(),
         }],
+        context: None,
         note: (!fields.note.is_empty()).then(|| fields.note.clone()),
     }
     .validate()
@@ -251,12 +254,12 @@ impl Page {
         }
         .query(&scope)?;
         let rows = store::list(&self.tenant, &self.person.portable_id, &query).await?;
-        let history = weight::history(rows, &query, &scope);
-        let records: Vec<_> = history
+        let history = weight::history(rows, &query, &scope)?;
+        let records = history
             .data
             .into_iter()
             .map(|row| HistoryRow::project(row, &data["labels"]))
-            .collect();
+            .collect::<DomainResult<Vec<_>, _>>()?;
         data["rows"] = json!(records);
         data["next_cursor"] = json!(history.next_cursor);
         data["can_record"] = json!(
@@ -313,14 +316,17 @@ impl Page {
             return Ok(None);
         }
         let row = store::read(&self.tenant, id).await?;
-        if row.person_id != self.person.id {
+        if row.person_id != self.person.id || row.kind != Kind::BodyWeight.as_str() {
             return Err(OperationError::NotFound);
         }
         let expected = weight::parse_etag(id, &draft.etag)?;
         match form.action {
             Action::Edit => {
-                let reading = Reading::from(row);
-                let [mass] = reading.components;
+                let reading = Reading::try_from(row)?;
+                let [mass]: [Component; 1] = reading
+                    .components
+                    .try_into()
+                    .map_err(|_| weight::invalid())?;
                 return Ok(Some(Draft {
                     id: id.to_string(),
                     etag: reading.etag,
@@ -336,7 +342,9 @@ impl Page {
                 }));
             }
             Action::Correct => {
-                let current = (row.version == expected).then(|| Reading::from(row));
+                let current = (row.version == expected)
+                    .then(|| Reading::try_from(row))
+                    .transpose()?;
                 let input = observation(draft, current)?;
                 store::correct(&self.tenant, id, expected, &input, source).await?;
             }

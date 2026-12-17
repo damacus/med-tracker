@@ -631,3 +631,358 @@ async fn measurements_read_only_access_and_edit_delete_race() {
     assert!(matches!(pair, (200, 412) | (404 | 412, 204)), "{pair:?}");
     app.close().await;
 }
+
+#[tokio::test]
+async fn measurements_record_standalone_temperature() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let base = endpoint(&app);
+    let mut observation = reading(&app);
+    observation["kind"] = json!("temperature");
+    observation["components"] = json!([{"code":"temperature","value":"37.2","unit":"Cel"}]);
+    let response = app
+        .client
+        .post(&base)
+        .bearer_auth(&token)
+        .json(&json!({"measurement":observation}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 201);
+    let saved = response.json::<Value>().await.unwrap();
+    assert_eq!(saved["data"]["kind"], observation["kind"]);
+    assert_eq!(saved["data"]["components"], observation["components"]);
+    assert_eq!(saved["data"]["time_zone"], observation["time_zone"]);
+    assert_eq!(saved["data"]["local_date"], "2026-10-25");
+    app.close().await;
+}
+#[tokio::test]
+async fn measurements_correct_blood_pressure_as_one_reading() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let base = endpoint(&app);
+    let mut observation = reading(&app);
+    observation["kind"] = json!("blood_pressure");
+    observation["context"] = json!({"arm":"left","posture":"seated"});
+    observation["components"] = json!([
+        {"code":"systolic","value":"118","unit":"mm[Hg]"}
+    ]);
+    let post = |measurement: &Value| {
+        app.client
+            .post(&base)
+            .bearer_auth(&token)
+            .json(&json!({"measurement":measurement}))
+            .send()
+    };
+    assert_eq!(post(&observation).await.unwrap().status().as_u16(), 422);
+
+    observation["components"] = json!([
+        {"code":"systolic","value":"118","unit":"mm[Hg]"},
+        {"code":"diastolic","value":"76","unit":"mm[Hg]"},
+        {"code":"pulse","value":"63","unit":"/min"}
+    ]);
+    let created = post(&observation).await.unwrap();
+    let tag = created.headers().get("etag").cloned();
+    let saved = Application::assert_status(created, 201).await;
+    let tag = tag.unwrap();
+    let id = observation["portable_id"].as_str().unwrap();
+    assert_eq!(saved["data"]["portable_id"], id);
+    assert_eq!(saved["data"]["components"], observation["components"]);
+    assert_eq!(saved["data"]["context"], observation["context"]);
+
+    let edit = |measurement: &Value, etag: &reqwest::header::HeaderValue| {
+        app.client
+            .patch(format!("{base}/{id}"))
+            .bearer_auth(&token)
+            .header("if-match", etag)
+            .json(&json!({"measurement":measurement}))
+            .send()
+    };
+    let mut corrected = observation.clone();
+    corrected.as_object_mut().unwrap().remove("portable_id");
+    corrected.as_object_mut().unwrap().remove("person_id");
+    corrected.as_object_mut().unwrap().remove("context");
+    corrected["components"] = json!([
+        {"code":"systolic","value":"119","unit":"mm[Hg]"},
+        {"code":"diastolic","value":"78","unit":"mm[Hg]"}
+    ]);
+    let response = edit(&corrected, &tag).await.unwrap();
+    let updated_tag = response.headers()["etag"].clone();
+    let updated = Application::assert_status(response, 200).await;
+    assert_eq!(updated["data"]["portable_id"], id);
+    assert_eq!(updated["data"]["components"], corrected["components"]);
+    assert_eq!(updated["data"]["context"], json!({}));
+    assert_eq!(updated["data"]["created_by"], saved["data"]["created_by"]);
+    assert_eq!(updated["data"]["version"], 2);
+    assert_eq!(edit(&corrected, &tag).await.unwrap().status().as_u16(), 412);
+
+    let mut temperature = corrected.clone();
+    temperature["kind"] = json!("temperature");
+    temperature["components"] = json!([{"code":"temperature","value":"37.2","unit":"Cel"}]);
+    let refused = edit(&temperature, &updated_tag).await.unwrap();
+    assert_eq!(refused.status().as_u16(), 422);
+    let current = app
+        .client
+        .get(format!("{base}/{id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(current.headers()["etag"], updated_tag);
+    let current = Application::assert_status(current, 200).await;
+    assert_eq!(current["data"], updated["data"]);
+
+    let person = &app.fixture.minor.portable_id;
+    let list = |kind: &str| {
+        app.client
+            .get(format!("{base}?person_id={person}{kind}"))
+            .bearer_auth(&token)
+            .send()
+    };
+    let weights = Application::assert_status(list("").await.unwrap(), 200).await;
+    assert_eq!(weights["data"], json!([]));
+    let readings =
+        Application::assert_status(list("&kind=blood_pressure").await.unwrap(), 200).await;
+    assert_eq!(readings["data"], json!([updated["data"]]));
+
+    let deleted = app
+        .client
+        .delete(format!("{base}/{id}"))
+        .bearer_auth(&token)
+        .header("if-match", updated["data"]["etag"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(deleted.status().as_u16(), 204);
+    assert_eq!(post(&observation).await.unwrap().status().as_u16(), 200);
+    let readings =
+        Application::assert_status(list("&kind=blood_pressure").await.unwrap(), 200).await;
+    assert_eq!(readings["data"], json!([]));
+    app.close().await;
+}
+#[tokio::test]
+async fn measurements_vitals_are_absent_from_the_personal_weight_timeline() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let base = endpoint(&app);
+    let person = &app.fixture.adult;
+    let cookie = super::platform::fixture_session(&app, app.fixture.account.id).await;
+    let mut weight = reading(&app);
+    weight["person_id"] = json!(person.portable_id);
+    let mut temperature = weight.clone();
+    temperature["portable_id"] = json!(Uuid::new_v4());
+    temperature["kind"] = json!("temperature");
+    temperature["components"] = json!([{"code":"temperature","value":"36.9","unit":"Cel"}]);
+
+    for data in [&weight, &temperature] {
+        let response = app
+            .client
+            .post(&base)
+            .bearer_auth(&token)
+            .json(&json!({"measurement":data}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 201);
+    }
+    let profile = format!("{}/profile/care-history/{}", app.origin, person.id);
+    let timeline = app
+        .client
+        .get(format!(
+            "{profile}/timeline?from=2026-10-25&to=2026-10-25&kind=measurements"
+        ))
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(timeline.status().as_u16(), 200);
+    let page = timeline.text().await.unwrap();
+    assert!(page.contains(weight["portable_id"].as_str().unwrap()));
+    assert!(!page.contains(temperature["portable_id"].as_str().unwrap()));
+
+    let history = app
+        .client
+        .get(format!("{profile}/measurements?kind=temperature"))
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    let history = Application::assert_status(history, 200).await;
+    assert_eq!(
+        history["data"][0]["portable_id"],
+        temperature["portable_id"]
+    );
+    app.close().await;
+}
+#[tokio::test]
+async fn measurements_sync_vitals_requires_client_opt_in() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let base = endpoint(&app);
+    let sync = format!(
+        "{}/api/v1/households/{}/sync",
+        app.origin, app.fixture.household.id
+    );
+    let get = |path: &str| {
+        app.client
+            .get(format!("{sync}/{path}"))
+            .bearer_auth(&token)
+            .send()
+    };
+
+    let before = Application::assert_status(
+        get("snapshot?measurements=true&measurement_catalogue=true")
+            .await
+            .unwrap(),
+        200,
+    )
+    .await;
+    let cursor = before["data"]["cursor"].as_str().unwrap();
+
+    let mut observed = reading(&app);
+    observed["kind"] = json!("temperature");
+    observed["components"] = json!([{"code":"temperature","value":"99.1","unit":"[degF]"}]);
+    observed["note"] = json!("fictional note");
+    let id = observed["portable_id"].as_str().unwrap();
+    let request = app
+        .client
+        .post(&base)
+        .bearer_auth(&token)
+        .json(&json!({"measurement":observed}))
+        .send()
+        .await
+        .unwrap();
+    let created = Application::assert_status(request, 201).await;
+    assert_eq!(
+        created["data"]["normalised_components"][0]["value"],
+        "37.27777778"
+    );
+
+    let old =
+        Application::assert_status(get("snapshot?measurements=true").await.unwrap(), 200).await;
+    assert_eq!(old["data"]["records"]["measurements"], json!([]));
+
+    let current = Application::assert_status(
+        get("snapshot?measurements=true&measurement_catalogue=true")
+            .await
+            .unwrap(),
+        200,
+    )
+    .await;
+    assert_eq!(
+        current["data"]["records"]["measurements"],
+        json!([created["data"]])
+    );
+
+    let changes = |measurement_catalogue: bool| {
+        let query = serde_urlencoded::to_string([
+            ("cursor", cursor),
+            ("measurements", "true"),
+            (
+                "measurement_catalogue",
+                if measurement_catalogue {
+                    "true"
+                } else {
+                    "false"
+                },
+            ),
+        ])
+        .unwrap();
+        app.client
+            .get(format!("{sync}/changes?{query}"))
+            .bearer_auth(&token)
+            .send()
+    };
+    let old = Application::assert_status(changes(false).await.unwrap(), 200).await;
+    assert!(
+        old["data"]["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["record_portable_id"] != id)
+    );
+    let current = Application::assert_status(changes(true).await.unwrap(), 200).await;
+    let row = current["data"]["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["record_portable_id"] == id)
+        .unwrap();
+    assert_eq!(row["record_type"], "Measurement");
+    assert_eq!(
+        row["metadata"],
+        json!({"person_portable_id":app.fixture.minor.portable_id})
+    );
+    assert!(row.get("record").is_none_or(Value::is_null));
+
+    let deleted = app
+        .client
+        .delete(format!("{base}/{id}"))
+        .bearer_auth(&token)
+        .header("if-match", created["data"]["etag"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(deleted.status().as_u16(), 204);
+    let old = Application::assert_status(changes(false).await.unwrap(), 200).await;
+    assert!(
+        old["data"]["tombstones"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["record_portable_id"] != id)
+    );
+    let current = Application::assert_status(changes(true).await.unwrap(), 200).await;
+    let tombstone = current["data"]["tombstones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["record_portable_id"] == id)
+        .unwrap();
+    assert_eq!(tombstone["record_type"], "Measurement");
+    assert_eq!(
+        tombstone["metadata"],
+        json!({"person_portable_id":app.fixture.minor.portable_id})
+    );
+    app.close().await;
+}
+#[tokio::test]
+async fn measurements_validate_the_observation_date_in_its_named_zone() {
+    use chrono::{Days, TimeZone, Utc};
+
+    let app = Application::new().await;
+    let token = app.token().await;
+    let base = endpoint(&app);
+    let now = Utc::now();
+    for zone in [chrono_tz::Pacific::Kiritimati, chrono_tz::Etc::GMTPlus12] {
+        let today = now.with_timezone(&zone).date_naive();
+        for (days, status) in [(0, 201), (1, 422)] {
+            let day = today.checked_add_days(Days::new(days)).unwrap();
+            let observed_at = zone
+                .from_local_datetime(&day.and_hms_opt(23, 59, 59).unwrap())
+                .single()
+                .unwrap();
+            let mut input = reading(&app);
+            input["kind"] = json!("temperature");
+            input["components"] = json!([{"code":"temperature","value":"37.3","unit":"Cel"}]);
+            input["observed_at"] = json!(observed_at.to_rfc3339());
+            input["time_zone"] = json!(zone.name());
+            let response = app
+                .client
+                .post(&base)
+                .bearer_auth(&token)
+                .json(&json!({"measurement":input}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status().as_u16(), status);
+            if status == 201 {
+                let saved = response.json::<Value>().await.unwrap();
+                assert_eq!(saved["data"]["local_date"], day.to_string());
+                assert_eq!(saved["data"]["observed_at"], observed_at.to_rfc3339());
+                assert_eq!(saved["data"]["time_zone"], zone.name());
+            }
+        }
+    }
+    app.close().await;
+}

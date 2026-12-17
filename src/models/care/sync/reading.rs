@@ -1,7 +1,7 @@
 use super::measurements::RECORD_TYPE as MEASUREMENT;
 use super::*;
 use crate::{
-    models::care::measurements::{Reading, store},
+    models::care::measurements::{Reading, VITAL_MEASUREMENT_RECORD_TYPE, store},
     views::sync::{Change, Changes, MeasurementAccess, Tombstone},
 };
 use loco_rs::model::TenantQueryExt;
@@ -11,6 +11,7 @@ pub(crate) async fn changes(
     tenant: &TenantTransaction,
     cursor: &str,
     include_measurements: bool,
+    measurement_catalogue: bool,
     include_details: bool,
 ) -> Result<DataResponse<Changes>, OperationError> {
     lock(tenant).await?;
@@ -61,6 +62,12 @@ pub(crate) async fn changes(
     if measurement_people.is_empty() {
         events = events.filter(api_change_event::Column::RecordType.ne(MEASUREMENT));
         tombstones = tombstones.filter(api_tombstone::Column::RecordType.ne(MEASUREMENT));
+    }
+    if measurement_people.is_empty() || !measurement_catalogue {
+        events =
+            events.filter(api_change_event::Column::RecordType.ne(VITAL_MEASUREMENT_RECORD_TYPE));
+        tombstones =
+            tombstones.filter(api_tombstone::Column::RecordType.ne(VITAL_MEASUREMENT_RECORD_TYPE));
     }
     if !include_details {
         let types = [
@@ -222,7 +229,7 @@ pub(crate) async fn changes(
     let changes = events
         .iter()
         .filter_map(|event| {
-            let is_measurement = event.record_type == MEASUREMENT;
+            let is_measurement = measurement_record(&event.record_type);
             if event.record_type == "MedicationDosageOption" {
                 let parent = dosage_parents
                     .get(&event.record_id)
@@ -252,20 +259,19 @@ pub(crate) async fn changes(
             }
             if !matches!(
                 event.record_type.as_str(),
-                "MedicationPausePeriod"
-                    | "MedicationDoseOccurrence"
-                    | "MedicationDosageOption"
-                    | MEASUREMENT
-            ) && !visible(
-                &event.record_type,
-                Some(event.record_id),
-                event.record_portable_id.as_deref(),
-                &event.metadata,
-                &visible_people,
-                &visible_medications,
-                manager,
-                tenant.membership().id,
-            ) {
+                "MedicationPausePeriod" | "MedicationDoseOccurrence" | "MedicationDosageOption"
+            ) && !is_measurement
+                && !visible(
+                    &event.record_type,
+                    Some(event.record_id),
+                    event.record_portable_id.as_deref(),
+                    &event.metadata,
+                    &visible_people,
+                    &visible_medications,
+                    manager,
+                    tenant.membership().id,
+                )
+            {
                 return None;
             }
             let portable_id = event.record_portable_id.as_deref()?;
@@ -301,7 +307,11 @@ pub(crate) async fn changes(
             };
             Some(Change {
                 id: event.id,
-                record_type: event.record_type.clone(),
+                record_type: if is_measurement {
+                    MEASUREMENT.into()
+                } else {
+                    event.record_type.clone()
+                },
                 record_id: (!is_measurement).then_some(event.record_id),
                 record_portable_id: portable_id.to_owned(),
                 action: event.action.clone(),
@@ -317,6 +327,7 @@ pub(crate) async fn changes(
     let tombstones = tombstones
         .iter()
         .filter_map(|row| {
+            let is_measurement = measurement_record(&row.record_type);
             if row.record_type == "MedicationPausePeriod" {
                 return None;
             }
@@ -331,22 +342,22 @@ pub(crate) async fn changes(
             {
                 return None;
             }
-            if !matches!(
-                row.record_type.as_str(),
-                "MedicationDosageOption" | MEASUREMENT
-            ) && !visible(
-                &row.record_type,
-                None,
-                Some(&row.record_portable_id),
-                &row.metadata,
-                &visible_people,
-                &visible_medications,
-                manager,
-                tenant.membership().id,
-            ) {
+            if !matches!(row.record_type.as_str(), "MedicationDosageOption")
+                && !is_measurement
+                && !visible(
+                    &row.record_type,
+                    None,
+                    Some(&row.record_portable_id),
+                    &row.metadata,
+                    &visible_people,
+                    &visible_medications,
+                    manager,
+                    tenant.membership().id,
+                )
+            {
                 return None;
             }
-            let mut metadata = if row.record_type == MEASUREMENT {
+            let mut metadata = if is_measurement {
                 measurement_metadata(&row.metadata, &measurement_people)?
             } else {
                 row.metadata.clone()
@@ -359,7 +370,11 @@ pub(crate) async fn changes(
             }
             Some(Tombstone {
                 id: row.id,
-                record_type: row.record_type.clone(),
+                record_type: if is_measurement {
+                    MEASUREMENT.into()
+                } else {
+                    row.record_type.clone()
+                },
                 record_portable_id: row.record_portable_id.clone(),
                 action: row.action.clone(),
                 deleted_at: row
@@ -379,6 +394,10 @@ pub(crate) async fn changes(
     })
 }
 
+fn measurement_record(kind: &str) -> bool {
+    matches!(kind, MEASUREMENT | VITAL_MEASUREMENT_RECORD_TYPE)
+}
+
 fn measurement_metadata(metadata: &Value, visible: &HashSet<String>) -> Option<Value> {
     let person = metadata["person_portable_id"].as_str()?;
     visible
@@ -390,6 +409,7 @@ pub(crate) async fn snapshot(
     tenant: &TenantTransaction,
     zone: chrono_tz::Tz,
     measurement_write: Option<bool>,
+    measurement_catalogue: bool,
     include_details: bool,
 ) -> Result<AppliedBatch<DataResponse<Value>>, OperationError> {
     lock(tenant).await?;
@@ -402,9 +422,9 @@ pub(crate) async fn snapshot(
             .collect();
         people.sort_unstable();
         let mut capabilities = Vec::with_capacity(people.len());
-        for person_id in people {
+        for person_id in &people {
             let write = if credential_write {
-                match store::authorize_write(tenant, &person_id).await {
+                match store::authorize_write(tenant, person_id).await {
                     Ok(()) => true,
                     Err(OperationError::Forbidden | OperationError::NotFound) => false,
                     Err(error) => return Err(error),
@@ -412,13 +432,16 @@ pub(crate) async fn snapshot(
             } else {
                 false
             };
-            capabilities.push(MeasurementAccess { person_id, write });
+            capabilities.push(MeasurementAccess {
+                person_id: person_id.clone(),
+                write,
+            });
         }
-        let readings: Vec<_> = store::household_snapshot(tenant)
+        let readings: Vec<_> = store::household_snapshot(tenant, people, measurement_catalogue)
             .await?
             .into_iter()
-            .map(Reading::from)
-            .collect();
+            .map(Reading::try_from)
+            .collect::<Result<_, _>>()?;
         payload.body["capabilities"]["measurements"] = json!(capabilities);
         payload.body["records"]["measurements"] = json!(readings);
     }

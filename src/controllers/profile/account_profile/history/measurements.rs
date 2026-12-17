@@ -1,6 +1,6 @@
 use super::*;
 use crate::models::{
-    care::measurements::{self, Filters, History, store},
+    care::measurements::{self, Filters, History, Kind, store},
     entities::person,
     profile::personal_history::{AccessOutcome, record_scoped_access},
 };
@@ -26,10 +26,9 @@ pub(in crate::controllers::profile::account_profile) async fn index(
     filters: Result<Query<Filters>, QueryRejection>,
 ) -> Response {
     let request_id = request_id(request);
-    let response = match read(&ctx, &session, person_id, &request_id, filters).await {
-        Ok((body, filters)) if prefers_html(&headers) => {
-            render(&view, &headers, person_id, body, filters)
-        }
+    let html = prefers_html(&headers);
+    let response = match read(&ctx, &session, person_id, &request_id, filters, html).await {
+        Ok((body, filters)) if html => render(&view, &headers, person_id, body, filters),
         Ok((body, _)) => Json(body).into_response(),
         Err(response) => response,
     };
@@ -77,7 +76,7 @@ fn render(
         params.extend(filters.from.map(|date| ("from", date.to_string())));
         params.extend(filters.until.map(|date| ("until", date.to_string())));
         params.extend(filters.limit.map(|limit| ("limit", limit.to_string())));
-        params.extend(filters.kind.map(|kind| ("kind", kind)));
+        params.extend(filters.kind.map(|kind| ("kind", kind.as_str().to_string())));
         serde_urlencoded::to_string(params)
             .ok()
             .map(|query| format!("{history_url}/measurements?{query}"))
@@ -121,6 +120,7 @@ async fn read(
     person_id: i64,
     request_id: &str,
     filters: Result<Query<Filters>, QueryRejection>,
+    html: bool,
 ) -> Result<(ResponseBody, Filters), Response> {
     let subject = (person_id > 0).then(|| PersonId::from_database(person_id));
     let principal =
@@ -149,7 +149,13 @@ async fn read(
         .await);
     };
     let scope = format!("personal:{}:{person_id}", principal.account_id());
-    let query = match filters.query(&scope) {
+    let query = match filters.query(&scope).and_then(|query| {
+        if !html || query.kind == Kind::BodyWeight {
+            Ok(query)
+        } else {
+            Err(measurements::invalid())
+        }
+    }) {
         Ok(query) => query,
         Err(error) => {
             return Err(refused_care_history(
@@ -194,7 +200,7 @@ async fn read(
         )
         .await?;
         Ok::<_, OperationError>(ResponseBody {
-            history: measurements::history(rows, &query, &scope),
+            history: measurements::history(rows, &query, &scope)?,
             subject_name,
         })
     }
