@@ -58,16 +58,21 @@ tasks:
       - 'fish --no-config scripts/check_whitespace.fish {{.BASE | default "HEAD" | shellQuote}}'
   test:whitespace:
     desc: Test the local whitespace check with disposable Git repositories
-    cmds: [node --test scripts/test_whitespace.mjs]
+    vars: {SCRIPT: tooling}
+    cmds:
+      - &rust_test |
+        dir=$(mktemp -d)
+        trap 'rm -f "$dir/test"; rmdir "$dir"' EXIT
+        rustc --edition 2024 --test -D warnings scripts/{{.SCRIPT | shellQuote}}.rs -o "$dir/test"
+        "$dir/test"{{if eq .TASK "test:whitespace"}} whitespace{{else if eq .TASK "test:tooling"}} --skip whitespace{{end}}
   image:check:
     desc: Detect release-image tool drift from application CI
-    cmds:
-      - node --test scripts/test_loco_image_tooling.mjs
-      - node --test scripts/test_loco_image_publication.mjs
-      - node scripts/check_loco_image_tooling.mjs
+    vars: {SCRIPT: image_checks}
+    cmds: [*rust_test]
   image:release:check:
     desc: Check release versions, exact source selection and publication wiring
-    cmds: [node --test scripts/test_loco_image_release.mjs scripts/test_upgrade_release.mjs]
+    vars: {SCRIPT: image_publication}
+    cmds: [*rust_test]
   image:build:
     desc: Build the root Loco release image for the local architecture
     cmds:
@@ -75,10 +80,16 @@ tasks:
       - 'docker build --build-arg CARGO_BUILD_JOBS={{.CARGO_BUILD_JOBS | default "2" | shellQuote}} --tag {{.LOCO_IMAGE | default "medtracker-loco:local" | shellQuote}} .'
   image:test:
     desc: Check release commands, runtime assets and non-root image ownership
+    vars: {SCRIPT: image_runtime}
     env:
       LOCO_IMAGE: '{{.LOCO_IMAGE | default "medtracker-loco:local"}}'
       LOCO_IMAGE_SUBNET: '{{.LOCO_IMAGE_SUBNET | default ""}}'
-    cmds: [node --test scripts/test_loco_image.mjs]
+    cmds:
+      - |
+        set -o pipefail
+        cnspec --auto-update=false --config /dev/null scan docker "$LOCO_IMAGE" --incognito -f scripts/image.mql.yaml --risk-threshold 1 -o json |
+          jq -e '(.errors | length) == 0 and ([.scores[].values | to_entries[] | select(.key | contains("/queries/")) | .value.status] == ["pass", "pass"])'
+      - *rust_test
   image:test:upgrade:
     desc: Upgrade a published release using restricted migration and runtime identities
     requires:
@@ -87,7 +98,10 @@ tasks:
       LOCO_IMAGE: '{{.LOCO_IMAGE | default "medtracker-loco:local"}}'
       LOCO_PREVIOUS_IMAGE: '{{.PREVIOUS_IMAGE}}'
       LOCO_IMAGE_SUBNET: '{{.LOCO_IMAGE_SUBNET | default ""}}'
-    cmds: [node --test scripts/test_loco_image.mjs]
+    vars: {SCRIPT: image_runtime}
+    cmds:
+      - test -n "$LOCO_PREVIOUS_IMAGE"
+      - *rust_test
   deps:
     desc: Resolve the root Loco lockfile
     cmds: [cargo generate-lockfile]
@@ -145,4 +159,5 @@ tasks:
   test:canary:
     cmds: [{task: "host:test:canary"}]
   test:tooling:
-    cmds: [node --test scripts/test_compose_tasks.mjs scripts/test_invitation_mail.mjs]
+    vars: {SCRIPT: tooling}
+    cmds: [*rust_test]

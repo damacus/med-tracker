@@ -49,11 +49,11 @@ they can express the rule. Keep Docker build paths in the Docker workflow's
 
 ## Docker builds
 
-GitHub starts the workflow for changes to the root Dockerfile, Rust toolchain,
-dependencies, migrations, server startup, workers, scheduler, production
-configuration or packaging. The `pull_request.paths` list in the workflow
-controls the trigger. Ordinary application and template changes are covered by
-production container tests at release time.
+The workflow runs on PRs that change Docker packaging, dependencies, migrations,
+production configuration, startup, database setup, worker or scheduler entry
+points, or image acceptance and release checks. Taskfile, Helm and Compose edits
+alone skip both builds. Ordinary application changes receive production
+container testing at release time.
 
 Release and manual runs always build amd64 and arm64, boot each image and test
 the restricted upgrade from a published version. Scheduler acceptance uses the
@@ -63,9 +63,16 @@ Only release and manual runs on main save Cargo mounts and BuildKit layers.
 PRs can restore them but skip export to avoid evicting shared caches with
 PR-specific copies. A cache miss falls back to a clean build.
 
-Cargo caches are specific to each architecture and Rust builder environment.
-A lockfile change can reuse compatible dependencies. Frontend image updates
-leave the Rust builder key intact. Each new revision compiles its own application.
+The Cargo cache key uses the runner OS, architecture and a hash of Cargo.lock.
+Cargo checks restored dependencies for compatibility. Each revision builds
+its own executable.
+
+Run `task image:check image:release:check` for standalone Rust tooling tests.
+`task image:test` uses cnspec 14.17.0 with the OS provider 13.53.0 to scan
+the local image in incognito mode. Install the provider with
+`cnspec --auto-update=false providers install os@13.53.0`. Rust tests exercise
+the production executable and restricted database upgrade. They compile with
+rustc and need no application build.
 
 ## Local checks
 

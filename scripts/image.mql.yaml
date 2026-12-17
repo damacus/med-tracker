@@ -1,0 +1,28 @@
+policies:
+  - uid: medtracker-runtime
+    name: MedTracker runtime image
+    version: 1.0.0
+    require: [{provider: os}]
+    tags:
+      mondoo.com/category: security
+      mondoo.com/platform: linux
+    groups:
+      - filters: asset.platform == 'scratch'
+        checks:
+          - uid: medtracker-assets
+            title: Production assets and trust roots are present
+            mql: |
+              file("/app/config/production.yaml").size > 0
+              file("/app/assets/static/css/compiled.css").size > 0
+              file("/app/assets/static/js/html5-qrcode.min.js").size > 0
+              file("/app/assets/reports/fonts/NotoSans-Regular.ttf").size > 0
+              file("/etc/ssl/certs/ca-certificates.crt").size > 0
+              file("/usr/share/zoneinfo/Europe/London").size > 0
+              file("/app/assets/views").exists
+          - uid: medtracker-scratch
+            title: No shells, toolchains or local credentials
+            mql: |
+              ["bin/sh", "usr/bin/sh", "bin/bash", "usr/bin/bash", "bin/dash", "usr/bin/dash",
+               "bin/ash", "usr/bin/ash", "bin/busybox", "usr/bin/busybox", "usr/bin/cargo",
+               "usr/bin/node", "usr/local/cargo/bin/cargo", "usr/local/bin/node", "root/.cargo/bin/cargo",
+               "app/.env", "app/.git/config", "app/rails/config/ai_medication_sources.yml"].all(file("/" + _).exists == false)
