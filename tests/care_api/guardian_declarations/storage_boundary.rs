@@ -20,17 +20,6 @@ use sea_orm::{
 };
 use serde_json::{Value, json};
 
-fn database_code(error: &DbErr, expected: &str) -> bool {
-    match error {
-        DbErr::Exec(sea_orm::RuntimeErr::SqlxError(error))
-        | DbErr::Query(sea_orm::RuntimeErr::SqlxError(error)) => error
-            .as_database_error()
-            .and_then(|error| error.code())
-            .is_some_and(|code| code == expected),
-        _ => false,
-    }
-}
-
 fn scope(account_id: i64, household_id: i64) -> HouseholdScope {
     HouseholdScope {
         actor: Actor { account_id },
@@ -42,17 +31,27 @@ fn scope(account_id: i64, household_id: i64) -> HouseholdScope {
 async fn denied_sql(
     transaction: &DatabaseTransaction,
     statement: Statement,
-    code: &str,
+    operation: &str,
+    expected: &str,
 ) -> Result<(), DbErr> {
     let savepoint = transaction.begin().await?;
     let result = savepoint.execute_raw(statement).await;
     savepoint.rollback().await?;
+    let actual = match &result {
+        Err(
+            DbErr::Exec(sea_orm::RuntimeErr::SqlxError(error))
+            | DbErr::Query(sea_orm::RuntimeErr::SqlxError(error)),
+        ) => error.as_database_error().and_then(|error| error.code()),
+        _ => None,
+    };
+    let outcome = actual.as_deref().unwrap_or(if result.is_ok() {
+        "the statement succeeded"
+    } else {
+        "no SQLSTATE"
+    });
     require(
-        result
-            .as_ref()
-            .err()
-            .is_some_and(|error| database_code(error, code)),
-        &format!("The attempted storage operation must be rejected with SQLSTATE {code}"),
+        actual.as_deref() == Some(expected),
+        &format!("{operation} must fail with SQLSTATE {expected}. Observed {outcome}"),
     )
 }
 
@@ -108,11 +107,11 @@ async fn guardian_storage_catalogue_and_restricted_mutations_preserve_provenance
         require(row.try_get::<bool>("","restricted")? && row.try_get::<i64>("","declarations")?==1,
             "Own declaration must actually be readable through the restricted runtime role")?;
         let query=Query::update().table("guardian_declarations").value("guardian_person_id",app.fixture.minor.id).and_where(Expr::col("id").eq(id)).to_owned();
-        denied_sql(&transaction,transaction.get_database_backend().build(&query),"42501").await?;
+        denied_sql(&transaction,transaction.get_database_backend().build(&query),"Changing the declaring guardian","42501").await?;
         let query=Query::delete().from_table("guardian_declarations").and_where(Expr::col("id").eq(id)).to_owned();
-        denied_sql(&transaction,transaction.get_database_backend().build(&query),"42501").await?;
+        denied_sql(&transaction,transaction.get_database_backend().build(&query),"Deleting the declaration as the runtime role","42501").await?;
         let query=Query::select().expr(Func::cust("med_tracker.guardian_declaration_one_way")).to_owned();
-        denied_sql(&transaction,transaction.get_database_backend().build(&query),"42501").await?;
+        denied_sql(&transaction,transaction.get_database_backend().build(&query),"Calling the declaration trigger directly","42501").await?;
         transaction.rollback().await?;
         require(withdraw(&app,&token,id).await?.status().as_u16()==200,"Terminal-transition prerequisite must use genuine withdrawal")?;
         let transaction=app.context.db.begin().await?;
@@ -121,14 +120,14 @@ async fn guardian_storage_catalogue_and_restricted_mutations_preserve_provenance
         let query=Query::update().table("guardian_declarations")
             .value("withdrawn_at",Option::<chrono::DateTime<chrono::FixedOffset>>::None).value("revision",1)
             .and_where(Expr::col("id").eq(id)).to_owned();
-        denied_sql(&transaction,transaction.get_database_backend().build(&query),"23514").await?;
+        denied_sql(&transaction,transaction.get_database_backend().build(&query),"Reopening the withdrawn declaration","23514").await?;
         let query=Query::insert().into_table("guardian_declarations")
             .columns(["subject_person_id","guardian_person_id","origin_household_id","declared_by_account_id","subject_name_at_declaration"])
             .values_panic([Expr::val(subject),Expr::val(app.fixture.adult.id),Expr::val(app.fixture.household.id),Expr::val(app.fixture.account.id),Expr::val("Forbidden second initial declaration")]).to_owned();
-        denied_sql(&transaction,transaction.get_database_backend().build(&query),"23505").await?;
+        denied_sql(&transaction,transaction.get_database_backend().build(&query),"Creating a second initial declaration","23505").await?;
         let query=Query::update().table("guardian_declarations").value("source","manager_appointment")
             .and_where(Expr::col("id").eq(id)).to_owned();
-        denied_sql(&transaction,transaction.get_database_backend().build(&query),"42501").await?;
+        denied_sql(&transaction,transaction.get_database_backend().build(&query),"Changing the declaration source","42501").await?;
         transaction.rollback().await?;
         Ok(())
     }.await;
@@ -229,12 +228,12 @@ let membership=Query::delete().from_table("household_memberships")
     .and_where(Expr::col("household_id").eq(app.fixture.household.id)).and_where(Expr::col("person_id").eq(subject)).to_owned();
 let person=Query::delete().from_table("people").and_where(Expr::col("id").eq(subject)).to_owned();
 let account=Query::delete().from_table("accounts").and_where(Expr::col("id").eq(app.fixture.account.id)).to_owned();
-for statement in [transaction.get_database_backend().build(&membership),
-    transaction.get_database_backend().build(&person),transaction.get_database_backend().build(&account)] {
-    denied_sql(&transaction,statement,"23503").await?;
+for (operation, query) in [("Deleting the subject membership", membership),
+    ("Deleting the subject", person), ("Deleting the closed guardian account", account)] {
+    denied_sql(&transaction, transaction.get_database_backend().build(&query), operation, "23503").await?;
 }
 let query=Query::delete().from_table("guardian_declarations").and_where(Expr::col("id").eq(id)).to_owned();
-denied_sql(&transaction,transaction.get_database_backend().build(&query),"23514").await?;
+denied_sql(&transaction,transaction.get_database_backend().build(&query),"Deleting the declaration","23514").await?;
         transaction.rollback().await?;
         Ok(())
     }.await;
