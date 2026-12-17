@@ -182,3 +182,43 @@ test("production app and scheduler receive both synthetic storage operators", ()
     assert.equal(env.AWS_SECRET_ACCESS_KEY, "storage-smoke-secret");
   }
 });
+
+test("one dev build supplies all host test jobs", () => {
+  const workflow = read(".github/workflows/ci.yml");
+  const job = name => workflow.split("  " + name + ":\n")[1]?.split(/\n  \w+:/)[0];
+  const build = job("host_build");
+  assert.ok(build, "missing host build");
+  assert.match(build, /task host:build:tests/);
+  assert.ok(build.includes("test -x target/playwright-driver/*/node"));
+  assert.match(build, /actions\/upload-artifact@/);
+  assert.match(job("ci_success"), /- host_build/);
+  for (const name of ["loco_unit", "loco_integration", "loco_browser"]) {
+    const consumer = job(name);
+    assert.match(consumer, /needs: \[changes, host_build\]/);
+    assert.match(consumer, /[&*]restore_host_tests/);
+    assert.doesNotMatch(consumer, /rust-cache|cargo (build|test|run)/);
+  }
+});
+
+test("prebuilt tasks run every host suite without asking Cargo to build", () => {
+  const dryRun = (...args) => {
+    const result = spawnSync("task", ["--dry", "--verbose", ...args], {encoding: "utf8"});
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout + result.stderr;
+  };
+  const build = dryRun("host:build:tests");
+  assert.match(build, /nextest list .*--cargo-profile dev --lib --test "\*" .*binaries-only/);
+  assert.match(build, /--profile dev --example api-fixtures/);
+  assert.match(build, /--profile dev --doc/);
+  const tests = dryRun("host:test:unit:prebuilt", "host:test:integration:prebuilt",
+    "host:test:canary", "host:test:browser:prebuilt", "PREBUILT=1");
+  assert.doesNotMatch(tests, /cargo (build|test|run)\b/);
+  assert.equal(tests.match(/nextest run --cargo-metadata target\/cargo.json --binaries-metadata target\/binaries.json/g)?.length, 5);
+  assert.match(tests, /kind\(lib\).*--no-tests=fail/);
+  assert.match(tests, /--profile api .*kind\(test\)/);
+  assert.match(tests, /competing_processes_prepare_once.*--run-ignored only/);
+  assert.match(tests, /--run-ignored only .*canary::acceptance/);
+  assert.match(tests, /binary\(=browser\).*--run-ignored only/);
+  assert.match(tests, /target\/debug\/examples\/api-fixtures cleanup/);
+  assert.match(read(".config/nextest.toml"), /MEDTRACKER_PREBUILT.*exec target\/debug\/examples\/api-fixtures prepare/);
+});
