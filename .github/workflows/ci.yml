@@ -148,8 +148,12 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       PLAYWRIGHT_DRIVER_CACHE_DIR: ${{ github.workspace }}/target/playwright-driver
     outputs:
-      artifact: ${{ steps.upload.outputs.artifact-id }}
-      checksum: ${{ steps.pack.outputs.checksum }}
+      loco_unit: ${{ steps.loco_unit.outputs.artifact-id }}
+      loco_unit_sha: ${{ steps.pack.outputs.loco_unit }}
+      loco_integration: ${{ steps.loco_integration.outputs.artifact-id }}
+      loco_integration_sha: ${{ steps.pack.outputs.loco_integration }}
+      loco_browser: ${{ steps.loco_browser.outputs.artifact-id }}
+      loco_browser_sha: ${{ steps.pack.outputs.loco_browser }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
@@ -174,18 +178,37 @@ jobs:
           shared-key: loco-tests-v1
           cache-bin: false
       - run: task host:build:tests
-      - name: Package dev binaries, intermediates and test metadata
+      - name: Package executables by test job
         id: pack
         run: |
           test -x target/playwright-driver/*/node
           test -f target/playwright-driver/*/package/cli.js
-          tar -I 'zstd -T0 -3' -cf host-tests.tar.zst target
-          echo "checksum=$(sha256sum host-tests.tar.zst | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          for job in loco_unit loco_integration loco_browser; do
+            jq -er --arg job "$job" -f scripts/host_test_files.jq target/binaries.json > "$job.files"
+            tar -I 'zstd -T0 -3 --long=28' -cf "$job.tar.zst" target/cargo.json target/binaries.json -T "$job.files"
+            echo "$job=$(sha256sum "$job.tar.zst" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        id: upload
+        id: loco_unit
         with:
-          name: host-tests-${{ github.run_attempt }}
-          path: host-tests.tar.zst
+          name: loco_unit-${{ github.run_attempt }}
+          path: loco_unit.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: loco_integration
+        with:
+          name: loco_integration-${{ github.run_attempt }}
+          path: loco_integration.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: loco_browser
+        with:
+          name: loco_browser-${{ github.run_attempt }}
+          path: loco_browser.tar.zst
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
@@ -223,17 +246,15 @@ jobs:
       - &restore_host_tests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          artifact-ids: ${{ needs.host_build.outputs.artifact }}
+          artifact-ids: ${{ needs.host_build.outputs[github.job] }}
           merge-multiple: true
       - &unpack_host_tests
         name: Verify and restore host tests
         env:
-          CHECKSUM: ${{ needs.host_build.outputs.checksum }}
+          CHECKSUM: ${{ needs.host_build.outputs[format('{0}_sha', github.job)] }}
         run: |
-          echo "$CHECKSUM  host-tests.tar.zst" | sha256sum --check --strict
-          tar --zstd -xf host-tests.tar.zst
-          test -x target/debug/med-tracker
-          test -x target/debug/examples/api-fixtures
+          echo "$CHECKSUM  $GITHUB_JOB.tar.zst" | sha256sum --check --strict
+          tar -I 'zstd --long=28' -xf "$GITHUB_JOB.tar.zst"
       - run: task host:test:unit:prebuilt
 
   loco_integration:

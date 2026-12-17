@@ -222,3 +222,22 @@ test("prebuilt tasks run every host suite without asking Cargo to build", () => 
   assert.match(tests, /target\/debug\/examples\/api-fixtures cleanup/);
   assert.match(read(".config/nextest.toml"), /MEDTRACKER_PREBUILT.*exec target\/debug\/examples\/api-fixtures prepare/);
 });
+
+test("each host job transfers only its executables", () => {
+  const binaries = Object.fromEntries([
+    ["med-tracker", "lib"], ["migration", "lib"], ["med-tracker::browser", "test"], ["med-tracker::care_api", "test"],
+  ].map(([id, kind]) => [id, {kind, "binary-path": process.cwd() + "/target/debug/deps/" + id}]));
+  const files = job => {
+    const result = spawnSync("jq", ["-r", "--arg", "job", job, "-f", "scripts/host_test_files.jq"], {
+      encoding: "utf8", input: JSON.stringify({"rust-binaries": binaries}),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split("\n").sort();
+  };
+  const app = "target/debug/med-tracker";
+  const lib = "target/debug/deps/med-tracker";
+  const browser = "target/debug/deps/med-tracker::browser";
+  assert.deepEqual(files("loco_unit"), [lib, "target/debug/deps/migration"].sort());
+  assert.deepEqual(files("loco_browser"), [lib, browser, app, "target/playwright-driver"].sort());
+  assert.deepEqual(files("loco_integration"), [app, browser, "target/debug/deps/med-tracker::care_api", "target/debug/examples/api-fixtures"].sort());
+});
