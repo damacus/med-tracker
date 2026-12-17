@@ -2,6 +2,79 @@ use super::*;
 use med_tracker::models::_entities::{health_event_entries, medication_dose_occurrences};
 
 #[tokio::test]
+async fn health_timeline_preserves_episode_clocks_and_date_only_precision() -> TestResult {
+    let (fixture, boot) = boot_request_fixture().await;
+    let person_id = fixture.account.person_id;
+    let began = "2026-10-24".parse::<chrono::NaiveDate>()?;
+    let ended = "2026-10-25".parse::<chrono::NaiveDate>()?;
+    let now = chrono::Utc::now().naive_utc();
+    let episode = health_events::ActiveModel {
+        household_id: Set(fixture.household.id),
+        person_id: Set(person_id),
+        started_on: Set(began),
+        started_time: Set(Some("23:15:00".parse()?)),
+        ended_on: Set(Some(ended)),
+        ended_time: Set(Some("04:30:00".parse()?)),
+        time_zone: Set(Some("Europe/Paris".into())),
+        event_kind: Set(0),
+        title: Set("Fictional timed episode title".into()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
+    let date_only = health_events::ActiveModel {
+        household_id: Set(fixture.household.id),
+        person_id: Set(person_id),
+        started_on: Set(ended),
+        event_kind: Set(0),
+        title: Set("Fictional date-only episode title".into()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
+    let timeline = format!("/profile/care-history/{person_id}/timeline");
+    let mut browser = server(&boot);
+    browser.save_cookies();
+    install_browser_session(&mut browser, &boot, fixture.account.id).await;
+    let response = browser
+        .get(&format!("{timeline}?from={began}&to={ended}&kind=episodes"))
+        .await;
+    assert_eq!(response.status_code(), 200, "{}", response.text());
+    let html = response.text();
+    assert!(!html.contains(&episode.title) && !html.contains(&date_only.title));
+    let ended_row = format!("row-episode-ended-{}", episode.id);
+    let date_only_row = format!("row-episode-began-{}", date_only.id);
+    let end_position = html.find(&ended_row).ok_or("missing timed end row")?;
+    let date_only_position = html.find(&date_only_row).ok_or("missing date-only row")?;
+    assert!(
+        end_position < date_only_position,
+        "timed rows precede date-only rows"
+    );
+    assert!(
+        html.contains("23:15 +02:00 Europe/Paris"),
+        "missing original start clock"
+    );
+    assert!(
+        html.contains("04:30 +01:00 Europe/Paris"),
+        "missing original end clock"
+    );
+    let date_only_link = html[date_only_position..].split("</a>").next().unwrap();
+    assert!(date_only_link.contains("Time not recorded"));
+    let source = browser
+        .get(&format!("{timeline}/source/episode-ended/{}", episode.id))
+        .await;
+    assert_eq!(source.status_code(), 200, "{}", source.text());
+    assert!(source.text().contains("04:30") && source.text().contains("Europe/Paris"));
+    drop(browser);
+    close_request(fixture, boot).await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn health_timeline_projects_neutral_rows_and_rechecks_source_access() -> TestResult {
     let (fixture, boot) = boot_request_fixture().await;
     let person_id = fixture.account.person_id;

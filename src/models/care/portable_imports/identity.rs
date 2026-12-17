@@ -20,7 +20,11 @@ impl ExistingIndex {
     ) -> Result<Self, OperationError> {
         let mut ids = HashMap::new();
         let mut names = HashMap::new();
-        for kind in BASE_TYPES.iter().chain(V2_TYPES) {
+        for kind in BASE_TYPES
+            .iter()
+            .chain(V2_TYPES)
+            .chain(["conditions", "health_event_entries"].iter())
+        {
             let table = table(kind);
             let sql = if *kind == "people" {
                 "SELECT p.id,p.portable_id,lower(p.email) AS match_name FROM public.people p JOIN public.household_memberships m ON m.person_id=p.id WHERE m.household_id=$1 AND m.status='active' AND m.revoked_at IS NULL".to_owned()
@@ -64,13 +68,20 @@ impl ExistingIndex {
             "person_medications",
             "notification_preferences",
             "health_events",
+            "conditions",
+            "health_event_entries",
             "medication_takes",
             "medication_pause_periods",
             "dose_occurrences",
         ] {
             let direct_owner = matches!(
                 kind,
-                "schedules" | "person_medications" | "notification_preferences" | "health_events"
+                "schedules"
+                    | "person_medications"
+                    | "notification_preferences"
+                    | "health_events"
+                    | "conditions"
+                    | "health_event_entries"
             );
             let sources: &[(&str, &str)] = if direct_owner {
                 &[]
@@ -301,6 +312,11 @@ pub(super) fn table(kind: &str) -> &'static str {
         "medication_pause_periods" => "medication_pause_periods",
         "dose_occurrences" => "medication_dose_occurrences",
         "health_events" => "health_events",
+        "conditions" => "conditions",
+        "health_event_entries" => "health_event_entries",
+        "health_event_conditions" => "health_event_conditions",
+        "health_event_relations" => "health_event_relations",
+        "health_event_dose_links" => "health_event_dose_links",
         _ => unreachable!(),
     }
 }

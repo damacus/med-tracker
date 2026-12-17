@@ -20,6 +20,7 @@ pub mod administration;
 pub(crate) mod ai_suggestions;
 pub mod audit_logs;
 pub mod capabilities;
+pub mod conditions;
 pub mod dosages;
 pub mod dose_occurrences;
 pub(crate) mod guardian_declarations;

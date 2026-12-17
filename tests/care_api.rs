@@ -125,6 +125,8 @@ mod profile;
 mod profile_export;
 #[path = "care_api/push_subscriptions.rs"]
 mod push_subscriptions;
+#[path = "care_api/referrals.rs"]
+mod referrals;
 #[path = "care_api/reports.rs"]
 mod reports;
 #[path = "care_api/resource_credentials.rs"]

@@ -33,7 +33,7 @@ pub(super) async fn adopt(
             Err(error) => return authentication(error, &request_id),
         };
     let transaction = match principal
-        .personal_plan_transaction(&ctx.db, ctx.config.settings.as_ref(), true)
+        .first_party_account_transaction(&ctx.db, ctx.config.settings.as_ref(), true)
         .await
     {
         Ok(transaction) => transaction,
@@ -81,7 +81,7 @@ pub(super) async fn index(
             Err(error) => return authentication(error, &request_id),
         };
     let transaction = match principal
-        .personal_plan_transaction(&ctx.db, ctx.config.settings.as_ref(), false)
+        .first_party_account_transaction(&ctx.db, ctx.config.settings.as_ref(), false)
         .await
     {
         Ok(value) => value,
@@ -165,7 +165,7 @@ pub(super) async fn update(
             Err(error) => return authentication(error, &request_id),
         };
     let transaction = match principal
-        .personal_plan_transaction(&ctx.db, ctx.config.settings.as_ref(), true)
+        .first_party_account_transaction(&ctx.db, ctx.config.settings.as_ref(), true)
         .await
     {
         Ok(value) => value,

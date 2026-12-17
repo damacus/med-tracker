@@ -40,7 +40,7 @@ data class SyncOperationCapability (
     /**
      * 
      *
-     * Values: medication_take,medication_dose_occurrence,medication_pause_period,medication,medication_dosage_option,person,health_event,location,medication_review_prompt,schedule,person_medication,unknown_default_open_api
+     * Values: medication_take,medication_dose_occurrence,medication_pause_period,medication,medication_dosage_option,person,health_event,health_event_entry,condition,health_event_dose_link,health_event_condition,health_event_relation,location,medication_review_prompt,schedule,person_medication,unknown_default_open_api
      */
     @JsonClass(generateAdapter = false)
     enum class ResourceType(val value: kotlin.String) {
@@ -51,6 +51,11 @@ data class SyncOperationCapability (
         @Json(name = "medication_dosage_option") medication_dosage_option("medication_dosage_option"),
         @Json(name = "person") person("person"),
         @Json(name = "health_event") health_event("health_event"),
+        @Json(name = "health_event_entry") health_event_entry("health_event_entry"),
+        @Json(name = "condition") condition("condition"),
+        @Json(name = "health_event_dose_link") health_event_dose_link("health_event_dose_link"),
+        @Json(name = "health_event_condition") health_event_condition("health_event_condition"),
+        @Json(name = "health_event_relation") health_event_relation("health_event_relation"),
         @Json(name = "location") location("location"),
         @Json(name = "medication_review_prompt") medication_review_prompt("medication_review_prompt"),
         @Json(name = "schedule") schedule("schedule"),

@@ -1,5 +1,6 @@
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 mod carer_relationships;
+mod conditions;
 mod health_events;
 mod input;
 mod managed_avatar;
@@ -94,19 +95,80 @@ pub fn routes() -> Routes {
         )
         .add(
             "/{slug}/people/{id}/health_events/{event_id}",
-            get(health_events::detail).post(health_events::update),
-        )
-        .add(
-            "/{slug}/people/{id}/health_events/{event_id}/entries",
-            post(health_events::add_entry),
+            get(health_events::show).post(health_events::update),
         )
         .add(
             "/{slug}/people/{id}/health_events/{event_id}/end",
-            post(health_events::end_episode),
+            post(health_events::close),
         )
         .add(
             "/{slug}/people/{id}/health_events/{event_id}/delete",
             post(health_events::delete),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/close",
+            post(health_events::close),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/entries",
+            post(health_events::create_entry),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/entries/{entry_id}/edit",
+            get(health_events::edit_entry),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/entries/{entry_id}",
+            post(health_events::update_entry),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/entries/{entry_id}/delete",
+            post(health_events::delete_entry),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/dose_links",
+            post(health_events::link_dose),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/dose_links/{link_id}/delete",
+            post(health_events::unlink_dose),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/conditions",
+            post(health_events::link_condition),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/conditions/{condition_id}/delete",
+            post(health_events::unlink_condition),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/relations",
+            post(health_events::link_relation),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/relations/{related_id}/delete",
+            post(health_events::unlink_relation),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/ai_summary",
+            post(health_events::refresh_ai_summary),
+        )
+        .add(
+            "/{slug}/people/{id}/conditions",
+            get(conditions::index).post(conditions::create),
+        )
+        .add("/{slug}/people/{id}/conditions/new", get(conditions::new))
+        .add(
+            "/{slug}/people/{id}/conditions/{condition_id}/edit",
+            get(conditions::edit),
+        )
+        .add(
+            "/{slug}/people/{id}/conditions/{condition_id}",
+            get(conditions::show).post(conditions::update),
+        )
+        .add(
+            "/{slug}/people/{id}/conditions/{condition_id}/delete",
+            post(conditions::delete),
         )
 }
 

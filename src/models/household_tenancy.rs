@@ -167,3 +167,51 @@ impl loco_rs::model::TenantEntity for schedule::Entity {
         schedule::Column::HouseholdId
     }
 }
+
+impl loco_rs::model::TenantEntity for condition::Entity {
+    type TenantId = i64;
+
+    fn tenant_column() -> condition::Column {
+        condition::Column::HouseholdId
+    }
+}
+
+impl loco_rs::model::TenantEntity for health_event_entry::Entity {
+    type TenantId = i64;
+
+    fn tenant_column() -> health_event_entry::Column {
+        health_event_entry::Column::HouseholdId
+    }
+}
+
+impl loco_rs::model::TenantEntity for health_event_condition::Entity {
+    type TenantId = i64;
+
+    fn tenant_column() -> health_event_condition::Column {
+        health_event_condition::Column::HouseholdId
+    }
+}
+
+impl loco_rs::model::TenantEntity for health_event_relation::Entity {
+    type TenantId = i64;
+
+    fn tenant_column() -> health_event_relation::Column {
+        health_event_relation::Column::HouseholdId
+    }
+}
+
+impl loco_rs::model::TenantEntity for health_event_dose_link::Entity {
+    type TenantId = i64;
+
+    fn tenant_column() -> health_event_dose_link::Column {
+        health_event_dose_link::Column::HouseholdId
+    }
+}
+
+impl loco_rs::model::TenantEntity for health_event_summary::Entity {
+    type TenantId = i64;
+
+    fn tenant_column() -> health_event_summary::Column {
+        health_event_summary::Column::HouseholdId
+    }
+}

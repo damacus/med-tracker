@@ -15,7 +15,10 @@
 
 package io.medtracker.client.models
 
-import io.medtracker.client.models.HealthEventEntry
+import io.medtracker.client.models.HealthEventConditionLink
+import io.medtracker.client.models.HealthEventDoseLink
+import io.medtracker.client.models.HealthEventJournalItem
+import io.medtracker.client.models.HealthEventRelationLink
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -36,7 +39,21 @@ import com.squareup.moshi.JsonClass
  * @param updatedAt 
  * @param medicationIds 
  * @param medicationPortableIds 
- * @param propertyEntries Returned on reads with include_entries=true when the episode has updates.
+ * @param startedTime 
+ * @param endedTime 
+ * @param timeZone 
+ * @param ongoing 
+ * @param tags 
+ * @param clinicianName 
+ * @param practiceName 
+ * @param source 
+ * @param actionTaken 
+ * @param medicalHelpSought 
+ * @param entryCount 
+ * @param propertyEntries 
+ * @param conditions 
+ * @param relatedEpisodes 
+ * @param doseLinks 
  */
 
 
@@ -81,9 +98,50 @@ data class HealthEvent (
     @Json(name = "medication_portable_ids")
     val medicationPortableIds: kotlin.collections.List<java.util.UUID>,
 
-    /* Returned on reads with include_entries=true when the episode has updates. */
+    @Json(name = "started_time")
+    val startedTime: kotlin.String? = null,
+
+    @Json(name = "ended_time")
+    val endedTime: kotlin.String? = null,
+
+    @Json(name = "time_zone")
+    val timeZone: kotlin.String? = null,
+
+    @Json(name = "ongoing")
+    val ongoing: kotlin.Boolean? = null,
+
+    @Json(name = "tags")
+    val tags: kotlin.collections.List<kotlin.String>? = null,
+
+    @Json(name = "clinician_name")
+    val clinicianName: kotlin.String? = null,
+
+    @Json(name = "practice_name")
+    val practiceName: kotlin.String? = null,
+
+    @Json(name = "source")
+    val source: HealthEvent.Source? = null,
+
+    @Json(name = "action_taken")
+    val actionTaken: kotlin.String? = null,
+
+    @Json(name = "medical_help_sought")
+    val medicalHelpSought: kotlin.Boolean? = null,
+
+    @Json(name = "entry_count")
+    val entryCount: kotlin.Int? = null,
+
     @Json(name = "entries")
-    val propertyEntries: kotlin.collections.List<HealthEventEntry>? = null
+    val propertyEntries: kotlin.collections.List<HealthEventJournalItem>? = null,
+
+    @Json(name = "conditions")
+    val conditions: kotlin.collections.List<HealthEventConditionLink>? = null,
+
+    @Json(name = "related_episodes")
+    val relatedEpisodes: kotlin.collections.List<HealthEventRelationLink>? = null,
+
+    @Json(name = "dose_links")
+    val doseLinks: kotlin.collections.List<HealthEventDoseLink>? = null
 
 ) {
 
@@ -108,6 +166,20 @@ data class HealthEvent (
         @Json(name = "mild") mild("mild"),
         @Json(name = "moderate") moderate("moderate"),
         @Json(name = "severe") severe("severe"),
+        @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
+    /**
+     * 
+     *
+     * Values: patient,carer,clinician,pharmacy,imported,unknown_default_open_api
+     */
+    @JsonClass(generateAdapter = false)
+    enum class Source(val value: kotlin.String) {
+        @Json(name = "patient") patient("patient"),
+        @Json(name = "carer") carer("carer"),
+        @Json(name = "clinician") clinician("clinician"),
+        @Json(name = "pharmacy") pharmacy("pharmacy"),
+        @Json(name = "imported") imported("imported"),
         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
     }
 

@@ -501,7 +501,9 @@ async fn medicine_names(
             let kind = match kind {
                 record::Kind::Administration => Kind::Administration,
                 record::Kind::DoseOutcome => Kind::Outcome,
-                record::Kind::HealthEvent => return None,
+                record::Kind::HealthEvent
+                | record::Kind::HealthEventEntry
+                | record::Kind::HealthEventDoseLink => return None,
             };
             name.map(|name| ((kind, id), name))
         })

@@ -16,8 +16,18 @@
       <h2 class="card-title break-words">{{ record.title | default(value=history[record.kind]) }}</h2>
       {% if record.kind == "health_event" %}
         {% set date = record.occurred_at | split(pat="T") | first %}
-        <time datetime="{{ date }}">{{ date }}</time>
-        {% if record.ended_on %}<span> – <time datetime="{{ record.ended_on }}">{{ record.ended_on }}</time></span>{% endif %}
+        <p><time datetime="{{ date }}">{{ date }}</time>{% if record.started_time %} {{ record.started_time }}{% endif %}{% if record.ended_on %}<span> – <time datetime="{{ record.ended_on }}">{{ record.ended_on }}</time>{% if record.ended_time %} {{ record.ended_time }}{% endif %}</span>{% endif %}</p>
+        {% if record.condition_titles %}<p>{{ history.conditions }}: {{ record.condition_titles }}</p>{% endif %}
+      {% elif record.kind == "health_event_entry" %}
+        {% set date = record.occurred_at | split(pat="T") | first %}
+        {% if record.entry_kind %}<p class="badge badge-outline w-fit">{{ history.entry_kinds[record.entry_kind] | default(value=record.entry_kind) }}</p>{% endif %}
+        <p><time datetime="{{ date }}">{{ date }}</time>{% if record.started_time %} {{ record.started_time }}{% if record.time_zone %} {{ record.time_zone }}{% endif %}{% endif %}</p>
+        {% if record.contact_kind %}<p>{{ labels.health_events.entries.contact_kinds[record.contact_kind] }}</p>{% endif %}
+        {% if record.entry_source %}<p>{{ labels.health_events.entries.sources[record.entry_source] }}</p>{% endif %}
+        {% if record.measurement_summary %}<p>{{ history.measurement }}: {{ record.measurement_summary }}</p>{% endif %}
+      {% elif record.kind == "health_event_dose_link" %}
+        <time datetime="{{ record.occurred_at }}Z">{{ record.occurred_at | replace(from="T", to=" ") }} UTC</time>
+        {% if record.reason %}<p>{{ record.reason }}</p>{% endif %}
       {% elif record.kind == "dose_outcome" %}
         {% if record.scheduled_at %}
           <p>{{ labels.dose_records.scheduled }} <time datetime="{{ record.scheduled_at }}Z">{{ record.scheduled_at | replace(from="T", to=" ") }} UTC</time></p>
@@ -28,6 +38,8 @@
       {% else %}
         <time datetime="{{ record.occurred_at }}Z">{{ record.occurred_at | replace(from="T", to=" ") }} UTC</time>
       {% endif %}
+      {% if record.clinician_name %}<p>{{ history.clinician }}: {{ record.clinician_name }}</p>{% endif %}
+      {% if record.practice_name %}<p>{{ history.practice }}: {{ record.practice_name }}</p>{% endif %}
       {% if record.dose_amount %}<p>{{ record.dose_amount }} {{ record.dose_unit | default(value="") }}</p>{% endif %}
       {% if record.notes %}<p class="whitespace-pre-wrap break-words">{{ record.notes }}</p>{% endif %}
       {% if record.kind == "dose_outcome" %}

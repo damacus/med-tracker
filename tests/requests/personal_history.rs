@@ -7,7 +7,7 @@ use med_tracker::models::_entities::{
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
     QueryOrder, QuerySelect, Set, TransactionTrait,
-    sea_query::{Expr, Func, Query},
+    sea_query::{Expr, ExprTrait as _, Func, Query},
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -851,6 +851,382 @@ async fn personal_history_audit_failure_releases_no_records() -> TestResult {
         1
     );
     drop(request);
+    close_request(fixture, boot).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn med2_purge_medication_takes_and_health_events_preserves_doses_entries_and_conditions()
+-> TestResult {
+    let (fixture, boot) = boot_request_fixture().await;
+    let now = chrono::Utc::now().naive_utc();
+    let backend = fixture.admin.get_database_backend();
+
+    // Create minor in active Household B (fixture.household) via POST /people with initial_guardian_declaration,
+    // and add a membership in former Household A (fixture.foreign) where clinical events occurred before purge.
+    let token = fixture.token().await;
+    let api = server(&boot);
+    let ward_resp = api
+        .post(&format!(
+            "/api/v1/households/{}/people",
+            fixture.household.id
+        ))
+        .add_header("authorization", format!("Bearer {token}"))
+        .json(&json!({
+            "person": {
+                "name": "Synthetic med2 minor",
+                "date_of_birth": "2016-01-01",
+                "person_type": "minor",
+                "has_capacity": false,
+                "initial_guardian_declaration": true
+            }
+        }))
+        .await;
+    assert_eq!(
+        ward_resp.status_code().as_u16(),
+        201,
+        "{}",
+        ward_resp.text()
+    );
+    let minor_id = ward_resp.json::<Value>()["data"]["id"]
+        .as_i64()
+        .ok_or("missing minor id")?;
+    drop(api);
+    let minor = people::Entity::find_by_id(minor_id)
+        .one(&fixture.admin)
+        .await?
+        .ok_or("missing minor")?;
+    household_memberships::ActiveModel {
+        household_id: Set(fixture.foreign.household.id),
+        person_id: Set(minor.id),
+        role: Set("member".into()),
+        status: Set("active".into()),
+        joined_at: Set(now),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
+    let decl_id: i64 = fixture
+        .admin
+        .query_one_raw(
+            backend.build(
+                &Query::select()
+                    .column("id")
+                    .from("guardian_declarations")
+                    .and_where(Expr::col("subject_person_id").eq(minor.id))
+                    .to_owned(),
+            ),
+        )
+        .await?
+        .ok_or("missing declaration id")?
+        .try_get("", "id")?;
+
+    let foreign_med = fixture
+        .foreign
+        .medication("Minor PRN Medicine", sea_orm::prelude::Decimal::new(10, 0))
+        .await;
+    let foreign_prn = person_medications::ActiveModel {
+        household_id: Set(fixture.foreign.household.id),
+        person_id: Set(minor.id),
+        medication_id: Set(foreign_med.id),
+        administration_kind: Set(1),
+        position: Set(1),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
+    let take = medication_takes::ActiveModel {
+        household_id: Set(fixture.foreign.household.id),
+        person_medication_id: Set(Some(foreign_prn.id)),
+        taken_from_medication_id: Set(Some(foreign_med.id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
+
+    let cond_id: i64 = fixture
+        .admin
+        .query_one_raw(
+            backend.build(
+                &Query::insert()
+                    .into_table("conditions")
+                    .columns([
+                        "household_id",
+                        "person_id",
+                        "title",
+                        "activity_status",
+                        "certainty",
+                        "provenance",
+                        "created_at",
+                        "updated_at",
+                    ])
+                    .values_panic([
+                        Expr::val(fixture.foreign.household.id),
+                        Expr::val(minor.id),
+                        Expr::val("Childhood asthma"),
+                        Expr::val(0),
+                        Expr::val(2),
+                        Expr::val(2),
+                        Expr::val(now),
+                        Expr::val(now),
+                    ])
+                    .returning_col("id")
+                    .to_owned(),
+            ),
+        )
+        .await?
+        .ok_or("missing condition id")?
+        .try_get("", "id")?;
+
+    let event = health_events::ActiveModel {
+        household_id: Set(fixture.foreign.household.id),
+        person_id: Set(minor.id),
+        started_on: Set(now.date()),
+        event_kind: Set(0),
+        title: Set("Wheeze episode".into()),
+        notes: Set(Some("Initial wheeze".into())),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
+    fixture
+        .admin
+        .execute_raw(
+            backend.build(
+                &Query::insert()
+                    .into_table("health_event_conditions")
+                    .columns([
+                        "household_id",
+                        "person_id",
+                        "health_event_id",
+                        "condition_id",
+                        "created_at",
+                        "updated_at",
+                    ])
+                    .values_panic([
+                        Expr::val(fixture.foreign.household.id),
+                        Expr::val(minor.id),
+                        Expr::val(event.id),
+                        Expr::val(cond_id),
+                        Expr::val(now),
+                        Expr::val(now),
+                    ])
+                    .to_owned(),
+            ),
+        )
+        .await?;
+    fixture
+        .admin
+        .execute_raw(
+            backend.build(
+                &Query::insert()
+                    .into_table("health_event_entries")
+                    .columns([
+                        "household_id",
+                        "person_id",
+                        "health_event_id",
+                        "entry_kind",
+                        "occurred_on",
+                        "occurred_time",
+                        "time_zone",
+                        "portable_id",
+                        "body",
+                        "contact_kind",
+                        "source",
+                        "clinician_name",
+                        "practice_name",
+                        "measurement_kind",
+                        "measurement_value",
+                        "measurement_unit",
+                        "created_at",
+                        "updated_at",
+                    ])
+                    .values_panic([
+                        Expr::val(fixture.foreign.household.id),
+                        Expr::val(minor.id),
+                        Expr::val(event.id),
+                        Expr::val(2),
+                        Expr::val(now.date()),
+                        Expr::val(chrono::NaiveTime::from_hms_opt(11, 15, 0)),
+                        Expr::val("Europe/Paris"),
+                        Expr::val(uuid::Uuid::new_v4().to_string()),
+                        Expr::val("Reviewed chest sounds"),
+                        Expr::val("phone_call"),
+                        Expr::val("carer"),
+                        Expr::val("Dr Evans"),
+                        Expr::val("Harbour Clinic"),
+                        Expr::val("temperature"),
+                        Expr::val("38.4"),
+                        Expr::val("C"),
+                        Expr::val(now),
+                        Expr::val(now),
+                    ])
+                    .to_owned(),
+            ),
+        )
+        .await?;
+    fixture
+        .admin
+        .execute_raw(
+            backend.build(
+                &Query::insert()
+                    .into_table("health_event_dose_links")
+                    .columns([
+                        "household_id",
+                        "person_id",
+                        "health_event_id",
+                        "medication_take_id",
+                        "reason",
+                        "created_at",
+                        "updated_at",
+                    ])
+                    .values_panic([
+                        Expr::val(fixture.foreign.household.id),
+                        Expr::val(minor.id),
+                        Expr::val(event.id),
+                        Expr::val(take.id),
+                        Expr::val("Wheeze relief"),
+                        Expr::val(now),
+                        Expr::val(now),
+                    ])
+                    .to_owned(),
+            ),
+        )
+        .await?;
+
+    // Archive and purge former household
+    let mut closing = fixture.foreign.household.clone().into_active_model();
+    closing.status = Set("archived".into());
+    closing.lifecycle_state = Set("purging".into());
+    closing.offboarded_at = Set(Some(now));
+    closing.update(&fixture.admin).await?;
+    platform_admins::ActiveModel {
+        account_id: Set(fixture.foreign.account.id),
+        status: Set("active".into()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
+
+    let purge_tx = boot.app_context.db.begin().await?;
+    for (setting, id) in [
+        ("med_tracker.current_account_id", fixture.foreign.account.id),
+        (
+            "med_tracker.current_household_id",
+            fixture.foreign.household.id,
+        ),
+    ] {
+        purge_tx
+            .execute_raw(
+                backend.build(
+                    &Query::select()
+                        .expr(Func::cust("pg_catalog.set_config").args([
+                            Expr::val(setting),
+                            Expr::val(id.to_string()),
+                            Expr::val(true),
+                        ]))
+                        .to_owned(),
+                ),
+            )
+            .await?;
+    }
+    let purged = purge_tx
+        .query_one_raw(
+            backend.build(
+                &Query::select()
+                    .expr_as(
+                        Func::cust("med_tracker.purge_medication_takes")
+                            .arg(Expr::val(fixture.foreign.household.id)),
+                        "deleted",
+                    )
+                    .to_owned(),
+            ),
+        )
+        .await?
+        .ok_or("missing purge count")?;
+    assert_eq!(purged.try_get::<i64>("", "deleted")?, 1);
+    purge_tx.commit().await?;
+
+    let deletion = fixture.admin.begin().await?;
+    deletion
+        .execute_raw(
+            backend.build(
+                &Query::select()
+                    .expr(Func::cust("pg_catalog.set_config").args([
+                        Expr::val("med_tracker.current_household_id"),
+                        Expr::val(fixture.foreign.household.id.to_string()),
+                        Expr::val(true),
+                    ]))
+                    .to_owned(),
+            ),
+        )
+        .await?;
+    health_events::Entity::delete_by_id(event.id)
+        .exec(&deletion)
+        .await?;
+    deletion
+        .execute_raw(
+            backend.build(
+                &Query::delete()
+                    .from_table("conditions")
+                    .and_where(Expr::col("id").eq(cond_id))
+                    .to_owned(),
+            ),
+        )
+        .await?;
+    deletion.commit().await?;
+
+    // Guardian in Household B sees retained episode, condition title, entry, and dose link
+    let mut browser = server(&boot);
+    browser.save_cookies();
+    install_browser_session(&mut browser, &boot, fixture.account.id).await;
+    let history_url = format!("/profile/care-history/{}", minor.id);
+    let retained = browser.get(&history_url).await;
+    assert_eq!(retained.status_code(), 200, "{}", retained.text());
+    let html = retained.text();
+    assert!(html.contains("Wheeze episode"), "{html}");
+    assert!(html.contains("Childhood asthma"), "{html}");
+    assert!(html.contains("Reviewed chest sounds"), "{html}");
+    assert!(html.contains("Phone call"), "{html}");
+    assert!(html.contains("Carer"), "{html}");
+    assert!(html.contains("Dr Evans"), "{html}");
+    assert!(html.contains("Harbour Clinic"), "{html}");
+    assert_eq!(html.matches("Reviewed chest sounds").count(), 1);
+    assert!(html.contains("Europe/Paris"), "{html}");
+    assert!(html.contains("11:15"), "{html}");
+    assert!(html.contains("Minor PRN Medicine"), "{html}");
+
+    // Revoking guardian declaration immediately denies access
+    fixture
+        .admin
+        .execute_raw(
+            backend.build(
+                &Query::update()
+                    .table("guardian_declarations")
+                    .value("withdrawn_at", now)
+                    .value("revision", 2)
+                    .and_where(Expr::col("id").eq(decl_id))
+                    .to_owned(),
+            ),
+        )
+        .await?;
+    let denied = browser.get(&history_url).await;
+    assert!(matches!(denied.status_code().as_u16(), 403 | 404));
+
+    drop(browser);
     close_request(fixture, boot).await;
     Ok(())
 }

@@ -32,6 +32,8 @@ mod personal_history;
 mod portable_import_stages;
 #[path = "profile.rs"]
 mod profile;
+#[path = "referrals.rs"]
+mod referrals;
 #[path = "request_trace.rs"]
 mod request_trace;
 #[path = "weekly_weight_pdf.rs"]

@@ -292,11 +292,27 @@ es:
       unavailable_error: "No se pudo guardar el evento de salud. Tus datos siguen aquí; vuelve a intentarlo."
       delete_confirm: "¿Eliminar este evento de salud?"
       delete_body: "Esto elimina el evento y sus vínculos con medicamentos."
+      close_confirm: "¿Finalizar este episodio?"
+      close_body: "Esto registra la fecha de fin manteniendo todas las entradas, dosis vinculadas y afecciones."
+      entry_delete_confirm: "¿Eliminar esta entrada de la cronología?"
+      entry_delete_body: "Esto elimina la entrada de la cronología del episodio."
+      entry_created: "Actualización del episodio añadida."
+      entry_updated: "Actualización del episodio guardada."
+      entry_deleted: "Actualización del episodio eliminada."
+      dose_linked: "Dosis según necesidad vinculada al episodio."
+      dose_unlinked: "Vínculo de dosis eliminado."
+      condition_linked: "Afección vinculada al episodio."
+      condition_unlinked: "Afección desvinculada."
+      relation_linked: "Episodio relacionado vinculado."
+      relation_unlinked: "Episodio relacionado desvinculado."
+      invalid_dose_link: "Solo se pueden vincular dosis según necesidad completadas de esta persona."
+      invalid_entry: "Revisa los detalles de la actualización."
       latest: "Revisar la versión más reciente"
       medications_empty: "No hay medicamentos asignados disponibles."
     created: Evento de salud registrado.
     updated: Evento de salud actualizado.
     deleted: Evento de salud eliminado.
+    closed: Episodio finalizado.
     invalid_medication_link: Selecciona solo medicamentos asignados a esta persona.
     kinds:
       illness: Enfermedad destacable
@@ -308,6 +324,21 @@ es:
     actions:
       record_illness: Registrar enfermedad destacable
       record_suspected_side_effect: Registrar posible efecto secundario
+      view_episode: Ver cronología
+      end_episode: Finalizar episodio
+      add_update: "+ Añadir actualización"
+      add_entry: Guardar actualización
+      edit_entry: Editar actualización
+      delete_entry: Eliminar actualización
+      link_dose: Vincular dosis según necesidad
+      unlink_dose: Desvincular dosis
+      link_condition: Vincular afección
+      unlink_condition: Desvincular afección
+      link_episode: Vincular episodio relacionado
+      unlink_episode: Desvincular episodio relacionado
+      manage_conditions: Afecciones
+      back_to_episodes: Volver a eventos de salud
+      back_to_episode: Volver al episodio
       edit: Editar
       delete: Eliminar
       cancel: Cancelar
@@ -318,6 +349,14 @@ es:
       empty: Aún no se han registrado eventos de salud.
       ongoing_from: En curso desde %{started_on}
       date_range: "%{started_on} a %{ended_on}"
+      entry_count_one: "1 actualización"
+      entry_count_other: "%{count} actualizaciones"
+      linked_conditions: "Afecciones"
+      clinician_label: "Profesional clínico"
+      practice_label: "Centro o consulta"
+      tags_label: "Etiquetas"
+      status_ongoing: "En curso"
+      status_ended: "Finalizado"
     filters:
       search: "Buscar eventos de salud"
       hint: "Título, notas, acción o medicamento"
@@ -325,6 +364,10 @@ es:
       all: "Todos los eventos"
       ongoing: "En curso"
       ended: "Finalizados"
+      kind: "Tipo"
+      all_kinds: "Todos los tipos"
+      condition: "Afección"
+      all_conditions: "Todas las afecciones"
       clear: "Borrar filtros"
       empty: "Ningún evento coincide con estos filtros."
       shown: "Eventos mostrados"
@@ -334,14 +377,163 @@ es:
       subtitle: Recoge hechos introducidos por la familia o la persona cuidadora.
       title: Título
       started_on: Fecha de inicio
+      started_time: "Hora de inicio (opcional)"
       ended_on: Fecha de finalización
+      ended_time: "Hora de finalización (opcional)"
       ongoing: En curso
+      time_zone: "Zona horaria"
       severity: Gravedad
       no_severity: Sin especificar
+      tags: "Etiquetas (separadas por comas)"
+      clinician_name: "Profesional clínico (opcional)"
+      practice_name: "Centro o consulta (opcional)"
+      source: "Registrado por"
+      sources:
+        not_specified: "Sin especificar"
+        patient: "Persona"
+        carer: "Cuidador"
+        clinician: "Profesional clínico"
+        pharmacy: "Farmacia"
+        imported: "Importado"
       suspected_medications: Medicamentos sospechosos
+      link_conditions: "Afecciones vinculadas"
+      link_related_episodes: "Episodios relacionados"
+      link_as_needed_doses: "Dosis según necesidad elegibles"
       notes: Notas
       action_taken: Medida adoptada
       medical_help_sought: Se solicitó ayuda médica
+    show:
+      timeline_heading: "Cronología del episodio"
+      timeline_empty: "Aún no se han registrado actualizaciones en la cronología."
+      onset_label: "Inicio del episodio"
+      ended_label: "Fin del episodio"
+      related_episodes: "Episodios relacionados"
+      related_empty: "No hay episodios relacionados vinculados."
+      linked_conditions: "Afecciones vinculadas"
+      conditions_empty: "No hay afecciones vinculadas."
+      linked_doses: "Dosis según necesidad vinculadas"
+      doses_empty: "No hay dosis según necesidad completadas elegibles para vincular."
+      add_update_heading: "Añadir actualización"
+      edit_update_heading: "Editar actualización"
+      close_heading: "Finalizar episodio"
+      close_ended_on: "Fecha de finalización"
+      close_ended_time: "Hora de finalización (opcional)"
+      select_condition: "Seleccionar afección"
+      select_episode: "Seleccionar episodio relacionado"
+      relation_kind: "Relación"
+      select_dose: "Seleccionar dosis según necesidad"
+      dose_reason: "Motivo (opcional)"
+      linked_as_needed_dose: "Dosis según necesidad vinculada"
+      overview_details: "Detalles del episodio"
+    entries:
+      kinds:
+        note: "Nota"
+        observation: "Síntoma o medición"
+        care_contact: "Visita o contacto asistencial"
+      contact_kinds:
+        gp_visit: "Consulta de medicina general"
+        clinic_visit: "Consulta clínica"
+        phone_call: "Llamada telefónica"
+        urgent_care: "Urgencias"
+        hospital: "Hospital"
+        pharmacy: "Farmacia"
+        other: "Otro"
+      measurement_sources:
+        manual: "Manual"
+        device: "Dispositivo"
+        clinician: "Profesional clínico"
+      sources:
+        patient: "Persona"
+        carer: "Cuidador"
+        clinician: "Profesional clínico"
+        device: "Dispositivo"
+        imported: "Importado"
+      form:
+        entry_kind: "Tipo de actualización"
+        occurred_on: "Fecha"
+        occurred_time: "Hora (opcional)"
+        title: "Resumen o título"
+        body: "Notas"
+        severity: "Gravedad"
+        measurement_kind: "Medición (p. ej. Temperatura)"
+        measurement_value: "Valor"
+        measurement_unit: "Unidad"
+        measurement_source: "Origen de la medición"
+        contact_kind: "Tipo de contacto"
+        clinician_name: "Profesional clínico"
+        practice_name: "Centro o consulta"
+        action_taken: "Resultado o medida adoptada"
+    relations:
+      previous_episode: "Episodio anterior"
+      follow_up: "Seguimiento"
+      related: "Relacionado"
+    ai_summary:
+      title: "Resumen de IA"
+      badge: "Resumen de IA"
+      view_entries: "Ver entradas"
+      refresh: "Actualizar resumen"
+      generate: "Generar resumen de IA"
+      unavailable: "No se pudo generar el resumen de IA en este momento."
+      sources_heading: "Fuentes citadas"
+      note: "Resumen factual de las entradas registradas y dosis vinculadas de este episodio."
+  conditions:
+    created: "Afección registrada."
+    updated: "Afección actualizada."
+    deleted: "Afección eliminada."
+    activity_statuses:
+      active: "Activa"
+      in_remission: "En remisión"
+      resolved: "Resuelta"
+      ruled_out: "Descartada"
+    certainties:
+      suspected: "Sospechada"
+      reported: "Referida"
+      confirmed: "Confirmada"
+    provenances:
+      patient_reported: "Referida por la persona"
+      carer_reported: "Referida por el cuidador"
+      clinician_documented: "Documentada por profesional clínico"
+      imported: "Importada"
+    actions:
+      add: "Registrar afección"
+      edit: "Editar"
+      delete: "Eliminar"
+      save: "Guardar"
+      cancel: "Cancelar"
+      view: "Ver afección"
+      back_to_list: "Volver a afecciones"
+    index:
+      title: "Afecciones de %{person}"
+      subtitle: "Sigue las afecciones continuas e históricas de forma independiente a cada episodio de enfermedad."
+      empty: "Aún no se han registrado afecciones."
+      ongoing_from: "Desde %{started_on}"
+      date_range: "%{started_on} a %{ended_on}"
+      linked_episodes: "Episodios vinculados"
+    show:
+      details_heading: "Detalles de la afección"
+      linked_episodes: "Episodios vinculados"
+      no_linked_episodes: "Aún no hay episodios vinculados a esta afección."
+    form:
+      new_title: "Registrar afección"
+      edit_title: "Editar afección"
+      subtitle: "Registra los datos de la afección sin cambiar el historial de episodios."
+      title: "Nombre de la afección"
+      activity_status: "Estado"
+      certainty: "Certeza"
+      provenance: "Origen"
+      started_on: "Fecha de inicio (opcional)"
+      ended_on: "Fecha de finalización (opcional)"
+      clinician_name: "Profesional clínico (opcional)"
+      practice_name: "Centro o consulta (opcional)"
+      notes: "Notas"
+    browser:
+      form_error: "Revisa los datos de la afección."
+      date_error: "La fecha de fin debe ser igual o posterior a la fecha de inicio."
+      stale_error: "Esta afección ha cambiado. Revisa la versión más reciente antes de volver a guardar."
+      unavailable_error: "No se pudo guardar la afección. Tus datos siguen aquí; vuelve a intentarlo."
+      delete_confirm: "¿Eliminar esta afección?"
+      delete_body: "Esto elimina la afección y la desvincula de los episodios sin eliminar episodios."
+      latest: "Revisar la versión más reciente"
   app:
     name: "PRODUCT_WORDMARK"
   global_search:
@@ -1742,6 +1934,7 @@ es:
         no: "No"
       manage_parents: Gestionar padres
       health_events: Eventos de salud
+      conditions: Afecciones
       back: Volver
       born: 'Nacido:'
       age: 'Edad:'
@@ -2147,6 +2340,16 @@ es:
         administration: "Administración"
         dose_outcome: "Resultado de la dosis"
         health_event: "Evento de salud"
+        health_event_entry: "Entrada de episodio"
+        health_event_dose_link: "Dosis según necesidad vinculada"
+        clinician: "Profesional clínico"
+        practice: "Centro o consulta"
+        conditions: "Afecciones"
+        measurement: "Medición"
+        entry_kinds:
+          note: "Nota"
+          observation: "Observación"
+          care_contact: "Contacto asistencial"
         recorded_by: "Registrado por"
         recorded_by_membership: "Registrado por la membresía"
     security_flow:
@@ -3148,6 +3351,8 @@ es:
           date_of_birth: "Fecha de nacimiento: %{date}"
         current_medicines:
           title: Medicamentos actuales
+        conditions:
+          title: Afecciones
         chronology:
           title: Cronología
           kind_heading: Tipo
@@ -3160,6 +3365,12 @@ es:
           action: "Acción tomada: %{action}"
           medical_help: "Se buscó ayuda médica: %{medical_help}"
           medications: "Medicamentos relacionados: %{medications}"
+          conditions: "Afecciones vinculadas: %{conditions}"
+          entries: "Entradas del episodio: %{entries}"
+          clinician: "Profesional clínico: %{clinician}"
+          practice: "Centro o consulta: %{practice}"
+          linked_doses: "Dosis según necesidad vinculadas: %{doses}"
+          related_episodes: "Episodios relacionados: %{episodes}"
         not_recorded: No registrado
         none: Ninguno
         'yes': 'Sí'

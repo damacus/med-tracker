@@ -292,11 +292,27 @@ cy:
       unavailable_error: "Ni ellid cadw’r digwyddiad iechyd. Mae eich cofnodion yma o hyd; ceisiwch eto."
       delete_confirm: "Dileu’r digwyddiad iechyd hwn?"
       delete_body: "Mae hyn yn dileu’r digwyddiad a’i gysylltiadau â meddyginiaethau."
+      close_confirm: "Gorffen y bennod hon?"
+      close_body: "Mae hyn yn cofnodi’r dyddiad gorffen gan gadw’r holl gofnodion, dosau cysylltiedig a chyflyrau."
+      entry_delete_confirm: "Dileu’r cofnod llinell amser hwn?"
+      entry_delete_body: "Mae hyn yn tynnu’r cofnod o linell amser y bennod."
+      entry_created: "Ychwanegwyd diweddariad i’r bennod."
+      entry_updated: "Cadwyd diweddariad y bennod."
+      entry_deleted: "Dilëwyd diweddariad y bennod."
+      dose_linked: "Cysylltwyd dos yn ôl yr angen â’r bennod."
+      dose_unlinked: "Tynnwyd cyswllt y dos."
+      condition_linked: "Cysylltwyd cyflwr â’r bennod."
+      condition_unlinked: "Datgysylltwyd y cyflwr."
+      relation_linked: "Cysylltwyd pennod gysylltiedig."
+      relation_unlinked: "Datgysylltwyd y bennod gysylltiedig."
+      invalid_dose_link: "Dim ond dosau yn ôl yr angen wedi’u cwblhau ar gyfer y person hwn y gellir eu cysylltu."
+      invalid_entry: "Gwiriwch fanylion y diweddariad."
       latest: "Adolygu’r fersiwn ddiweddaraf"
       medications_empty: "Nid oes meddyginiaethau wedi’u haseinio ar gael."
     created: Cofnodwyd y digwyddiad iechyd.
     updated: Diweddarwyd y digwyddiad iechyd.
     deleted: Dilëwyd y digwyddiad iechyd.
+    closed: Daethpwyd â’r bennod i ben.
     invalid_medication_link: Dewiswch feddyginiaethau sydd wedi'u neilltuo i'r person hwn yn unig.
     kinds:
       illness: Salwch nodedig
@@ -308,6 +324,21 @@ cy:
     actions:
       record_illness: Cofnodi salwch nodedig
       record_suspected_side_effect: Cofnodi sgil-effaith a amheuir
+      view_episode: Gweld llinell amser
+      end_episode: Gorffen pennod
+      add_update: "+ Ychwanegu diweddariad"
+      add_entry: Cadw diweddariad
+      edit_entry: Golygu diweddariad
+      delete_entry: Dileu diweddariad
+      link_dose: Cysylltu dos yn ôl yr angen
+      unlink_dose: Datgysylltu dos
+      link_condition: Cysylltu cyflwr
+      unlink_condition: Datgysylltu cyflwr
+      link_episode: Cysylltu pennod gysylltiedig
+      unlink_episode: Datgysylltu pennod gysylltiedig
+      manage_conditions: Cyflyrau
+      back_to_episodes: Yn ôl i ddigwyddiadau iechyd
+      back_to_episode: Yn ôl i’r bennod
       edit: Golygu
       delete: Dileu
       cancel: Canslo
@@ -318,6 +349,14 @@ cy:
       empty: Nid oes digwyddiadau iechyd wedi'u cofnodi eto.
       ongoing_from: Yn parhau ers %{started_on}
       date_range: "%{started_on} i %{ended_on}"
+      entry_count_one: "1 diweddariad"
+      entry_count_other: "%{count} diweddariad"
+      linked_conditions: "Cyflyrau"
+      clinician_label: "Clinigwr"
+      practice_label: "Practis"
+      tags_label: "Tagiau"
+      status_ongoing: "Yn parhau"
+      status_ended: "Wedi dod i ben"
     filters:
       search: "Chwilio digwyddiadau iechyd"
       hint: "Teitl, nodiadau, camau neu feddyginiaeth"
@@ -325,6 +364,10 @@ cy:
       all: "Pob digwyddiad"
       ongoing: "Yn parhau"
       ended: "Wedi dod i ben"
+      kind: "Math"
+      all_kinds: "Pob math"
+      condition: "Cyflwr"
+      all_conditions: "Pob cyflwr"
       clear: "Clirio hidlyddion"
       empty: "Nid oes digwyddiadau yn cyfateb i’r hidlyddion hyn."
       shown: "Digwyddiadau a ddangosir"
@@ -334,14 +377,163 @@ cy:
       subtitle: Cofnodwch ffeithiau a gofnodwyd gan y teulu neu'r gofalwr.
       title: Teitl
       started_on: Dyddiad dechrau
+      started_time: "Amser dechrau (dewisol)"
       ended_on: Dyddiad gorffen
+      ended_time: "Amser gorffen (dewisol)"
       ongoing: Yn parhau
+      time_zone: "Cylchfa amser"
       severity: Difrifoldeb
       no_severity: Heb ei nodi
+      tags: "Tagiau (wedi'u gwahanu â choma)"
+      clinician_name: "Clinigwr (dewisol)"
+      practice_name: "Practis neu glinig (dewisol)"
+      source: "Cofnodwyd gan"
+      sources:
+        not_specified: "Heb ei nodi"
+        patient: "Person"
+        carer: "Gofalwr"
+        clinician: "Clinigwr"
+        pharmacy: "Fferyllfa"
+        imported: "Mewnforiwyd"
       suspected_medications: Meddyginiaethau a amheuir
+      link_conditions: "Cyflyrau cysylltiedig"
+      link_related_episodes: "Penodau cysylltiedig"
+      link_as_needed_doses: "Dosau cymwys yn ôl yr angen"
       notes: Nodiadau
       action_taken: Camau a gymerwyd
       medical_help_sought: Ceisiwyd cymorth meddygol
+    show:
+      timeline_heading: "Llinell amser y bennod"
+      timeline_empty: "Nid oes diweddariadau llinell amser wedi’u cofnodi eto."
+      onset_label: "Dechreuodd y bennod"
+      ended_label: "Daeth y bennod i ben"
+      related_episodes: "Penodau cysylltiedig"
+      related_empty: "Nid oes penodau cysylltiedig wedi’u cysylltu."
+      linked_conditions: "Cyflyrau cysylltiedig"
+      conditions_empty: "Nid oes cyflyrau wedi’u cysylltu."
+      linked_doses: "Dosau cysylltiedig yn ôl yr angen"
+      doses_empty: "Nid oes dosau cymwys wedi’u cwblhau yn ôl yr angen ar gael i’w cysylltu."
+      add_update_heading: "Ychwanegu diweddariad"
+      edit_update_heading: "Golygu diweddariad"
+      close_heading: "Gorffen pennod"
+      close_ended_on: "Dyddiad gorffen"
+      close_ended_time: "Amser gorffen (dewisol)"
+      select_condition: "Dewiswch gyflwr"
+      select_episode: "Dewiswch bennod gysylltiedig"
+      relation_kind: "Perthynas"
+      select_dose: "Dewiswch ddos yn ôl yr angen"
+      dose_reason: "Rheswm (dewisol)"
+      linked_as_needed_dose: "Dos cysylltiedig yn ôl yr angen"
+      overview_details: "Manylion y bennod"
+    entries:
+      kinds:
+        note: "Nodyn"
+        observation: "Symptom neu fesuriad"
+        care_contact: "Ymweliad neu gyswllt gofal"
+      contact_kinds:
+        gp_visit: "Ymweliad meddyg teulu"
+        clinic_visit: "Ymweliad clinig"
+        phone_call: "Galwad ffôn"
+        urgent_care: "Gofal brys"
+        hospital: "Ysbyty"
+        pharmacy: "Fferyllfa"
+        other: "Arall"
+      measurement_sources:
+        manual: "Â llaw"
+        device: "Dyfais"
+        clinician: "Clinigwr"
+      sources:
+        patient: "Person"
+        carer: "Gofalwr"
+        clinician: "Clinigwr"
+        device: "Dyfais"
+        imported: "Mewnforiwyd"
+      form:
+        entry_kind: "Math o ddiweddariad"
+        occurred_on: "Dyddiad"
+        occurred_time: "Amser (dewisol)"
+        title: "Crynodeb neu deitl"
+        body: "Nodiadau"
+        severity: "Difrifoldeb"
+        measurement_kind: "Mesuriad (e.e. Tymheredd)"
+        measurement_value: "Gwerth"
+        measurement_unit: "Uned"
+        measurement_source: "Ffynhonnell y mesuriad"
+        contact_kind: "Math o gyswllt"
+        clinician_name: "Clinigwr"
+        practice_name: "Practis neu glinig"
+        action_taken: "Canlyniad neu gamau a gymerwyd"
+    relations:
+      previous_episode: "Pennod flaenorol"
+      follow_up: "Dilyniant"
+      related: "Cysylltiedig"
+    ai_summary:
+      title: "Crynodeb AI"
+      badge: "Crynodeb AI"
+      view_entries: "Gweld cofnodion"
+      refresh: "Adnewyddu crynodeb"
+      generate: "Cynhyrchu crynodeb AI"
+      unavailable: "Ni ellid cynhyrchu crynodeb AI ar hyn o bryd."
+      sources_heading: "Ffynonellau a ddyfynnwyd"
+      note: "Crynodeb ffeithiol o gofnodion a dosau cysylltiedig y bennod hon."
+  conditions:
+    created: "Cofnodwyd y cyflwr."
+    updated: "Diweddarwyd y cyflwr."
+    deleted: "Dilëwyd y cyflwr."
+    activity_statuses:
+      active: "Gweithredol"
+      in_remission: "Mewn rhyddhad"
+      resolved: "Wedi datrys"
+      ruled_out: "Wedi’i ddiystyru"
+    certainties:
+      suspected: "A amheuir"
+      reported: "Adroddwyd"
+      confirmed: "Cadarnhawyd"
+    provenances:
+      patient_reported: "Adroddwyd gan y person"
+      carer_reported: "Adroddwyd gan ofalwr"
+      clinician_documented: "Dogfennwyd gan glinigwr"
+      imported: "Mewnforiwyd"
+    actions:
+      add: "Cofnodi cyflwr"
+      edit: "Golygu"
+      delete: "Dileu"
+      save: "Cadw"
+      cancel: "Canslo"
+      view: "Gweld cyflwr"
+      back_to_list: "Yn ôl i gyflyrau"
+    index:
+      title: "Cyflyrau %{person}"
+      subtitle: "Olrhain cyflyrau parhaus a hanesyddol yn annibynnol ar benodau salwch unigol."
+      empty: "Nid oes cyflyrau wedi’u cofnodi eto."
+      ongoing_from: "Ers %{started_on}"
+      date_range: "%{started_on} i %{ended_on}"
+      linked_episodes: "Penodau cysylltiedig"
+    show:
+      details_heading: "Manylion y cyflwr"
+      linked_episodes: "Penodau cysylltiedig"
+      no_linked_episodes: "Nid oes penodau wedi’u cysylltu â’r cyflwr hwn eto."
+    form:
+      new_title: "Cofnodi cyflwr"
+      edit_title: "Golygu cyflwr"
+      subtitle: "Cofnodwch fanylion y cyflwr heb newid hanes penodau."
+      title: "Enw’r cyflwr"
+      activity_status: "Statws"
+      certainty: "Sicrwydd"
+      provenance: "Ffynhonnell"
+      started_on: "Dyddiad dechrau (dewisol)"
+      ended_on: "Dyddiad gorffen (dewisol)"
+      clinician_name: "Clinigwr (dewisol)"
+      practice_name: "Practis neu glinig (dewisol)"
+      notes: "Nodiadau"
+    browser:
+      form_error: "Gwiriwch fanylion y cyflwr."
+      date_error: "Rhaid i’r dyddiad gorffen fod ar neu ar ôl y dyddiad dechrau."
+      stale_error: "Mae’r cyflwr hwn wedi newid. Adolygwch y fersiwn ddiweddaraf cyn cadw eto."
+      unavailable_error: "Ni ellid cadw’r cyflwr. Mae eich cofnodion yma o hyd; ceisiwch eto."
+      delete_confirm: "Dileu’r cyflwr hwn?"
+      delete_body: "Mae hyn yn dileu’r cyflwr ac yn ei ddatgysylltu o benodau heb ddileu penodau."
+      latest: "Adolygu’r fersiwn ddiweddaraf"
   app:
     name: "PRODUCT_WORDMARK"
   global_search:
@@ -1696,6 +1888,7 @@ cy:
         no: "Nac ydy"
       manage_parents: Rheoli rhieni
       health_events: Digwyddiadau iechyd
+      conditions: Cyflyrau
       back: Yn ôl
       born: 'Ganwyd:'
       age: 'Oedran:'
@@ -2175,6 +2368,16 @@ cy:
         administration: "Rhoi meddyginiaeth"
         dose_outcome: "Canlyniad dos"
         health_event: "Digwyddiad iechyd"
+        health_event_entry: "Cofnod pennod"
+        health_event_dose_link: "Dos cysylltiedig yn ôl yr angen"
+        clinician: "Clinigwr"
+        practice: "Practis"
+        conditions: "Cyflyrau"
+        measurement: "Mesuriad"
+        entry_kinds:
+          note: "Nodyn"
+          observation: "Arsylwad"
+          care_contact: "Cyswllt gofal"
         recorded_by: "Cofnodwyd gan"
         recorded_by_membership: "Cofnodwyd gan aelodaeth"
     security_flow:
@@ -3086,6 +3289,8 @@ cy:
           date_of_birth: "Dyddiad geni: %{date}"
         current_medicines:
           title: Meddyginiaethau presennol
+        conditions:
+          title: Cyflyrau
         chronology:
           title: Cronoleg
           kind_heading: Math
@@ -3098,6 +3303,12 @@ cy:
           action: "Camau a gymerwyd: %{action}"
           medical_help: "Ceisiwyd cymorth meddygol: %{medical_help}"
           medications: "Meddyginiaethau cysylltiedig: %{medications}"
+          conditions: "Cyflyrau cysylltiedig: %{conditions}"
+          entries: "Cofnodion y bennod: %{entries}"
+          clinician: "Clinigwr: %{clinician}"
+          practice: "Practis: %{practice}"
+          linked_doses: "Dosau cysylltiedig yn ôl yr angen: %{doses}"
+          related_episodes: "Penodau cysylltiedig: %{episodes}"
         not_recorded: Heb ei gofnodi
         none: Dim
         'yes': 'Ie'

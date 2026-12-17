@@ -53,7 +53,7 @@ enum Credential {
 }
 
 impl ValidatedPrincipal {
-    pub(crate) async fn personal_plan_transaction(
+    pub(crate) async fn first_party_account_transaction(
         &self,
         db: &DatabaseConnection,
         settings: Option<&serde_json::Value>,

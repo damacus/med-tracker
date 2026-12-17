@@ -292,11 +292,27 @@ pt:
       unavailable_error: "Não foi possível guardar o evento de saúde. Os seus dados continuam aqui; tente novamente."
       delete_confirm: "Eliminar este evento de saúde?"
       delete_body: "Isto elimina o evento e as suas ligações a medicamentos."
+      close_confirm: "Terminar este episódio?"
+      close_body: "Isto regista a data de fim mantendo todos os registos, doses associadas e condições de saúde."
+      entry_delete_confirm: "Eliminar este registo da cronologia?"
+      entry_delete_body: "Isto remove o registo da cronologia do episódio."
+      entry_created: "Atualização do episódio adicionada."
+      entry_updated: "Atualização do episódio guardada."
+      entry_deleted: "Atualização do episódio eliminada."
+      dose_linked: "Dose em SOS associada ao episódio."
+      dose_unlinked: "Ligação de dose removida."
+      condition_linked: "Condição de saúde associada ao episódio."
+      condition_unlinked: "Condição de saúde desassociada."
+      relation_linked: "Episódio relacionado associado."
+      relation_unlinked: "Episódio relacionado desassociado."
+      invalid_dose_link: "Apenas doses em SOS concluídas para esta pessoa podem ser associadas."
+      invalid_entry: "Verifique os detalhes da atualização."
       latest: "Rever a versão mais recente"
       medications_empty: "Não há medicamentos atribuídos disponíveis."
     created: Evento de saúde registado.
     updated: Evento de saúde atualizado.
     deleted: Evento de saúde eliminado.
+    closed: Episódio terminado.
     invalid_medication_link: Selecione apenas medicamentos atribuídos a esta pessoa.
     kinds:
       illness: Doença relevante
@@ -308,6 +324,21 @@ pt:
     actions:
       record_illness: Registar doença relevante
       record_suspected_side_effect: Registar suspeita de efeito secundário
+      view_episode: Ver cronologia
+      end_episode: Terminar episódio
+      add_update: "+ Adicionar atualização"
+      add_entry: Guardar atualização
+      edit_entry: Editar atualização
+      delete_entry: Eliminar atualização
+      link_dose: Associar dose em SOS
+      unlink_dose: Remover ligação de dose
+      link_condition: Associar condição
+      unlink_condition: Desassociar condição
+      link_episode: Associar episódio relacionado
+      unlink_episode: Desassociar episódio relacionado
+      manage_conditions: Condições de saúde
+      back_to_episodes: Voltar aos eventos de saúde
+      back_to_episode: Voltar ao episódio
       edit: Editar
       delete: Eliminar
       cancel: Cancelar
@@ -318,6 +349,14 @@ pt:
       empty: Ainda não existem eventos de saúde registados.
       ongoing_from: Em curso desde %{started_on}
       date_range: "%{started_on} a %{ended_on}"
+      entry_count_one: "1 atualização"
+      entry_count_other: "%{count} atualizações"
+      linked_conditions: "Condições"
+      clinician_label: "Clínico"
+      practice_label: "Clínica ou centro"
+      tags_label: "Etiquetas"
+      status_ongoing: "Em curso"
+      status_ended: "Terminado"
     filters:
       search: "Pesquisar eventos de saúde"
       hint: "Título, notas, ação ou medicamento"
@@ -325,6 +364,10 @@ pt:
       all: "Todos os eventos"
       ongoing: "Em curso"
       ended: "Terminados"
+      kind: "Tipo"
+      all_kinds: "Todos os tipos"
+      condition: "Condição"
+      all_conditions: "Todas as condições"
       clear: "Limpar filtros"
       empty: "Nenhum evento corresponde a estes filtros."
       shown: "Eventos apresentados"
@@ -334,14 +377,163 @@ pt:
       subtitle: Registe factos introduzidos pela família ou pelo cuidador.
       title: Título
       started_on: Data de início
+      started_time: "Hora de início (opcional)"
       ended_on: Data de fim
+      ended_time: "Hora de fim (opcional)"
       ongoing: Em curso
+      time_zone: "Fuso horário"
       severity: Gravidade
       no_severity: Não especificada
+      tags: "Etiquetas (separadas por vírgulas)"
+      clinician_name: "Clínico (opcional)"
+      practice_name: "Clínica ou centro (opcional)"
+      source: "Registado por"
+      sources:
+        not_specified: "Não especificado"
+        patient: "Pessoa"
+        carer: "Cuidador"
+        clinician: "Clínico"
+        pharmacy: "Farmácia"
+        imported: "Importado"
       suspected_medications: Medicamentos suspeitos
+      link_conditions: "Condições associadas"
+      link_related_episodes: "Episódios relacionados"
+      link_as_needed_doses: "Doses em SOS elegíveis"
       notes: Notas
       action_taken: Medida tomada
       medical_help_sought: Foi procurada ajuda médica
+    show:
+      timeline_heading: "Cronologia do episódio"
+      timeline_empty: "Ainda não existem atualizações na cronologia."
+      onset_label: "Início do episódio"
+      ended_label: "Fim do episódio"
+      related_episodes: "Episódios relacionados"
+      related_empty: "Sem episódios relacionados associados."
+      linked_conditions: "Condições associadas"
+      conditions_empty: "Sem condições associadas."
+      linked_doses: "Doses em SOS associadas"
+      doses_empty: "Não existem doses em SOS concluídas elegíveis para associar."
+      add_update_heading: "Adicionar atualização"
+      edit_update_heading: "Editar atualização"
+      close_heading: "Terminar episódio"
+      close_ended_on: "Data de fim"
+      close_ended_time: "Hora de fim (opcional)"
+      select_condition: "Selecionar condição"
+      select_episode: "Selecionar episódio relacionado"
+      relation_kind: "Relação"
+      select_dose: "Selecionar dose em SOS"
+      dose_reason: "Motivo (opcional)"
+      linked_as_needed_dose: "Dose em SOS associada"
+      overview_details: "Detalhes do episódio"
+    entries:
+      kinds:
+        note: "Nota"
+        observation: "Sintoma ou medição"
+        care_contact: "Consulta ou contacto de saúde"
+      contact_kinds:
+        gp_visit: "Consulta de medicina geral"
+        clinic_visit: "Consulta clínica"
+        phone_call: "Chamada telefónica"
+        urgent_care: "Atendimento urgente"
+        hospital: "Hospital"
+        pharmacy: "Farmácia"
+        other: "Outro"
+      measurement_sources:
+        manual: "Manual"
+        device: "Dispositivo"
+        clinician: "Clínico"
+      sources:
+        patient: "Pessoa"
+        carer: "Cuidador"
+        clinician: "Clínico"
+        device: "Dispositivo"
+        imported: "Importado"
+      form:
+        entry_kind: "Tipo de atualização"
+        occurred_on: "Data"
+        occurred_time: "Hora (opcional)"
+        title: "Resumo ou título"
+        body: "Notas"
+        severity: "Gravidade"
+        measurement_kind: "Medição (ex.: Temperatura)"
+        measurement_value: "Valor"
+        measurement_unit: "Unidade"
+        measurement_source: "Origem da medição"
+        contact_kind: "Tipo de contacto"
+        clinician_name: "Clínico"
+        practice_name: "Clínica ou centro"
+        action_taken: "Resultado ou medida tomada"
+    relations:
+      previous_episode: "Episódio anterior"
+      follow_up: "Seguimento"
+      related: "Relacionado"
+    ai_summary:
+      title: "Resumo de IA"
+      badge: "Resumo de IA"
+      view_entries: "Ver registos"
+      refresh: "Atualizar resumo"
+      generate: "Gerar resumo de IA"
+      unavailable: "Não foi possível gerar o resumo de IA neste momento."
+      sources_heading: "Fontes citadas"
+      note: "Resumo factual dos registos e das doses associadas deste episódio."
+  conditions:
+    created: "Condição de saúde registada."
+    updated: "Condição de saúde atualizada."
+    deleted: "Condição de saúde eliminada."
+    activity_statuses:
+      active: "Ativa"
+      in_remission: "Em remissão"
+      resolved: "Resolvida"
+      ruled_out: "Excluída"
+    certainties:
+      suspected: "Suspeita"
+      reported: "Referida"
+      confirmed: "Confirmada"
+    provenances:
+      patient_reported: "Referida pela pessoa"
+      carer_reported: "Referida pelo cuidador"
+      clinician_documented: "Documentada por clínico"
+      imported: "Importada"
+    actions:
+      add: "Registar condição"
+      edit: "Editar"
+      delete: "Eliminar"
+      save: "Guardar"
+      cancel: "Cancelar"
+      view: "Ver condição"
+      back_to_list: "Voltar às condições"
+    index:
+      title: "Condições de saúde de %{person}"
+      subtitle: "Acompanhe condições contínuas e históricas de forma independente dos episódios de doença."
+      empty: "Ainda não existem condições registadas."
+      ongoing_from: "Desde %{started_on}"
+      date_range: "%{started_on} a %{ended_on}"
+      linked_episodes: "Episódios associados"
+    show:
+      details_heading: "Detalhes da condição"
+      linked_episodes: "Episódios associados"
+      no_linked_episodes: "Ainda não existem episódios associados a esta condição."
+    form:
+      new_title: "Registar condição"
+      edit_title: "Editar condição"
+      subtitle: "Registe detalhes da condição sem alterar o historial de episódios."
+      title: "Nome da condição"
+      activity_status: "Estado"
+      certainty: "Certeza"
+      provenance: "Origem"
+      started_on: "Data de início (opcional)"
+      ended_on: "Data de fim (opcional)"
+      clinician_name: "Clínico (opcional)"
+      practice_name: "Clínica ou centro (opcional)"
+      notes: "Notas"
+    browser:
+      form_error: "Verifique os dados da condição."
+      date_error: "A data de fim deve ser igual ou posterior à data de início."
+      stale_error: "Esta condição mudou. Reveja a versão mais recente antes de guardar novamente."
+      unavailable_error: "Não foi possível guardar a condição. Os seus dados continuam aqui; tente novamente."
+      delete_confirm: "Eliminar esta condição?"
+      delete_body: "Isto elimina a condição e remove a sua associação aos episódios sem eliminar episódios."
+      latest: "Rever a versão mais recente"
   app:
     name: "PRODUCT_WORDMARK"
   global_search:
@@ -1700,6 +1892,7 @@ pt:
         no: "Não"
       manage_parents: Gerir pais
       health_events: Eventos de saúde
+      conditions: Condições de saúde
       back: Voltar
       born: 'Nascido:'
       age: 'Idade:'
@@ -2192,6 +2385,8 @@ pt:
           date_of_birth: "Data de nascimento: %{date}"
         current_medicines:
           title: Medicamentos atuais
+        conditions:
+          title: Condições de saúde
         chronology:
           title: Cronologia
           kind_heading: Tipo
@@ -2204,6 +2399,12 @@ pt:
           action: "Ação tomada: %{action}"
           medical_help: "Foi procurada ajuda médica: %{medical_help}"
           medications: "Medicamentos associados: %{medications}"
+          conditions: "Condições associadas: %{conditions}"
+          entries: "Registos do episódio: %{entries}"
+          clinician: "Clínico: %{clinician}"
+          practice: "Clínica ou centro: %{practice}"
+          linked_doses: "Doses em SOS associadas: %{doses}"
+          related_episodes: "Episódios relacionados: %{episodes}"
         not_recorded: Não registado
         none: Nenhum
         'yes': 'Sim'
@@ -2488,6 +2689,16 @@ pt:
         administration: "Administração"
         dose_outcome: "Resultado da dose"
         health_event: "Evento de saúde"
+        health_event_entry: "Registo do episódio"
+        health_event_dose_link: "Dose em SOS associada"
+        clinician: "Clínico"
+        practice: "Clínica ou centro"
+        conditions: "Condições"
+        measurement: "Medição"
+        entry_kinds:
+          note: "Nota"
+          observation: "Observação"
+          care_contact: "Contacto de saúde"
         recorded_by: "Registado por"
         recorded_by_membership: "Registado pelo membro"
     security_flow:

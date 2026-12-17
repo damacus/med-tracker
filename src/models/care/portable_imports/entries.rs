@@ -1,6 +1,7 @@
 use super::{ImportPlan, TenantTransaction, import_invalid};
 use crate::models::{
-    _entities::health_event_entries as entry, entities::health_event, errors::OperationError,
+    entities::{health_event, health_event_entry as entry},
+    errors::OperationError,
 };
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveTime, Timelike, Utc};
 use loco_rs::model::TenantQueryExt;
@@ -54,10 +55,16 @@ impl Entry {
     }
 
     fn matches(&self, current: &entry::Model) -> bool {
+        let current_body = if current.body.is_empty() {
+            current.title.as_deref()
+        } else {
+            Some(current.body.as_str())
+        };
         self.occurred_on == current.occurred_on
             && self.occurred_time == current.occurred_time
             && self.time_zone == current.time_zone
-            && self.body == current.body
+            && current.entry_kind == 0
+            && current_body == Some(self.body.as_str())
             && self.created_at == current.created_at
     }
 }
@@ -206,8 +213,10 @@ pub(super) async fn restore(
             occurred_on: Set(item.occurred_on),
             occurred_time: Set(item.occurred_time),
             time_zone: Set(item.time_zone.clone()),
+            entry_kind: Set(0),
             body: Set(item.body.clone()),
             created_at: Set(item.created_at),
+            updated_at: Set(item.created_at.naive_utc()),
             recorded_by_membership_id: Set(None),
             ..Default::default()
         });

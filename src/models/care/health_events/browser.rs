@@ -1,59 +1,180 @@
 use super::*;
-use crate::models::entities::health_event_medication;
+use crate::models::{
+    care::{conditions, dose_occurrences},
+    entities::{health_event_medication, medication, medication_take, person_medication, schedule},
+};
+use crate::views::health_events::{HealthEventEntryKind, HealthEventRelationKind};
+use chrono::Utc;
+use loco_rs::app::AppContext;
 use loco_rs::model::TenantQueryExt;
-use serde_json::Value;
-use std::collections::HashMap;
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+use std::collections::{HashMap, HashSet};
 
-pub async fn collection(
-    tenant: &TenantTransaction,
-    person_id: i64,
-) -> Result<Vec<Value>, OperationError> {
-    event_rows(tenant, person_id, None, None, true).await
+#[derive(Clone, Default)]
+pub struct BrowserEventFilter {
+    pub q: Option<String>,
+    pub status: Option<String>,
+    pub kind: Option<String>,
+    pub condition_id: Option<i64>,
 }
 
-pub(crate) async fn recent(
-    tenant: &TenantTransaction,
-    person_id: i64,
-) -> Result<Vec<Value>, OperationError> {
-    event_rows(tenant, person_id, Some(3), None, false).await
+#[derive(Clone, Debug, Serialize)]
+pub struct BrowserHealthEventSummary {
+    pub id: i64,
+    pub portable_id: String,
+    pub person_id: i64,
+    pub title: String,
+    pub event_kind: &'static str,
+    pub severity: Option<&'static str>,
+    pub started_on: String,
+    pub ended_on: Option<String>,
+    pub started_time: Option<String>,
+    pub ended_time: Option<String>,
+    pub time_zone: Option<String>,
+    pub ongoing: bool,
+    pub tags: Vec<String>,
+    pub clinician_name: Option<String>,
+    pub practice_name: Option<String>,
+    pub source: Option<String>,
+    pub notes: Option<String>,
+    pub action_taken: Option<String>,
+    pub medical_help_sought: bool,
+    pub medication_names: Vec<String>,
+    pub entry_count: usize,
+    pub condition_titles: Vec<String>,
+    pub etag: String,
+    pub api_etag: String,
 }
 
-pub(crate) async fn other_episodes(
-    tenant: &TenantTransaction,
-    person_id: i64,
-    event_id: i64,
-) -> Result<Vec<Value>, OperationError> {
-    event_rows(tenant, person_id, Some(3), Some(event_id), false).await
+#[derive(Clone, Debug, Serialize)]
+pub struct BrowserEntryView {
+    pub id: i64,
+    pub portable_id: String,
+    pub entry_kind: &'static str,
+    pub occurred_on: String,
+    pub occurred_time: Option<String>,
+    pub time_zone: Option<String>,
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub severity: Option<&'static str>,
+    pub measurement_kind: Option<String>,
+    pub measurement_value: Option<String>,
+    pub measurement_unit: Option<String>,
+    pub measurement_source: Option<String>,
+    pub contact_kind: Option<String>,
+    pub clinician_name: Option<String>,
+    pub practice_name: Option<String>,
+    pub action_taken: Option<String>,
+    pub source: Option<String>,
+    pub tags: Vec<String>,
+    pub etag: String,
 }
 
-async fn event_rows(
+#[derive(Clone, Debug, Serialize)]
+pub struct BrowserConditionLinkView {
+    pub id: i64,
+    pub condition_id: i64,
+    pub condition_portable_id: String,
+    pub title: String,
+    pub activity_status: &'static str,
+    pub certainty: &'static str,
+    pub provenance: &'static str,
+    pub notes: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BrowserDoseLinkView {
+    pub id: i64,
+    pub medication_take_id: i64,
+    pub medication_name: Option<String>,
+    pub dose_amount: Option<String>,
+    pub dose_unit: Option<String>,
+    pub taken_at: String,
+    pub entry_id: Option<i64>,
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BrowserRelationView {
+    pub id: i64,
+    pub related_health_event_id: i64,
+    pub related_health_event_portable_id: String,
+    pub title: String,
+    pub event_kind: &'static str,
+    pub started_on: String,
+    pub ended_on: Option<String>,
+    pub relation_kind: &'static str,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BrowserAiSummaryView {
+    pub id: i64,
+    pub is_ai_generated: bool,
+    pub label: String,
+    pub summary_text: String,
+    pub source_entry_ids: Vec<i64>,
+    pub source_dose_link_ids: Vec<i64>,
+    pub model_name: String,
+    pub generated_at: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BrowserPrnTakeOption {
+    pub id: i64,
+    pub portable_id: String,
+    pub medication_name: String,
+    pub dose_amount: Option<String>,
+    pub dose_unit: Option<String>,
+    pub taken_at: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BrowserRelatedEpisodeOption {
+    pub id: i64,
+    pub portable_id: String,
+    pub title: String,
+    pub started_on: String,
+    pub ended_on: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BrowserHealthEventDetail {
+    pub event: BrowserHealthEventSummary,
+    pub entries: Vec<BrowserEntryView>,
+    pub conditions: Vec<BrowserConditionLinkView>,
+    pub dose_links: Vec<BrowserDoseLinkView>,
+    pub related_episodes: Vec<BrowserRelationView>,
+    pub ai_summary: Option<BrowserAiSummaryView>,
+    pub ai_summary_enabled: bool,
+    pub condition_options: Vec<conditions::browser::BrowserConditionOption>,
+    pub prn_take_options: Vec<BrowserPrnTakeOption>,
+    pub related_episode_options: Vec<BrowserRelatedEpisodeOption>,
+}
+
+fn severity_str(value: Option<i32>) -> Option<&'static str> {
+    value.map(|s| match s {
+        0 => "mild",
+        1 => "moderate",
+        _ => "severe",
+    })
+}
+
+async fn summarize_rows(
     tenant: &TenantTransaction,
-    person_id: i64,
-    limit: Option<u64>,
-    exclude: Option<i64>,
-    include_search_entries: bool,
-) -> Result<Vec<Value>, OperationError> {
-    access::recheck(tenant).await?;
-    access::require_person_access(tenant, person_id, PersonAccess::View).await?;
-    let rows = health_event::Entity::find()
-        .in_tenant(tenant.scope().household_id)
-        .filter(health_event::Column::PersonId.eq(person_id))
-        .filter(
-            sea_orm::Condition::all().add_option(exclude.map(|id| health_event::Column::Id.ne(id))),
-        )
-        .order_by_desc(health_event::Column::StartedOn)
-        .order_by_desc(health_event::Column::Id)
-        .limit(limit)
-        .all(tenant.transaction())
-        .await?;
+    rows: &[health_event::Model],
+) -> Result<Vec<BrowserHealthEventSummary>, OperationError> {
     if rows.is_empty() {
         return Ok(Vec::new());
     }
+    let db = tenant.transaction();
+    let household_id = tenant.scope().household_id;
+    let event_ids = rows.iter().map(|r| r.id).collect::<Vec<_>>();
     let links = health_event_medication::Entity::find()
-        .in_tenant(tenant.scope().household_id)
-        .filter(health_event_medication::Column::HealthEventId.is_in(rows.iter().map(|row| row.id)))
+        .in_tenant(household_id)
+        .filter(health_event_medication::Column::HealthEventId.is_in(event_ids.clone()))
         .order_by_asc(health_event_medication::Column::Id)
-        .all(tenant.transaction())
+        .all(db)
         .await?;
     let mut links_by_event: HashMap<i64, Vec<health_event_medication::Model>> = HashMap::new();
     for link in links {
@@ -62,47 +183,109 @@ async fn event_rows(
             .or_default()
             .push(link);
     }
-    let mut entries_by_event =
-        entries::rows(tenant.transaction(), rows.iter().map(|row| row.id)).await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| {
-            let links = links_by_event.remove(&row.id).unwrap_or_default();
-            let entries = entries_by_event.remove(&row.id).unwrap_or_default();
-            let mut event = display(&row, &links, &entries);
-            if include_search_entries {
-                event["search_entries"] = json!(entries.iter().rev().map(|entry| json!({
-                    "id": entry.portable_id,
-                    "date": entry.occurred_on,
-                    "time": entry.occurred_time.map(|time| time.format("%H:%M").to_string()),
-                    "time_zone": entry.time_zone,
-                    "body": entry.body,
-                })).collect::<Vec<_>>());
-            }
-            event
-        })
-        .collect())
+
+    let api_values = sync::health_events::values(db, rows).await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for (row, api_val) in rows.iter().zip(api_values) {
+        let med_links = links_by_event.remove(&row.id).unwrap_or_default();
+        let etag = sync::health_events::browser_etag(row, &med_links);
+        let medication_names = med_links
+            .into_iter()
+            .map(|l| l.medication_name)
+            .collect::<Vec<_>>();
+        let condition_titles = api_val
+            .conditions
+            .iter()
+            .map(|c| c.title.clone())
+            .collect::<Vec<_>>();
+        let entry_count = api_val.entry_count;
+        let api_etag = sync::health_events::response_etag(&HealthEventResponse { data: api_val })?;
+        out.push(BrowserHealthEventSummary {
+            id: row.id,
+            portable_id: row.portable_id.clone(),
+            person_id: row.person_id,
+            title: row.title.clone(),
+            event_kind: if row.event_kind == 0 {
+                "illness"
+            } else {
+                "suspected_side_effect"
+            },
+            severity: severity_str(row.severity),
+            started_on: row.started_on.format("%Y-%m-%d").to_string(),
+            ended_on: row.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
+            started_time: row.started_time.map(|t| t.format("%H:%M:%S").to_string()),
+            ended_time: row.ended_time.map(|t| t.format("%H:%M:%S").to_string()),
+            time_zone: row.time_zone.clone(),
+            ongoing: row.ended_on.is_none(),
+            tags: entries::tags_from_json(&row.tags),
+            clinician_name: row.clinician_name.clone(),
+            practice_name: row.practice_name.clone(),
+            source: row.source.clone(),
+            notes: row.notes.clone(),
+            action_taken: row.action_taken.clone(),
+            medical_help_sought: row.medical_help_sought,
+            medication_names,
+            entry_count,
+            condition_titles,
+            etag,
+            api_etag,
+        });
+    }
+    Ok(out)
 }
 
-pub(crate) fn display(
-    row: &health_event::Model,
-    links: &[health_event_medication::Model],
-    entries: &[crate::models::_entities::health_event_entries::Model],
-) -> Value {
-    let etag = sync::health_events::browser_etag(row, links, entries);
-    let has_entries = !entries.is_empty();
-    let medication_names = links
-        .iter()
-        .map(|link| &link.medication_name)
-        .collect::<Vec<_>>();
-    json!({
-            "id":row.id,"portable_id":row.portable_id,"title":row.title,
-            "event_kind":if row.event_kind==0 {"illness"} else {"suspected_side_effect"},
-            "severity":row.severity.map(|severity| match severity {0=>"mild",1=>"moderate",_=>"severe"}),
-            "started_on":row.started_on,"ended_on":row.ended_on,"ongoing":row.ended_on.is_none(),
-            "notes":row.notes,"action_taken":row.action_taken,"medical_help_sought":row.medical_help_sought,
-            "medication_names":medication_names,"etag":etag,"has_entries":has_entries
-    })
+pub async fn collection(
+    tenant: &TenantTransaction,
+    person_id: i64,
+) -> Result<Vec<BrowserHealthEventSummary>, OperationError> {
+    collection_filtered(tenant, person_id, &BrowserEventFilter::default(), None).await
+}
+
+pub async fn collection_filtered(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    filter: &BrowserEventFilter,
+    limit: Option<u64>,
+) -> Result<Vec<BrowserHealthEventSummary>, OperationError> {
+    access::recheck(tenant).await?;
+    access::require_person_access(tenant, person_id, PersonAccess::View).await?;
+    let household_id = tenant.scope().household_id;
+    let mut query = health_event::Entity::find()
+        .in_tenant(household_id)
+        .filter(health_event::Column::PersonId.eq(person_id));
+    if let Some(status) = filter.status.as_deref() {
+        match status {
+            "ongoing" => query = query.filter(health_event::Column::EndedOn.is_null()),
+            "ended" => query = query.filter(health_event::Column::EndedOn.is_not_null()),
+            _ => {}
+        }
+    }
+    if let Some(kind) = filter.kind.as_deref() {
+        match kind {
+            "illness" => query = query.filter(health_event::Column::EventKind.eq(0)),
+            "suspected_side_effect" => query = query.filter(health_event::Column::EventKind.eq(1)),
+            _ => {}
+        }
+    }
+    if let Some(cond_id) = filter.condition_id {
+        let sub = health_event_condition::Entity::find()
+            .select_only()
+            .column(health_event_condition::Column::HealthEventId)
+            .in_tenant(household_id)
+            .filter(health_event_condition::Column::ConditionId.eq(cond_id))
+            .into_query();
+        query = query.filter(health_event::Column::Id.in_subquery(sub));
+    }
+    if let Some(q) = filter.q.as_deref().filter(|s| !s.trim().is_empty()) {
+        query = query.filter(super::search_condition(household_id, q));
+    }
+    let rows = query
+        .order_by_desc(health_event::Column::StartedOn)
+        .order_by_desc(health_event::Column::Id)
+        .limit(limit)
+        .all(tenant.transaction())
+        .await?;
+    summarize_rows(tenant, &rows).await
 }
 
 pub async fn event(
@@ -117,41 +300,309 @@ pub async fn event(
     ),
     OperationError,
 > {
-    let (row, links, entries) = event_details(tenant, person_id, id, false).await?;
-    let etag = sync::health_events::browser_etag(&row, &links, &entries);
-    Ok((row, links, etag))
-}
-
-pub(crate) async fn event_details(
-    tenant: &TenantTransaction,
-    person_id: i64,
-    id: &str,
-    lock: bool,
-) -> Result<
-    (
-        health_event::Model,
-        Vec<health_event_medication::Model>,
-        Vec<crate::models::_entities::health_event_entries::Model>,
-    ),
-    OperationError,
-> {
-    let row = super::selected_for(tenant, id, Some(person_id), lock).await?;
+    let row = super::selected_for(tenant, id, Some(person_id), false).await?;
     let links = health_event_medication::Entity::find()
         .in_tenant(tenant.scope().household_id)
         .filter(health_event_medication::Column::HealthEventId.eq(row.id))
         .order_by_asc(health_event_medication::Column::Id)
         .all(tenant.transaction())
         .await?;
-    let entries = entries::for_event(tenant.transaction(), row.id).await?;
-    Ok((row, links, entries))
+    let etag = sync::health_events::browser_etag(&row, &links);
+    Ok((row, links, etag))
+}
+
+async fn prn_take_options_for_event(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    linked_take_ids: &HashSet<i64>,
+) -> Result<Vec<BrowserPrnTakeOption>, OperationError> {
+    let household_id = tenant.scope().household_id;
+    let db = tenant.transaction();
+    let scheds = schedule::Entity::find()
+        .in_tenant(household_id)
+        .filter(schedule::Column::PersonId.eq(person_id))
+        .all(db)
+        .await?;
+    let prn_sched_ids: Vec<i64> = scheds
+        .iter()
+        .filter(|s| dose_occurrences::schedule_as_needed(s))
+        .map(|s| s.id)
+        .collect();
+    let sched_meds: HashMap<i64, i64> = scheds
+        .into_iter()
+        .map(|s| (s.id, s.medication_id))
+        .collect();
+
+    let pms = person_medication::Entity::find()
+        .in_tenant(household_id)
+        .filter(person_medication::Column::PersonId.eq(person_id))
+        .filter(person_medication::Column::AdministrationKind.eq(1))
+        .all(db)
+        .await?;
+    let prn_pm_ids: Vec<i64> = pms.iter().map(|p| p.id).collect();
+    let pm_meds: HashMap<i64, i64> = pms.into_iter().map(|p| (p.id, p.medication_id)).collect();
+
+    if prn_sched_ids.is_empty() && prn_pm_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut source_cond = Condition::any();
+    if !prn_sched_ids.is_empty() {
+        source_cond = source_cond.add(medication_take::Column::ScheduleId.is_in(prn_sched_ids));
+    }
+    if !prn_pm_ids.is_empty() {
+        source_cond =
+            source_cond.add(medication_take::Column::PersonMedicationId.is_in(prn_pm_ids));
+    }
+
+    let takes = medication_take::Entity::find()
+        .in_tenant(household_id)
+        .filter(source_cond)
+        .filter(medication_take::Column::TakenAt.is_not_null())
+        .order_by_desc(medication_take::Column::TakenAt)
+        .order_by_desc(medication_take::Column::Id)
+        .limit(50)
+        .all(db)
+        .await?;
+
+    let mut med_ids = Vec::new();
+    for take in &takes {
+        if let Some(id) = take
+            .taken_from_medication_id
+            .or_else(|| {
+                take.schedule_id
+                    .and_then(|sid| sched_meds.get(&sid).copied())
+            })
+            .or_else(|| {
+                take.person_medication_id
+                    .and_then(|pid| pm_meds.get(&pid).copied())
+            })
+        {
+            med_ids.push(id);
+        }
+    }
+    let meds: HashMap<i64, String> = if med_ids.is_empty() {
+        HashMap::new()
+    } else {
+        medication::Entity::find()
+            .in_tenant(household_id)
+            .filter(medication::Column::Id.is_in(med_ids))
+            .all(db)
+            .await?
+            .into_iter()
+            .filter_map(|m| {
+                m.friendly_name
+                    .filter(|s| !s.is_empty())
+                    .or(m.name)
+                    .map(|name| (m.id, name))
+            })
+            .collect()
+    };
+
+    Ok(takes
+        .into_iter()
+        .filter(|t| !linked_take_ids.contains(&t.id))
+        .filter_map(|t| {
+            let taken_at = t.taken_at?;
+            let med_id = t
+                .taken_from_medication_id
+                .or_else(|| t.schedule_id.and_then(|sid| sched_meds.get(&sid).copied()))
+                .or_else(|| {
+                    t.person_medication_id
+                        .and_then(|pid| pm_meds.get(&pid).copied())
+                });
+            let med_name = med_id
+                .and_then(|id| meds.get(&id).cloned())
+                .unwrap_or_else(|| "Medication".to_owned());
+            Some(BrowserPrnTakeOption {
+                id: t.id,
+                portable_id: t.portable_id,
+                medication_name: med_name,
+                dose_amount: t.dose_amount.map(|d| d.normalize().to_string()),
+                dose_unit: t.dose_unit,
+                taken_at: taken_at.format("%Y-%m-%d %H:%M").to_string(),
+            })
+        })
+        .collect())
+}
+
+pub async fn show(
+    ctx: &AppContext,
+    tenant: &TenantTransaction,
+    person_id: i64,
+    id: &str,
+) -> Result<BrowserHealthEventDetail, OperationError> {
+    let row = super::selected(tenant, id).await?;
+    if row.person_id != person_id {
+        return Err(OperationError::NotFound);
+    }
+    let household_id = tenant.scope().household_id;
+    let db = tenant.transaction();
+    let summary = summarize_rows(tenant, std::slice::from_ref(&row))
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(OperationError::Unavailable)?;
+
+    let entry_rows = entries::ordered_for_events(db, household_id, &[row.id]).await?;
+    let mut entry_views = Vec::with_capacity(entry_rows.len());
+    for er in &entry_rows {
+        let (_, entry_etag) = entries::representation(db, er).await?;
+        entry_views.push(BrowserEntryView {
+            id: er.id,
+            portable_id: er.portable_id.clone(),
+            entry_kind: HealthEventEntryKind::from_db(er.entry_kind).as_str(),
+            occurred_on: er.occurred_on.format("%Y-%m-%d").to_string(),
+            occurred_time: er.occurred_time.map(|t| t.format("%H:%M:%S").to_string()),
+            time_zone: er.time_zone.clone(),
+            title: er.title.clone(),
+            body: (!er.body.is_empty()).then(|| er.body.clone()),
+            severity: severity_str(er.severity),
+            measurement_kind: er.measurement_kind.clone(),
+            measurement_value: er.measurement_value.clone(),
+            measurement_unit: er.measurement_unit.clone(),
+            measurement_source: er.measurement_source.clone(),
+            contact_kind: er.contact_kind.clone(),
+            clinician_name: er.clinician_name.clone(),
+            practice_name: er.practice_name.clone(),
+            action_taken: er.action_taken.clone(),
+            source: er.source.clone(),
+            tags: entries::tags_from_json(&er.tags),
+            etag: entry_etag,
+        });
+    }
+
+    let cond_links = links::condition_link_views_for_events(db, household_id, &[row.id])
+        .await?
+        .remove(&row.id)
+        .unwrap_or_default();
+    let linked_cond_ids: HashSet<i64> = cond_links.iter().map(|c| c.condition_id).collect();
+    let conditions_out = cond_links
+        .into_iter()
+        .map(|c| BrowserConditionLinkView {
+            id: c.id,
+            condition_id: c.condition_id,
+            condition_portable_id: c.condition_portable_id,
+            title: c.title,
+            activity_status: c.activity_status.as_str(),
+            certainty: c.certainty.as_str(),
+            provenance: c.provenance.as_str(),
+            notes: c.notes,
+        })
+        .collect();
+
+    let dose_links = links::dose_link_views_for_events(db, household_id, &[row.id])
+        .await?
+        .remove(&row.id)
+        .unwrap_or_default();
+    let linked_take_ids: HashSet<i64> = dose_links.iter().map(|d| d.medication_take_id).collect();
+    let dose_links_out = dose_links
+        .into_iter()
+        .map(|d| BrowserDoseLinkView {
+            id: d.id,
+            medication_take_id: d.medication_take_id,
+            medication_name: d.medication_name,
+            dose_amount: d.dose_amount,
+            dose_unit: d.dose_unit,
+            taken_at: d.taken_at,
+            entry_id: d.entry_id,
+            reason: d.reason,
+        })
+        .collect();
+
+    let rel_links = links::relation_link_views_for_events(db, household_id, &[row.id])
+        .await?
+        .remove(&row.id)
+        .unwrap_or_default();
+    let linked_rel_ids: HashSet<i64> = rel_links
+        .iter()
+        .map(|r| r.related_health_event_id)
+        .collect();
+    let related_out = rel_links
+        .into_iter()
+        .map(|r| BrowserRelationView {
+            id: r.id,
+            related_health_event_id: r.related_health_event_id,
+            related_health_event_portable_id: r.related_health_event_portable_id,
+            title: r.title,
+            event_kind: match r.event_kind {
+                crate::views::health_events::HealthEventKind::Illness => "illness",
+                crate::views::health_events::HealthEventKind::SuspectedSideEffect => {
+                    "suspected_side_effect"
+                }
+            },
+            started_on: r.started_on,
+            ended_on: r.ended_on,
+            relation_kind: r.relation_kind.as_str(),
+        })
+        .collect();
+
+    let settings = ctx.config.settings.as_ref();
+    let ai_summary_enabled = ai_summary::available(tenant, settings, person_id).await?;
+    let ai_summary_view = if ai_summary_enabled {
+        ai_summary::read_optional(tenant, settings, &row)
+            .await?
+            .map(|s| BrowserAiSummaryView {
+                id: s.id,
+                is_ai_generated: s.is_ai_generated,
+                label: s.label,
+                summary_text: s.summary_text,
+                source_entry_ids: s.source_entry_ids,
+                source_dose_link_ids: s.source_dose_link_ids,
+                model_name: s.model_name,
+                generated_at: s.generated_at,
+            })
+    } else {
+        None
+    };
+
+    let condition_options = conditions::browser::options(tenant, person_id)
+        .await?
+        .into_iter()
+        .filter(|c| !linked_cond_ids.contains(&c.id))
+        .collect();
+
+    let prn_take_options = prn_take_options_for_event(tenant, person_id, &linked_take_ids).await?;
+
+    let other_events = health_event::Entity::find()
+        .in_tenant(household_id)
+        .filter(health_event::Column::PersonId.eq(person_id))
+        .filter(health_event::Column::Id.ne(row.id))
+        .order_by_desc(health_event::Column::StartedOn)
+        .order_by_desc(health_event::Column::Id)
+        .limit(50)
+        .all(db)
+        .await?;
+    let related_episode_options = other_events
+        .into_iter()
+        .filter(|e| !linked_rel_ids.contains(&e.id))
+        .map(|e| BrowserRelatedEpisodeOption {
+            id: e.id,
+            portable_id: e.portable_id,
+            title: e.title,
+            started_on: e.started_on.format("%Y-%m-%d").to_string(),
+            ended_on: e.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
+        })
+        .collect();
+
+    Ok(BrowserHealthEventDetail {
+        event: summary,
+        entries: entry_views,
+        conditions: conditions_out,
+        dose_links: dose_links_out,
+        related_episodes: related_out,
+        ai_summary: ai_summary_view,
+        ai_summary_enabled,
+        condition_options,
+        prn_take_options,
+        related_episode_options,
+    })
 }
 
 pub async fn medication_options(
     tenant: &TenantTransaction,
     person_id: i64,
-) -> Result<Vec<crate::models::entities::medication::Model>, OperationError> {
-    use crate::models::entities::{medication, person_medication, schedule};
-    use sea_orm::{Condition, QueryTrait};
+) -> Result<Vec<medication::Model>, OperationError> {
+    use sea_orm::QueryTrait;
     access::recheck(tenant).await?;
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
     let schedules = schedule::Entity::find()
@@ -205,17 +656,15 @@ pub async fn save(
     .await?;
     let if_match = if let Some(id) = id {
         let (row, _, etag) = event(tenant, person_id, id).await?;
-        if draft.get("etag").map(String::as_str) != Some(etag.as_str()) {
+        let (_, api_etag) = sync::health_events::representation(tenant.transaction(), &row).await?;
+        let supplied = draft.get("etag").map(String::as_str);
+        if supplied != Some(etag.as_str()) && supplied != Some(api_etag.as_str()) {
             return Err(OperationError::Conflict {
                 code: "sync_conflict".into(),
                 details: json!({"error":"Record has changed since it was last read"}),
             });
         }
-        Some(
-            sync::health_events::representation(tenant.transaction(), &row)
-                .await?
-                .1,
-        )
+        Some(api_etag)
     } else {
         None
     };
@@ -223,7 +672,7 @@ pub async fn save(
     if !matches!(field("ongoing"), "" | "1") || !matches!(field("medical_help_sought"), "" | "1") {
         return Err(invalid("health_event"));
     }
-    let mut ids = std::collections::HashSet::new();
+    let mut ids = HashSet::new();
     for (key, value) in draft {
         if let Some(id) = key.strip_prefix("medication_") {
             if value != "1" {
@@ -265,6 +714,66 @@ pub async fn save(
     .await
 }
 
+pub(crate) async fn care_zone(tenant: &TenantTransaction) -> Result<chrono_tz::Tz, OperationError> {
+    crate::models::care::weekly_recap::household_zone(tenant).await
+}
+
+pub async fn close(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    id: &str,
+    draft: &HashMap<String, String>,
+    provenance: &CredentialProvenance,
+) -> Result<health_event::Model, OperationError> {
+    sync::lock(tenant).await?;
+    access::require_person_access(tenant, person_id, PersonAccess::Manage).await?;
+    if draft.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "authenticity_token" | "etag" | "ended_on" | "ended_time" | "locale"
+        )
+    }) {
+        return Err(invalid("health_event"));
+    }
+    let supplied = draft
+        .get("etag")
+        .filter(|tag| !tag.trim().is_empty())
+        .ok_or_else(|| invalid("etag"))?;
+    let (row, _, etag) = event(tenant, person_id, id).await?;
+    let (_, api_etag) = sync::health_events::representation(tenant.transaction(), &row).await?;
+    if row.ended_on.is_some() || (supplied != &etag && supplied != &api_etag) {
+        return Err(OperationError::Conflict {
+            code: "sync_conflict".into(),
+            details: json!({"error":"Record has changed since it was last read"}),
+        });
+    }
+    let today = Utc::now()
+        .with_timezone(&care_zone(tenant).await?)
+        .date_naive();
+    let latest_entry =
+        entries::ordered_for_events(tenant.transaction(), row.household_id, &[row.id])
+            .await?
+            .into_iter()
+            .map(|entry| entry.occurred_on)
+            .max();
+    let earliest_end = std::cmp::max(latest_entry.unwrap_or(row.started_on), row.started_on);
+    let date = draft.get("ended_on").ok_or_else(|| invalid("ended_on"))?;
+    let ended_on = entries::parse_date_text(date, "ended_on")?;
+    if !(earliest_end..=today).contains(&ended_on) {
+        return Err(invalid("ended_on"));
+    }
+    let ended_time = match draft.get("ended_time").map(|s| s.trim()) {
+        Some(raw) if !raw.is_empty() => Some(entries::parse_time_text(raw)?),
+        _ => None,
+    };
+    sync::health_events::apply_typed(
+        tenant,
+        &sync::health_events::HealthInput::close_browser(id, api_etag, ended_on, ended_time),
+        provenance,
+    )
+    .await
+}
+
 pub async fn delete(
     tenant: &TenantTransaction,
     person_id: i64,
@@ -275,51 +784,345 @@ pub async fn delete(
     sync::lock(tenant).await?;
     access::require_person_access(tenant, person_id, PersonAccess::Manage).await?;
     let (row, _, etag) = event(tenant, person_id, id).await?;
-    if expected != etag {
+    let (_, api_etag) = sync::health_events::representation(tenant.transaction(), &row).await?;
+    if expected != etag && expected != api_etag {
         return Err(OperationError::Conflict {
             code: "sync_conflict".into(),
             details: json!({"error":"Record has changed since it was last read"}),
         });
     }
-    let (_, api_etag) = sync::health_events::representation(tenant.transaction(), &row).await?;
     sync::health_events::apply_typed(
         tenant,
-        &sync::health_events::HealthInput::delete(id, api_etag),
+        &sync::health_events::HealthInput::delete(id, Some(api_etag)),
         provenance,
     )
     .await?;
     Ok(())
 }
 
-pub(crate) async fn end_episode(
+fn entry_attrs_from_draft(
+    draft: &HashMap<String, String>,
+    create: bool,
+) -> Result<entries::EntryAttributes, OperationError> {
+    let mut map = Map::new();
+    for key in [
+        "entry_kind",
+        "occurred_on",
+        "occurred_time",
+        "time_zone",
+        "title",
+        "body",
+        "severity",
+        "measurement_kind",
+        "measurement_value",
+        "measurement_unit",
+        "measurement_source",
+        "contact_kind",
+        "clinician_name",
+        "practice_name",
+        "action_taken",
+        "source",
+    ] {
+        if let Some(raw) = draft.get(key) {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                if !create {
+                    map.insert(key.to_owned(), Value::Null);
+                }
+            } else {
+                let value = if key == "body" { raw.as_str() } else { trimmed };
+                map.insert(key.to_owned(), Value::String(value.to_owned()));
+            }
+        }
+    }
+    if let Some(raw) = draft.get("tags") {
+        let tags: Vec<Value> = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|t| Value::String(t.to_owned()))
+            .collect();
+        if !tags.is_empty() || !create {
+            map.insert("tags".to_owned(), Value::Array(tags));
+        }
+    }
+    if !create {
+        let selected_kind = draft.get("entry_kind").map(String::as_str);
+        for (kind, fields) in [
+            (
+                "observation",
+                &[
+                    "severity",
+                    "measurement_kind",
+                    "measurement_value",
+                    "measurement_unit",
+                    "measurement_source",
+                ][..],
+            ),
+            (
+                "care_contact",
+                &[
+                    "contact_kind",
+                    "clinician_name",
+                    "practice_name",
+                    "action_taken",
+                ][..],
+            ),
+        ] {
+            if selected_kind != Some(kind) {
+                for field in fields {
+                    map.entry((*field).to_owned()).or_insert(Value::Null);
+                }
+            }
+        }
+        if map.get("occurred_time").is_some_and(Value::is_null) {
+            map.entry("time_zone".to_owned()).or_insert(Value::Null);
+        }
+    }
+    if create {
+        map.entry("entry_kind".to_owned())
+            .or_insert_with(|| Value::String("note".to_owned()));
+    }
+    entries::parse_attributes(&map, create, false)
+}
+
+pub async fn create_entry(
     tenant: &TenantTransaction,
     person_id: i64,
-    id: &str,
-    expected: &str,
-    date: &str,
-    today: chrono::NaiveDate,
+    event_id: &str,
+    draft: &HashMap<String, String>,
     provenance: &CredentialProvenance,
 ) -> Result<(), OperationError> {
-    sync::lock(tenant).await?;
-    access::require_person_access(tenant, person_id, PersonAccess::Manage).await?;
-    let (row, _, revision) = event(tenant, person_id, id).await?;
-    if expected != revision || row.ended_on.is_some() {
-        return Err(OperationError::Conflict {
-            code: "sync_conflict".into(),
-            details: json!({"error":"Record has changed since it was last read"}),
-        });
-    }
-    let ended_on = date
-        .parse::<chrono::NaiveDate>()
-        .ok()
-        .filter(|value| value.to_string() == date && (row.started_on..=today).contains(value))
-        .ok_or_else(|| invalid("ended_on"))?;
-    let (_, api_etag) = sync::health_events::representation(tenant.transaction(), &row).await?;
-    sync::health_events::apply_typed(
+    let attrs = entry_attrs_from_draft(draft, true)?;
+    let expected = draft.get("etag").map_or("", String::as_str);
+    entries::create_browser(tenant, event_id, person_id, expected, attrs, provenance).await?;
+    Ok(())
+}
+
+pub async fn update_entry(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    event_id: &str,
+    entry_id: &str,
+    draft: &HashMap<String, String>,
+    provenance: &CredentialProvenance,
+) -> Result<(), OperationError> {
+    let attrs = entry_attrs_from_draft(draft, false)?;
+    let expected = draft.get("etag").map(String::as_str);
+    entries::update(
         tenant,
-        &sync::health_events::HealthInput::end_episode(id, api_etag, ended_on),
+        event_id,
+        entry_id,
+        Some(person_id),
+        expected,
+        attrs,
         provenance,
     )
     .await?;
     Ok(())
+}
+
+pub async fn delete_entry(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    event_id: &str,
+    entry_id: &str,
+    expected: &str,
+    provenance: &CredentialProvenance,
+) -> Result<(), OperationError> {
+    entries::delete(
+        tenant,
+        event_id,
+        entry_id,
+        Some(person_id),
+        Some(expected),
+        provenance,
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn link_dose(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    event_id: &str,
+    draft: &HashMap<String, String>,
+    provenance: &CredentialProvenance,
+) -> Result<(), OperationError> {
+    let take_id = draft
+        .get("medication_take_id")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| invalid("medication_take_id"))?;
+    let entry_id = draft
+        .get("entry_id")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty());
+    let reason = draft
+        .get("reason")
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    links::create_dose_link(
+        tenant,
+        event_id,
+        Some(person_id),
+        draft.get("etag").map(String::as_str),
+        links::DoseLinkInput {
+            medication_take_id: take_id,
+            entry_id,
+            reason,
+        },
+        provenance,
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn unlink_dose(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    event_id: &str,
+    link_id: &str,
+    expected: &str,
+    provenance: &CredentialProvenance,
+) -> Result<(), OperationError> {
+    links::delete_dose_link(
+        tenant,
+        event_id,
+        link_id,
+        Some(person_id),
+        Some(expected),
+        provenance,
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn link_condition(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    event_id: &str,
+    draft: &HashMap<String, String>,
+    provenance: &CredentialProvenance,
+) -> Result<(), OperationError> {
+    let condition_id = draft
+        .get("condition_id")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| invalid("condition_id"))?;
+    let notes = draft
+        .get("notes")
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    links::link_condition(
+        tenant,
+        event_id,
+        Some(person_id),
+        draft.get("etag").map(String::as_str),
+        condition_id,
+        notes,
+        provenance,
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn unlink_condition(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    event_id: &str,
+    condition_id: &str,
+    expected: &str,
+    provenance: &CredentialProvenance,
+) -> Result<(), OperationError> {
+    links::unlink_condition(
+        tenant,
+        event_id,
+        condition_id,
+        Some(person_id),
+        Some(expected),
+        provenance,
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn link_relation(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    event_id: &str,
+    draft: &HashMap<String, String>,
+    provenance: &CredentialProvenance,
+) -> Result<(), OperationError> {
+    let related_id = draft
+        .get("related_health_event_id")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| invalid("related_health_event_id"))?;
+    let relation_kind = draft
+        .get("relation_kind")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| HealthEventRelationKind::parse(s).ok_or_else(|| invalid("relation_kind")))
+        .transpose()?
+        .unwrap_or(HealthEventRelationKind::Related);
+    links::link_relation(
+        tenant,
+        event_id,
+        Some(person_id),
+        draft.get("etag").map(String::as_str),
+        related_id,
+        relation_kind,
+        provenance,
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn unlink_relation(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    event_id: &str,
+    related_id: &str,
+    expected: &str,
+    provenance: &CredentialProvenance,
+) -> Result<(), OperationError> {
+    links::unlink_relation(
+        tenant,
+        event_id,
+        related_id,
+        Some(person_id),
+        Some(expected),
+        provenance,
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn refresh_ai_summary(
+    ctx: &AppContext,
+    scope: &crate::models::access::HouseholdScope,
+    person_id: i64,
+    event_id: &str,
+    provenance: &CredentialProvenance,
+) -> Result<BrowserAiSummaryView, OperationError> {
+    let res = ai_summary::generate(
+        &ctx.db,
+        scope,
+        ctx.config.settings.as_ref(),
+        event_id,
+        Some(person_id),
+        provenance,
+    )
+    .await?;
+    Ok(BrowserAiSummaryView {
+        id: res.data.id,
+        is_ai_generated: res.data.is_ai_generated,
+        label: res.data.label,
+        summary_text: res.data.summary_text,
+        source_entry_ids: res.data.source_entry_ids,
+        source_dose_link_ids: res.data.source_dose_link_ids,
+        model_name: res.data.model_name,
+        generated_at: res.data.generated_at,
+    })
 }

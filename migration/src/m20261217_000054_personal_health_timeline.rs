@@ -110,21 +110,34 @@ fn empty_fields(query: &mut SelectStatement) {
         .expr_as(null_as("uuid"), "reading_id");
 }
 
+fn utc_instant(day: Expr, clock: Expr, zone: Expr) -> Expr {
+    Func::cust("pg_catalog.timezone")
+        .args([
+            Expr::val("UTC"),
+            Func::cust("pg_catalog.timezone")
+                .args([zone, day.add(clock)])
+                .into(),
+        ])
+        .into()
+}
+
 fn episodes(ending: bool) -> SelectStatement {
     let day = if ending {
         Expr::col("ended_on")
     } else {
         Expr::col("occurred_at").cast_as("date")
     };
+    let clock = Expr::col(if ending { "ended_time" } else { "started_time" });
+    let zone = Expr::col("time_zone");
     let mut query = Query::select();
     query
         .columns(["id", "person_id"])
         .expr_as(Expr::val(i32::from(ending)), "kind")
         .expr_as(day.clone(), "day")
-        .expr_as(null_as("time"), "local_time")
-        .expr_as(null_as("timestamp"), "sort_at")
-        .expr_as(null_as("text"), "zone")
-        .from(("public", "personal_care_records"))
+        .expr_as(clock.clone(), "local_time")
+        .expr_as(utc_instant(day.clone(), clock, zone.clone()), "sort_at")
+        .expr_as(zone, "zone")
+        .from(("public", "personal_care_records_v2"))
         .and_where(Expr::col("kind").eq(2))
         .and_where(day.is_not_null());
     empty_fields(&mut query);
@@ -141,15 +154,7 @@ fn notes() -> SelectStatement {
         .expr_as(Expr::val(2), "kind")
         .expr_as(day.clone(), "day")
         .expr_as(clock.clone(), "local_time")
-        .expr_as(
-            Func::cust("pg_catalog.timezone").args([
-                Expr::val("UTC"),
-                Func::cust("pg_catalog.timezone")
-                    .args([zone.clone(), day.add(clock)])
-                    .into(),
-            ]),
-            "sort_at",
-        )
+        .expr_as(utc_instant(day, clock, zone.clone()), "sort_at")
         .expr_as(zone, "zone")
         .from(("public", "personal_episode_entries"));
     empty_fields(&mut query);

@@ -212,6 +212,7 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * @param householdId 
      * @param cursor Return changes and tombstones at or after this timestamp.
      * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return SyncChangesResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -221,8 +222,8 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getSyncChanges(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean? = false) : SyncChangesResponse {
-        val localVarResponse = getSyncChangesWithHttpInfo(householdId = householdId, cursor = cursor, measurements = measurements)
+    fun getSyncChanges(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean? = false, includeDetails: kotlin.Boolean? = null) : SyncChangesResponse {
+        val localVarResponse = getSyncChangesWithHttpInfo(householdId = householdId, cursor = cursor, measurements = measurements, includeDetails = includeDetails)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SyncChangesResponse
@@ -246,14 +247,15 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * @param householdId 
      * @param cursor Return changes and tombstones at or after this timestamp.
      * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return ApiResponse<SyncChangesResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getSyncChangesWithHttpInfo(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean?) : ApiResponse<SyncChangesResponse?> {
-        val localVariableConfig = getSyncChangesRequestConfig(householdId = householdId, cursor = cursor, measurements = measurements)
+    fun getSyncChangesWithHttpInfo(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : ApiResponse<SyncChangesResponse?> {
+        val localVariableConfig = getSyncChangesRequestConfig(householdId = householdId, cursor = cursor, measurements = measurements, includeDetails = includeDetails)
 
         return request<Unit, SyncChangesResponse>(
             localVariableConfig
@@ -266,14 +268,18 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * @param householdId 
      * @param cursor Return changes and tombstones at or after this timestamp.
      * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return RequestConfig
      */
-    fun getSyncChangesRequestConfig(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun getSyncChangesRequestConfig(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
                 if (measurements != null) {
                     put("measurements", listOf(measurements.toString()))
+                }
+                if (includeDetails != null) {
+                    put("include_details", listOf(includeDetails.toString()))
                 }
                 put("cursor", listOf(parseDateToQueryString(cursor)))
             }
@@ -296,6 +302,7 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * 
      * @param householdId 
      * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return SyncSnapshotResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -305,8 +312,8 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getSyncSnapshot(householdId: kotlin.Int, measurements: kotlin.Boolean? = false) : SyncSnapshotResponse {
-        val localVarResponse = getSyncSnapshotWithHttpInfo(householdId = householdId, measurements = measurements)
+    fun getSyncSnapshot(householdId: kotlin.Int, measurements: kotlin.Boolean? = false, includeDetails: kotlin.Boolean? = null) : SyncSnapshotResponse {
+        val localVarResponse = getSyncSnapshotWithHttpInfo(householdId = householdId, measurements = measurements, includeDetails = includeDetails)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SyncSnapshotResponse
@@ -329,14 +336,15 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * 
      * @param householdId 
      * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return ApiResponse<SyncSnapshotResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getSyncSnapshotWithHttpInfo(householdId: kotlin.Int, measurements: kotlin.Boolean?) : ApiResponse<SyncSnapshotResponse?> {
-        val localVariableConfig = getSyncSnapshotRequestConfig(householdId = householdId, measurements = measurements)
+    fun getSyncSnapshotWithHttpInfo(householdId: kotlin.Int, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : ApiResponse<SyncSnapshotResponse?> {
+        val localVariableConfig = getSyncSnapshotRequestConfig(householdId = householdId, measurements = measurements, includeDetails = includeDetails)
 
         return request<Unit, SyncSnapshotResponse>(
             localVariableConfig
@@ -348,14 +356,18 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      *
      * @param householdId 
      * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return RequestConfig
      */
-    fun getSyncSnapshotRequestConfig(householdId: kotlin.Int, measurements: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun getSyncSnapshotRequestConfig(householdId: kotlin.Int, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
                 if (measurements != null) {
                     put("measurements", listOf(measurements.toString()))
+                }
+                if (includeDetails != null) {
+                    put("include_details", listOf(includeDetails.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()

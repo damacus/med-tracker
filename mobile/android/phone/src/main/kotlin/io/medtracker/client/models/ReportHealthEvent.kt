@@ -15,6 +15,9 @@
 
 package io.medtracker.client.models
 
+import io.medtracker.client.models.ReportHealthEventEntry
+import io.medtracker.client.models.ReportHealthEventLinkedDose
+import io.medtracker.client.models.ReportHealthEventRelatedEpisode
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -34,6 +37,17 @@ import com.squareup.moshi.JsonClass
  * @param actionTaken 
  * @param medicalHelpSought 
  * @param medicationNames 
+ * @param startedTime 
+ * @param endedTime 
+ * @param timeZone 
+ * @param clinicianName 
+ * @param practiceName 
+ * @param source 
+ * @param tags 
+ * @param linkedConditions 
+ * @param propertyEntries 
+ * @param linkedDoses 
+ * @param relatedEpisodes 
  */
 
 
@@ -73,7 +87,40 @@ data class ReportHealthEvent (
     val medicalHelpSought: kotlin.Boolean,
 
     @Json(name = "medication_names")
-    val medicationNames: kotlin.collections.List<kotlin.String>
+    val medicationNames: kotlin.collections.List<kotlin.String>,
+
+    @Json(name = "started_time")
+    val startedTime: kotlin.String? = null,
+
+    @Json(name = "ended_time")
+    val endedTime: kotlin.String? = null,
+
+    @Json(name = "time_zone")
+    val timeZone: kotlin.String? = null,
+
+    @Json(name = "clinician_name")
+    val clinicianName: kotlin.String? = null,
+
+    @Json(name = "practice_name")
+    val practiceName: kotlin.String? = null,
+
+    @Json(name = "source")
+    val source: kotlin.String? = null,
+
+    @Json(name = "tags")
+    val tags: kotlin.collections.List<kotlin.String>? = null,
+
+    @Json(name = "linked_conditions")
+    val linkedConditions: kotlin.collections.List<kotlin.String>? = null,
+
+    @Json(name = "entries")
+    val propertyEntries: kotlin.collections.List<ReportHealthEventEntry>? = null,
+
+    @Json(name = "linked_doses")
+    val linkedDoses: kotlin.collections.List<ReportHealthEventLinkedDose>? = null,
+
+    @Json(name = "related_episodes")
+    val relatedEpisodes: kotlin.collections.List<ReportHealthEventRelatedEpisode>? = null
 
 ) {
 
