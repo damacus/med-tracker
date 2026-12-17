@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in crate::models::care) async fn change(
+pub(crate) async fn change(
     tenant: &TenantTransaction,
     kind: &str,
     id: i64,
@@ -33,7 +33,7 @@ pub(in crate::models::care) async fn change(
     Ok(())
 }
 
-pub(in crate::models::care) async fn tombstone(
+pub(crate) async fn tombstone(
     tenant: &TenantTransaction,
     kind: &str,
     id: i64,

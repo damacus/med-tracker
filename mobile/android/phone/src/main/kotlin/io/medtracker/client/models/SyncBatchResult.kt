@@ -81,12 +81,17 @@ data class SyncBatchResult (
     /**
      * 
      *
-     * Values: Medication,HealthEvent,Measurement,MedicationTake,MedicationDoseOccurrence,Schedule,PersonMedication,MedicationPausePeriod,Person,Location,MedicationReviewPrompt,MedicationDosageOption,unknown_default_open_api
+     * Values: Medication,HealthEvent,HealthEventEntry,Condition,HealthEventDoseLink,HealthEventCondition,HealthEventRelation,Measurement,MedicationTake,MedicationDoseOccurrence,Schedule,PersonMedication,MedicationPausePeriod,Person,Location,MedicationReviewPrompt,MedicationDosageOption,unknown_default_open_api
      */
     @JsonClass(generateAdapter = false)
     enum class RecordType(val value: kotlin.String) {
         @Json(name = "Medication") Medication("Medication"),
         @Json(name = "HealthEvent") HealthEvent("HealthEvent"),
+        @Json(name = "HealthEventEntry") HealthEventEntry("HealthEventEntry"),
+        @Json(name = "Condition") Condition("Condition"),
+        @Json(name = "HealthEventDoseLink") HealthEventDoseLink("HealthEventDoseLink"),
+        @Json(name = "HealthEventCondition") HealthEventCondition("HealthEventCondition"),
+        @Json(name = "HealthEventRelation") HealthEventRelation("HealthEventRelation"),
         @Json(name = "Measurement") Measurement("Measurement"),
         @Json(name = "MedicationTake") MedicationTake("MedicationTake"),
         @Json(name = "MedicationDoseOccurrence") MedicationDoseOccurrence("MedicationDoseOccurrence"),

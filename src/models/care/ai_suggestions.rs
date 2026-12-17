@@ -56,8 +56,15 @@ struct FetchedSource {
     text: String,
 }
 
+pub(crate) struct ProviderConfig {
+    pub(crate) provider: Provider,
+    pub(crate) model: String,
+    key: String,
+    base: Url,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Provider {
+pub(crate) enum Provider {
     OpenAi,
     Anthropic,
     Gemini,
@@ -107,13 +114,6 @@ impl Provider {
     }
 }
 
-struct ProviderConfig {
-    provider: Provider,
-    model: String,
-    key: String,
-    base: Url,
-}
-
 fn setting<'a>(settings: Option<&'a Value>, key: &str) -> Option<&'a str> {
     settings?
         .get("ai_medication_help")?
@@ -122,9 +122,9 @@ fn setting<'a>(settings: Option<&'a Value>, key: &str) -> Option<&'a str> {
         .filter(|value| !value.trim().is_empty())
 }
 
-fn feature_enabled(settings: Option<&Value>) -> bool {
+pub(crate) fn section_enabled(settings: Option<&Value>, section: &str) -> bool {
     match settings
-        .and_then(|settings| settings.get("ai_medication_help"))
+        .and_then(|settings| settings.get(section))
         .and_then(|section| section.get("enabled"))
     {
         Some(Value::Bool(enabled)) => *enabled,
@@ -135,7 +135,9 @@ fn feature_enabled(settings: Option<&Value>) -> bool {
     }
 }
 
-fn configured_provider(settings: Option<&Value>) -> Result<ProviderConfig, &'static str> {
+pub(crate) fn configured_provider(
+    settings: Option<&Value>,
+) -> Result<ProviderConfig, &'static str> {
     let selector = setting(settings, "provider").map(str::to_owned);
     let settings_key = setting(settings, "api_key").map(str::to_owned);
     let mut provided: Vec<Provider> = [
@@ -394,22 +396,26 @@ async fn fetch_source(
     })
 }
 
-async fn call_provider(config: &ProviderConfig, prompt: &str) -> Result<String, ()> {
+pub(crate) async fn call_provider_with_instructions(
+    config: &ProviderConfig,
+    instructions: &str,
+    prompt: &str,
+) -> Result<String, ()> {
     let client = http_client(10)?;
     let (path, request) = match config.provider {
         Provider::OpenAi | Provider::OpenRouter => {
             let path = "chat/completions".to_owned();
-            let body = json!({"model": config.model, "messages": [{"role":"system","content": INSTRUCTIONS},{"role":"user","content":prompt}]});
+            let body = json!({"model": config.model, "messages": [{"role":"system","content": instructions},{"role":"user","content":prompt}]});
             (path, body)
         }
         Provider::Anthropic => {
             let path = "messages".to_owned();
-            let body = json!({"model": config.model, "max_tokens": 1024, "system": INSTRUCTIONS, "messages":[{"role":"user","content":prompt}]});
+            let body = json!({"model": config.model, "max_tokens": 1024, "system": instructions, "messages":[{"role":"user","content":prompt}]});
             (path, body)
         }
         Provider::Gemini => {
             let path = format!("models/{}:generateContent", config.model);
-            let body = json!({"systemInstruction":{"parts":[{"text":INSTRUCTIONS}]},"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"responseMimeType":"application/json"}});
+            let body = json!({"systemInstruction":{"parts":[{"text":instructions}]},"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"responseMimeType":"application/json"}});
             (path, body)
         }
     };
@@ -440,6 +446,10 @@ async fn call_provider(config: &ProviderConfig, prompt: &str) -> Result<String, 
             .and_then(Value::as_str),
     };
     content.map(str::to_owned).ok_or(())
+}
+
+async fn call_provider(config: &ProviderConfig, prompt: &str) -> Result<String, ()> {
+    call_provider_with_instructions(config, INSTRUCTIONS, prompt).await
 }
 
 fn candidate_urls(content: &str, config: &SourceConfig) -> Vec<String> {
@@ -626,15 +636,16 @@ fn validated_draft(content: &str, fetched: &[FetchedSource]) -> Suggestion {
     }
 }
 
-struct Outbound<'a> {
-    db: &'a DatabaseConnection,
-    scope: &'a HouseholdScope,
-    settings: Option<&'a Value>,
+pub(crate) struct Outbound<'a> {
+    pub(crate) db: &'a DatabaseConnection,
+    pub(crate) scope: &'a HouseholdScope,
+    pub(crate) settings: Option<&'a Value>,
 }
 
 impl Outbound<'_> {
-    async fn run<T>(
+    pub(crate) async fn run_for_section<T>(
         &self,
+        section: &str,
         action: impl std::future::Future<Output = T>,
     ) -> Result<T, OperationError> {
         let tenant = access::begin(self.db, self.scope, self.settings).await?;
@@ -643,10 +654,17 @@ impl Outbound<'_> {
             .one(tenant.transaction())
             .await?
             .ok_or(OperationError::NotFound)?;
-        authorize(&tenant, self.settings).await?;
+        authorize_section(&tenant, self.settings, section).await?;
         let result = action.await;
         tenant.rollback().await?;
         Ok(result)
+    }
+
+    async fn run<T>(
+        &self,
+        action: impl std::future::Future<Output = T>,
+    ) -> Result<T, OperationError> {
+        self.run_for_section("ai_medication_help", action).await
     }
 }
 
@@ -746,9 +764,10 @@ pub(crate) async fn record_suggestion(
     Ok(())
 }
 
-pub(crate) async fn authorize(
+pub(crate) async fn authorize_section(
     tenant: &TenantTransaction,
     settings: Option<&Value>,
+    section: &str,
 ) -> Result<(), OperationError> {
     access::recheck(tenant).await?;
     let allowed = access::can_manage_household(tenant)
@@ -759,7 +778,7 @@ pub(crate) async fn authorize(
     let household = household::Entity::find_by_id(tenant.scope().household_id)
         .one(tenant.transaction())
         .await?;
-    if !feature_enabled(settings)
+    if !section_enabled(settings, section)
         || household.is_none_or(|household| {
             household.subscription_plan != "family_plus" || !household.ai_suggestions_enabled
         })
@@ -767,6 +786,13 @@ pub(crate) async fn authorize(
         return Err(OperationError::NotFound);
     }
     Ok(())
+}
+
+pub(crate) async fn authorize(
+    tenant: &TenantTransaction,
+    settings: Option<&Value>,
+) -> Result<(), OperationError> {
+    authorize_section(tenant, settings, "ai_medication_help").await
 }
 
 #[cfg(test)]

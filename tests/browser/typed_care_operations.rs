@@ -1,12 +1,27 @@
+use crate::accessibility_level_a::{assert_no_violations, audit};
+use crate::db::OwnedDatabase;
 use crate::harness::{self, named};
-use med_tracker::models::_entities::{accounts, people, person_medications};
+use crate::{fixtures, template};
+use axum::{Json, Router, routing::post};
+use chrono::NaiveDate;
+use med_tracker::models::_entities::{
+    accounts, health_event_dose_links, health_event_entries, health_events, household_memberships,
+    households, identity_onboarding, medication_takes, medications, people, person_medications,
+    versions,
+};
 use playwright_rs::{
-    expect,
+    Playwright, expect,
     protocol::{Animations, AriaRole, FulfillOptions, Page, ScreenshotOptions, Viewport},
 };
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait,
+    IntoActiveModel, QueryFilter, QueryOrder, entity::prelude::Decimal,
+};
 use serde_json::{Value, json};
-use std::{path::Path, sync::Arc, time::Duration};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
 async fn capture(page: &Page, name: &str) {
@@ -214,7 +229,8 @@ async fn typed_health_event_browser_reference_search() {
                     AriaRole::Link,
                     named("Skin reaction Ongoing since 17 June 2026"),
                 );
-                let edit = visible.get_by_role(AriaRole::Link, named("Edit"));
+                let edit =
+                    visible.get_by_role(AriaRole::Link, named("Edit Skin reaction · 17 June 2026"));
                 let delete = visible.locator("button[data-dialog-open]");
                 title.press("Tab", None).await.unwrap();
                 expect(edit.clone()).to_be_focused().await.unwrap();
@@ -469,7 +485,15 @@ async fn health_episode_journal_preserves_same_day_timed_and_untimed_notes() {
             Box::pin(async move {
                 accounts::ActiveModel {
                     id: Set(71001),
-                    preferences: Set(json!({"time_zone":"Europe/London"})),
+                    preferences: Set(json!({"time_zone":"America/Los_Angeles"})),
+                    ..Default::default()
+                }
+                .update(&journey.admin)
+                .await
+                .unwrap();
+                households::ActiveModel {
+                    id: Set(72001),
+                    timezone: Set("Europe/London".into()),
                     ..Default::default()
                 }
                 .update(&journey.admin)
@@ -588,7 +612,15 @@ async fn health_episode_history_search_opens_matching_journal_update() {
             Box::pin(async move {
                 accounts::ActiveModel {
                     id: Set(71001),
-                    preferences: Set(json!({"time_zone":"Europe/London"})),
+                    preferences: Set(json!({"time_zone":"America/Los_Angeles"})),
+                    ..Default::default()
+                }
+                .update(&journey.admin)
+                .await
+                .unwrap();
+                households::ActiveModel {
+                    id: Set(72001),
+                    timezone: Set("Europe/London".into()),
                     ..Default::default()
                 }
                 .update(&journey.admin)
@@ -693,7 +725,7 @@ async fn health_episode_history_search_opens_matching_journal_update() {
                     .to_contain_text(literal)
                     .await
                     .unwrap();
-                search.fill("ΔΥΣ", None).await.unwrap();
+                search.fill("δυσ", None).await.unwrap();
                 expect(visible.clone()).to_have_count(1).await.unwrap();
                 expect(visible.clone())
                     .to_contain_text("ΔΥΣΠΝΟΙΑ")
@@ -1602,7 +1634,10 @@ async fn typed_health_event_browser_reference() {
                     .unwrap();
                 capture_both(page, "health-created").await;
                 page.locator("main article")
-                    .get_by_role(AriaRole::Link, named("Edit"))
+                    .get_by_role(
+                        AriaRole::Link,
+                        named("Edit Synthetic reaction · 1 October 2026"),
+                    )
                     .click(None)
                     .await
                     .unwrap();
@@ -1747,4 +1782,1322 @@ async fn typed_health_event_browser_reference() {
         },
     )
     .await;
+}
+
+const MED2_SCREENSHOT_DIR: &str = "docs/screenshots/med2-episodes";
+const TEST_SESSION_KEY: &str =
+    "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBw==";
+
+struct Med2Seed {
+    legacy_event_id: i64,
+    prior_event_id: i64,
+    prn_medication_id: i64,
+    first_prn_take_id: i64,
+    second_prn_take_id: i64,
+}
+
+async fn capture_med2_matrix(page: &Page, name: &str) {
+    expect(page.locator("body[data-navigation-ready]"))
+        .to_be_visible()
+        .await
+        .unwrap();
+    let directory = Path::new(MED2_SCREENSHOT_DIR);
+    std::fs::create_dir_all(directory).unwrap();
+    for theme in ["light", "dark"] {
+        harness::device_appearance(page, theme).await;
+        for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+            page.set_viewport_size(Viewport { width, height })
+                .await
+                .unwrap();
+            let overflow = page
+                .evaluate::<bool>(
+                    "() => document.documentElement.scrollWidth > innerWidth",
+                    None::<()>,
+                )
+                .await
+                .unwrap();
+            assert!(!overflow, "horizontal overflow on {name}-{size}-{theme}");
+            page.screenshot_to_file(
+                &directory.join(format!("{name}-{size}-{theme}.png")),
+                ScreenshotOptions::builder()
+                    .animations(Animations::Disabled)
+                    .full_page(true)
+                    .build(),
+            )
+            .await
+            .unwrap();
+        }
+    }
+    harness::device_appearance(page, "light").await;
+    page.set_viewport_size(Viewport {
+        width: 1440,
+        height: 1000,
+    })
+    .await
+    .unwrap();
+}
+
+async fn sign_in_household_member(page: &Page, origin: &str, email: &str) {
+    page.context().unwrap().clear_cookies(None).await.unwrap();
+    page.goto(&format!("{origin}/login"), None).await.unwrap();
+    page.get_by_label("Email address", true)
+        .fill(email, None)
+        .await
+        .unwrap();
+    page.get_by_label("Password", true)
+        .fill("password", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Sign in"))
+        .click(None)
+        .await
+        .unwrap();
+    page.get_by_role(
+        AriaRole::Button,
+        named("Open household: Synthetic household"),
+    )
+    .click(None)
+    .await
+    .unwrap();
+    expect(page.locator("header [data-app-profile]:visible"))
+        .to_be_visible()
+        .await
+        .unwrap();
+}
+
+async fn seed_med2_fixtures(db: &DatabaseConnection) -> Med2Seed {
+    let now = chrono::Utc::now().naive_utc();
+    let recorder_person = people::ActiveModel {
+        name: Set("Synthetic recorder".into()),
+        date_of_birth: Set(NaiveDate::from_ymd_opt(1990, 2, 3)),
+        person_type: Set(0),
+        has_capacity: Set(true),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .unwrap();
+
+    let recorder_account = accounts::ActiveModel {
+        person_id: Set(recorder_person.id),
+        email: Set("recorder@example.test".into()),
+        status: Set(2),
+        created_at: Set(now.and_utc()),
+        updated_at: Set(now.and_utc()),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .unwrap();
+    fixtures::seed_native_password(db, recorder_account.id).await;
+    identity_onboarding::Entity::insert(identity_onboarding::ActiveModel {
+        account_id: Set(recorder_account.id),
+        completed_at: Set(Some(chrono::Utc::now().fixed_offset())),
+    })
+    .exec(db)
+    .await
+    .unwrap();
+
+    household_memberships::ActiveModel {
+        household_id: Set(72001),
+        person_id: Set(recorder_person.id),
+        role: Set("member".into()),
+        status: Set("active".into()),
+        joined_at: Set(now),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .unwrap();
+
+    let prn_med = medications::ActiveModel {
+        household_id: Set(72001),
+        location_id: Set(79001),
+        name: Set(Some("Synthetic PRN relief".into())),
+        current_supply: Set(Some(Decimal::new(10, 0))),
+        dose_amount: Set(Some(2.0)),
+        dose_unit: Set(Some("tablet".into())),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .unwrap();
+
+    let prn_pm = person_medications::ActiveModel {
+        household_id: Set(72001),
+        person_id: Set(73001),
+        medication_id: Set(prn_med.id),
+        administration_kind: Set(1),
+        dose_amount: Set(Some(Decimal::new(2, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        portable_id: Set("med2-prn-pm".into()),
+        position: Set(1),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .unwrap();
+
+    let taken_at_one = NaiveDate::from_ymd_opt(2026, 7, 10)
+        .unwrap()
+        .and_hms_opt(19, 30, 0)
+        .unwrap();
+    let take_one = medication_takes::ActiveModel {
+        household_id: Set(72001),
+        person_medication_id: Set(Some(prn_pm.id)),
+        taken_from_medication_id: Set(Some(prn_med.id)),
+        dose_amount: Set(Some(Decimal::new(2, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(taken_at_one)),
+        portable_id: Set("med2-prn-take-1".into()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .unwrap();
+
+    let taken_at_two = NaiveDate::from_ymd_opt(2026, 7, 11)
+        .unwrap()
+        .and_hms_opt(8, 15, 0)
+        .unwrap();
+    let take_two = medication_takes::ActiveModel {
+        household_id: Set(72001),
+        person_medication_id: Set(Some(prn_pm.id)),
+        taken_from_medication_id: Set(Some(prn_med.id)),
+        dose_amount: Set(Some(Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(taken_at_two)),
+        portable_id: Set("med2-prn-take-2".into()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .unwrap();
+
+    let legacy_event = health_events::ActiveModel {
+        household_id: Set(72001),
+        person_id: Set(73001),
+        portable_id: Set("med2-legacy-episode".into()),
+        event_kind: Set(0),
+        title: Set("Legacy spring flu".into()),
+        started_on: Set(NaiveDate::from_ymd_opt(2026, 4, 2).unwrap()),
+        ended_on: Set(Some(NaiveDate::from_ymd_opt(2026, 4, 5).unwrap())),
+        started_time: Set(None),
+        ended_time: Set(None),
+        time_zone: Set(None),
+        tags: Set(json!(["seasonal"])),
+        notes: Set(Some("Date-only legacy episode".into())),
+        medical_help_sought: Set(false),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .unwrap();
+
+    let prior_event = health_events::ActiveModel {
+        household_id: Set(72001),
+        person_id: Set(73001),
+        portable_id: Set("med2-prior-episode".into()),
+        event_kind: Set(0),
+        title: Set("Prior respiratory episode".into()),
+        started_on: Set(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()),
+        ended_on: Set(Some(NaiveDate::from_ymd_opt(2026, 3, 6).unwrap())),
+        started_time: Set(None),
+        ended_time: Set(None),
+        time_zone: Set(None),
+        tags: Set(json!(["respiratory"])),
+        medical_help_sought: Set(false),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .unwrap();
+
+    Med2Seed {
+        legacy_event_id: legacy_event.id,
+        prior_event_id: prior_event.id,
+        prn_medication_id: prn_med.id,
+        first_prn_take_id: take_one.id,
+        second_prn_take_id: take_two.id,
+    }
+}
+
+async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2Seed) -> String {
+    let history = format!("{origin}/households/persistence-fixture/people/73001/health_events");
+    page.goto(&format!("{history}?locale=en"), None)
+        .await
+        .unwrap();
+
+    // Legacy date-only episode must not render invented 00:00 times on index or show.
+    let legacy_card = page.locator("main article:has-text('Legacy spring flu')");
+    expect(legacy_card.clone()).to_be_visible().await.unwrap();
+    expect(legacy_card)
+        .not()
+        .to_contain_text("00:00")
+        .await
+        .unwrap();
+
+    page.goto(
+        &format!("{history}/{}?locale=en", seed.legacy_event_id),
+        None,
+    )
+    .await
+    .unwrap();
+    expect(page.locator("main"))
+        .to_contain_text("Legacy spring flu")
+        .await
+        .unwrap();
+    expect(page.locator("main"))
+        .not()
+        .to_contain_text("00:00")
+        .await
+        .unwrap();
+
+    // Create a long-term Condition via UI navigation.
+    page.get_by_role(AriaRole::Link, named("Conditions"))
+        .click(None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Link, named("Record condition"))
+        .click(None)
+        .await
+        .unwrap();
+    page.get_by_label("Condition name", true)
+        .fill("Mild persistent asthma", None)
+        .await
+        .unwrap();
+    page.get_by_label("Status", true)
+        .select_option("active", None)
+        .await
+        .unwrap();
+    page.get_by_label("Certainty", true)
+        .select_option("confirmed", None)
+        .await
+        .unwrap();
+    page.get_by_label("Source", true)
+        .select_option("clinician_documented", None)
+        .await
+        .unwrap();
+    page.get_by_label("Start date (optional)", true)
+        .fill("2024-01-15", None)
+        .await
+        .unwrap();
+    page.get_by_label("Clinician (optional)", true)
+        .fill("Dr Patel", None)
+        .await
+        .unwrap();
+    page.get_by_label("Practice or clinic (optional)", true)
+        .fill("Harbour Clinic", None)
+        .await
+        .unwrap();
+    page.get_by_label("Notes", true)
+        .fill("Long-term baseline asthma.", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(page.locator("main"))
+        .to_contain_text("Mild persistent asthma")
+        .await
+        .unwrap();
+    assert_no_violations(&[audit(page, "med2-conditions-index").await]);
+    capture_med2_matrix(page, "conditions-index").await;
+
+    // Quick-start suspected side effect linked to medication 80001 for medicine search.
+    page.goto(
+        &format!("{history}/new?event_kind=suspected_side_effect&locale=en"),
+        None,
+    )
+    .await
+    .unwrap();
+    page.get_by_label("Title", true)
+        .fill("Evening tablet nausea", None)
+        .await
+        .unwrap();
+    page.get_by_label("Start date", true)
+        .fill("2026-07-08", None)
+        .await
+        .unwrap();
+    page.locator("input[name='medication_80001']")
+        .check(None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+
+    // Quick-start episode with optional metadata.
+    page.goto(&format!("{history}/new?event_kind=illness&locale=en"), None)
+        .await
+        .unwrap();
+    page.get_by_label("Title", true)
+        .fill("July chest infection", None)
+        .await
+        .unwrap();
+    page.get_by_label("Start date", true)
+        .fill("2026-07-10", None)
+        .await
+        .unwrap();
+    page.get_by_label("Start time (optional)", true)
+        .fill("08:30", None)
+        .await
+        .unwrap();
+    page.get_by_label("Severity", true)
+        .select_option("moderate", None)
+        .await
+        .unwrap();
+    page.get_by_label("Recorded by", true)
+        .select_option("patient", None)
+        .await
+        .unwrap();
+    page.get_by_label("Clinician (optional)", true)
+        .fill("Dr Khan", None)
+        .await
+        .unwrap();
+    page.get_by_label("Practice or clinic (optional)", true)
+        .fill("Bay Medical Centre", None)
+        .await
+        .unwrap();
+    page.get_by_label("Tags (comma-separated)", true)
+        .fill("cough, fever", None)
+        .await
+        .unwrap();
+    page.get_by_label("Notes", true)
+        .fill("Persistent chesty cough", None)
+        .await
+        .unwrap();
+    page.get_by_label("Action taken", true)
+        .fill("Rest and fluids", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+
+    let episode_card = page.locator("main article:has-text('July chest infection')");
+    episode_card
+        .get_by_role(
+            AriaRole::Link,
+            named("July chest infection Ongoing since 10 July 2026"),
+        )
+        .click(None)
+        .await
+        .unwrap();
+    page.url()
+}
+
+async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
+    // AI summary must be hidden when consent / feature disabled.
+    expect(page.locator("[data-ai-summary-banner]"))
+        .to_have_count(0)
+        .await
+        .unwrap();
+
+    // Open "+ Add update" with keyboard Enter, close with Escape, then reopen to submit.
+    let add_btn = page.get_by_role(AriaRole::Button, named("Add update"));
+    add_btn.focus().await.unwrap();
+    page.keyboard().press("Enter", None).await.unwrap();
+    let dialog = page.locator("#add-entry-dialog");
+    expect(dialog.clone()).to_be_visible().await.unwrap();
+    page.keyboard().press("Escape", None).await.unwrap();
+    expect(dialog.clone()).to_be_hidden().await.unwrap();
+
+    // 1. Observation at 09:15 on 2026-07-10.
+    add_btn.click(None).await.unwrap();
+    dialog
+        .get_by_label("Update type", true)
+        .select_option("observation", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Date", true)
+        .fill("2026-07-10", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Time (optional)", true)
+        .fill("09:15", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Summary or title", true)
+        .fill("Morning fever check", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Measurement (e.g. Temperature)", true)
+        .fill("Temperature", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Value", true)
+        .fill("38.4", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Unit", true)
+        .fill("°C", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Measurement source", true)
+        .select_option("manual", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Notes", true)
+        .fill("Felt hot and shivery.", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+
+    // 2. Date-only patient note on 2026-07-10 (no invented 00:00).
+    page.get_by_role(AriaRole::Button, named("Add update"))
+        .click(None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Update type", true)
+        .select_option("note", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Date", true)
+        .fill("2026-07-10", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Time (optional)", true)
+        .fill("", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Summary or title", true)
+        .fill("Midday patient note", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Notes", true)
+        .fill("Drinking plenty of water.", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+
+    // 3. Care contact at 14:30 on 2026-07-10.
+    page.get_by_role(AriaRole::Button, named("Add update"))
+        .click(None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Update type", true)
+        .select_option("care_contact", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Date", true)
+        .fill("2026-07-10", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Time (optional)", true)
+        .fill("14:30", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Contact type", true)
+        .select_option("gp_visit", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Clinician", true)
+        .fill("Dr Khan", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Practice or clinic", true)
+        .fill("Bay Medical Centre", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Outcome or action taken", true)
+        .fill("Advised rest and inhalers", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Notes", true)
+        .fill("Chest sounded clear.", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+
+    // Link eligible as-needed MedicationTake (first PRN take).
+    let dose_section = page.locator("section[aria-labelledby='link-dose-heading']");
+    dose_section
+        .locator("select[name=medication_take_id]")
+        .select_option(seed.first_prn_take_id.to_string(), None)
+        .await
+        .unwrap();
+    dose_section
+        .get_by_label("Reason (optional)", true)
+        .fill("For chest discomfort", None)
+        .await
+        .unwrap();
+    dose_section
+        .get_by_role(AriaRole::Button, named("Link as-needed dose"))
+        .click(None)
+        .await
+        .unwrap();
+
+    // Link prior episode & long-term condition.
+    let rel_section = page.locator("section[aria-labelledby='related-episodes-heading']");
+    rel_section
+        .locator("select[name=related_health_event_id]")
+        .select_option(seed.prior_event_id.to_string(), None)
+        .await
+        .unwrap();
+    rel_section
+        .locator("select[name=relation_kind]")
+        .select_option("previous_episode", None)
+        .await
+        .unwrap();
+    rel_section
+        .get_by_role(AriaRole::Button, named("Link related episode"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(rel_section)
+        .to_contain_text("Prior respiratory episode")
+        .await
+        .unwrap();
+
+    let cond_section = page.locator("section[aria-labelledby='linked-conditions-heading']");
+    cond_section
+        .get_by_role(AriaRole::Button, named("Link condition"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(cond_section)
+        .to_contain_text("Mild persistent asthma")
+        .await
+        .unwrap();
+
+    // Verify deterministic timeline order (occurred_on DESC, occurred_time DESC NULLS FIRST)
+    // & distinguishable entries without invented 00:00.
+    let timeline_items = page.locator("#episode-timeline > div > ol > li");
+    expect(timeline_items).to_have_count(5).await.unwrap();
+    let item_texts = page
+        .evaluate::<Vec<String>>(
+            "() => [...document.querySelectorAll('#episode-timeline > div > ol > li')].map(e => e.innerText)",
+            None::<()>,
+        )
+        .await
+        .unwrap();
+    assert!(
+        item_texts[0].contains("Note")
+            && item_texts[0].contains("Midday patient note")
+            && !item_texts[0].contains("00:00"),
+        "expected untimed same-day note first without 00:00: {:?}",
+        item_texts
+    );
+    assert!(
+        item_texts[1].contains("Linked as-needed dose")
+            && item_texts[1].contains("20:30 Europe/London"),
+        "expected linked dose at 20:30 in the household zone second: {:?}",
+        item_texts
+    );
+    assert!(
+        item_texts[2].contains("Care visit or contact")
+            && item_texts[2].contains("14:30")
+            && item_texts[2].contains("Dr Khan · Bay Medical Centre"),
+        "expected care contact at 14:30 third: {:?}",
+        item_texts
+    );
+    assert!(
+        item_texts[3].contains("Symptom or measurement")
+            && item_texts[3].contains("09:15")
+            && item_texts[3].contains("38.4 °C"),
+        "expected observation at 09:15 fourth: {:?}",
+        item_texts
+    );
+    assert!(
+        item_texts[4].contains("Episode started") && item_texts[4].contains("08:30"),
+        "expected episode onset fifth: {:?}",
+        item_texts
+    );
+
+    assert_no_violations(&[audit(page, "med2-episode-show").await]);
+    capture_med2_matrix(page, "episode-timeline").await;
+}
+
+async fn verify_search_filters_and_closure(
+    page: &Page,
+    admin: &DatabaseConnection,
+    origin: &str,
+    episode_url: &str,
+    seed: &Med2Seed,
+) {
+    let history =
+        format!("{origin}/households/persistence-fixture/people/73001/health_events?locale=en");
+    page.goto(&history, None).await.unwrap();
+    assert_no_violations(&[audit(page, "med2-episode-index").await]);
+    capture_med2_matrix(page, "episodes-index").await;
+
+    let search = page.locator("input[type=search][data-health-search]");
+    let status = page.locator("[data-health-status]");
+    let visible = page.locator("main article:visible");
+    expect(visible.clone()).to_have_count(4).await.unwrap();
+
+    for (query, expected_title) in [
+        ("July chest", "July chest infection"),
+        ("shivery", "July chest infection"),
+        ("fluids", "July chest infection"),
+        ("Synthetic tablets", "Evening tablet nausea"),
+        ("fever", "July chest infection"),
+        ("Dr Khan", "July chest infection"),
+        ("Bay Medical", "July chest infection"),
+    ] {
+        search.fill(query, None).await.unwrap();
+        expect(visible.clone()).to_have_count(1).await.unwrap();
+        expect(visible.clone())
+            .to_contain_text(expected_title)
+            .await
+            .unwrap();
+    }
+
+    page.locator("[data-health-clear]")
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(visible.clone()).to_have_count(4).await.unwrap();
+    status.select_option("ongoing", None).await.unwrap();
+    expect(visible.clone()).to_have_count(2).await.unwrap();
+    status.select_option("ended", None).await.unwrap();
+    expect(visible.clone()).to_have_count(2).await.unwrap();
+
+    // Manually close July chest infection via "End episode".
+    page.goto(episode_url, None).await.unwrap();
+    page.get_by_role(AriaRole::Button, named("End episode"))
+        .click(None)
+        .await
+        .unwrap();
+    let close_dialog = page.locator("#close-episode-dialog");
+    close_dialog
+        .get_by_label("End date", true)
+        .fill("2026-07-12", None)
+        .await
+        .unwrap();
+    close_dialog
+        .get_by_label("End time (optional)", true)
+        .fill("18:00", None)
+        .await
+        .unwrap();
+    close_dialog
+        .get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(page.locator("header.shell-page-heading"))
+        .to_contain_text("Ended")
+        .await
+        .unwrap();
+    expect(page.get_by_role(AriaRole::Button, named("End episode")))
+        .to_have_count(0)
+        .await
+        .unwrap();
+
+    // Linked condition stays active/visible and MedicationTake + stock are untouched.
+    expect(page.locator("section[aria-labelledby='linked-conditions-heading']"))
+        .to_contain_text("Mild persistent asthma")
+        .await
+        .unwrap();
+    page.goto(
+        &format!("{origin}/households/persistence-fixture/people/73001/conditions?locale=en"),
+        None,
+    )
+    .await
+    .unwrap();
+    expect(page.locator("main"))
+        .to_contain_text("Active")
+        .await
+        .unwrap();
+
+    let take = medication_takes::Entity::find_by_id(seed.first_prn_take_id)
+        .one(admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(take.taken_at.is_some());
+    let med = medications::Entity::find_by_id(seed.prn_medication_id)
+        .one(admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(med.current_supply, Some(Decimal::new(10, 0)));
+}
+
+async fn verify_record_vs_manage_permissions(
+    page: &Page,
+    admin: &DatabaseConnection,
+    origin: &str,
+    episode_url: &str,
+    seed: &Med2Seed,
+) {
+    // Sign in as Record-only member.
+    sign_in_household_member(page, origin, "recorder@example.test").await;
+    page.goto(episode_url, None).await.unwrap();
+
+    // Manage-only controls must not be visible.
+    for hidden_label in [
+        "Edit",
+        "Delete",
+        "End episode",
+        "Unlink dose",
+        "Unlink condition",
+        "Unlink related episode",
+        "Link condition",
+        "Link related episode",
+    ] {
+        expect(page.get_by_role(AriaRole::Button, named(hidden_label)))
+            .to_have_count(0)
+            .await
+            .unwrap();
+        expect(page.get_by_role(AriaRole::Link, named(hidden_label)))
+            .to_have_count(0)
+            .await
+            .unwrap();
+    }
+    expect(page.locator("a[href*='/entries/'][href$='/edit']"))
+        .to_have_count(0)
+        .await
+        .unwrap();
+    expect(page.locator("button[data-dialog-open^='entry-delete-']"))
+        .to_have_count(0)
+        .await
+        .unwrap();
+
+    // Record user CAN add a timeline update and link an eligible PRN take.
+    page.get_by_role(AriaRole::Button, named("Add update"))
+        .click(None)
+        .await
+        .unwrap();
+    let dialog = page.locator("#add-entry-dialog");
+    dialog
+        .get_by_label("Date", true)
+        .fill("2026-07-11", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Summary or title", true)
+        .fill("Recorder follow-up note", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Notes", true)
+        .fill("Recorded by carer.", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(page.locator("#episode-timeline"))
+        .to_contain_text("Recorder follow-up note")
+        .await
+        .unwrap();
+
+    let dose_section = page.locator("section[aria-labelledby='link-dose-heading']");
+    dose_section
+        .locator("select[name=medication_take_id]")
+        .select_option(seed.second_prn_take_id.to_string(), None)
+        .await
+        .unwrap();
+    dose_section
+        .get_by_role(AriaRole::Button, named("Link as-needed dose"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(page.locator("#episode-timeline"))
+        .to_contain_text("1 tablet")
+        .await
+        .unwrap();
+
+    // Record user cannot see Record condition button and receives 403 on Manage-only POSTs.
+    let base_ep = episode_url.split('?').next().unwrap();
+    let token = page
+        .evaluate::<String>(
+            "() => document.querySelector('input[name=authenticity_token]')?.value || ''",
+            None::<()>,
+        )
+        .await
+        .unwrap();
+    let etag = page
+        .evaluate::<String>(
+            "() => document.querySelector(\"form[action$='/dose_links'] input[name=etag]\")?.value || ''",
+            None::<()>,
+        )
+        .await
+        .unwrap();
+    let close_status = page
+        .evaluate::<u16>(
+            &format!(
+                "async () => (await fetch('{base_ep}/close', {{method:'POST', headers:{{'Content-Type':'application/x-www-form-urlencoded'}}, body:new URLSearchParams({{authenticity_token:'{token}', etag:'{etag}', ended_on:'2026-07-12'}})}})).status"
+            ),
+            None::<()>,
+        )
+        .await
+        .unwrap();
+    assert_eq!(close_status, 403);
+
+    page.goto(
+        &format!("{origin}/households/persistence-fixture/people/73001/conditions?locale=en"),
+        None,
+    )
+    .await
+    .unwrap();
+    expect(page.get_by_role(AriaRole::Link, named("Record condition")))
+        .to_have_count(0)
+        .await
+        .unwrap();
+
+    // Sign back in as Manage user, edit + delete Recorder's entry, unlink dose, verify audit versions.
+    sign_in_household_member(page, origin, "persistence@example.test").await;
+    page.goto(episode_url, None).await.unwrap();
+    page.locator("a[aria-label^=\"Edit update Recorder follow-up note\"]")
+        .click(None)
+        .await
+        .unwrap();
+    page.get_by_label("Summary or title", true)
+        .fill("Edited follow-up note", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(page.locator("#episode-timeline"))
+        .to_contain_text("Edited follow-up note")
+        .await
+        .unwrap();
+
+    page.locator("button[aria-label^=\"Delete update Edited follow-up note\"]")
+        .click(None)
+        .await
+        .unwrap();
+    page.locator(".modal[open] button[type=submit]")
+        .click(None)
+        .await
+        .unwrap();
+    expect(page.locator("#episode-timeline"))
+        .not()
+        .to_contain_text("Edited follow-up note")
+        .await
+        .unwrap();
+
+    // Unlink second dose link via Manage user.
+    page.locator("form[action*='/dose_links/'][action$='/delete'] button[type=submit]")
+        .first()
+        .click(None)
+        .await
+        .unwrap();
+
+    let audit_rows = versions::Entity::find()
+        .filter(versions::Column::HouseholdId.eq(72001))
+        .filter(versions::Column::ItemType.is_in(["HealthEventEntry", "HealthEventDoseLink"]))
+        .order_by_asc(versions::Column::Id)
+        .all(admin)
+        .await
+        .unwrap();
+    assert!(
+        audit_rows
+            .iter()
+            .any(|v| v.item_type == "HealthEventEntry" && v.event == "update")
+            && audit_rows
+                .iter()
+                .any(|v| v.item_type == "HealthEventEntry" && v.event == "destroy")
+            && audit_rows
+                .iter()
+                .any(|v| v.item_type == "HealthEventDoseLink" && v.event == "destroy"),
+        "expected audit versions for MED-2 manage operations"
+    );
+}
+
+struct ChildGuard(Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+async fn run_med2_ai_summary_enabled_journey() {
+    let uri = template::owned_database_url();
+    template::prepare(&uri, "browser_template", |admin| async move {
+        fixtures::seed_core(&admin).await;
+        fixtures::seed_oauth_clients(&admin).await;
+        fixtures::seed_browser_rows(&admin).await;
+    })
+    .await;
+    let db = OwnedDatabase::clone(&uri, "browser_template", "browser_", "browser_runtime_").await;
+
+    let cited_ids: Arc<Mutex<(i64, i64)>> = Arc::new(Mutex::new((0, 0)));
+    let cited_for_server = Arc::clone(&cited_ids);
+    let mock_router = Router::new().route(
+        "/v1/chat/completions",
+        post(move || {
+            let (entry_id, link_id) = *cited_for_server.lock().unwrap();
+            let content = json!({
+                "summary_text": "Factual summary: fever check recorded and as-needed tablet linked.",
+                "source_entry_ids": [entry_id],
+                "source_dose_link_ids": [link_id],
+            })
+            .to_string();
+            async move {
+                Json(json!({
+                    "choices": [{"message": {"content": content}}]
+                }))
+            }
+        }),
+    );
+    let mock_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mock_addr = mock_listener.local_addr().unwrap();
+    let mock_task = tokio::spawn(async move {
+        let _ = axum::serve(mock_listener, mock_router).await;
+    });
+
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let origin = format!("http://localhost:{port}");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_med-tracker"));
+    command
+        .args(["start", "--environment", "test"])
+        .env("TZ", "UTC")
+        .env("BINDING", "127.0.0.1")
+        .env("PORT", port.to_string())
+        .env("MEDTRACKER_PUBLIC_HOST", "http://localhost")
+        .env("DATABASE_URL", &db.runtime_uri)
+        .env("MEDTRACKER_SESSION_KEY", TEST_SESSION_KEY)
+        .env("MEDTRACKER_COOKIE_SECURE", "false")
+        .env("MEDTRACKER_AI_HEALTH_SUMMARIES_ENABLED", "true")
+        .env("MEDTRACKER_AI_MEDICATION_HELP_ENABLED", "true")
+        .env("MEDTRACKER_AI_MEDICATION_HELP_PROVIDER", "openai")
+        .env("MEDTRACKER_AI_MEDICATION_HELP_MODEL", "gpt-4o-mini")
+        .env("MEDTRACKER_AI_MEDICATION_HELP_API_KEY", "synthetic-key")
+        .env(
+            "MEDTRACKER_AI_MEDICATION_HELP_API_BASE_URL",
+            format!("http://{mock_addr}/v1/"),
+        )
+        .env(
+            "RAILS_SECRET_KEY_BASE",
+            "synthetic-rails-secret-key-base-for-compatibility",
+        )
+        .env(
+            "RAILS_OLD_SECRET_KEY_BASE",
+            "synthetic-old-rails-secret-key-base",
+        )
+        .env(
+            "AUTH_SESSION_SECRET",
+            "synthetic-browser-occurrence-signing-key-32",
+        )
+        .env_remove("RUST_LOG")
+        .env_remove("INVITE_ONLY")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let server = ChildGuard(command.spawn().expect("spawn ai summary server"));
+
+    let run = async {
+        // Enable ADR 0021 household consent & family_plus plan.
+        let hh = households::Entity::find_by_id(72001)
+            .one(&db.admin)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut hh_active = hh.into_active_model();
+        hh_active.subscription_plan = Set("family_plus".into());
+        hh_active.ai_suggestions_enabled = Set(true);
+        hh_active.update(&db.admin).await.unwrap();
+
+        let now = chrono::Utc::now().naive_utc();
+        let event = health_events::ActiveModel {
+            household_id: Set(72001),
+            person_id: Set(73001),
+            portable_id: Set("med2-ai-ep".into()),
+            event_kind: Set(0),
+            title: Set("AI summary episode".into()),
+            started_on: Set(NaiveDate::from_ymd_opt(2026, 7, 15).unwrap()),
+            tags: Set(json!([])),
+            medical_help_sought: Set(false),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&db.admin)
+        .await
+        .unwrap();
+
+        let entry = health_event_entries::ActiveModel {
+            household_id: Set(72001),
+            health_event_id: Set(event.id),
+            person_id: Set(73001),
+            portable_id: Set("med2-ai-entry".into()),
+            entry_kind: Set(1),
+            occurred_on: Set(NaiveDate::from_ymd_opt(2026, 7, 15).unwrap()),
+            title: Set(Some("AI fever reading".into())),
+            body: Set("Measured temperature 38.2 C".into()),
+            tags: Set(json!([])),
+            created_at: Set(now.and_utc().fixed_offset()),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&db.admin)
+        .await
+        .unwrap();
+
+        let prn_med = medications::ActiveModel {
+            household_id: Set(72001),
+            location_id: Set(79001),
+            name: Set(Some("Synthetic AI PRN relief".into())),
+            current_supply: Set(Some(Decimal::new(10, 0))),
+            dose_amount: Set(Some(1.0)),
+            dose_unit: Set(Some("tablet".into())),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&db.admin)
+        .await
+        .unwrap();
+        let prn_pm = person_medications::ActiveModel {
+            household_id: Set(72001),
+            person_id: Set(73001),
+            medication_id: Set(prn_med.id),
+            administration_kind: Set(1),
+            dose_amount: Set(Some(Decimal::new(1, 0))),
+            dose_unit: Set(Some("tablet".into())),
+            portable_id: Set("med2-ai-prn".into()),
+            position: Set(2),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&db.admin)
+        .await
+        .unwrap();
+        let take = medication_takes::ActiveModel {
+            household_id: Set(72001),
+            person_medication_id: Set(Some(prn_pm.id)),
+            taken_from_medication_id: Set(Some(prn_med.id)),
+            dose_amount: Set(Some(Decimal::new(1, 0))),
+            dose_unit: Set(Some("tablet".into())),
+            taken_at: Set(Some(now)),
+            portable_id: Set("med2-ai-take".into()),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&db.admin)
+        .await
+        .unwrap();
+        let dose_link = health_event_dose_links::ActiveModel {
+            household_id: Set(72001),
+            health_event_id: Set(event.id),
+            person_id: Set(73001),
+            medication_take_id: Set(take.id),
+            reason: Set(Some("Fever relief".into())),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&db.admin)
+        .await
+        .unwrap();
+        *cited_ids.lock().unwrap() = (entry.id, dose_link.id);
+
+        let playwright = Playwright::launch().await.unwrap();
+        let browser = playwright.chromium().launch().await.unwrap();
+        let context = browser.new_context().await.unwrap();
+        let page = context.new_page().await.unwrap();
+        let request = context.request().await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Ok(resp) = request.get(&format!("{origin}/up"), None).await
+                && resp.ok()
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline, "AI summary server timed out");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+
+        sign_in_household_member(&page, &origin, "persistence@example.test").await;
+        page.goto(
+            &format!(
+                "{origin}/households/persistence-fixture/people/73001/health_events/{}?locale=en",
+                event.id
+            ),
+            None,
+        )
+        .await
+        .unwrap();
+        let banner = page.locator("[data-ai-summary-banner]");
+        expect(banner.clone()).to_be_visible().await.unwrap();
+        expect(banner.clone())
+            .to_contain_text("AI summary")
+            .await
+            .unwrap();
+        banner
+            .get_by_role(AriaRole::Button, named("Generate AI summary"))
+            .click(None)
+            .await
+            .unwrap();
+        expect(banner.clone())
+            .to_contain_text("Factual summary: fever check recorded and as-needed tablet linked.")
+            .await
+            .unwrap();
+        expect(banner.locator(format!("a[href='#entry-{}']", entry.id)))
+            .to_be_visible()
+            .await
+            .unwrap();
+        expect(banner.locator(format!("a[href='#dose-link-{}']", dose_link.id)))
+            .to_be_visible()
+            .await
+            .unwrap();
+        capture_med2_matrix(&page, "episode-ai-summary").await;
+        let _ = context.close().await;
+    };
+
+    let result = tokio::time::timeout(
+        Duration::from_secs(60),
+        futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(run)),
+    )
+    .await;
+    drop(server);
+    mock_task.abort();
+    db.close().await;
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(payload)) => std::panic::resume_unwind(payload),
+        Err(_) => panic!("AI summary browser journey timed out"),
+    }
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn med2_episode_timeline_conditions_and_search_journeys() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                let seed = seed_med2_fixtures(&journey.admin).await;
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let episode_url = create_condition_and_episodes(page, &journey.origin, &seed).await;
+                populate_and_verify_timeline(page, &seed).await;
+                verify_search_filters_and_closure(
+                    page,
+                    &journey.admin,
+                    &journey.origin,
+                    &episode_url,
+                    &seed,
+                )
+                .await;
+                let audit_rows = versions::Entity::find()
+                    .filter(versions::Column::HouseholdId.eq(72001))
+                    .filter(versions::Column::ItemType.eq("Condition"))
+                    .all(&journey.admin)
+                    .await
+                    .unwrap();
+                assert!(
+                    audit_rows.iter().any(|v| v.event == "create"),
+                    "expected Condition create audit version"
+                );
+            })
+        },
+    )
+    .await;
+
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                let seed = seed_med2_fixtures(&journey.admin).await;
+                harness::sign_in(journey).await;
+                let history = format!(
+                    "{}/households/persistence-fixture/people/73001/health_events",
+                    journey.origin
+                );
+                record_illness(
+                    &journey.page,
+                    &history,
+                    "Open episode for recording",
+                    "2026-07-10",
+                )
+                .await;
+                let path = journey
+                    .page
+                    .get_by_role(
+                        AriaRole::Link,
+                        named("Open episode for recording Ongoing since 10 July 2026"),
+                    )
+                    .get_attribute("href")
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let episode_url = format!("{}{path}", journey.origin);
+                verify_record_vs_manage_permissions(
+                    &journey.page,
+                    &journey.admin,
+                    &journey.origin,
+                    &episode_url,
+                    &seed,
+                )
+                .await;
+            })
+        },
+    )
+    .await;
+
+    run_med2_ai_summary_enabled_journey().await;
 }

@@ -1,0 +1,75 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="max-w-3xl mx-auto space-y-6">
+  <h1 class="text-3xl font-semibold">{{ title }}</h1>
+  <p>{{ person.name }} · {{ conditions_labels.form.subtitle }}</p>
+  {% if error %}
+  <div id="condition-form-error" class="alert alert-error" role="alert"><div><p>{{ error }}</p>{% if editing %}<a class="link" href="{{ latest_url }}">{{ conditions_labels.browser.latest }}</a>{% endif %}</div></div>
+  {% endif %}
+  <form method="post" action="{{ action }}" class="card bg-base-100 border border-base-300" {% if error %}aria-describedby="condition-form-error"{% endif %}>
+    <div class="card-body gap-6">
+      <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+      <input type="hidden" name="etag" value="{{ draft.etag }}">
+      <input type="hidden" name="locale" value="{{ lang }}">
+      <div class="grid gap-2">
+        <label for="condition-title" class="font-semibold">{{ conditions_labels.form.title }}</label>
+        <input id="condition-title" name="title" value="{{ draft.title }}" class="input w-full" required>
+      </div>
+      <div class="grid sm:grid-cols-3 gap-4">
+        <div class="grid gap-2">
+          <label for="condition-status" class="font-semibold">{{ conditions_labels.form.activity_status }}</label>
+          <select id="condition-status" name="activity_status" class="select w-full">
+            {% for value in ["active","in_remission","resolved","ruled_out"] %}
+            <option value="{{ value }}" {% if draft.activity_status | default(value="active") == value %}selected{% endif %}>{{ conditions_labels.activity_statuses[value] }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="grid gap-2">
+          <label for="condition-certainty" class="font-semibold">{{ conditions_labels.form.certainty }}</label>
+          <select id="condition-certainty" name="certainty" class="select w-full">
+            {% for value in ["suspected","reported","confirmed"] %}
+            <option value="{{ value }}" {% if draft.certainty | default(value="reported") == value %}selected{% endif %}>{{ conditions_labels.certainties[value] }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="grid gap-2">
+          <label for="condition-provenance" class="font-semibold">{{ conditions_labels.form.provenance }}</label>
+          <select id="condition-provenance" name="provenance" class="select w-full">
+            {% for value in ["patient_reported","carer_reported","clinician_documented","imported"] %}
+            <option value="{{ value }}" {% if draft.provenance | default(value="patient_reported") == value %}selected{% endif %}>{{ conditions_labels.provenances[value] }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-6">
+        <div class="grid gap-2">
+          <label for="condition-started" class="font-semibold">{{ conditions_labels.form.started_on }}</label>
+          <input id="condition-started" name="started_on" type="date" value="{{ draft.started_on | default(value='') }}" class="input w-full min-w-0">
+        </div>
+        <div class="grid gap-2">
+          <label for="condition-ended" class="font-semibold">{{ conditions_labels.form.ended_on }}</label>
+          <input id="condition-ended" name="ended_on" type="date" value="{{ draft.ended_on | default(value='') }}" class="input w-full min-w-0" {% if end_error %}aria-invalid="true" aria-describedby="condition-form-error"{% endif %}>
+        </div>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-6">
+        <div class="grid gap-2">
+          <label for="condition-clinician" class="font-semibold">{{ conditions_labels.form.clinician_name }}</label>
+          <input id="condition-clinician" name="clinician_name" type="text" value="{{ draft.clinician_name | default(value='') }}" class="input w-full">
+        </div>
+        <div class="grid gap-2">
+          <label for="condition-practice" class="font-semibold">{{ conditions_labels.form.practice_name }}</label>
+          <input id="condition-practice" name="practice_name" type="text" value="{{ draft.practice_name | default(value='') }}" class="input w-full">
+        </div>
+      </div>
+      <div class="grid gap-2">
+        <label for="condition-notes" class="font-semibold">{{ conditions_labels.form.notes }}</label>
+        <textarea id="condition-notes" name="notes" class="textarea w-full" rows="4">{{ draft.notes | default(value='') }}</textarea>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <button type="submit" class="btn btn-neutral">{{ conditions_labels.actions.save }}</button>
+        <a class="btn btn-ghost" href="/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}">{{ conditions_labels.actions.cancel }}</a>
+      </div>
+    </div>
+  </form>
+</section>
+{% endblock content %}

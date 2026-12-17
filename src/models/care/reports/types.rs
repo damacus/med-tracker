@@ -66,6 +66,57 @@ pub struct GpMedicine {
 }
 
 #[derive(Serialize)]
+pub struct GpCondition {
+    #[serde(serialize_with = "id_text")]
+    pub id: i64,
+    pub title: String,
+    pub activity_status: &'static str,
+    pub certainty: &'static str,
+    pub provenance: &'static str,
+    pub started_on: Option<NaiveDate>,
+    pub ended_on: Option<NaiveDate>,
+}
+
+#[derive(Serialize)]
+pub struct GpEntry {
+    #[serde(serialize_with = "id_text")]
+    pub id: i64,
+    pub entry_kind: &'static str,
+    pub occurred_on: NaiveDate,
+    pub occurred_time: Option<chrono::NaiveTime>,
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub severity: Option<&'static str>,
+    pub measurement_kind: Option<String>,
+    pub measurement_value: Option<String>,
+    pub measurement_unit: Option<String>,
+    pub contact_kind: Option<String>,
+    pub clinician_name: Option<String>,
+    pub practice_name: Option<String>,
+    pub action_taken: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct GpLinkedDose {
+    pub medication_name: Option<String>,
+    #[serde(serialize_with = "decimal_text")]
+    pub dose_amount: Option<Decimal>,
+    pub dose_unit: Option<String>,
+    pub taken_at: Option<ReportUtc>,
+    pub reason: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct GpRelatedEpisode {
+    #[serde(serialize_with = "id_text")]
+    pub id: i64,
+    pub title: String,
+    pub relation_kind: &'static str,
+    pub started_on: NaiveDate,
+    pub ended_on: Option<NaiveDate>,
+}
+
+#[derive(Serialize)]
 pub struct GpEvent {
     #[serde(serialize_with = "id_text")]
     pub id: i64,
@@ -73,13 +124,24 @@ pub struct GpEvent {
     pub title: String,
     pub started_on: NaiveDate,
     pub ended_on: Option<NaiveDate>,
+    pub started_time: Option<chrono::NaiveTime>,
+    pub ended_time: Option<chrono::NaiveTime>,
+    pub time_zone: Option<String>,
     pub ongoing: bool,
     pub duration_days: Option<i64>,
     pub severity: Option<&'static str>,
     pub notes: Option<String>,
     pub action_taken: Option<String>,
     pub medical_help_sought: bool,
+    pub clinician_name: Option<String>,
+    pub practice_name: Option<String>,
+    pub source: Option<String>,
+    pub tags: Vec<String>,
     pub medication_names: Vec<String>,
+    pub linked_conditions: Vec<String>,
+    pub entries: Vec<GpEntry>,
+    pub linked_doses: Vec<GpLinkedDose>,
+    pub related_episodes: Vec<GpRelatedEpisode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind_label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -120,6 +182,8 @@ pub struct GpHistoryReport {
     pub end_date: NaiveDate,
     pub generated_at: ReportUtc,
     pub current_medicines: Vec<GpMedicine>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub active_conditions: Vec<GpCondition>,
     pub chronology: Vec<GpEvent>,
     pub medication_takes: Vec<GpTake>,
     #[serde(skip_serializing_if = "Option::is_none")]

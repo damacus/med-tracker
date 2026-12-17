@@ -20,8 +20,20 @@ import okhttp3.Call
 import okhttp3.HttpUrl
 
 import io.medtracker.client.models.ErrorEnvelope
+import io.medtracker.client.models.HealthEventAiSummaryResponse
+import io.medtracker.client.models.HealthEventCloseRequest
 import io.medtracker.client.models.HealthEventCollectionResponse
+import io.medtracker.client.models.HealthEventConditionLinkRequest
+import io.medtracker.client.models.HealthEventConditionLinkResponse
 import io.medtracker.client.models.HealthEventCreateRequest
+import io.medtracker.client.models.HealthEventDoseLinkRequest
+import io.medtracker.client.models.HealthEventDoseLinkResponse
+import io.medtracker.client.models.HealthEventEntryCollectionResponse
+import io.medtracker.client.models.HealthEventEntryCreateRequest
+import io.medtracker.client.models.HealthEventEntryResponse
+import io.medtracker.client.models.HealthEventEntryUpdateRequest
+import io.medtracker.client.models.HealthEventRelationLinkRequest
+import io.medtracker.client.models.HealthEventRelationLinkResponse
 import io.medtracker.client.models.HealthEventResponse
 import io.medtracker.client.models.HealthEventUpdateRequest
 import io.medtracker.client.models.RateLimitErrorEnvelope
@@ -48,6 +60,90 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
         val defaultBasePath: String by lazy {
             System.getProperties().getProperty(ApiClient.baseUrlKey, "/api/v1")
         }
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/close
+     * End an ongoing health event episode without modifying linked doses or conditions.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param healthEventCloseRequest 
+     * @param ifMatch  (optional)
+     * @return HealthEventResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun closeHealthEvent(householdId: kotlin.Int, id: kotlin.String, healthEventCloseRequest: HealthEventCloseRequest, ifMatch: kotlin.String? = null) : HealthEventResponse {
+        val localVarResponse = closeHealthEventWithHttpInfo(householdId = householdId, id = id, healthEventCloseRequest = healthEventCloseRequest, ifMatch = ifMatch)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/close
+     * End an ongoing health event episode without modifying linked doses or conditions.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param healthEventCloseRequest 
+     * @param ifMatch  (optional)
+     * @return ApiResponse<HealthEventResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun closeHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, healthEventCloseRequest: HealthEventCloseRequest, ifMatch: kotlin.String?) : ApiResponse<HealthEventResponse?> {
+        val localVariableConfig = closeHealthEventRequestConfig(householdId = householdId, id = id, healthEventCloseRequest = healthEventCloseRequest, ifMatch = ifMatch)
+
+        return request<HealthEventCloseRequest, HealthEventResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation closeHealthEvent
+     *
+     * @param householdId 
+     * @param id 
+     * @param healthEventCloseRequest 
+     * @param ifMatch  (optional)
+     * @return RequestConfig
+     */
+    fun closeHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String, healthEventCloseRequest: HealthEventCloseRequest, ifMatch: kotlin.String?) : RequestConfig<HealthEventCloseRequest> {
+        val localVariableBody = healthEventCloseRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        ifMatch?.apply { localVariableHeaders["If-Match"] = this.toString() }
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/households/{household_id}/health_events/{id}/close".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
     }
 
     /**
@@ -128,12 +224,328 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
     }
 
     /**
+     * POST /households/{household_id}/health_events/{id}/entries
+     * Add a dated/timed entry to a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param healthEventEntryCreateRequest 
+     * @return HealthEventEntryResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun createHealthEventEntry(householdId: kotlin.Int, id: kotlin.String, healthEventEntryCreateRequest: HealthEventEntryCreateRequest) : HealthEventEntryResponse {
+        val localVarResponse = createHealthEventEntryWithHttpInfo(householdId = householdId, id = id, healthEventEntryCreateRequest = healthEventEntryCreateRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventEntryResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/entries
+     * Add a dated/timed entry to a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param healthEventEntryCreateRequest 
+     * @return ApiResponse<HealthEventEntryResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun createHealthEventEntryWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, healthEventEntryCreateRequest: HealthEventEntryCreateRequest) : ApiResponse<HealthEventEntryResponse?> {
+        val localVariableConfig = createHealthEventEntryRequestConfig(householdId = householdId, id = id, healthEventEntryCreateRequest = healthEventEntryCreateRequest)
+
+        return request<HealthEventEntryCreateRequest, HealthEventEntryResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation createHealthEventEntry
+     *
+     * @param householdId 
+     * @param id 
+     * @param healthEventEntryCreateRequest 
+     * @return RequestConfig
+     */
+    fun createHealthEventEntryRequestConfig(householdId: kotlin.Int, id: kotlin.String, healthEventEntryCreateRequest: HealthEventEntryCreateRequest) : RequestConfig<HealthEventEntryCreateRequest> {
+        val localVariableBody = healthEventEntryCreateRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/households/{household_id}/health_events/{id}/entries".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * DELETE /households/{household_id}/health_events/{id}
+     * Delete a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param ifMatch  (optional)
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun deleteHealthEvent(householdId: kotlin.Int, id: kotlin.String, ifMatch: kotlin.String? = null) : Unit {
+        val localVarResponse = deleteHealthEventWithHttpInfo(householdId = householdId, id = id, ifMatch = ifMatch)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /households/{household_id}/health_events/{id}
+     * Delete a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param ifMatch  (optional)
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun deleteHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, ifMatch: kotlin.String?) : ApiResponse<Unit?> {
+        val localVariableConfig = deleteHealthEventRequestConfig(householdId = householdId, id = id, ifMatch = ifMatch)
+
+        return request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation deleteHealthEvent
+     *
+     * @param householdId 
+     * @param id 
+     * @param ifMatch  (optional)
+     * @return RequestConfig
+     */
+    fun deleteHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String, ifMatch: kotlin.String?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        ifMatch?.apply { localVariableHeaders["If-Match"] = this.toString() }
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/households/{household_id}/health_events/{id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * DELETE /households/{household_id}/health_events/{id}/entries/{entry_id}
+     * Delete an episode timeline entry.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param entryId 
+     * @param ifMatch  (optional)
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun deleteHealthEventEntry(householdId: kotlin.Int, id: kotlin.String, entryId: kotlin.String, ifMatch: kotlin.String? = null) : Unit {
+        val localVarResponse = deleteHealthEventEntryWithHttpInfo(householdId = householdId, id = id, entryId = entryId, ifMatch = ifMatch)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /households/{household_id}/health_events/{id}/entries/{entry_id}
+     * Delete an episode timeline entry.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param entryId 
+     * @param ifMatch  (optional)
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun deleteHealthEventEntryWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, entryId: kotlin.String, ifMatch: kotlin.String?) : ApiResponse<Unit?> {
+        val localVariableConfig = deleteHealthEventEntryRequestConfig(householdId = householdId, id = id, entryId = entryId, ifMatch = ifMatch)
+
+        return request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation deleteHealthEventEntry
+     *
+     * @param householdId 
+     * @param id 
+     * @param entryId 
+     * @param ifMatch  (optional)
+     * @return RequestConfig
+     */
+    fun deleteHealthEventEntryRequestConfig(householdId: kotlin.Int, id: kotlin.String, entryId: kotlin.String, ifMatch: kotlin.String?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        ifMatch?.apply { localVariableHeaders["If-Match"] = this.toString() }
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/households/{household_id}/health_events/{id}/entries/{entry_id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"entry_id"+"}", encodeURIComponent(entryId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/ai_summary
+     * Generate or refresh an explicit-opt-in AI summary for a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @return HealthEventAiSummaryResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun generateHealthEventAiSummary(householdId: kotlin.Int, id: kotlin.String) : HealthEventAiSummaryResponse {
+        val localVarResponse = generateHealthEventAiSummaryWithHttpInfo(householdId = householdId, id = id)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventAiSummaryResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/ai_summary
+     * Generate or refresh an explicit-opt-in AI summary for a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @return ApiResponse<HealthEventAiSummaryResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun generateHealthEventAiSummaryWithHttpInfo(householdId: kotlin.Int, id: kotlin.String) : ApiResponse<HealthEventAiSummaryResponse?> {
+        val localVariableConfig = generateHealthEventAiSummaryRequestConfig(householdId = householdId, id = id)
+
+        return request<Unit, HealthEventAiSummaryResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation generateHealthEventAiSummary
+     *
+     * @param householdId 
+     * @param id 
+     * @return RequestConfig
+     */
+    fun generateHealthEventAiSummaryRequestConfig(householdId: kotlin.Int, id: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/households/{household_id}/health_events/{id}/ai_summary".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * GET /households/{household_id}/health_events/{id}
      * Read a health event.
      * 
      * @param householdId 
      * @param id 
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return HealthEventResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -143,8 +555,8 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getHealthEvent(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean? = null) : HealthEventResponse {
-        val localVarResponse = getHealthEventWithHttpInfo(householdId = householdId, id = id, includeEntries = includeEntries)
+    fun getHealthEvent(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean? = null, includeDetails: kotlin.Boolean? = null) : HealthEventResponse {
+        val localVarResponse = getHealthEventWithHttpInfo(householdId = householdId, id = id, includeEntries = includeEntries, includeDetails = includeDetails)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventResponse
@@ -168,14 +580,15 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param householdId 
      * @param id 
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return ApiResponse<HealthEventResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?) : ApiResponse<HealthEventResponse?> {
-        val localVariableConfig = getHealthEventRequestConfig(householdId = householdId, id = id, includeEntries = includeEntries)
+    fun getHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : ApiResponse<HealthEventResponse?> {
+        val localVariableConfig = getHealthEventRequestConfig(householdId = householdId, id = id, includeEntries = includeEntries, includeDetails = includeDetails)
 
         return request<Unit, HealthEventResponse>(
             localVariableConfig
@@ -188,14 +601,18 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param householdId 
      * @param id 
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return RequestConfig
      */
-    fun getHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun getHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
                 if (includeEntries != null) {
                     put("include_entries", listOf(includeEntries.toString()))
+                }
+                if (includeDetails != null) {
+                    put("include_details", listOf(includeDetails.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
@@ -212,6 +629,434 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
     }
 
     /**
+     * GET /households/{household_id}/health_events/{id}/ai_summary
+     * Read a cached AI summary for a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @return HealthEventAiSummaryResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun getHealthEventAiSummary(householdId: kotlin.Int, id: kotlin.String) : HealthEventAiSummaryResponse {
+        val localVarResponse = getHealthEventAiSummaryWithHttpInfo(householdId = householdId, id = id)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventAiSummaryResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /households/{household_id}/health_events/{id}/ai_summary
+     * Read a cached AI summary for a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @return ApiResponse<HealthEventAiSummaryResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun getHealthEventAiSummaryWithHttpInfo(householdId: kotlin.Int, id: kotlin.String) : ApiResponse<HealthEventAiSummaryResponse?> {
+        val localVariableConfig = getHealthEventAiSummaryRequestConfig(householdId = householdId, id = id)
+
+        return request<Unit, HealthEventAiSummaryResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getHealthEventAiSummary
+     *
+     * @param householdId 
+     * @param id 
+     * @return RequestConfig
+     */
+    fun getHealthEventAiSummaryRequestConfig(householdId: kotlin.Int, id: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/households/{household_id}/health_events/{id}/ai_summary".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/conditions
+     * Link a condition to a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param healthEventConditionLinkRequest 
+     * @return HealthEventConditionLinkResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun linkHealthEventCondition(householdId: kotlin.Int, id: kotlin.String, healthEventConditionLinkRequest: HealthEventConditionLinkRequest) : HealthEventConditionLinkResponse {
+        val localVarResponse = linkHealthEventConditionWithHttpInfo(householdId = householdId, id = id, healthEventConditionLinkRequest = healthEventConditionLinkRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventConditionLinkResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/conditions
+     * Link a condition to a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param healthEventConditionLinkRequest 
+     * @return ApiResponse<HealthEventConditionLinkResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun linkHealthEventConditionWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, healthEventConditionLinkRequest: HealthEventConditionLinkRequest) : ApiResponse<HealthEventConditionLinkResponse?> {
+        val localVariableConfig = linkHealthEventConditionRequestConfig(householdId = householdId, id = id, healthEventConditionLinkRequest = healthEventConditionLinkRequest)
+
+        return request<HealthEventConditionLinkRequest, HealthEventConditionLinkResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation linkHealthEventCondition
+     *
+     * @param householdId 
+     * @param id 
+     * @param healthEventConditionLinkRequest 
+     * @return RequestConfig
+     */
+    fun linkHealthEventConditionRequestConfig(householdId: kotlin.Int, id: kotlin.String, healthEventConditionLinkRequest: HealthEventConditionLinkRequest) : RequestConfig<HealthEventConditionLinkRequest> {
+        val localVariableBody = healthEventConditionLinkRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/households/{household_id}/health_events/{id}/conditions".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/dose_links
+     * Link an eligible completed as-needed medication take to an episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param healthEventDoseLinkRequest 
+     * @return HealthEventDoseLinkResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun linkHealthEventDose(householdId: kotlin.Int, id: kotlin.String, healthEventDoseLinkRequest: HealthEventDoseLinkRequest) : HealthEventDoseLinkResponse {
+        val localVarResponse = linkHealthEventDoseWithHttpInfo(householdId = householdId, id = id, healthEventDoseLinkRequest = healthEventDoseLinkRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventDoseLinkResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/dose_links
+     * Link an eligible completed as-needed medication take to an episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param healthEventDoseLinkRequest 
+     * @return ApiResponse<HealthEventDoseLinkResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun linkHealthEventDoseWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, healthEventDoseLinkRequest: HealthEventDoseLinkRequest) : ApiResponse<HealthEventDoseLinkResponse?> {
+        val localVariableConfig = linkHealthEventDoseRequestConfig(householdId = householdId, id = id, healthEventDoseLinkRequest = healthEventDoseLinkRequest)
+
+        return request<HealthEventDoseLinkRequest, HealthEventDoseLinkResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation linkHealthEventDose
+     *
+     * @param householdId 
+     * @param id 
+     * @param healthEventDoseLinkRequest 
+     * @return RequestConfig
+     */
+    fun linkHealthEventDoseRequestConfig(householdId: kotlin.Int, id: kotlin.String, healthEventDoseLinkRequest: HealthEventDoseLinkRequest) : RequestConfig<HealthEventDoseLinkRequest> {
+        val localVariableBody = healthEventDoseLinkRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/households/{household_id}/health_events/{id}/dose_links".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/relations
+     * Link a related health event episode for the same person.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param healthEventRelationLinkRequest 
+     * @return HealthEventRelationLinkResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun linkHealthEventRelation(householdId: kotlin.Int, id: kotlin.String, healthEventRelationLinkRequest: HealthEventRelationLinkRequest) : HealthEventRelationLinkResponse {
+        val localVarResponse = linkHealthEventRelationWithHttpInfo(householdId = householdId, id = id, healthEventRelationLinkRequest = healthEventRelationLinkRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventRelationLinkResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /households/{household_id}/health_events/{id}/relations
+     * Link a related health event episode for the same person.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param healthEventRelationLinkRequest 
+     * @return ApiResponse<HealthEventRelationLinkResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun linkHealthEventRelationWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, healthEventRelationLinkRequest: HealthEventRelationLinkRequest) : ApiResponse<HealthEventRelationLinkResponse?> {
+        val localVariableConfig = linkHealthEventRelationRequestConfig(householdId = householdId, id = id, healthEventRelationLinkRequest = healthEventRelationLinkRequest)
+
+        return request<HealthEventRelationLinkRequest, HealthEventRelationLinkResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation linkHealthEventRelation
+     *
+     * @param householdId 
+     * @param id 
+     * @param healthEventRelationLinkRequest 
+     * @return RequestConfig
+     */
+    fun linkHealthEventRelationRequestConfig(householdId: kotlin.Int, id: kotlin.String, healthEventRelationLinkRequest: HealthEventRelationLinkRequest) : RequestConfig<HealthEventRelationLinkRequest> {
+        val localVariableBody = healthEventRelationLinkRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/households/{household_id}/health_events/{id}/relations".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /households/{household_id}/health_events/{id}/entries
+     * List timeline entries for a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @return HealthEventEntryCollectionResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun listHealthEventEntries(householdId: kotlin.Int, id: kotlin.String) : HealthEventEntryCollectionResponse {
+        val localVarResponse = listHealthEventEntriesWithHttpInfo(householdId = householdId, id = id)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventEntryCollectionResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /households/{household_id}/health_events/{id}/entries
+     * List timeline entries for a health event episode.
+     * 
+     * @param householdId 
+     * @param id 
+     * @return ApiResponse<HealthEventEntryCollectionResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun listHealthEventEntriesWithHttpInfo(householdId: kotlin.Int, id: kotlin.String) : ApiResponse<HealthEventEntryCollectionResponse?> {
+        val localVariableConfig = listHealthEventEntriesRequestConfig(householdId = householdId, id = id)
+
+        return request<Unit, HealthEventEntryCollectionResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation listHealthEventEntries
+     *
+     * @param householdId 
+     * @param id 
+     * @return RequestConfig
+     */
+    fun listHealthEventEntriesRequestConfig(householdId: kotlin.Int, id: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/households/{household_id}/health_events/{id}/entries".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * enum for parameter status
+     */
+     enum class StatusListHealthEvents(val value: kotlin.String) {
+         @Json(name = "ongoing") ongoing("ongoing"),
+         @Json(name = "ended") ended("ended"),
+         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter eventKind
+     */
+     enum class EventKindListHealthEvents(val value: kotlin.String) {
+         @Json(name = "illness") illness("illness"),
+         @Json(name = "suspected_side_effect") suspected_side_effect("suspected_side_effect"),
+         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
      * GET /households/{household_id}/health_events
      * List visible health events.
      * 
@@ -219,7 +1064,13 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param page  (optional, default to 1)
      * @param perPage  (optional, default to 20)
      * @param updatedSince  (optional)
+     * @param personId  (optional)
+     * @param status  (optional)
+     * @param eventKind  (optional)
+     * @param conditionId  (optional)
+     * @param q  (optional)
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return HealthEventCollectionResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -229,8 +1080,8 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun listHealthEvents(householdId: kotlin.Int, page: kotlin.Int? = 1, perPage: kotlin.Int? = 20, updatedSince: java.time.OffsetDateTime? = null, includeEntries: kotlin.Boolean? = null) : HealthEventCollectionResponse {
-        val localVarResponse = listHealthEventsWithHttpInfo(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, includeEntries = includeEntries)
+    fun listHealthEvents(householdId: kotlin.Int, page: kotlin.Int? = 1, perPage: kotlin.Int? = 20, updatedSince: java.time.OffsetDateTime? = null, personId: kotlin.String? = null, status: StatusListHealthEvents? = null, eventKind: EventKindListHealthEvents? = null, conditionId: kotlin.String? = null, q: kotlin.String? = null, includeEntries: kotlin.Boolean? = null, includeDetails: kotlin.Boolean? = null) : HealthEventCollectionResponse {
+        val localVarResponse = listHealthEventsWithHttpInfo(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, personId = personId, status = status, eventKind = eventKind, conditionId = conditionId, q = q, includeEntries = includeEntries, includeDetails = includeDetails)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventCollectionResponse
@@ -255,15 +1106,21 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param page  (optional, default to 1)
      * @param perPage  (optional, default to 20)
      * @param updatedSince  (optional)
+     * @param personId  (optional)
+     * @param status  (optional)
+     * @param eventKind  (optional)
+     * @param conditionId  (optional)
+     * @param q  (optional)
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return ApiResponse<HealthEventCollectionResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun listHealthEventsWithHttpInfo(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, includeEntries: kotlin.Boolean?) : ApiResponse<HealthEventCollectionResponse?> {
-        val localVariableConfig = listHealthEventsRequestConfig(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, includeEntries = includeEntries)
+    fun listHealthEventsWithHttpInfo(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, personId: kotlin.String?, status: StatusListHealthEvents?, eventKind: EventKindListHealthEvents?, conditionId: kotlin.String?, q: kotlin.String?, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : ApiResponse<HealthEventCollectionResponse?> {
+        val localVariableConfig = listHealthEventsRequestConfig(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, personId = personId, status = status, eventKind = eventKind, conditionId = conditionId, q = q, includeEntries = includeEntries, includeDetails = includeDetails)
 
         return request<Unit, HealthEventCollectionResponse>(
             localVariableConfig
@@ -277,10 +1134,16 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param page  (optional, default to 1)
      * @param perPage  (optional, default to 20)
      * @param updatedSince  (optional)
+     * @param personId  (optional)
+     * @param status  (optional)
+     * @param eventKind  (optional)
+     * @param conditionId  (optional)
+     * @param q  (optional)
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
+     * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @return RequestConfig
      */
-    fun listHealthEventsRequestConfig(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, includeEntries: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun listHealthEventsRequestConfig(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, personId: kotlin.String?, status: StatusListHealthEvents?, eventKind: EventKindListHealthEvents?, conditionId: kotlin.String?, q: kotlin.String?, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -293,8 +1156,26 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
                 if (updatedSince != null) {
                     put("updated_since", listOf(parseDateToQueryString(updatedSince)))
                 }
+                if (personId != null) {
+                    put("person_id", listOf(personId.toString()))
+                }
+                if (status != null) {
+                    put("status", listOf(status.value))
+                }
+                if (eventKind != null) {
+                    put("event_kind", listOf(eventKind.value))
+                }
+                if (conditionId != null) {
+                    put("condition_id", listOf(conditionId.toString()))
+                }
+                if (q != null) {
+                    put("q", listOf(q.toString()))
+                }
                 if (includeEntries != null) {
                     put("include_entries", listOf(includeEntries.toString()))
+                }
+                if (includeDetails != null) {
+                    put("include_details", listOf(includeDetails.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
@@ -395,6 +1276,249 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
     }
 
     /**
+     * DELETE /households/{household_id}/health_events/{id}/conditions/{condition_id}
+     * Unlink a condition from a health event episode without deleting the condition.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param conditionId 
+     * @param ifMatch  (optional)
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun unlinkHealthEventCondition(householdId: kotlin.Int, id: kotlin.String, conditionId: kotlin.String, ifMatch: kotlin.String? = null) : Unit {
+        val localVarResponse = unlinkHealthEventConditionWithHttpInfo(householdId = householdId, id = id, conditionId = conditionId, ifMatch = ifMatch)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /households/{household_id}/health_events/{id}/conditions/{condition_id}
+     * Unlink a condition from a health event episode without deleting the condition.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param conditionId 
+     * @param ifMatch  (optional)
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun unlinkHealthEventConditionWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, conditionId: kotlin.String, ifMatch: kotlin.String?) : ApiResponse<Unit?> {
+        val localVariableConfig = unlinkHealthEventConditionRequestConfig(householdId = householdId, id = id, conditionId = conditionId, ifMatch = ifMatch)
+
+        return request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation unlinkHealthEventCondition
+     *
+     * @param householdId 
+     * @param id 
+     * @param conditionId 
+     * @param ifMatch  (optional)
+     * @return RequestConfig
+     */
+    fun unlinkHealthEventConditionRequestConfig(householdId: kotlin.Int, id: kotlin.String, conditionId: kotlin.String, ifMatch: kotlin.String?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        ifMatch?.apply { localVariableHeaders["If-Match"] = this.toString() }
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/households/{household_id}/health_events/{id}/conditions/{condition_id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"condition_id"+"}", encodeURIComponent(conditionId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * DELETE /households/{household_id}/health_events/{id}/dose_links/{link_id}
+     * Remove a dose link from an episode without modifying the underlying medication take or stock.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param linkId 
+     * @param ifMatch  (optional)
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun unlinkHealthEventDose(householdId: kotlin.Int, id: kotlin.String, linkId: kotlin.String, ifMatch: kotlin.String? = null) : Unit {
+        val localVarResponse = unlinkHealthEventDoseWithHttpInfo(householdId = householdId, id = id, linkId = linkId, ifMatch = ifMatch)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /households/{household_id}/health_events/{id}/dose_links/{link_id}
+     * Remove a dose link from an episode without modifying the underlying medication take or stock.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param linkId 
+     * @param ifMatch  (optional)
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun unlinkHealthEventDoseWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, linkId: kotlin.String, ifMatch: kotlin.String?) : ApiResponse<Unit?> {
+        val localVariableConfig = unlinkHealthEventDoseRequestConfig(householdId = householdId, id = id, linkId = linkId, ifMatch = ifMatch)
+
+        return request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation unlinkHealthEventDose
+     *
+     * @param householdId 
+     * @param id 
+     * @param linkId 
+     * @param ifMatch  (optional)
+     * @return RequestConfig
+     */
+    fun unlinkHealthEventDoseRequestConfig(householdId: kotlin.Int, id: kotlin.String, linkId: kotlin.String, ifMatch: kotlin.String?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        ifMatch?.apply { localVariableHeaders["If-Match"] = this.toString() }
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/households/{household_id}/health_events/{id}/dose_links/{link_id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"link_id"+"}", encodeURIComponent(linkId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * DELETE /households/{household_id}/health_events/{id}/relations/{related_id}
+     * Remove a relation between two health event episodes.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param relatedId 
+     * @param ifMatch  (optional)
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun unlinkHealthEventRelation(householdId: kotlin.Int, id: kotlin.String, relatedId: kotlin.String, ifMatch: kotlin.String? = null) : Unit {
+        val localVarResponse = unlinkHealthEventRelationWithHttpInfo(householdId = householdId, id = id, relatedId = relatedId, ifMatch = ifMatch)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /households/{household_id}/health_events/{id}/relations/{related_id}
+     * Remove a relation between two health event episodes.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param relatedId 
+     * @param ifMatch  (optional)
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun unlinkHealthEventRelationWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, relatedId: kotlin.String, ifMatch: kotlin.String?) : ApiResponse<Unit?> {
+        val localVariableConfig = unlinkHealthEventRelationRequestConfig(householdId = householdId, id = id, relatedId = relatedId, ifMatch = ifMatch)
+
+        return request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation unlinkHealthEventRelation
+     *
+     * @param householdId 
+     * @param id 
+     * @param relatedId 
+     * @param ifMatch  (optional)
+     * @return RequestConfig
+     */
+    fun unlinkHealthEventRelationRequestConfig(householdId: kotlin.Int, id: kotlin.String, relatedId: kotlin.String, ifMatch: kotlin.String?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        ifMatch?.apply { localVariableHeaders["If-Match"] = this.toString() }
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/households/{household_id}/health_events/{id}/relations/{related_id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"related_id"+"}", encodeURIComponent(relatedId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * PATCH /households/{household_id}/health_events/{id}
      * Update a health event.
      * 
@@ -471,6 +1595,93 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
         return RequestConfig(
             method = RequestMethod.PATCH,
             path = "/households/{household_id}/health_events/{id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PATCH /households/{household_id}/health_events/{id}/entries/{entry_id}
+     * Update an episode timeline entry.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param entryId 
+     * @param healthEventEntryUpdateRequest 
+     * @param ifMatch  (optional)
+     * @return HealthEventEntryResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun updateHealthEventEntry(householdId: kotlin.Int, id: kotlin.String, entryId: kotlin.String, healthEventEntryUpdateRequest: HealthEventEntryUpdateRequest, ifMatch: kotlin.String? = null) : HealthEventEntryResponse {
+        val localVarResponse = updateHealthEventEntryWithHttpInfo(householdId = householdId, id = id, entryId = entryId, healthEventEntryUpdateRequest = healthEventEntryUpdateRequest, ifMatch = ifMatch)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventEntryResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PATCH /households/{household_id}/health_events/{id}/entries/{entry_id}
+     * Update an episode timeline entry.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param entryId 
+     * @param healthEventEntryUpdateRequest 
+     * @param ifMatch  (optional)
+     * @return ApiResponse<HealthEventEntryResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun updateHealthEventEntryWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, entryId: kotlin.String, healthEventEntryUpdateRequest: HealthEventEntryUpdateRequest, ifMatch: kotlin.String?) : ApiResponse<HealthEventEntryResponse?> {
+        val localVariableConfig = updateHealthEventEntryRequestConfig(householdId = householdId, id = id, entryId = entryId, healthEventEntryUpdateRequest = healthEventEntryUpdateRequest, ifMatch = ifMatch)
+
+        return request<HealthEventEntryUpdateRequest, HealthEventEntryResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation updateHealthEventEntry
+     *
+     * @param householdId 
+     * @param id 
+     * @param entryId 
+     * @param healthEventEntryUpdateRequest 
+     * @param ifMatch  (optional)
+     * @return RequestConfig
+     */
+    fun updateHealthEventEntryRequestConfig(householdId: kotlin.Int, id: kotlin.String, entryId: kotlin.String, healthEventEntryUpdateRequest: HealthEventEntryUpdateRequest, ifMatch: kotlin.String?) : RequestConfig<HealthEventEntryUpdateRequest> {
+        val localVariableBody = healthEventEntryUpdateRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        ifMatch?.apply { localVariableHeaders["If-Match"] = this.toString() }
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.PATCH,
+            path = "/households/{household_id}/health_events/{id}/entries/{entry_id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())).replace("{"+"entry_id"+"}", encodeURIComponent(entryId.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,

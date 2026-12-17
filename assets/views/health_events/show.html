@@ -1,0 +1,461 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<script src="/static/js/health-filters.js?v={{ asset_version }}" defer></script>
+<section class="max-w-5xl mx-auto space-y-6 pb-24 md:pb-0">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <nav class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold" aria-label="{{ health_labels.overview.title }}">
+      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health?locale={{ lang }}">{{ health_labels.overview.title }}</a>
+      <span aria-hidden="true">/</span>
+      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events?locale={{ lang }}#event-{{ event.id }}">{{ health_labels.overview.all }}</a>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page" class="break-words">{{ health_labels.episode.details }}</span>
+    </nav>
+    <div class="flex items-center gap-2 text-sm text-base-content/80">
+      {% set photo = "" %}{% if avatar_attached | default(value=false) %}{% set photo = "/households/" ~ slug ~ "/people/" ~ person.id ~ "/avatar" %}{% endif %}
+      <span class="[--avatar-size:2rem] shrink-0">{{ <PersonAvatar key={avatar_key | default(value="")} initials={avatar_initials | default(value="")} photo={photo} gravatar={gravatar_url | default(value="")} /> }}</span>
+      <span class="font-medium">{{ person.name }}</span>
+    </div>
+  </div>
+
+  {% if notice | default(value="") %}
+  <div class="alert alert-success" role="status">{{ notice }}</div>
+  {% endif %}
+  {% if error %}
+  <div id="episode-action-error" class="alert alert-error" role="alert">
+    <div>
+      <p>{{ error }}</p>
+      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}">{{ health_labels.browser.latest }}</a>
+    </div>
+  </div>
+  {% endif %}
+
+  <header class="shell-page-heading shell-panel p-6">
+    <div class="space-y-2 min-w-0">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="badge badge-outline">{{ health_labels.kinds[event.event_kind] }}</span>
+        <span class="badge badge-ghost">{% if event.ongoing %}{{ health_labels.index.status_ongoing }}{% else %}{{ health_labels.index.status_ended }}{% endif %}</span>
+      </div>
+      <h1 class="text-3xl font-semibold break-words">{{ event.title }}</h1>
+      <p class="text-base-content/70">
+        {% if event.ongoing %}
+          {{ health_labels.index.ongoing_from | replace(from="%{started_on}", to=event.started_on) }}{% if event.started_time %} · {{ event.started_time }}{% endif %}
+        {% else %}
+          {{ health_labels.index.date_range | replace(from="%{started_on}", to=event.started_on) | replace(from="%{ended_on}", to=event.ended_on) }}{% if event.started_time %} · {{ event.started_time }}{% endif %}{% if event.ended_time %} – {{ event.ended_time }}{% endif %}
+        {% endif %}
+      </p>
+      <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-base-content/80">
+        {% if event.severity %}<span>{{ health_labels.form.severity }}: {{ health_labels.severities[event.severity] }}</span>{% endif %}
+        {% if event.clinician_name %}<span>{{ health_labels.index.clinician_label }}: {{ event.clinician_name }}</span>{% endif %}
+        {% if event.practice_name %}<span>{{ health_labels.index.practice_label }}: {{ event.practice_name }}</span>{% endif %}
+        {% if event.tags | default(value=[]) | length > 0 %}<span>{{ health_labels.index.tags_label }}: {{ event.tags | join(sep=", ") }}</span>{% endif %}
+      </div>
+      {% if event.medication_names | default(value=[]) | length > 0 %}
+      <p class="text-sm">{{ health_labels.form.suspected_medications }}: {{ event.medication_names | join(sep=", ") }}</p>
+      {% endif %}
+      {% if event.notes %}<p class="whitespace-pre-wrap text-sm">{{ event.notes }}</p>{% endif %}
+      {% if event.action_taken %}<p class="whitespace-pre-wrap text-sm">{{ health_labels.form.action_taken }}: {{ event.action_taken }}</p>{% endif %}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      {% if can_append %}
+      <button type="button" class="btn btn-primary" data-dialog-open="add-entry-dialog">{{ health_labels.episode.add_update }}</button>
+      {% endif %}
+      {% if can_manage and can_end %}
+      <button type="button" class="btn btn-outline" data-dialog-open="close-episode-dialog">{{ health_labels.actions.end_episode }}</button>
+      {% endif %}
+      {% if can_manage %}
+      <a class="btn btn-outline" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>
+      {% if event.entry_count == 0 %}<button type="button" class="btn btn-outline btn-error" data-dialog-open="delete-episode-dialog" aria-label="{{ health_labels.actions.delete }} {{ event.title }}">{{ health_labels.actions.delete }}</button>{% endif %}
+      {% endif %}
+    </div>
+  </header>
+
+  {% if ai_summary_enabled | default(value=false) %}
+  <section class="card bg-base-100 border border-base-300" aria-labelledby="ai-summary-heading" data-ai-summary-banner>
+    <div class="card-body gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <h2 id="ai-summary-heading" class="text-base font-semibold">{{ health_labels.ai_summary.title }}</h2>
+          <span class="badge badge-outline">{{ health_labels.ai_summary.badge }}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <a class="link text-sm font-medium" href="#episode-timeline">{{ health_labels.ai_summary.view_entries }}</a>
+          <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/ai_summary">
+            <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+            <input type="hidden" name="locale" value="{{ lang }}">
+            <button type="submit" class="btn btn-outline btn-sm">{% if ai_summary %}{{ health_labels.ai_summary.refresh }}{% else %}{{ health_labels.ai_summary.generate }}{% endif %}</button>
+          </form>
+        </div>
+      </div>
+      {% if ai_summary %}
+      <p class="whitespace-pre-wrap">{{ ai_summary.summary_text }}</p>
+      {% if ai_summary.source_links | default(value=[]) | length > 0 %}
+      <div class="flex flex-wrap items-center gap-2 text-sm">
+        <span class="text-base-content/70">{{ health_labels.ai_summary.sources_heading }}:</span>
+        {% for src in ai_summary.source_links %}
+        <a class="link" href="{{ src.href }}">{{ src.label }}</a>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% else %}
+      <p class="text-sm text-base-content/70">{{ health_labels.ai_summary.note }}</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)] gap-6 items-start">
+    <section id="episode-timeline" class="card bg-base-100 border border-base-300 min-w-0" aria-labelledby="timeline-heading">
+      <div class="card-body gap-4">
+        <h2 id="timeline-heading" class="card-title">{{ health_labels.show.timeline_heading }}</h2>
+        {% if timeline | default(value=[]) | length == 0 %}
+        <p class="text-base-content/70">{{ health_labels.show.timeline_empty }}</p>
+        {% else %}
+        <ol class="divide-y divide-base-300">
+          {% if event.ended_on %}
+          <li class="flex items-center gap-3 py-4">
+            {% set symbol = "end" %}{% include "health_events/episode-icon.html" %}
+            <div><p class="text-sm text-base-content/70">{{ event.ended_on }}{% if event.ended_time %} · {{ event.ended_time }}{% endif %}</p><strong>{{ health_labels.episode.ended }}</strong></div>
+          </li>
+          {% endif %}
+          {% for item in timeline %}
+          <li id="{{ item.anchor_id }}" data-health-update tabindex="-1" class="scroll-mt-24 scroll-mb-24 target:outline-2 target:outline-primary rounded-lg py-4 first:pt-0 last:pb-0 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 sm:flex sm:items-start">
+            {% if item.item_type == "dose_link" %}{% set symbol = "medicine" %}{% elif item.item_type == "entry" %}{% set symbol = "note" %}{% else %}{% set symbol = "pulse" %}{% endif %}
+            {% include "health_events/episode-icon.html" %}
+            <div class="self-center sm:w-28 shrink-0 text-sm font-medium text-base-content/70">
+              <time datetime="{{ item.occurred_on }}">{{ item.date }}</time>
+            </div>
+            <div class="col-start-2 min-w-0 flex-1 space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="badge badge-outline">{{ item.kind_label }}</span>
+                {% if item.occurred_time %}<span class="text-xs text-base-content/70">{{ item.occurred_time }}{% if item.time_zone %} {{ item.time_zone | replace(from="Etc/UTC", to="UTC") }}{% endif %}</span>{% endif %}
+                {% if item.subtitle %}<span class="text-xs text-base-content/70">{{ item.subtitle }}</span>{% endif %}
+              </div>
+              {% if item.title %}<h3 class="font-semibold break-words">{{ item.title }}</h3>{% endif %}
+              {% if item.body %}<p class="text-sm whitespace-pre-wrap break-words">{{ item.body }}</p>{% endif %}
+              {% if item.action_taken %}<p class="text-sm text-base-content/80">{{ health_labels.form.action_taken }}: {{ item.action_taken }}</p>{% endif %}
+            </div>
+            {% if can_manage and item.item_type == "entry" %}
+            <div class="col-start-2 flex flex-wrap gap-2 shrink-0">
+              <a class="btn btn-outline btn-xs" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/entries/{{ item.id }}/edit?locale={{ lang }}" aria-label="{{ health_labels.actions.edit_entry }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.edit }}</a>
+              <button type="button" class="btn btn-outline btn-error btn-xs" data-dialog-open="entry-delete-{{ item.id }}" aria-label="{{ health_labels.actions.delete_entry }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.delete }}</button>
+              <dialog id="entry-delete-{{ item.id }}" class="modal" aria-labelledby="entry-delete-title-{{ item.id }} entry-delete-context-{{ item.id }}">
+                <div class="modal-box space-y-4">
+                  <h3 id="entry-delete-title-{{ item.id }}" class="text-xl font-semibold">{{ health_labels.browser.entry_delete_confirm }}</h3>
+                  <p id="entry-delete-context-{{ item.id }}">{{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}</p>
+                  <p>{{ health_labels.browser.entry_delete_body }}</p>
+                  <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/entries/{{ item.id }}/delete" class="flex flex-wrap gap-3">
+                    <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+                    <input type="hidden" name="etag" value="{{ item.etag }}">
+                    <input type="hidden" name="locale" value="{{ lang }}">
+                    <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
+                    <button type="submit" class="btn btn-error">{{ health_labels.actions.delete }}</button>
+                  </form>
+                </div>
+              </dialog>
+            </div>
+            {% elif can_manage and item.item_type == "dose_link" %}
+            <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/dose_links/{{ item.id }}/delete" class="shrink-0">
+              <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+              <input type="hidden" name="etag" value="{{ event.api_etag }}">
+              <input type="hidden" name="locale" value="{{ lang }}">
+              <button type="submit" class="btn btn-outline btn-xs" aria-label="{{ health_labels.actions.unlink_dose }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.unlink_dose }}</button>
+            </form>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+        {% endif %}
+      </div>
+    </section>
+
+    <aside class="space-y-6">
+      <section class="card bg-base-100 border border-base-300" aria-labelledby="related-episodes-heading">
+        <div class="card-body gap-3">
+          <h2 id="related-episodes-heading" class="card-title text-lg">{{ health_labels.show.related_episodes }}</h2>
+          {% if related_episodes | default(value=[]) | length == 0 %}
+          <p class="text-sm text-base-content/70">{{ health_labels.show.related_empty }}</p>
+          {% else %}
+          <ul class="space-y-2">
+            {% for rel in related_episodes %}
+            <li class="flex items-start justify-between gap-2 rounded-box border border-base-300 p-3">
+              <div class="min-w-0">
+                <a class="link font-medium break-words" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ rel.related_health_event_id }}?locale={{ lang }}">{{ rel.title }}</a>
+                <p class="text-xs text-base-content/70">{{ health_labels.relations[rel.relation_kind] }} · {{ rel.date_summary }}</p>
+              </div>
+              {% if can_manage %}
+              <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/relations/{{ rel.related_health_event_id }}/delete">
+                <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+                <input type="hidden" name="etag" value="{{ event.api_etag }}">
+                <input type="hidden" name="locale" value="{{ lang }}">
+                <button type="submit" class="btn btn-ghost btn-xs" aria-label="{{ health_labels.actions.unlink_episode }} {{ rel.title }}">{{ health_labels.actions.unlink_episode }}</button>
+              </form>
+              {% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+          {% if can_manage and available_related_episodes | default(value=[]) | length > 0 %}
+          <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/relations" class="grid gap-2 pt-2 border-t border-base-300">
+            <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+            <input type="hidden" name="etag" value="{{ event.api_etag }}">
+            <input type="hidden" name="locale" value="{{ lang }}">
+            <label class="grid gap-1 text-sm">
+              <span>{{ health_labels.show.select_episode }}</span>
+              <select name="related_health_event_id" class="select select-sm w-full" required>
+                {% for candidate in available_related_episodes %}
+                <option value="{{ candidate.id }}">{{ candidate.title }} ({{ candidate.started_on }})</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label class="grid gap-1 text-sm">
+              <span>{{ health_labels.show.relation_kind }}</span>
+              <select name="relation_kind" class="select select-sm w-full">
+                <option value="previous_episode">{{ health_labels.relations.previous_episode }}</option>
+                <option value="follow_up">{{ health_labels.relations.follow_up }}</option>
+                <option value="related">{{ health_labels.relations.related }}</option>
+              </select>
+            </label>
+            <button type="submit" class="btn btn-outline btn-sm w-fit">{{ health_labels.actions.link_episode }}</button>
+          </form>
+          {% endif %}
+        </div>
+      </section>
+
+      <section class="card bg-base-100 border border-base-300" aria-labelledby="linked-conditions-heading">
+        <div class="card-body gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="linked-conditions-heading" class="card-title text-lg">{{ health_labels.show.linked_conditions }}</h2>
+            <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }}</a>
+          </div>
+          {% if linked_conditions | default(value=[]) | length == 0 %}
+          <p class="text-sm text-base-content/70">{{ health_labels.show.conditions_empty }}</p>
+          {% else %}
+          <ul class="space-y-2">
+            {% for cond in linked_conditions %}
+            <li class="flex items-start justify-between gap-2 rounded-box border border-base-300 p-3">
+              <div class="min-w-0">
+                <a class="link font-medium break-words" href="/households/{{ slug }}/people/{{ person.id }}/conditions/{{ cond.condition_id }}?locale={{ lang }}">{{ cond.title }}</a>
+                <p class="text-xs text-base-content/70">{{ conditions_labels.activity_statuses[cond.activity_status] }} · {{ conditions_labels.certainties[cond.certainty] }}</p>
+              </div>
+              {% if can_manage %}
+              <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/conditions/{{ cond.condition_id }}/delete">
+                <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+                <input type="hidden" name="etag" value="{{ event.api_etag }}">
+                <input type="hidden" name="locale" value="{{ lang }}">
+                <button type="submit" class="btn btn-ghost btn-xs" aria-label="{{ health_labels.actions.unlink_condition }} {{ cond.title }}">{{ health_labels.actions.unlink_condition }}</button>
+              </form>
+              {% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+          {% if can_manage and available_conditions | default(value=[]) | length > 0 %}
+          <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/conditions" class="grid gap-2 pt-2 border-t border-base-300">
+            <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+            <input type="hidden" name="etag" value="{{ event.api_etag }}">
+            <input type="hidden" name="locale" value="{{ lang }}">
+            <label class="grid gap-1 text-sm">
+              <span>{{ health_labels.show.select_condition }}</span>
+              <select name="condition_id" class="select select-sm w-full" required>
+                {% for cond in available_conditions %}
+                <option value="{{ cond.id }}">{{ cond.title }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <button type="submit" class="btn btn-outline btn-sm w-fit">{{ health_labels.actions.link_condition }}</button>
+          </form>
+          {% elif can_manage %}
+          <a class="link text-sm" href="/households/{{ slug }}/people/{{ person.id }}/conditions/new?locale={{ lang }}">{{ conditions_labels.actions.add }}</a>
+          {% endif %}
+        </div>
+      </section>
+
+      {% if can_record %}
+      <section class="card bg-base-100 border border-base-300" aria-labelledby="link-dose-heading">
+        <div class="card-body gap-3">
+          <h2 id="link-dose-heading" class="card-title text-lg">{{ health_labels.show.linked_doses }}</h2>
+          {% if available_doses | default(value=[]) | length == 0 %}
+          <p class="text-sm text-base-content/70">{{ health_labels.show.doses_empty }}</p>
+          {% else %}
+          <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/dose_links" class="grid gap-2">
+            <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+            <input type="hidden" name="etag" value="{{ event.api_etag }}">
+            <input type="hidden" name="locale" value="{{ lang }}">
+            <label class="grid gap-1 text-sm">
+              <span>{{ health_labels.show.select_dose }}</span>
+              <select name="medication_take_id" class="select select-sm w-full" required>
+                {% for take in available_doses %}
+                <option value="{{ take.id }}">{{ take.medication_name }} · {{ take.dose_label }} ({{ take.taken_at_display }})</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label class="grid gap-1 text-sm">
+              <span>{{ health_labels.show.dose_reason }}</span>
+              <input name="reason" type="text" class="input input-sm w-full">
+            </label>
+            <button type="submit" class="btn btn-outline btn-sm w-fit">{{ health_labels.actions.link_dose }}</button>
+          </form>
+          {% endif %}
+        </div>
+      </section>
+      {% endif %}
+      {% if other_episodes %}
+      <section class="card shell-panel" aria-labelledby="other-episodes-heading">
+        <div class="card-body">
+          <h2 id="other-episodes-heading" class="card-title">{{ health_labels.episode.others }}</h2>
+          <ul class="divide-y divide-base-300">
+            {% for event in other_episodes %}
+            <li><a class="link block py-2" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}">{{ event.title }} <span class="block text-sm">{% include "health_events/dates.html" %}</span></a></li>
+            {% endfor %}
+          </ul>
+        </div>
+      </section>
+      {% endif %}
+    </aside>
+  </div>
+
+  {% if can_append %}
+  <dialog id="add-entry-dialog" class="modal" aria-labelledby="add-entry-title" {% if entry_error | default(value=false) %}data-dialog-auto-open{% endif %}>
+    <div class="modal-box max-w-2xl space-y-4">
+      <h2 id="add-entry-title" class="text-xl font-semibold">{{ health_labels.show.add_update_heading }}</h2>
+      {% if entry_error_message %}
+      <p class="alert alert-error" role="alert" tabindex="-1" data-dialog-error-focus>{{ entry_error_message }}</p>
+      {% endif %}
+      <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/entries" class="grid gap-4" data-entry-form>
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="etag" value="{{ event.api_etag }}">
+        <input type="hidden" name="locale" value="{{ lang }}">
+        <div class="grid gap-1">
+          <label for="entry-kind" class="font-semibold">{{ health_labels.entries.form.entry_kind }}</label>
+          <select id="entry-kind" name="entry_kind" class="select w-full" data-entry-kind-select>
+            <option value="note" {% if entry_draft.entry_kind | default(value="note") == "note" %}selected{% endif %}>{{ health_labels.entries.kinds.note }}</option>
+            <option value="observation" {% if entry_draft.entry_kind | default(value="note") == "observation" %}selected{% endif %}>{{ health_labels.entries.kinds.observation }}</option>
+            <option value="care_contact" {% if entry_draft.entry_kind | default(value="note") == "care_contact" %}selected{% endif %}>{{ health_labels.entries.kinds.care_contact }}</option>
+          </select>
+        </div>
+        <div class="grid sm:grid-cols-2 gap-4">
+          <div class="grid gap-1">
+            <label for="entry-occurred-on" class="font-semibold">{{ health_labels.entries.form.occurred_on }}</label>
+            <input id="entry-occurred-on" name="occurred_on" type="date" value="{{ entry_draft.occurred_on | default(value=today) }}" class="input w-full" required>
+          </div>
+          <div class="grid gap-1">
+            <label for="entry-occurred-time" class="font-semibold">{{ health_labels.entries.form.occurred_time }}</label>
+            <input id="entry-occurred-time" name="occurred_time" type="time" value="{{ entry_draft.occurred_time | default(value='') }}" class="input w-full" aria-describedby="entry-zone">
+            <p id="entry-zone" class="text-sm text-base-content/70">{{ entry_zone | replace(from="Etc/UTC", to="UTC") }}</p>
+          </div>
+        </div>
+        <div class="grid gap-1">
+          <label for="entry-title" class="font-semibold">{{ health_labels.entries.form.title }}</label>
+          <input id="entry-title" name="title" type="text" value="{{ entry_draft.title | default(value='') }}" class="input w-full">
+        </div>
+        <fieldset class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="observation" {% if entry_draft.entry_kind | default(value="note") != "observation" %}disabled hidden{% endif %}>
+          <div class="grid sm:grid-cols-3 gap-3">
+            <div class="grid gap-1">
+              <label for="entry-measurement-kind" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_kind }}</label>
+              <input id="entry-measurement-kind" name="measurement_kind" type="text" value="{{ entry_draft.measurement_kind | default(value='') }}" class="input w-full">
+            </div>
+            <div class="grid gap-1">
+              <label for="entry-measurement-value" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_value }}</label>
+              <input id="entry-measurement-value" name="measurement_value" type="text" value="{{ entry_draft.measurement_value | default(value='') }}" class="input w-full">
+            </div>
+            <div class="grid gap-1">
+              <label for="entry-measurement-unit" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_unit }}</label>
+              <input id="entry-measurement-unit" name="measurement_unit" type="text" value="{{ entry_draft.measurement_unit | default(value='') }}" class="input w-full">
+            </div>
+          </div>
+          <div class="grid gap-1">
+            <label for="entry-measurement-source" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_source }}</label>
+            <select id="entry-measurement-source" name="measurement_source" class="select w-full">
+              <option value="">{{ health_labels.form.sources.not_specified }}</option>
+              <option value="manual" {% if entry_draft.measurement_source | default(value="") == "manual" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.manual }}</option>
+              <option value="device" {% if entry_draft.measurement_source | default(value="") == "device" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.device }}</option>
+              <option value="clinician" {% if entry_draft.measurement_source | default(value="") == "clinician" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.clinician }}</option>
+            </select>
+          </div>
+        </fieldset>
+        <fieldset class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="care_contact" {% if entry_draft.entry_kind | default(value="note") != "care_contact" %}disabled hidden{% endif %}>
+          <div class="grid gap-1">
+            <label for="entry-contact-kind" class="text-sm font-semibold">{{ health_labels.entries.form.contact_kind }}</label>
+            <select id="entry-contact-kind" name="contact_kind" class="select w-full">
+              <option value="">{{ health_labels.form.sources.not_specified }}</option>
+              {% for kind_key in ["gp_visit","clinic_visit","phone_call","urgent_care","hospital","pharmacy","other"] %}
+              <option value="{{ kind_key }}" {% if entry_draft.contact_kind | default(value="") == kind_key %}selected{% endif %}>{{ health_labels.entries.contact_kinds[kind_key] }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div class="grid gap-1">
+              <label for="entry-clinician-name" class="text-sm font-semibold">{{ health_labels.entries.form.clinician_name }}</label>
+              <input id="entry-clinician-name" name="clinician_name" type="text" value="{{ entry_draft.clinician_name | default(value='') }}" class="input w-full">
+            </div>
+            <div class="grid gap-1">
+              <label for="entry-practice-name" class="text-sm font-semibold">{{ health_labels.entries.form.practice_name }}</label>
+              <input id="entry-practice-name" name="practice_name" type="text" value="{{ entry_draft.practice_name | default(value='') }}" class="input w-full">
+            </div>
+          </div>
+          <div class="grid gap-1">
+            <label for="entry-action-taken" class="text-sm font-semibold">{{ health_labels.entries.form.action_taken }}</label>
+            <input id="entry-action-taken" name="action_taken" type="text" value="{{ entry_draft.action_taken | default(value='') }}" class="input w-full">
+          </div>
+        </fieldset>
+        <div class="grid gap-1">
+          <label for="entry-body" class="font-semibold">{{ health_labels.entries.form.body }}</label>
+          <textarea id="entry-body" name="body" class="textarea w-full" rows="3">{{ entry_draft.body | default(value='') }}</textarea>
+        </div>
+        <div class="flex flex-wrap gap-3 pt-2">
+          <button type="submit" class="btn btn-primary">{{ health_labels.actions.save }}</button>
+          <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+  <script src="/static/js/health-episodes.js?v={{ asset_version }}" defer></script>
+  {% endif %}
+
+  {% if can_manage and can_end %}
+  <dialog id="close-episode-dialog" class="modal" aria-labelledby="close-episode-title">
+    <div class="modal-box space-y-4">
+      <h2 id="close-episode-title" class="text-xl font-semibold">{{ health_labels.actions.end_episode }}</h2>
+      <p>{{ health_labels.browser.close_body }}</p>
+      <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/close" class="grid gap-4">
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="etag" value="{{ event.api_etag }}">
+        <input type="hidden" name="locale" value="{{ lang }}">
+        <div class="grid sm:grid-cols-2 gap-4">
+          <div class="grid gap-1">
+            <label for="close-ended-on" class="font-semibold">{{ health_labels.show.close_ended_on }}</label>
+            <input id="close-ended-on" name="ended_on" type="date" min="{{ end_min }}" max="{{ today }}" value="{{ today }}" class="input w-full" required>
+          </div>
+          <div class="grid gap-1">
+            <label for="close-ended-time" class="font-semibold">{{ health_labels.show.close_ended_time }}</label>
+            <input id="close-ended-time" name="ended_time" type="time" class="input w-full">
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-3">
+          <button type="submit" class="btn btn-neutral">{{ health_labels.actions.save }}</button>
+          <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+  {% endif %}
+
+  {% if can_manage and event.entry_count == 0 %}
+  <dialog id="delete-episode-dialog" class="modal" aria-labelledby="delete-episode-title delete-episode-record">
+    <div class="modal-box space-y-4">
+      <h2 id="delete-episode-title" class="text-xl font-semibold">{{ health_labels.browser.delete_confirm }}</h2>
+      <p id="delete-episode-record">{{ event.title }} · {% include "health_events/dates.html" %}</p>
+      <p>{{ event.title }}</p>
+      <p>{{ health_labels.browser.delete_body }}</p>
+      <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/delete" class="flex flex-wrap gap-3">
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="etag" value="{{ event.api_etag }}">
+        <input type="hidden" name="locale" value="{{ lang }}">
+        <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
+        <button type="submit" class="btn btn-error">{{ health_labels.actions.delete }}</button>
+      </form>
+    </div>
+  </dialog>
+  {% endif %}
+</section>
+{% endblock content %}

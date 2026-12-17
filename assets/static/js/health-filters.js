@@ -14,6 +14,8 @@
 
   const search = panel.querySelector('[data-health-search]');
   const status = panel.querySelector('[data-health-status]');
+  const kind = panel.querySelector('[data-health-kind]');
+  const condition = panel.querySelector('[data-health-condition]');
   const clear = panel.querySelector('[data-health-clear]');
   const empty = panel.querySelector('[data-health-empty]');
   const count = panel.querySelector('[data-health-count]');
@@ -26,6 +28,8 @@
     return {
       row: card.closest('li'),
       state: card.dataset.healthState,
+      kind: card.dataset.healthKind,
+      conditions: (card.dataset.healthConditions || "").split(","),
       fields: Array.from(card.querySelectorAll('[data-health-text]'), field => normalise(field.textContent)),
       results: card.querySelector('[data-health-entry-results]'),
       updates: Array.from(template?.content.children ?? [], item => {
@@ -76,8 +80,10 @@
   function filter() {
     const query = normalise(search.value);
     let matches = 0;
-    for (const { row, state, fields, results, updates } of rows) {
-      const selected = status.value === 'all' || status.value === state;
+    for (const { row, state, kind: rowKind, conditions, fields, results, updates } of rows) {
+      const selected = (status.value === 'all' || status.value === state)
+        && (!kind || kind.value === 'all' || kind.value === rowKind)
+        && (!condition || condition.value === 'all' || conditions.includes(condition.value));
       const updateItems = results ? matchingUpdates(updates, selected ? query : '') : null;
       const hasUpdates = updateItems?.childElementCount > 0;
       const matchesQuery = !query || hasUpdates || fields.some(text => text.includes(query));
@@ -90,18 +96,27 @@
     }
     count.textContent = matches;
     empty.hidden = matches !== 0;
-    clear.disabled = search.value === '' && status.value === 'all';
+    clear.disabled = search.value === '' && status.value === 'all'
+      && (!kind || kind.value === 'all') && (!condition || condition.value === 'all');
   }
 
   function reset() {
     search.value = '';
     status.value = 'all';
+    if (kind) kind.value = 'all';
+    if (condition) condition.value = 'all';
     filter();
   }
 
   search.addEventListener('input', filter);
   status.addEventListener('change', filter);
+  kind?.addEventListener('change', filter);
+  condition?.addEventListener('change', filter);
   clear.addEventListener('click', () => {
+    if (panel.dataset.healthServerFiltered === "true") {
+      window.location.assign(panel.dataset.healthResetUrl);
+      return;
+    }
     reset();
     search.focus();
   });
@@ -120,6 +135,6 @@
   window.addEventListener('pageshow', event => {
     if (event.persisted) window.location.reload();
   });
-  reset();
+  filter();
   panel.hidden = false;
 })();

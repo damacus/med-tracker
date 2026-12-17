@@ -33,6 +33,11 @@ pub(crate) async fn authorized(
         "person_medications",
         "notification_preferences",
         "health_events",
+        "conditions",
+        "health_event_entries",
+        "health_event_conditions",
+        "health_event_relations",
+        "health_event_dose_links",
     ] {
         for row in plan.rows(kind) {
             let field = if kind == "people" {

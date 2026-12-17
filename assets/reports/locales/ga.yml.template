@@ -292,11 +292,27 @@ ga:
       unavailable_error: "Níorbh fhéidir an t-imeacht sláinte a shábháil. Tá d’iontrálacha anseo fós; bain triail eile as."
       delete_confirm: "Scrios an t-imeacht sláinte seo?"
       delete_body: "Bainfear an t-imeacht agus a naisc le cógais."
+      close_confirm: "Cuir deireadh leis an eachtra seo?"
+      close_body: "Taifeadann sé seo an dáta deiridh agus coinníonn sé na hiontrálacha, na dáileoga nasctha agus na coinníollacha go léir."
+      entry_delete_confirm: "Scrios an iontráil amlíne seo?"
+      entry_delete_body: "Baineann sé seo an iontráil ó amlíne na heachtra."
+      entry_created: "Cuireadh nuashonrú leis an eachtra."
+      entry_updated: "Sábháladh nuashonrú na heachtra."
+      entry_deleted: "Scriosadh nuashonrú na heachtra."
+      dose_linked: "Nascadh dáileog de réir mar is gá leis an eachtra."
+      dose_unlinked: "Baineadh nasc na dáileoige."
+      condition_linked: "Nascadh coinníoll leis an eachtra."
+      condition_unlinked: "Dínascadh an coinníoll."
+      relation_linked: "Nascadh eachtra ghaolmhar."
+      relation_unlinked: "Dínascadh an eachtra ghaolmhar."
+      invalid_dose_link: "Ní féidir ach dáileoga críochnaithe de réir mar is gá don duine seo a nascadh."
+      invalid_entry: "Seiceáil sonraí an nuashonraithe."
       latest: "Athbhreithnigh an leagan is déanaí"
       medications_empty: "Níl aon chógais sannta ar fáil."
     created: Taifeadadh an t-imeacht sláinte.
     updated: Nuashonraíodh an t-imeacht sláinte.
     deleted: Scriosadh an t-imeacht sláinte.
+    closed: Dúnadh an eachtra.
     invalid_medication_link: Ná roghnaigh ach cógais a sannadh don duine seo.
     kinds:
       illness: Tinneas suntasach
@@ -308,6 +324,21 @@ ga:
     actions:
       record_illness: Taifead tinneas suntasach
       record_suspected_side_effect: Taifead fo-iarmhairt amhrasta
+      view_episode: Féach ar an amlíne
+      end_episode: Cuir deireadh leis an eachtra
+      add_update: "+ Cuir nuashonrú leis"
+      add_entry: Sábháil nuashonrú
+      edit_entry: Cuir nuashonrú in eagar
+      delete_entry: Scrios nuashonrú
+      link_dose: Nasc dáileog de réir mar is gá
+      unlink_dose: Dínasc dáileog
+      link_condition: Nasc coinníoll
+      unlink_condition: Dínasc coinníoll
+      link_episode: Nasc eachtra ghaolmhar
+      unlink_episode: Dínasc eachtra ghaolmhar
+      manage_conditions: Coinníollacha
+      back_to_episodes: Ar ais go dtí imeachtaí sláinte
+      back_to_episode: Ar ais go dtí an eachtra
       edit: Cuir in eagar
       delete: Scrios
       cancel: Cealaigh
@@ -318,6 +349,14 @@ ga:
       empty: Níl aon imeachtaí sláinte taifeadta fós.
       ongoing_from: Ar siúl ó %{started_on}
       date_range: "%{started_on} go %{ended_on}"
+      entry_count_one: "1 nuashonrú"
+      entry_count_other: "%{count} nuashonrú"
+      linked_conditions: "Coinníollacha"
+      clinician_label: "Cliniceoir"
+      practice_label: "Cleachtadh nó clinic"
+      tags_label: "Clibeanna"
+      status_ongoing: "Ar siúl"
+      status_ended: "Críochnaithe"
     filters:
       search: "Cuardaigh imeachtaí sláinte"
       hint: "Teideal, nótaí, gníomh nó cógas"
@@ -325,6 +364,10 @@ ga:
       all: "Gach imeacht"
       ongoing: "Ar siúl"
       ended: "Críochnaithe"
+      kind: "Cineál"
+      all_kinds: "Gach cineál"
+      condition: "Coinníoll"
+      all_conditions: "Gach coinníoll"
       clear: "Glan na scagairí"
       empty: "Níl aon imeachtaí ann a oireann do na scagairí seo."
       shown: "Imeachtaí ar taispeáint"
@@ -334,14 +377,163 @@ ga:
       subtitle: Taifead fíricí a chuir an teaghlach nó an cúramóir isteach.
       title: Teideal
       started_on: Dáta tosaithe
+      started_time: "Am tosaithe (roghnach)"
       ended_on: Dáta deiridh
+      ended_time: "Am deiridh (roghnach)"
       ongoing: Ar siúl
+      time_zone: "Crios ama"
       severity: Déine
       no_severity: Gan sonrú
+      tags: "Clibeanna (scartha le camóga)"
+      clinician_name: "Cliniceoir (roghnach)"
+      practice_name: "Cleachtadh nó clinic (roghnach)"
+      source: "Taifeadta ag"
+      sources:
+        not_specified: "Gan sonrú"
+        patient: "Duine"
+        carer: "Cúramóir"
+        clinician: "Cliniceoir"
+        pharmacy: "Cógaslann"
+        imported: "Iompórtáilte"
       suspected_medications: Cógais amhrasta
+      link_conditions: "Coinníollacha nasctha"
+      link_related_episodes: "Eachtraí gaolmhara"
+      link_as_needed_doses: "Dáileoga incháilithe de réir mar is gá"
       notes: Nótaí
       action_taken: Gníomh a rinneadh
       medical_help_sought: Lorgaíodh cabhair leighis
+    show:
+      timeline_heading: "Amlíne na heachtra"
+      timeline_empty: "Níl aon nuashonruithe amlíne taifeadta fós."
+      onset_label: "Thosaigh an eachtra"
+      ended_label: "Chríochnaigh an eachtra"
+      related_episodes: "Eachtraí gaolmhara"
+      related_empty: "Níl aon eachtraí gaolmhara nasctha."
+      linked_conditions: "Coinníollacha nasctha"
+      conditions_empty: "Níl aon choinníollacha nasctha."
+      linked_doses: "Dáileoga nasctha de réir mar is gá"
+      doses_empty: "Níl aon dáileoga críochnaithe de réir mar is gá ar fáil le nascadh."
+      add_update_heading: "Cuir nuashonrú leis"
+      edit_update_heading: "Cuir nuashonrú in eagar"
+      close_heading: "Cuir deireadh leis an eachtra"
+      close_ended_on: "Dáta deiridh"
+      close_ended_time: "Am deiridh (roghnach)"
+      select_condition: "Roghnaigh coinníoll"
+      select_episode: "Roghnaigh eachtra ghaolmhar"
+      relation_kind: "Caidreamh"
+      select_dose: "Roghnaigh dáileog de réir mar is gá"
+      dose_reason: "Cúis (roghnach)"
+      linked_as_needed_dose: "Dáileog nasctha de réir mar is gá"
+      overview_details: "Sonraí na heachtra"
+    entries:
+      kinds:
+        note: "Nóta"
+        observation: "Siomptóm nó tomhas"
+        care_contact: "Cuairt nó teagmháil cúraim"
+      contact_kinds:
+        gp_visit: "Cuairt ar dhochtúir teaghlaigh"
+        clinic_visit: "Cuairt chlinice"
+        phone_call: "Glao gutháin"
+        urgent_care: "Cúram práinneach"
+        hospital: "Ospidéal"
+        pharmacy: "Cógaslann"
+        other: "Eile"
+      measurement_sources:
+        manual: "De láimh"
+        device: "Gléas"
+        clinician: "Cliniceoir"
+      sources:
+        patient: "Duine"
+        carer: "Cúramóir"
+        clinician: "Cliniceoir"
+        device: "Gléas"
+        imported: "Iompórtáilte"
+      form:
+        entry_kind: "Cineál nuashonraithe"
+        occurred_on: "Dáta"
+        occurred_time: "Am (roghnach)"
+        title: "Achoimre nó teideal"
+        body: "Nótaí"
+        severity: "Déine"
+        measurement_kind: "Tomhas (m.sh. Teocht)"
+        measurement_value: "Luach"
+        measurement_unit: "Aonad"
+        measurement_source: "Foinse an tomhais"
+        contact_kind: "Cineál teagmhála"
+        clinician_name: "Cliniceoir"
+        practice_name: "Cleachtadh nó clinic"
+        action_taken: "Toradh nó gníomh a rinneadh"
+    relations:
+      previous_episode: "Eachtra roimhe seo"
+      follow_up: "Leanúint suas"
+      related: "Gaolmhar"
+    ai_summary:
+      title: "Achoimre AI"
+      badge: "Achoimre AI"
+      view_entries: "Féach ar iontrálacha"
+      refresh: "Athnuaigh an achoimre"
+      generate: "Gin achoimre AI"
+      unavailable: "Níorbh fhéidir achoimre AI a ghiniúint faoi láthair."
+      sources_heading: "Foinsí luaite"
+      note: "Achoimre fhíorasach ar iontrálacha taifeadta agus ar dháileoga nasctha na heachtra seo."
+  conditions:
+    created: "Taifeadadh an coinníoll."
+    updated: "Nuashonraíodh an coinníoll."
+    deleted: "Scriosadh an coinníoll."
+    activity_statuses:
+      active: "Gníomhach"
+      in_remission: "I maolú"
+      resolved: "Réitithe"
+      ruled_out: "Curtha as an áireamh"
+    certainties:
+      suspected: "Amhrasta"
+      reported: "Tuairiscithe"
+      confirmed: "Deimhnithe"
+    provenances:
+      patient_reported: "Tuairiscithe ag an duine"
+      carer_reported: "Tuairiscithe ag cúramóir"
+      clinician_documented: "Doiciméadaithe ag cliniceoir"
+      imported: "Iompórtáilte"
+    actions:
+      add: "Taifead coinníoll"
+      edit: "Cuir in eagar"
+      delete: "Scrios"
+      save: "Sábháil"
+      cancel: "Cealaigh"
+      view: "Féach ar an gcoinníoll"
+      back_to_list: "Ar ais go dtí coinníollacha"
+    index:
+      title: "Coinníollacha %{person}"
+      subtitle: "Rianaigh coinníollacha leanúnacha agus stairiúla go neamhspleách ar eachtraí tinnis aonair."
+      empty: "Níl aon choinníollacha taifeadta fós."
+      ongoing_from: "Ó %{started_on}"
+      date_range: "%{started_on} go %{ended_on}"
+      linked_episodes: "Eachtraí nasctha"
+    show:
+      details_heading: "Sonraí an choinníll"
+      linked_episodes: "Eachtraí nasctha"
+      no_linked_episodes: "Níl aon eachtraí nasctha leis an gcoinníoll seo fós."
+    form:
+      new_title: "Taifead coinníoll"
+      edit_title: "Cuir coinníoll in eagar"
+      subtitle: "Taifead sonraí an choinníll gan stair na n-eachtraí a athrú."
+      title: "Ainm an choinníll"
+      activity_status: "Stádas"
+      certainty: "Cinnteacht"
+      provenance: "Foinse"
+      started_on: "Dáta tosaithe (roghnach)"
+      ended_on: "Dáta deiridh (roghnach)"
+      clinician_name: "Cliniceoir (roghnach)"
+      practice_name: "Cleachtadh nó clinic (roghnach)"
+      notes: "Nótaí"
+    browser:
+      form_error: "Seiceáil sonraí an choinníll."
+      date_error: "Caithfidh an dáta deiridh a bheith ar an dáta tosaigh nó ina dhiaidh."
+      stale_error: "Athraíodh an coinníoll seo. Athbhreithnigh an leagan is déanaí sula sábhálann tú arís."
+      unavailable_error: "Níorbh fhéidir an coinníoll a shábháil. Tá d’iontrálacha anseo fós; bain triail eile as."
+      delete_confirm: "Scrios an coinníoll seo?"
+      delete_body: "Baineann sé seo an coinníoll agus dínascann sé ó eachtraí é gan eachtraí a scriosadh."
+      latest: "Athbhreithnigh an leagan is déanaí"
   app:
     name: "PRODUCT_WORDMARK"
   global_search:
@@ -1698,6 +1890,7 @@ ga:
         no: "Níl"
       manage_parents: Bainistigh tuismitheoirí
       health_events: Imeachtaí sláinte
+      conditions: Coinníollacha
       back: Ar Ais
       born: 'Rugtha:'
       age: 'Aois:'
@@ -2118,6 +2311,16 @@ ga:
         administration: "Tabhairt cógais"
         dose_outcome: "Toradh na dáileoige"
         health_event: "Teagmhas sláinte"
+        health_event_entry: "Iontráil eachtra"
+        health_event_dose_link: "Dáileog nasctha de réir mar is gá"
+        clinician: "Cliniceoir"
+        practice: "Cleachtadh nó clinic"
+        conditions: "Coinníollacha"
+        measurement: "Tomhas"
+        entry_kinds:
+          note: "Nóta"
+          observation: "Breathnóireacht"
+          care_contact: "Teagmháil cúraim"
         recorded_by: "Taifeadta ag"
         recorded_by_membership: "Taifeadta ag ballraíocht"
     security_flow:
@@ -2761,6 +2964,8 @@ ga:
           date_of_birth: "Dáta breithe: %{date}"
         current_medicines:
           title: Cógais reatha
+        conditions:
+          title: Coinníollacha
         chronology:
           title: Croineolaíocht
           kind_heading: Cineál
@@ -2773,6 +2978,12 @@ ga:
           action: "Gníomh a rinneadh: %{action}"
           medical_help: "Iarradh cabhair leighis: %{medical_help}"
           medications: "Cógais nasctha: %{medications}"
+          conditions: "Coinníollacha nasctha: %{conditions}"
+          entries: "Iontrálacha na heachtra: %{entries}"
+          clinician: "Cliniceoir: %{clinician}"
+          practice: "Cleachtadh nó clinic: %{practice}"
+          linked_doses: "Dáileoga nasctha de réir mar is gá: %{doses}"
+          related_episodes: "Eachtraí gaolmhara: %{episodes}"
         not_recorded: Gan taifead
         none: Gan aon cheann
         'yes': 'Tá'

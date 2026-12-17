@@ -15,12 +15,16 @@ pub(super) struct ChangeQuery {
     cursor: Option<String>,
     #[serde(default)]
     measurements: bool,
+    #[serde(default)]
+    include_details: bool,
 }
 
 #[derive(serde::Deserialize)]
 pub(super) struct SnapshotQuery {
     #[serde(default)]
     measurements: bool,
+    #[serde(default)]
+    include_details: bool,
 }
 pub(super) async fn changes(
     State(ctx): State<AppContext>,
@@ -38,7 +42,8 @@ pub(super) async fn changes(
         Ok(Query(ChangeQuery {
             cursor: Some(cursor),
             measurements,
-        })) => sync::changes(&tenant, &cursor, measurements)
+            include_details,
+        })) => sync::changes(&tenant, &cursor, measurements, include_details)
             .await
             .map(|body| (StatusCode::OK, response::MutationBody::Resource(body), None))
             .or_else(|error| Ok(error_reply(error, &request_id))),
@@ -78,8 +83,8 @@ pub(super) async fn snapshot(
         Ok(value) => value,
         Err(error) => return response::error(error, &request_id),
     };
-    let measurements = match query {
-        Ok(Query(query)) => query.measurements,
+    let (measurements, include_details) = match query {
+        Ok(Query(query)) => (query.measurements, query.include_details),
         Err(_) => {
             return finish_typed(
                 tenant,
@@ -107,30 +112,35 @@ pub(super) async fn snapshot(
     } else {
         None
     };
-    let result = sync::snapshot(&tenant, principal.time_zone(), measurement_write)
-        .await
-        .map(|mut snapshot| {
-            let etags: std::collections::HashMap<_, _> = snapshot
-                .takes
-                .iter()
-                .map(|take| (take.portable_id.as_str(), projection::take_etag(take)))
-                .collect();
-            for row in snapshot.body.data["records"]["medication_takes"]
-                .as_array_mut()
-                .into_iter()
-                .flatten()
-            {
-                if let Some(etag) = row["portable_id"].as_str().and_then(|id| etags.get(id)) {
-                    row["etag"] = json!(etag);
-                }
+    let result = sync::snapshot(
+        &tenant,
+        principal.time_zone(),
+        measurement_write,
+        include_details,
+    )
+    .await
+    .map(|mut snapshot| {
+        let etags: std::collections::HashMap<_, _> = snapshot
+            .takes
+            .iter()
+            .map(|take| (take.portable_id.as_str(), projection::take_etag(take)))
+            .collect();
+        for row in snapshot.body.data["records"]["medication_takes"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(etag) = row["portable_id"].as_str().and_then(|id| etags.get(id)) {
+                row["etag"] = json!(etag);
             }
-            (
-                StatusCode::OK,
-                response::MutationBody::Resource(snapshot.body),
-                None,
-            )
-        })
-        .or_else(|error| Ok(error_reply(error, &request_id)));
+        }
+        (
+            StatusCode::OK,
+            response::MutationBody::Resource(snapshot.body),
+            None,
+        )
+    })
+    .or_else(|error| Ok(error_reply(error, &request_id)));
     finish_typed(
         tenant,
         principal.provenance(),

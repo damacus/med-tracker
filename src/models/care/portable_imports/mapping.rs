@@ -287,7 +287,31 @@ pub(super) fn mapped_row(
             fields
         }
         "health_events" => {
-            let mut fields = copy_fields(row, &["title", "notes", "started_on", "ended_on"]);
+            let mut fields = copy_fields(
+                row,
+                &[
+                    "title",
+                    "notes",
+                    "started_on",
+                    "ended_on",
+                    "started_time",
+                    "ended_time",
+                    "time_zone",
+                    "clinician_name",
+                    "practice_name",
+                    "source",
+                    "action_taken",
+                ],
+            );
+            if row.get("tags").is_some_and(|v| !v.is_null()) {
+                fields.insert("tags".to_owned(), row["tags"].clone());
+            }
+            if row.get("medical_help_sought").is_some_and(|v| !v.is_null()) {
+                fields.insert(
+                    "medical_help_sought".to_owned(),
+                    row["medical_help_sought"].clone(),
+                );
+            }
             fields.insert(
                 "event_kind".to_owned(),
                 enum_value(
@@ -309,12 +333,123 @@ pub(super) fn mapped_row(
             }
             fields
         }
+        "conditions" => {
+            let mut fields = copy_fields(
+                row,
+                &[
+                    "title",
+                    "started_on",
+                    "ended_on",
+                    "clinician_name",
+                    "practice_name",
+                    "notes",
+                ],
+            );
+            fields.insert(
+                "activity_status".to_owned(),
+                enum_value(
+                    row,
+                    "activity_status",
+                    &["active", "in_remission", "resolved", "ruled_out"],
+                    Some("active"),
+                )?,
+            );
+            fields.insert(
+                "certainty".to_owned(),
+                enum_value(
+                    row,
+                    "certainty",
+                    &["suspected", "reported", "confirmed"],
+                    Some("suspected"),
+                )?,
+            );
+            fields.insert(
+                "provenance".to_owned(),
+                enum_value(
+                    row,
+                    "provenance",
+                    &[
+                        "patient_reported",
+                        "carer_reported",
+                        "clinician_documented",
+                        "imported",
+                    ],
+                    Some("imported"),
+                )?,
+            );
+            fields
+        }
+        "health_event_entries" => {
+            let mut fields = copy_fields(
+                row,
+                &[
+                    "occurred_on",
+                    "occurred_time",
+                    "time_zone",
+                    "title",
+                    "measurement_kind",
+                    "measurement_value",
+                    "measurement_unit",
+                    "measurement_source",
+                    "contact_kind",
+                    "clinician_name",
+                    "practice_name",
+                    "action_taken",
+                    "source",
+                ],
+            );
+            fields.insert(
+                "body".to_owned(),
+                json!(row["body"].as_str().unwrap_or_default()),
+            );
+            if row.get("tags").is_some_and(|v| !v.is_null()) {
+                fields.insert("tags".to_owned(), row["tags"].clone());
+            }
+            if !row["created_at"].is_null() {
+                fields.insert("created_at".to_owned(), row["created_at"].clone());
+            }
+            fields.insert(
+                "entry_kind".to_owned(),
+                enum_value(
+                    row,
+                    "entry_kind",
+                    &["note", "observation", "care_contact"],
+                    None,
+                )?,
+            );
+            if let Some(value) = row.get("severity") {
+                fields.insert(
+                    "severity".to_owned(),
+                    if value.is_null() {
+                        Value::Null
+                    } else {
+                        enum_value(row, "severity", &["mild", "moderate", "severe"], None)?
+                    },
+                );
+            }
+            fields
+        }
+        "health_event_conditions" => copy_fields(row, &["notes"]),
+        "health_event_relations" => {
+            let mut fields = Map::new();
+            fields.insert(
+                "relation_kind".to_owned(),
+                enum_value(
+                    row,
+                    "relation_kind",
+                    &["previous_episode", "follow_up", "related"],
+                    None,
+                )?,
+            );
+            fields
+        }
+        "health_event_dose_links" => copy_fields(row, &["reason"]),
         _ => return Err("Unsupported portable record type".to_owned()),
     };
     for &link in record_links(kind) {
         if let Some((target, column)) = link.foreign_key() {
             let field = link.field();
-            if !link.required() && row.get(field).is_none() {
+            if !link.required_for(kind) && row.get(field).is_none() {
                 continue;
             }
             let value = match row[field].as_str() {
@@ -322,7 +457,7 @@ pub(super) fn mapped_row(
                     .get(target, portable_id)
                     .map(|id| json!(id))
                     .ok_or_else(|| format!("{field} references unknown {target} portable ID"))?,
-                None if link.required() && row[field].is_null() => {
+                None if link.required_for(kind) && row[field].is_null() => {
                     return Err(format!("{field} is required"));
                 }
                 None if row[field].is_null() => Value::Null,
@@ -356,7 +491,12 @@ pub(super) fn mapped_row(
             json!(tenant.scope().household_id),
         );
     }
-    fields.insert("portable_id".to_owned(), row["portable_id"].clone());
+    if !matches!(
+        kind,
+        "health_event_conditions" | "health_event_relations" | "health_event_dose_links"
+    ) {
+        fields.insert("portable_id".to_owned(), row["portable_id"].clone());
+    }
     Ok(fields)
 }
 
