@@ -1,0 +1,8 @@
+<span aria-hidden="true" class="grid place-items-center rounded-full size-9 shrink-0 bg-primary/10 text-primary">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    {% if symbol == "medicine" %}<path d="M4 12l8-8a5.66 5.66 0 0 1 8 8l-8 8a5.66 5.66 0 0 1-8-8zM8 8l8 8"/>
+    {% elif symbol == "note" %}<path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8"/>
+    {% elif symbol == "end" %}<path d="M5 12l4 4L19 6"/>
+    {% else %}<path d="M2 12h5l3-8 4 16 3-8h5"/>{% endif %}
+  </svg>
+</span>

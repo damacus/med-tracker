@@ -6,7 +6,7 @@ The root application uses [Loco 1.4](../Cargo.toml), Tera/DaisyUI and PostgreSQL
 The Rails application is archived in Git history. The accepted decisions guide
 implementation and have their own verification requirements.
 
-PostgreSQL 18 is the minimum. CI runs integration and browser tests on PostgreSQL 18.
+PostgreSQL 18 is the minimum. CI runs integration and browser tests on PostgreSQL 19.
 Local Compose defaults to PostgreSQL 19. For a disposable PostgreSQL 18 database,
 set `MEDTRACKER_POSTGRES_IMAGE=postgres:18-alpine` and use a fresh data volume.
 Keep any existing PostgreSQL 19 data volume with a PostgreSQL 19 image. Changing
@@ -17,8 +17,7 @@ When moving an existing cluster to a newer major version, follow the
 
 For the current Rust role checks, administration pages, platform-only NHS dm+d
 importer and synthetic seed limitations, see [Manage People and Household
-Access](user-management.md#household-roles) and the [roles and importer access
-audit](operations/roles-and-importer-audit.md).
+Access](user-management.md#household-roles).
 
 - [Accounts, people and households](adrs/0013-accounts-people-and-households.md)
 - [Household inventory and personal care](adrs/0014-household-inventory-and-personal-care.md)
@@ -29,6 +28,8 @@ audit](operations/roles-and-importer-audit.md).
 - [Explicit household permission for AI suggestions](adrs/0021-household-ai-consent.md): default off, manager-controlled and rechecked before each outbound step
 - [Personal care history follows the person](adrs/0023-personal-care-history-and-guardian-access.md). This decision covers history after household deletion and a minor’s guardian’s access across households.
 - [Daily schedules follow the person’s named dose slots](adrs/0024-person-owned-dose-slots.md).
+- [Weekly recap delivery](adrs/0027-weekly-recap-delivery.md).
+- [The household owns the care time zone](adrs/0028-household-time-zone.md).
 
 An active minor who has no effective guardian in any household may have an
 eligible open local guardian link restored, or a household owner or administrator

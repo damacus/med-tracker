@@ -4,7 +4,7 @@ use crate::models::care::{
     health_events::{self, HealthEventListFilter, ai_summary, entries, links},
     people::Pagination,
 };
-use crate::views::health_events::HealthEventRelationKind;
+use crate::views::{DataResponse, health_events::HealthEventRelationKind};
 use axum::body::Bytes;
 use serde::Deserialize;
 
@@ -18,6 +18,18 @@ pub(super) struct HealthEventQuery {
     pub event_kind: Option<String>,
     pub condition_id: Option<String>,
     pub q: Option<String>,
+    #[serde(default)]
+    include_entries: bool,
+    #[serde(default)]
+    include_details: bool,
+}
+
+#[derive(Deserialize)]
+pub(super) struct ShowQuery {
+    #[serde(default)]
+    include_entries: bool,
+    #[serde(default)]
+    include_details: bool,
 }
 
 fn operation(error: OperationError) -> response::Failure {
@@ -68,7 +80,21 @@ pub(super) async fn index(
             },
         )
         .await
-        .map(|body| (StatusCode::OK, body, None))
+        .map(|body| {
+            let data = body
+                .data
+                .into_iter()
+                .map(|event| event.for_api(q.include_entries, q.include_details))
+                .collect();
+            (
+                StatusCode::OK,
+                crate::views::PaginatedResponse {
+                    data,
+                    meta: body.meta,
+                },
+                None,
+            )
+        })
         .map_err(operation),
         Err(_) => Err(response::Failure::validation("Invalid pagination")),
     };
@@ -87,6 +113,10 @@ pub(super) async fn show(
     ApiPath((household_id, id)): ApiPath<(i64, String)>,
     headers: HeaderMap,
     request: Option<Extension<LocoRequestId>>,
+    query: std::result::Result<
+        axum::extract::Query<ShowQuery>,
+        axum::extract::rejection::QueryRejection,
+    >,
 ) -> Response {
     let request_id = request.map_or_else(
         || uuid::Uuid::new_v4().to_string(),
@@ -96,10 +126,20 @@ pub(super) async fn show(
         Ok(value) => value,
         Err(error) => return response::error(error, &request_id),
     };
-    let reply = health_events::read(&tenant, &id)
-        .await
-        .map(|(body, etag)| (StatusCode::OK, body, Some(etag)))
-        .map_err(operation);
+    let reply = match query {
+        Ok(axum::extract::Query(query)) => health_events::read(&tenant, &id)
+            .await
+            .map(|(body, etag)| {
+                let data = body
+                    .data
+                    .for_api(query.include_entries, query.include_details);
+                (StatusCode::OK, DataResponse { data }, Some(etag))
+            })
+            .map_err(operation),
+        Err(_) => Err(response::Failure::validation(
+            "include_entries and include_details must be booleans",
+        )),
+    };
     finish_typed(
         tenant,
         principal.provenance(),
@@ -174,13 +214,14 @@ async fn mutate(
         )
         .await
         .map(|(body, etag)| {
+            let data = body.data.for_api(false, false);
             (
                 if id.is_some() {
                     StatusCode::OK
                 } else {
                     StatusCode::CREATED
                 },
-                body,
+                DataResponse { data },
                 Some(etag),
             )
         })
@@ -949,6 +990,7 @@ pub(super) async fn ai_summary_create(
         &scope,
         ctx.config.settings.as_ref(),
         &event_id,
+        None,
         principal.provenance(),
     )
     .await;

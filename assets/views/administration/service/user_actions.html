@@ -3,12 +3,12 @@
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
     <input type="hidden" name="account_id" value="{{ user.id }}">
     <input type="hidden" name="grant" value="{% if user.administrator %}false{% else %}true{% endif %}">
-    <button class="btn btn-sm btn-outline" type="submit"{% if not user.administrator and (not user.active or not user.sign_in_enabled) %} disabled{% endif %}>{% if user.administrator %}Revoke administrator{% else %}Grant administrator{% endif %}</button>
+    <button class="btn btn-sm btn-outline{% if user.administrator %} btn-error{% endif %}" type="submit"{% if not user.administrator and (not user.active or not user.sign_in_enabled) %} disabled{% endif %}>{% if user.administrator %}Revoke administrator{% else %}Grant administrator{% endif %}</button>
   </form>
   <form method="post" action="/administration/users/active?q={{ query_encoded }}&amp;page={{ page }}&amp;lang={{ directory_lang }}{% if shell and shell.can_manage_household %}&amp;household={{ directory_slug }}{% endif %}">
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
     <input type="hidden" name="account_id" value="{{ user.id }}">
     <input type="hidden" name="active" value="{% if user.sign_in_enabled %}false{% else %}true{% endif %}">
-    <button class="btn btn-sm btn-outline {% if user.sign_in_enabled %}platform-action-danger{% endif %}" type="submit"{% if not user.sign_in_enabled and not user.active %} disabled{% endif %}>{% if user.sign_in_enabled %}Disable sign-in{% else %}Enable sign-in{% endif %}</button>
+    <button class="btn btn-sm btn-outline{% if user.sign_in_enabled %} btn-error{% endif %}" type="submit"{% if not user.sign_in_enabled and not user.active %} disabled{% endif %}>{% if user.sign_in_enabled %}Disable sign-in{% else %}Enable sign-in{% endif %}</button>
   </form>
 </div>

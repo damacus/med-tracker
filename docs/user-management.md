@@ -18,16 +18,16 @@ sign-in.
 
 ## Person types
 
-Choose the type that describes the person's support needs:
+MedTracker distinguishes three person types:
 
 - **Adult:** an adult who can manage their own medication.
 - **Minor:** a child who needs a parent or carer's support.
 - **Dependent adult:** an adult who needs someone else to manage their
   medication.
 
-Minors and dependent adults cannot be marked as having capacity to manage
-their own medication. Assign at least one parent or carer before saving a
-person who does not have capacity.
+Adults who manage their own medication use their own accounts. The **New
+Person** form adds a minor or dependent adult and requires the person creating
+the profile to make a guardian declaration.
 
 ## Household roles
 
@@ -76,7 +76,7 @@ membership.
 
 To import an NHS dm+d release, open **Administration â†’ NHS dm+d** as a system
 administrator. Household administration access alone is not enough.
-See [NHS dm+d import instructions](nhs-dmd-integration.md#loco-migration-checkout).
+See [NHS dm+d import instructions](nhs-dmd-integration.md#import-nhs-release-data).
 
 ### Appoint the first system administrator
 
@@ -99,20 +99,29 @@ After bootstrap, administrators grant further access through **Administration â†
 with the normal fresh sign-in confirmation. This task does not create accounts,
 change passwords or run migrations.
 
-## Add a person
+## Add a dependent
+
+Use a household owner or administrator account.
 
 1. Open **People** and select **New Person**.
 2. Enter the person's name and date of birth.
-3. Choose the person type.
-4. Confirm whether the person has capacity to manage their own medication.
-5. Assign a parent or carer when the person needs support.
-6. Select **Create Person**.
+3. Choose **Minor** or **Dependent adult** according to their age.
+4. Read and confirm the guardian declaration if it applies to you.
+5. Select **Create Person**.
 
 ## Invite someone to the household
 
-A household owner or administrator can invite an account and choose its
-household role. Membership grants household-wide viewing and recording for
-participating people, so invite only people who should have that access.
+1. Select the household, then open **Administration** and **Users**.
+2. Select **Send invitation** to jump to the invitation form.
+3. Enter the recipient's email address, choose the household role and submit
+   with **Send invitation**.
+
+The recipient uses the single-use link and the invited email address to join
+the named household. The link expires after seven days. Membership grants
+household-wide viewing and recording for participating people.
+
+Use the invitation list to check delivery, resend or cancel an invitation.
+Resending creates a fresh link and invalidates the previous one.
 
 Review membership, participation and guardian authority when a care relationship
 changes. Use individual accounts so actions remain attributable.

@@ -50,6 +50,7 @@ pub async fn authorize_replay(
         .ok_or(OperationError::Forbidden)?;
     for (index, (operation, result)) in operations.iter().zip(results).enumerate() {
         let kind = match operation.resource_type.as_str() {
+            "measurement" => measurements::RECORD_TYPE,
             "medication" => "Medication",
             "medication_dosage_option" => "MedicationDosageOption",
             "medication_take" => "MedicationTake",
@@ -74,6 +75,10 @@ pub async fn authorize_replay(
         {
             return Err(OperationError::Forbidden);
         }
+        if kind == measurements::RECORD_TYPE {
+            measurements::authorize_replay(tenant, operation, Some(result)).await?;
+            continue;
+        }
         let (operation, saved) =
             superseding(&operations, results, index).unwrap_or((operation, result));
         authorize(tenant, operation, saved, original_request_id, provenance)
@@ -85,6 +90,19 @@ pub async fn authorize_replay(
     }
     Ok(())
 }
+
+pub async fn authorize_error_replay(
+    tenant: &TenantTransaction,
+    body: &Value,
+) -> Result<(), OperationError> {
+    for operation in input::parse(body)? {
+        if operation.resource_type == "measurement" {
+            measurements::authorize_replay(tenant, &operation, None).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn deleted(
     tenant: &TenantTransaction,
     kind: &str,

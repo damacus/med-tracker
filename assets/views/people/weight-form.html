@@ -1,0 +1,41 @@
+<form method="post" action="{{ action }}" class="card shell-panel" autocomplete="off">
+  <div class="card-body gap-4">
+    {% if not entry_only %}<h2 class="card-title">{% if editing %}{{ w.correct }}{% else %}{{ w.record }}{% endif %}</h2>{% endif %}
+    {% include "people/weight_context.html" %}
+    {% if entry_only %}<input type="hidden" name="viewer_id" value="{{ viewer_id }}">{% endif %}
+    <input type="hidden" name="id" value="{{ draft.id }}">
+    <input type="hidden" name="etag" value="{{ draft.etag }}">
+    <input type="hidden" name="zone" value="{{ draft.zone }}">
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div class="flex gap-3">
+        <label class="grid min-w-0 grow gap-2"><span class="font-semibold">{{ w.weight }}</span>
+          <input name="value" inputmode="decimal" autocomplete="off" class="input w-full min-w-0" required value="{{ draft.value }}">
+        </label>
+        <label class="grid gap-2"><span class="font-semibold">{{ w.unit }}</span>
+          <select name="unit" class="select w-24"><option value="kg">kg</option><option value="[lb_av]" {% if draft.unit == "[lb_av]" %}selected{% endif %}>lb</option></select>
+        </label>
+      </div>
+      <label class="grid min-w-0 gap-2"><span class="font-semibold">{{ w.when }} ({{ draft.zone }})</span>
+        <input name="local" type="datetime-local" step="any" class="input w-full min-w-0" required value="{{ draft.local }}">
+      </label>
+    </div>
+    {% if offsets %}
+    <label class="grid gap-2">{{ w.offset }}
+      <select class="select" name="offset" required>
+        {% for offset in offsets %}<option value="{{ offset }}" {% if offset == draft.offset %}selected{% endif %}>UTC{{ offset }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label class="grid gap-2"><span class="font-semibold">{{ w.note }}</span>
+      <textarea name="note" rows="2" maxlength="1000" autocomplete="off" class="textarea w-full">{{ draft.note }}</textarea>
+    </label>
+    <div class="flex flex-wrap items-center gap-3">
+      {% if editing %}
+      <button class="btn btn-primary" name="action" value="correct">{{ w.save_edit }}</button>
+      {% else %}
+      <button class="btn btn-primary" name="action" value="create">{{ w.save }}</button>
+      {% endif %}
+      <a class="btn" href="{{ cancel_url }}">{{ w.cancel }}</a>
+    </div>
+  </div>
+</form>

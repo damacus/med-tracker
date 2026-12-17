@@ -1983,7 +1983,80 @@ en:
   notification_preferences:
     updated: Notification settings saved.
     update_failed: Failed to save notification settings.
+  weight:
+    precision: "Enter a weight with up to two decimal places."
+    history: "Weight history"
+    correct: "Correct reading"
+    record: "Record weight"
+    weight: "Weight"
+    unit: "Unit"
+    when: "Measured at"
+    offset: "Choose the UTC offset for this repeated hour"
+    note: "Note (optional)"
+    save_edit: "Save correction"
+    cancel: "Cancel"
+    save: "Save reading"
+    readings: "Readings"
+    empty: "No readings yet."
+    by: "Recorded by"
+    edited: "Corrected by"
+    delete: "Delete"
+    confirm: "Confirm deletion"
+    older: "Older readings"
+    invalid: "Enter a positive weight and a valid local time. Check the UTC offset if the clocks changed."
+    stale: "This reading has changed. Open it again before making a correction."
+    trends:
+      title: "Weight"
+      link: "Weight trends"
+      trend: "Trend"
+      history: "Reading history"
+      display: "Show"
+      readings_average: "Readings + average"
+      average_only: "Average only"
+      direction_only: "Direction only"
+      period: "Average by"
+      rolling: "Rolling 7 days"
+      calendar: "Calendar weeks"
+      previous: "Previous period"
+      next: "Next period"
+      latest: "Latest"
+      up: "Up overall"
+      down: "Down overall"
+      steady: "Steady overall"
+      insufficient: "Not enough readings to show a trend"
+      recorded: "Recorded"
+      missing: "No reading"
+      coverage: "Days recorded"
+      partial: "Week in progress"
+      history_confirm: "Show individual weights?"
+      history_message: "Reading history shows individual weights. Your trend setting stays the same."
+      show_readings: "Show readings"
+      checking: "Checking weight trend"
+      unavailable: "Weight trend unavailable"
+      retry: "Try again"
+      average: "Average"
+      gap: "No readings"
+      details: "Period details"
   health_events:
+    episode:
+      timeline: "Episode timeline"
+      details: "Episode details"
+      end: "End episode"
+      started: "Episode started"
+      ended: "Episode ended"
+      others: "Other episodes"
+      notes: "Episode notes"
+      add_update: "Add update"
+      entry_date: "Date"
+      entry_time: "Time (optional)"
+      entry_note: "Note"
+      entry_invalid: "Enter a note and choose a date between the start date and today. If you enter a time, choose a valid local time that has already passed."
+      end_update_range: "Choose an end date between the latest update and today."
+      end_range: "Choose an end date between the start date and today."
+    overview:
+      title: "Health overview"
+      recent: "Recent health events"
+      all: "All health events"
     browser:
       form_error: "Check the health-event details."
       date_error: "End date must be on or after the start date."
@@ -2058,7 +2131,7 @@ en:
       status_ended: "Ended"
     filters:
       search: "Search health events"
-      hint: "Title, notes, clinician, practice, tags or medicine"
+      hint: "Title, notes, action or medicine"
       status: "Status"
       all: "All events"
       ongoing: "Ongoing"
@@ -2289,6 +2362,7 @@ en:
       timeline_title: Adherence Timeline
       timeline_no_doses_expected: No doses expected
       download_pdf: Download PDF
+      download_pdf_weekly_weight: Download PDF with weekly weight averages
       gp_person_label: Person for GP report
       gp_person_prompt: Select a person
       include_medication_takes: Include medication administration log
@@ -2361,6 +2435,7 @@ en:
           last_word_connector: ", and "
         reporting_period: "Reporting period: %{start_date} to %{end_date}"
         medication_takes_appendix: Medication administrations appendix
+        weekly_weight_title: Weekly weight averages
         page_number: Page <page> of <total>
         identity:
           title: Person details
@@ -2584,6 +2659,9 @@ en:
       history_empty: "No taken doses have been recorded for you."
       history_next: "Older records"
       care_history:
+        weight_title: "Weight history"
+        weight_empty: "No weight readings."
+        corrected_by: "Corrected by"
         title: "Care history"
         empty: "No care records."
         administration: "Administration"

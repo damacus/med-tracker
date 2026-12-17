@@ -43,7 +43,11 @@
           <label for="profile-{{ field }}">{{ labels.profiles.notifications.periods[period] }}<input class="input w-full mt-2" id="profile-{{ field }}" name="{{ field }}" type="time" value="{{ notifications[field] }}"></label>
         {% endfor %}</div>
       </details>
-      <button class="btn btn-neutral justify-self-end" type="submit">{{ labels.profiles.notifications.save }}</button>
+      <label class="flex items-center justify-between gap-4 py-3" for="profile-weekly-recap">
+        <span><strong id="profile-weekly-recap-label">Weekly recap email</strong><small id="profile-weekly-recap-description" class="block text-sm text-base-content/70 mt-1">Mondays at 8 am in this household’s time zone.</small></span>
+        <input class="toggle" id="profile-weekly-recap" aria-labelledby="profile-weekly-recap-label" aria-describedby="profile-weekly-recap-description" type="checkbox" name="weekly_recap" value="true" {% if notifications.weekly_recap %}checked{% endif %}>
+      </label>
+      <button class="btn btn-primary justify-self-end" type="submit">{{ labels.profiles.notifications.save }}</button>
     </fieldset>
   </form>
 </div>

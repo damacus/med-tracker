@@ -21,7 +21,8 @@ data class SessionOwner(val serverUrl: String, val accountId: Long, val househol
 data class AppSession(
     val serverUrl: String,
     val sessionPayload: SessionPayload?,
-    @Transient val revision: String = UUID.randomUUID().toString()
+    @Transient val revision: String = UUID.randomUUID().toString(),
+    val offlineQueueSessionId: String? = null
 ) {
     val isLoggedIn: Boolean get() = sessionPayload?.accessToken?.isNotBlank() == true
     val accessToken: String? get() = sessionPayload?.accessToken
@@ -67,9 +68,26 @@ class SessionManager(
     @Synchronized
     fun saveSession(payload: SessionPayload, serverUrl: String = BuildConfig.SERVER_URL) {
         val cleanUrl = if (!serverUrl.endsWith("/")) "$serverUrl/" else serverUrl
-        val session = AppSession(serverUrl = cleanUrl, sessionPayload = payload)
+        val session = AppSession(
+            serverUrl = cleanUrl, sessionPayload = payload,
+            offlineQueueSessionId = UUID.randomUUID().toString()
+        )
         credentialStore.write(json.encodeToString(session))
         publishSession(session)
+    }
+
+    @Synchronized
+    fun selectHousehold(expectedRevision: String, household: HouseholdDto): Boolean {
+        val current = _sessionState.value
+        if (current.revision != expectedRevision) return false
+        val payload = current.sessionPayload ?: return false
+        val session = current.copy(
+            sessionPayload = payload.copy(household = household, me = null),
+            revision = UUID.randomUUID().toString()
+        )
+        credentialStore.write(json.encodeToString(session))
+        publishSession(session)
+        return true
     }
 
     @Synchronized

@@ -44,6 +44,7 @@ pub(crate) async fn preflight(
     index: &ExistingIndex,
 ) -> Result<Preflight, OperationError> {
     let mut errors = plan.errors.clone();
+    errors.extend(entries::conflicts(tenant, plan, index).await?);
     errors.extend(
         super::person_schedules::conflicts(db, tenant, plan, index)
             .await?

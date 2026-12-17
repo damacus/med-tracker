@@ -2,7 +2,8 @@
 
 The checked-in OpenAPI document is the source of truth for the MedTracker product API. First-party mobile applications, the CLI, and local automation use `/api/v1`.
 
-This policy applies to the HTTP contract. Database models, Rails classes, and web routes are not public API contracts.
+This policy applies to the public HTTP API. Internal database models and
+browser routes are outside this versioned contract.
 
 ## Change classes
 
@@ -45,7 +46,9 @@ If wording improves, change the summary or description. Keep the operation ID an
 
 ## Releases
 
-Every release that changes the OpenAPI document must classify the change in its release notes. The pull request must update the contract before or with the Rails code.
+Every release that changes the OpenAPI document must classify the change in
+its release notes. Update the contract in the same pull request as the
+implementation.
 
 The compatibility gate compares the proposed OpenAPI document with the released baseline. It must fail for an unapproved breaking change.
 

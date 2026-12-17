@@ -1680,8 +1680,92 @@ async fn guardian_recovery_foreign_active_link_blocks_local_takeover() -> Result
     result
 }
 
+const DATED_NOTE: &str = "Felt better after lunch at the previous home.";
+const TIMED_NOTE: &str = "Asked for a rest after supper.";
+
+async fn record_episode_notes(
+    app: &Application,
+    account: i64,
+    path: &str,
+    date: chrono::NaiveDate,
+) -> Result<(), DbErr> {
+    use super::super::platform;
+    let session = platform::fixture_session(app, account).await;
+    let date = date.to_string();
+    for (time, body) in [("", DATED_NOTE), ("19:35", TIMED_NOTE)] {
+        let (cookie, html) = platform::form_page(app, &session, path).await;
+        let etag = {
+            let document = scraper::Html::parse_document(&html);
+            let input =
+                scraper::Selector::parse("form[action$='/entries'] input[name=etag]").unwrap();
+            document
+                .select(&input)
+                .next()
+                .and_then(|element| element.value().attr("value"))
+                .ok_or_else(|| DbErr::Custom("Missing episode journal form".into()))?
+                .to_owned()
+        };
+        let response = platform::post_form(
+            app,
+            &cookie,
+            &format!("{path}/entries"),
+            &[
+                (
+                    "authenticity_token",
+                    &platform::hidden_field(&html, "authenticity_token"),
+                ),
+                ("etag", &etag),
+                ("occurred_on", &date),
+                ("occurred_time", time),
+                ("body", body),
+                ("locale", "en"),
+            ],
+        )
+        .await;
+        require(
+            response.status().is_success()
+                && response.text().await.map_err(db_error)?.contains(body),
+            "The previous household must be able to add dated episode notes",
+        )?;
+    }
+    Ok(())
+}
+
+fn check_episode_history(html: &str, date: chrono::NaiveDate, recorder: i64) -> Result<(), DbErr> {
+    let page = scraper::Html::parse_document(html);
+    let cards = scraper::Selector::parse("main li.card").unwrap();
+    let episode = page
+        .select(&cards)
+        .find(|card| {
+            card.text()
+                .any(|part| part.contains("Historical care observation"))
+        })
+        .ok_or_else(|| DbErr::Custom("Missing episode in personal history".into()))?;
+    let notes = scraper::Selector::parse("li").unwrap();
+    for (note, time) in [(DATED_NOTE, None), (TIMED_NOTE, Some("19:35"))] {
+        let mut matching = episode
+            .select(&notes)
+            .map(|card| card.text().collect::<String>())
+            .filter(|text| text.contains(note));
+        let text = matching
+            .next()
+            .ok_or_else(|| DbErr::Custom("Episode note missing from care history".into()))?;
+        require(
+            matching.next().is_none()
+                && text.contains(&date.to_string())
+                && text.contains(&format!("Recorded by membership {recorder}"))
+                && time.map_or_else(
+                    || !text.contains("00:00") && !text.contains("19:35"),
+                    |value| text.contains(value),
+                ),
+            "Keep each episode note with its original date, optional time and recorder",
+        )?;
+    }
+    Ok(())
+}
+
 #[tokio::test]
-async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable()
+async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable_measurements()
 -> Result<(), DbErr> {
     let app = Application::new().await;
     let account = app.fixture.account.id;
@@ -1693,27 +1777,114 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         let candidate = actor(&app, "Synthetic new guardian", "member").await?;
         let previous = app.fixture.foreign_household().await;
         let previous_home = previous.household.id;
+        let previous_writer_name = "Synthetic weight recorder from the former household";
+        accounts::ActiveModel {
+            id: Set(previous.account.id),
+            name: Set(Some(previous_writer_name.into())),
+            ..Default::default()
+        }
+        .update(&app.fixture.admin)
+        .await?;
         let now = chrono::Utc::now().naive_utc();
         let historical_date = now.date() - chrono::Duration::days(14);
-        household_memberships::ActiveModel {
+        let previous_membership = household_memberships::ActiveModel {
             household_id: Set(previous_home),
             person_id: Set(subject),
             role: Set("member".into()),
-            status: Set("revoked".into()),
+            status: Set("active".into()),
             joined_at: Set(now - chrono::Duration::days(15)),
-            revoked_at: Set(Some(now)),
             created_at: Set(now),
             updated_at: Set(now),
             ..Default::default()
         }
         .insert(&app.fixture.admin)
         .await?;
+        let subject_person = people::Entity::find_by_id(subject)
+            .one(&app.fixture.admin)
+            .await?
+            .ok_or_else(|| DbErr::Custom("Missing measurement subject".into()))?;
+        participate(
+            &app.fixture.admin,
+            previous_home,
+            app.fixture.account.person_id,
+            "member",
+        )
+        .await?;
+        let previous_token = foreign_token(&app, previous.account.id).await?;
+        let measurement = uuid::Uuid::new_v4();
+        let measurement_collection = format!(
+            "{}/api/v1/households/{previous_home}/measurements",
+            app.origin
+        );
+        let measurement_url = format!("{measurement_collection}/{measurement}");
+        let reading = json!({
+            "measurement": {
+                "portable_id": measurement,
+                "person_id": subject_person.portable_id,
+                "kind": "body_weight",
+                "observed_at": "2026-10-25T01:30:00+01:00",
+                "time_zone": "Europe/London",
+                "components": [{"code":"mass","value":"76.25","unit":"kg"}]
+            }
+        });
+        let original = app
+            .client
+            .post(&measurement_collection)
+            .bearer_auth(&previous_token)
+            .json(&reading)
+            .send()
+            .await
+            .map_err(db_error)?;
+        let original = Application::assert_status(original, 201).await;
+        assert_eq!(original["data"]["created_by"], previous_writer_name);
+        let other_writer_replay = app
+            .client
+            .post(&measurement_collection)
+            .bearer_auth(&token)
+            .json(&reading)
+            .send()
+            .await
+            .map_err(db_error)?;
+        assert_eq!(other_writer_replay.status().as_u16(), 409);
+        let replay_error = other_writer_replay.text().await.map_err(db_error)?;
+        assert!(!replay_error.contains(&measurement.to_string()));
+        assert!(!replay_error.contains("76.25"));
+        let corrected = app
+            .client
+            .patch(&measurement_url)
+            .bearer_auth(&token)
+            .header(
+                "if-match",
+                original["data"]["etag"]
+                    .as_str()
+                    .ok_or_else(|| DbErr::Custom("Missing measurement version".into()))?,
+            )
+            .json(&json!({
+                "measurement": {
+                    "kind": "body_weight",
+                    "observed_at": "2026-10-25T01:30:00+00:00",
+                    "time_zone": "Europe/London",
+                    "components": [{"code":"mass","value":"76.35","unit":"kg"}]
+                }
+            }))
+            .send()
+            .await
+            .map_err(db_error)?;
+        let corrected = Application::assert_status(corrected, 200).await;
+        assert_eq!(
+            corrected["data"]["created_by"],
+            original["data"]["created_by"]
+        );
+        assert_ne!(
+            corrected["data"]["updated_by"],
+            original["data"]["created_by"]
+        );
         let note = "Narrative care note from before the move.";
         let previous_note = health_events::ActiveModel {
             household_id: Set(previous_home),
             person_id: Set(subject),
             started_on: Set(historical_date),
-            ended_on: Set(Some(historical_date + chrono::Duration::days(2))),
+            ended_on: Set(None),
             event_kind: Set(0),
             title: Set("Historical care observation".into()),
             notes: Set(Some(note.into())),
@@ -1723,6 +1894,23 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         }
         .insert(&app.fixture.admin)
         .await?;
+        let journal_date = historical_date + chrono::Duration::days(1);
+        let path = format!(
+            "/households/{}/people/{subject}/health_events/{}",
+            previous.household.slug, previous_note.id,
+        );
+        record_episode_notes(&app, previous.account.id, &path, journal_date).await?;
+        health_events::ActiveModel {
+            id: Set(previous_note.id),
+            ended_on: Set(Some(historical_date + chrono::Duration::days(2))),
+            ..Default::default()
+        }
+        .update(&app.fixture.admin)
+        .await?;
+        let mut previous_membership = previous_membership.into_active_model();
+        previous_membership.status = Set("revoked".into());
+        previous_membership.revoked_at = Set(Some(now));
+        previous_membership.update(&app.fixture.admin).await?;
         let stock_quantity = sea_orm::prelude::Decimal::new(20, 0);
         let supply = previous
             .medication("Former household tablets", stock_quantity)
@@ -1960,6 +2148,41 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         let new_guardian_cookie =
             super::super::platform::fixture_session(&app, candidate.account.id).await;
         let former_guardian_cookie = super::super::platform::fixture_session(&app, account).await;
+        let weight_history = format!("{history}/measurements");
+        let former_weight = app
+            .client
+            .get(&weight_history)
+            .header(reqwest::header::COOKIE, &former_guardian_cookie)
+            .send()
+            .await
+            .map_err(db_error)?;
+        assert_eq!(former_weight.status().as_u16(), 403);
+        assert!(
+            !former_weight
+                .text()
+                .await
+                .map_err(db_error)?
+                .contains("76.35")
+        );
+        let new_guardian_token = foreign_token(&app, candidate.account.id).await?;
+        let receiving_record = format!(
+            "{}/api/v1/households/{household}/measurements/{measurement}",
+            app.origin
+        );
+        let denied_change = app
+            .client
+            .delete(receiving_record)
+            .bearer_auth(&new_guardian_token)
+            .header(
+                "if-match",
+                corrected["data"]["etag"]
+                    .as_str()
+                    .ok_or_else(|| DbErr::Custom("Missing corrected version".into()))?,
+            )
+            .send()
+            .await
+            .map_err(db_error)?;
+        assert_eq!(denied_change.status().as_u16(), 404);
         let person_url = format!(
             "{}/households/{}/people/{subject}",
             app.origin, app.fixture.household.slug
@@ -1998,6 +2221,7 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
         )
         .await?;
         let history_body = current_history.text().await.map_err(db_error)?;
+        check_episode_history(&history_body, journal_date, previous.membership.id)?;
         require(
             history_body.contains(note) && history_body.contains(&historical_date.to_string()),
             "Current guardian can read the former household's original narrative and date",
@@ -2069,7 +2293,9 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
                 .map_err(db_error)?;
             let response = Application::assert_status(response, 200).await;
             require(
-                response.as_str().is_some_and(|html| !html.contains(note)),
+                response.as_str().is_some_and(|html| {
+                    !html.contains(note) && !html.contains(DATED_NOTE) && !html.contains(TIMED_NOTE)
+                }),
                 "The ordinary household view does not disclose the former household's note",
             )?;
         }
@@ -2121,6 +2347,31 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             "The origin administration was removed at the purge boundary",
         )?;
         purge.commit().await?;
+        let weight = app
+            .client
+            .get(&weight_history)
+            .header(reqwest::header::COOKIE, &new_guardian_cookie)
+            .send()
+            .await
+            .map_err(db_error)?;
+        let weight = Application::assert_status(weight, 200).await;
+        assert_eq!(weight["data"][0], corrected["data"]);
+        let initial_observation = Query::select()
+            .column("original_observed_at")
+            .from("measurements")
+            .and_where(Expr::col("id").eq(measurement))
+            .and_where(Expr::col("person_id").eq(subject))
+            .to_owned();
+        let initial_observation: chrono::NaiveDateTime = app
+            .fixture
+            .admin
+            .query_one_raw(backend.build(&initial_observation))
+            .await?
+            .ok_or_else(|| DbErr::Custom("Missing original weight observation".into()))?
+            .try_get("", "original_observed_at")?;
+        let original_time =
+            chrono::DateTime::parse_from_rfc3339("2026-10-25T01:30:00+01:00").map_err(db_error)?;
+        assert_eq!(initial_observation, original_time.naive_utc());
         let retained_history = app
             .client
             .get(&history)
@@ -2129,6 +2380,13 @@ async fn guardian_recovery_new_guardian_records_manager_and_remains_withdrawable
             .await
             .map_err(db_error)?;
         let retained_history = Application::assert_status(retained_history, 200).await;
+        check_episode_history(
+            retained_history
+                .as_str()
+                .ok_or_else(|| DbErr::Custom("Missing retained history".into()))?,
+            journal_date,
+            previous.membership.id,
+        )?;
         require(
             retained_history.as_str().is_some_and(|html| {
                 html.contains(note)

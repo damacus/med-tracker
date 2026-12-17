@@ -13,6 +13,8 @@ use sea_orm::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const ENDPOINT: &str = "/api/v1/auth/profile/history";
 
+#[path = "personal_history/measurements.rs"]
+mod measurements;
 #[path = "personal_history/refusals.rs"]
 mod refusals;
 
@@ -1035,7 +1037,11 @@ async fn med2_purge_medication_takes_and_health_events_preserves_doses_entries_a
                         "entry_kind",
                         "occurred_on",
                         "occurred_time",
+                        "time_zone",
+                        "portable_id",
                         "body",
+                        "contact_kind",
+                        "source",
                         "clinician_name",
                         "practice_name",
                         "measurement_kind",
@@ -1051,7 +1057,11 @@ async fn med2_purge_medication_takes_and_health_events_preserves_doses_entries_a
                         Expr::val(2),
                         Expr::val(now.date()),
                         Expr::val(chrono::NaiveTime::from_hms_opt(11, 15, 0)),
+                        Expr::val("Europe/Paris"),
+                        Expr::val(uuid::Uuid::new_v4().to_string()),
                         Expr::val("Reviewed chest sounds"),
+                        Expr::val("phone_call"),
+                        Expr::val("carer"),
                         Expr::val("Dr Evans"),
                         Expr::val("Harbour Clinic"),
                         Expr::val("temperature"),
@@ -1188,8 +1198,12 @@ async fn med2_purge_medication_takes_and_health_events_preserves_doses_entries_a
     assert!(html.contains("Wheeze episode"), "{html}");
     assert!(html.contains("Childhood asthma"), "{html}");
     assert!(html.contains("Reviewed chest sounds"), "{html}");
+    assert!(html.contains("Phone call"), "{html}");
+    assert!(html.contains("Carer"), "{html}");
     assert!(html.contains("Dr Evans"), "{html}");
     assert!(html.contains("Harbour Clinic"), "{html}");
+    assert_eq!(html.matches("Reviewed chest sounds").count(), 1);
+    assert!(html.contains("Europe/Paris"), "{html}");
     assert!(html.contains("11:15"), "{html}");
     assert!(html.contains("Minor PRN Medicine"), "{html}");
 

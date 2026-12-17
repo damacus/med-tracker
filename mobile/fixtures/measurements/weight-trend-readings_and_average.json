@@ -1,0 +1,56 @@
+{
+  "data": {
+    "kind": "body_weight",
+    "period": "calendar_week",
+    "display": "readings_and_average",
+    "unit": "kg",
+    "points": [
+      {
+        "start_date": "2026-07-06",
+        "end_date": "2026-07-12",
+        "recorded_days": 2,
+        "possible_days": 7,
+        "in_progress": false,
+        "average": "82.5"
+      },
+      {
+        "start_date": "2026-07-13",
+        "end_date": "2026-07-19",
+        "recorded_days": 2,
+        "possible_days": 7,
+        "in_progress": false,
+        "average": "82.7"
+      },
+      {
+        "start_date": "2026-07-20",
+        "end_date": "2026-07-26",
+        "recorded_days": 0,
+        "possible_days": 7,
+        "in_progress": false,
+        "average": null
+      }
+    ],
+    "readings": [
+      {
+        "observed_at": "2026-07-08T08:32:00+01:00",
+        "local_date": "2026-07-08",
+        "value": "82.599170577"
+      },
+      {
+        "observed_at": "2026-07-09T08:32:00+01:00",
+        "local_date": "2026-07-09",
+        "value": "82.400829423"
+      },
+      {
+        "observed_at": "2026-07-13T08:32:00+01:00",
+        "local_date": "2026-07-13",
+        "value": "82.6"
+      },
+      {
+        "observed_at": "2026-07-14T08:32:00+01:00",
+        "local_date": "2026-07-14",
+        "value": "82.8"
+      }
+    ]
+  }
+}

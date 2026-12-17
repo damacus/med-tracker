@@ -162,26 +162,72 @@ pub(super) async fn write_health_links(
     index: &ExistingIndex,
     event_id: i64,
 ) -> Result<(), OperationError> {
-    db.execute_raw(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "DELETE FROM health_event_medications WHERE household_id = $1 AND health_event_id = $2",
-        [tenant.scope().household_id.into(), event_id.into()],
-    ))
-    .await?;
+    use crate::models::entities::{health_event_medication as link, medication};
+    use loco_rs::model::TenantQueryExt;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+
     let Some(medications) = row[RecordLink::HealthMedications.field()].as_array() else {
         return Ok(());
     };
-    for medication in medications {
-        let portable_id = medication
-            .as_str()
-            .ok_or_else(|| import_invalid("Health event medication portable ID is invalid"))?;
-        let medication_id = index
-            .get(HEALTH_MEDICATION_TARGET, portable_id)
-            .ok_or_else(|| import_invalid("Health event medication is unavailable"))?;
-        db.execute_raw(Statement::from_sql_and_values(DbBackend::Postgres,
-            "INSERT INTO health_event_medications (household_id, health_event_id, medication_id, medication_name, created_at, updated_at) SELECT $1, $2, id, COALESCE(name, friendly_name, 'Medication'), NOW(), NOW() FROM medications WHERE household_id = $1 AND id = $3",
-            [tenant.scope().household_id.into(), event_id.into(), medication_id.into()]))
+    let household_id = tenant.scope().household_id;
+    let requested = medications
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .and_then(|id| index.get(HEALTH_MEDICATION_TARGET, id))
+                .ok_or_else(|| import_invalid("Health event medication is unavailable"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut pending = requested.iter().copied().collect::<HashSet<_>>();
+    let current = link::Entity::find()
+        .in_tenant(household_id)
+        .filter(link::Column::HealthEventId.eq(event_id))
+        .filter(link::Column::MedicationId.is_not_null())
+        .all(db)
+        .await?;
+    let removed = current
+        .into_iter()
+        .filter_map(|item| (!pending.remove(&item.medication_id?)).then_some(item.id))
+        .collect::<Vec<_>>();
+    if !removed.is_empty() {
+        link::Entity::delete_many()
+            .filter(link::Column::HouseholdId.eq(household_id))
+            .filter(link::Column::HealthEventId.eq(event_id))
+            .filter(link::Column::Id.is_in(removed))
+            .exec(db)
             .await?;
     }
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let mut available = medication::Entity::find()
+        .in_tenant(household_id)
+        .filter(medication::Column::Id.is_in(pending.iter().copied()))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|m| (m.id, m))
+        .collect::<HashMap<_, _>>();
+    if available.len() != pending.len() {
+        return Err(import_invalid("Health event medication is unavailable"));
+    }
+    let now = Utc::now().naive_utc();
+    let additions = requested
+        .into_iter()
+        .filter_map(|id| available.remove(&id))
+        .map(|medication| link::ActiveModel {
+            household_id: Set(household_id),
+            health_event_id: Set(event_id),
+            medication_id: Set(Some(medication.id)),
+            medication_name: Set(medication
+                .name
+                .or(medication.friendly_name)
+                .unwrap_or_else(|| "Medication".to_owned())),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        });
+    link::Entity::insert_many(additions).exec(db).await?;
     Ok(())
 }

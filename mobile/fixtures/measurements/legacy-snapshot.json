@@ -1,0 +1,22 @@
+{
+  "data": {
+    "format": "medtracker.portable.v2",
+    "scope": "household",
+    "exported_at": "2026-07-08T07:32:00Z",
+    "source_instance_id": "example",
+    "records": {
+      "people": [],
+      "locations": [],
+      "medications": [],
+      "dosage_options": [],
+      "schedules": [],
+      "person_medications": [],
+      "medication_takes": [],
+      "notification_preferences": [],
+      "health_events": [],
+      "dose_occurrences": [],
+      "medication_pause_periods": []
+    },
+    "cursor": "2026-07-08T07:32:00Z"
+  }
+}

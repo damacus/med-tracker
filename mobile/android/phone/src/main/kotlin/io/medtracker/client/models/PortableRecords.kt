@@ -15,6 +15,7 @@
 
 package io.medtracker.client.models
 
+import io.medtracker.client.models.Measurement
 import io.medtracker.client.models.PortableDoseOccurrence
 import io.medtracker.client.models.PortableRecord
 
@@ -35,6 +36,7 @@ import com.squareup.moshi.JsonClass
  * @param medicationPausePeriods 
  * @param doseOccurrences Persisted outcomes included in portable v2 bundles.
  * @param healthEvents 
+ * @param measurements Only returned for explicitly opted-in sync snapshots.
  */
 
 
@@ -72,7 +74,11 @@ data class PortableRecords (
     val doseOccurrences: kotlin.collections.List<PortableDoseOccurrence>? = null,
 
     @Json(name = "health_events")
-    val healthEvents: kotlin.collections.List<PortableRecord>? = null
+    val healthEvents: kotlin.collections.List<PortableRecord>? = null,
+
+    /* Only returned for explicitly opted-in sync snapshots. */
+    @Json(name = "measurements")
+    val measurements: kotlin.collections.List<Measurement>? = null
 
 ) {
 

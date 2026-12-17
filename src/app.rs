@@ -328,6 +328,7 @@ impl Hooks for App {
             .add_route(browser(crate::controllers::profile::avatar::routes()))
             .add_route(browser(crate::controllers::treatments::routes()))
             .add_route(browser(crate::controllers::reports::routes()))
+            .add_route(browser(crate::controllers::reports::weekly::routes()))
             .add_route(browser(crate::controllers::review_prompts::routes()))
             .add_route(browser(crate::controllers::dose_occurrences::routes()))
             .add_route(browser(crate::controllers::administration::routes()))
@@ -430,6 +431,9 @@ impl Hooks for App {
             .register(crate::models::care::invitations::delivery::InvitationMailWorker::build(ctx))
             .await?;
         queue
+            .register(crate::models::care::weekly_recap::RecapWorker::build(ctx))
+            .await?;
+        queue
             .register(crate::models::canary::MailerWorker::build(ctx))
             .await?;
         queue
@@ -482,6 +486,7 @@ impl Hooks for App {
         tasks.register(crate::models::nhs_dmd::ReconcileTask);
         tasks.register(crate::models::care::review_prompts::refresh::RefreshTask);
         tasks.register(crate::models::care::browser_push::scheduler::ReminderTask);
+        tasks.register(crate::models::care::weekly_recap::RecapTask);
         tasks.register(crate::models::platform::expiry::SupportExpiryTask);
     }
 

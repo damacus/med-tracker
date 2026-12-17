@@ -1,5 +1,6 @@
 pub(crate) mod health_events;
 mod input;
+mod measurements;
 mod medicines;
 mod occurrences;
 mod operations;
@@ -37,7 +38,7 @@ use crate::views::{
 use chrono::Utc;
 pub(crate) use input::Operation;
 pub(crate) use reading::{changes, snapshot};
-pub use replay::authorize_replay;
+pub use replay::{authorize_error_replay, authorize_replay};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder,
     QuerySelect, Set,

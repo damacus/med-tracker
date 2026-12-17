@@ -33,6 +33,7 @@ pub(crate) struct ImportPlan {
     pub(crate) counts: Map<String, Value>,
     pub(super) errors: Vec<String>,
     pub(super) format: PortableFormat,
+    pub(super) entries: HashMap<String, Vec<entries::Entry>>,
 }
 
 impl ImportPlan {
@@ -62,6 +63,7 @@ impl ImportPlan {
         let mut record_indexes = HashMap::new();
         let mut counts = Map::new();
         let mut errors = Vec::new();
+        let mut entries = HashMap::new();
         for (kind, rows) in records {
             if !BASE_TYPES.contains(&kind.as_str())
                 && !(format.includes_extended_records() && V2_TYPES.contains(&kind.as_str()))
@@ -104,6 +106,15 @@ impl ImportPlan {
                 if type_index.insert(portable_id.to_owned(), index).is_some() {
                     return Err(format!("{kind}[{index}].portable_id is duplicated"));
                 }
+                if kind == "health_events"
+                    && let Some(notes) = object.get("entries")
+                {
+                    entries.insert(
+                        portable_id.to_owned(),
+                        entries::parse(notes)
+                            .map_err(|_| format!("health_events[{index}].entries is invalid"))?,
+                    );
+                }
                 let allowed = allowed_fields(kind, format);
                 let forbidden: Vec<&str> = object
                     .keys()
@@ -143,6 +154,7 @@ impl ImportPlan {
         }
         Ok(Self {
             records: records.clone(),
+            entries,
             record_indexes,
             counts,
             errors,
@@ -321,6 +333,7 @@ fn allowed_fields(kind: &str, format: PortableFormat) -> &'static [&'static str]
                     "source",
                     "action_taken",
                     "medical_help_sought",
+                    "entries",
                 ]
             } else {
                 &[
@@ -333,6 +346,7 @@ fn allowed_fields(kind: &str, format: PortableFormat) -> &'static [&'static str]
                     "notes",
                     "started_on",
                     "ended_on",
+                    "entries",
                 ]
             }
         }

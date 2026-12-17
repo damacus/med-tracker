@@ -55,6 +55,17 @@ pub async fn actor_adult(
     Ok(actor.person_type == 0 || by_age)
 }
 
+pub async fn require_ordinary_report_access(
+    tenant: &TenantTransaction,
+    today: NaiveDate,
+) -> Result<(), OperationError> {
+    if access::can_manage_household(tenant) || actor_adult(tenant, today).await? {
+        Ok(())
+    } else {
+        Err(OperationError::Forbidden)
+    }
+}
+
 pub async fn accessible_people(
     tenant: &TenantTransaction,
     level: PersonAccess,
@@ -253,6 +264,7 @@ pub async fn gp_history(
         active_conditions,
         chronology,
         medication_takes,
+        weekly_weight: None,
         time_zone: None,
         include_medication_takes: None,
         generated_label: None,
@@ -320,7 +332,7 @@ async fn gp_event_details(
                 occurred_on: row.occurred_on,
                 occurred_time: row.occurred_time,
                 title: row.title,
-                body: row.body,
+                body: (!row.body.is_empty()).then_some(row.body),
                 severity: match row.severity {
                     Some(0) => Some("mild"),
                     Some(1) => Some("moderate"),
@@ -1614,6 +1626,7 @@ mod typed_report_tests {
                 source_type: "scheduled",
                 location_name: None,
             }],
+            weekly_weight: None,
             time_zone: None,
             include_medication_takes: None,
             generated_label: None,

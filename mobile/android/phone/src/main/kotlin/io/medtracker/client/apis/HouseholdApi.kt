@@ -21,6 +21,8 @@ import okhttp3.HttpUrl
 
 import io.medtracker.client.models.AiMedicationSuggestionRequest
 import io.medtracker.client.models.AiMedicationSuggestionResponse
+import io.medtracker.client.models.CreateMeasurement200Response
+import io.medtracker.client.models.CreateMeasurementRequest
 import io.medtracker.client.models.DataExportResponse
 import io.medtracker.client.models.DosageOptionCollectionResponse
 import io.medtracker.client.models.DosageOptionCreateRequest
@@ -45,6 +47,9 @@ import io.medtracker.client.models.LocationCreateRequest
 import io.medtracker.client.models.LocationResponse
 import io.medtracker.client.models.LocationUpdateRequest
 import io.medtracker.client.models.MeResponse
+import io.medtracker.client.models.MeasurementHistory
+import io.medtracker.client.models.MeasurementResponse
+import io.medtracker.client.models.MeasurementTrendResponse
 import io.medtracker.client.models.MedicationCollectionResponse
 import io.medtracker.client.models.MedicationCreateRequest
 import io.medtracker.client.models.MedicationInventoryAdjustmentRequest
@@ -107,6 +112,7 @@ import io.medtracker.client.models.SyncBatchResponse
 import io.medtracker.client.models.SyncChangesResponse
 import io.medtracker.client.models.SyncSnapshotResponse
 import io.medtracker.client.models.UpdateHouseholdProfileWithPutRequest
+import io.medtracker.client.models.UpdateMeasurementRequest
 
 import com.squareup.moshi.Json
 
@@ -676,6 +682,83 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/households/{household_id}/locations".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /households/{household_id}/measurements
+     * Record a manual weight. Retries with the original UUID and content return identity only.
+     * 
+     * @param householdId 
+     * @param createMeasurementRequest 
+     * @return CreateMeasurement200Response
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun createMeasurement(householdId: kotlin.Int, createMeasurementRequest: CreateMeasurementRequest) : CreateMeasurement200Response {
+        val localVarResponse = createMeasurementWithHttpInfo(householdId = householdId, createMeasurementRequest = createMeasurementRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as CreateMeasurement200Response
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /households/{household_id}/measurements
+     * Record a manual weight. Retries with the original UUID and content return identity only.
+     * 
+     * @param householdId 
+     * @param createMeasurementRequest 
+     * @return ApiResponse<CreateMeasurement200Response?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun createMeasurementWithHttpInfo(householdId: kotlin.Int, createMeasurementRequest: CreateMeasurementRequest) : ApiResponse<CreateMeasurement200Response?> {
+        val localVariableConfig = createMeasurementRequestConfig(householdId = householdId, createMeasurementRequest = createMeasurementRequest)
+
+        return request<CreateMeasurementRequest, CreateMeasurement200Response>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation createMeasurement
+     *
+     * @param householdId 
+     * @param createMeasurementRequest 
+     * @return RequestConfig
+     */
+    fun createMeasurementRequestConfig(householdId: kotlin.Int, createMeasurementRequest: CreateMeasurementRequest) : RequestConfig<CreateMeasurementRequest> {
+        val localVariableBody = createMeasurementRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/households/{household_id}/measurements".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
@@ -1550,6 +1633,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * 
      * @param householdId 
      * @param syncBatchRequest 
+     * @param idempotencyKey A key is scoped to one household for 24 hours. The same authorized account can replay a matching method, path and request through another current credential; another account or changed request receives 409. Current authentication and operation authorization are checked before replay. A replay does not repeat the domain write or its domain audit. (optional)
      * @return SyncBatchResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -1559,8 +1643,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun createSyncBatch(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest) : SyncBatchResponse {
-        val localVarResponse = createSyncBatchWithHttpInfo(householdId = householdId, syncBatchRequest = syncBatchRequest)
+    fun createSyncBatch(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest, idempotencyKey: kotlin.String? = null) : SyncBatchResponse {
+        val localVarResponse = createSyncBatchWithHttpInfo(householdId = householdId, syncBatchRequest = syncBatchRequest, idempotencyKey = idempotencyKey)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SyncBatchResponse
@@ -1583,14 +1667,15 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * 
      * @param householdId 
      * @param syncBatchRequest 
+     * @param idempotencyKey A key is scoped to one household for 24 hours. The same authorized account can replay a matching method, path and request through another current credential; another account or changed request receives 409. Current authentication and operation authorization are checked before replay. A replay does not repeat the domain write or its domain audit. (optional)
      * @return ApiResponse<SyncBatchResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun createSyncBatchWithHttpInfo(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest) : ApiResponse<SyncBatchResponse?> {
-        val localVariableConfig = createSyncBatchRequestConfig(householdId = householdId, syncBatchRequest = syncBatchRequest)
+    fun createSyncBatchWithHttpInfo(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest, idempotencyKey: kotlin.String?) : ApiResponse<SyncBatchResponse?> {
+        val localVariableConfig = createSyncBatchRequestConfig(householdId = householdId, syncBatchRequest = syncBatchRequest, idempotencyKey = idempotencyKey)
 
         return request<SyncBatchRequest, SyncBatchResponse>(
             localVariableConfig
@@ -1602,12 +1687,14 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      *
      * @param householdId 
      * @param syncBatchRequest 
+     * @param idempotencyKey A key is scoped to one household for 24 hours. The same authorized account can replay a matching method, path and request through another current credential; another account or changed request receives 409. Current authentication and operation authorization are checked before replay. A replay does not repeat the domain write or its domain audit. (optional)
      * @return RequestConfig
      */
-    fun createSyncBatchRequestConfig(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest) : RequestConfig<SyncBatchRequest> {
+    fun createSyncBatchRequestConfig(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest, idempotencyKey: kotlin.String?) : RequestConfig<SyncBatchRequest> {
         val localVariableBody = syncBatchRequest
         val localVariableQuery: MultiValueMap = mutableMapOf()
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        idempotencyKey?.apply { localVariableHeaders["Idempotency-Key"] = this.toString() }
         localVariableHeaders["Content-Type"] = "application/json"
         localVariableHeaders["Accept"] = "application/json"
 
@@ -1763,6 +1850,84 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
         return RequestConfig(
             method = RequestMethod.DELETE,
             path = "/households/{household_id}/locations/{id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * DELETE /households/{household_id}/measurements/{id}
+     * Remove one reading and retain its sync tombstone.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param ifMatch 
+     * @return void
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun deleteMeasurement(householdId: kotlin.Int, id: java.util.UUID, ifMatch: kotlin.String) : Unit {
+        val localVarResponse = deleteMeasurementWithHttpInfo(householdId = householdId, id = id, ifMatch = ifMatch)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> Unit
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * DELETE /households/{household_id}/measurements/{id}
+     * Remove one reading and retain its sync tombstone.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param ifMatch 
+     * @return ApiResponse<Unit?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Throws(IllegalStateException::class, IOException::class)
+    fun deleteMeasurementWithHttpInfo(householdId: kotlin.Int, id: java.util.UUID, ifMatch: kotlin.String) : ApiResponse<Unit?> {
+        val localVariableConfig = deleteMeasurementRequestConfig(householdId = householdId, id = id, ifMatch = ifMatch)
+
+        return request<Unit, Unit>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation deleteMeasurement
+     *
+     * @param householdId 
+     * @param id 
+     * @param ifMatch 
+     * @return RequestConfig
+     */
+    fun deleteMeasurementRequestConfig(householdId: kotlin.Int, id: java.util.UUID, ifMatch: kotlin.String) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        ifMatch.apply { localVariableHeaders["If-Match"] = this.toString() }
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.DELETE,
+            path = "/households/{household_id}/measurements/{id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
@@ -2810,6 +2975,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * 
      * @param householdId 
      * @param id 
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return HealthEventResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -2819,8 +2985,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getHealthEvent(householdId: kotlin.Int, id: kotlin.String) : HealthEventResponse {
-        val localVarResponse = getHealthEventWithHttpInfo(householdId = householdId, id = id)
+    fun getHealthEvent(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean? = null) : HealthEventResponse {
+        val localVarResponse = getHealthEventWithHttpInfo(householdId = householdId, id = id, includeEntries = includeEntries)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventResponse
@@ -2843,14 +3009,15 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * 
      * @param householdId 
      * @param id 
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return ApiResponse<HealthEventResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String) : ApiResponse<HealthEventResponse?> {
-        val localVariableConfig = getHealthEventRequestConfig(householdId = householdId, id = id)
+    fun getHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?) : ApiResponse<HealthEventResponse?> {
+        val localVariableConfig = getHealthEventRequestConfig(householdId = householdId, id = id, includeEntries = includeEntries)
 
         return request<Unit, HealthEventResponse>(
             localVariableConfig
@@ -2862,11 +3029,17 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      *
      * @param householdId 
      * @param id 
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return RequestConfig
      */
-    fun getHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String) : RequestConfig<Unit> {
+    fun getHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
-        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (includeEntries != null) {
+                    put("include_entries", listOf(includeEntries.toString()))
+                }
+            }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
         localVariableHeaders["Accept"] = "application/json"
 
@@ -3210,6 +3383,235 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/households/{household_id}/locations/{id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /households/{household_id}/measurements/{id}
+     * Read one current weight.
+     * 
+     * @param householdId 
+     * @param id 
+     * @return MeasurementResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun getMeasurement(householdId: kotlin.Int, id: java.util.UUID) : MeasurementResponse {
+        val localVarResponse = getMeasurementWithHttpInfo(householdId = householdId, id = id)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as MeasurementResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /households/{household_id}/measurements/{id}
+     * Read one current weight.
+     * 
+     * @param householdId 
+     * @param id 
+     * @return ApiResponse<MeasurementResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun getMeasurementWithHttpInfo(householdId: kotlin.Int, id: java.util.UUID) : ApiResponse<MeasurementResponse?> {
+        val localVariableConfig = getMeasurementRequestConfig(householdId = householdId, id = id)
+
+        return request<Unit, MeasurementResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getMeasurement
+     *
+     * @param householdId 
+     * @param id 
+     * @return RequestConfig
+     */
+    fun getMeasurementRequestConfig(householdId: kotlin.Int, id: java.util.UUID) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/households/{household_id}/measurements/{id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * enum for parameter kind
+     */
+     enum class KindGetMeasurementTrends(val value: kotlin.String) {
+         @Json(name = "body_weight") body_weight("body_weight"),
+         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter period
+     */
+     enum class PeriodGetMeasurementTrends(val value: kotlin.String) {
+         @Json(name = "rolling_7d") rolling_7d("rolling_7d"),
+         @Json(name = "calendar_week") calendar_week("calendar_week"),
+         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * enum for parameter display
+     */
+     enum class DisplayGetMeasurementTrends(val value: kotlin.String) {
+         @Json(name = "readings_and_average") readings_and_average("readings_and_average"),
+         @Json(name = "average_only") average_only("average_only"),
+         @Json(name = "direction_only") direction_only("direction_only"),
+         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * GET /households/{household_id}/measurement_trends
+     * Read a shared household member&#39;s weight trends.
+     * Dates refer to the local dates stored with readings. Each recorded day has equal weight, regardless of the number of observations. Rolling windows include the six days before each visible date. Calendar weeks run Monday through Sunday and include the whole week for each intersecting period. The current week counts elapsed days including today in the caller’s timezone. Readings dated after that date are excluded from every projection. Individual points include observations within the requested range, ordered by observation instant. They preserve the original offset. The visible range is limited to 366 days. A readings_and_average request whose calculation spans more than 10,000 observations fails with 422. Every response is no-store. 
+     * @param householdId 
+     * @param personId 
+     * @param kind 
+     * @param from Inclusive local date.
+     * @param until Exclusive local date.
+     * @param period 
+     * @param display 
+     * @return MeasurementTrendResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun getMeasurementTrends(householdId: kotlin.Int, personId: kotlin.String, kind: KindGetMeasurementTrends, from: java.time.LocalDate, until: java.time.LocalDate, period: PeriodGetMeasurementTrends, display: DisplayGetMeasurementTrends) : MeasurementTrendResponse {
+        val localVarResponse = getMeasurementTrendsWithHttpInfo(householdId = householdId, personId = personId, kind = kind, from = from, until = until, period = period, display = display)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as MeasurementTrendResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /households/{household_id}/measurement_trends
+     * Read a shared household member&#39;s weight trends.
+     * Dates refer to the local dates stored with readings. Each recorded day has equal weight, regardless of the number of observations. Rolling windows include the six days before each visible date. Calendar weeks run Monday through Sunday and include the whole week for each intersecting period. The current week counts elapsed days including today in the caller’s timezone. Readings dated after that date are excluded from every projection. Individual points include observations within the requested range, ordered by observation instant. They preserve the original offset. The visible range is limited to 366 days. A readings_and_average request whose calculation spans more than 10,000 observations fails with 422. Every response is no-store. 
+     * @param householdId 
+     * @param personId 
+     * @param kind 
+     * @param from Inclusive local date.
+     * @param until Exclusive local date.
+     * @param period 
+     * @param display 
+     * @return ApiResponse<MeasurementTrendResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun getMeasurementTrendsWithHttpInfo(householdId: kotlin.Int, personId: kotlin.String, kind: KindGetMeasurementTrends, from: java.time.LocalDate, until: java.time.LocalDate, period: PeriodGetMeasurementTrends, display: DisplayGetMeasurementTrends) : ApiResponse<MeasurementTrendResponse?> {
+        val localVariableConfig = getMeasurementTrendsRequestConfig(householdId = householdId, personId = personId, kind = kind, from = from, until = until, period = period, display = display)
+
+        return request<Unit, MeasurementTrendResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getMeasurementTrends
+     *
+     * @param householdId 
+     * @param personId 
+     * @param kind 
+     * @param from Inclusive local date.
+     * @param until Exclusive local date.
+     * @param period 
+     * @param display 
+     * @return RequestConfig
+     */
+    fun getMeasurementTrendsRequestConfig(householdId: kotlin.Int, personId: kotlin.String, kind: KindGetMeasurementTrends, from: java.time.LocalDate, until: java.time.LocalDate, period: PeriodGetMeasurementTrends, display: DisplayGetMeasurementTrends) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                put("person_id", listOf(personId.toString()))
+                put("kind", listOf(kind.value))
+                put("from", listOf(parseDateToQueryString(from)))
+                put("until", listOf(parseDateToQueryString(until)))
+                put("period", listOf(period.value))
+                put("display", listOf(display.value))
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/households/{household_id}/measurement_trends".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
@@ -3922,6 +4324,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * 
      * @param householdId 
      * @param cursor Return changes and tombstones at or after this timestamp.
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return SyncChangesResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -3931,8 +4334,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getSyncChanges(householdId: kotlin.Int, cursor: java.time.OffsetDateTime) : SyncChangesResponse {
-        val localVarResponse = getSyncChangesWithHttpInfo(householdId = householdId, cursor = cursor)
+    fun getSyncChanges(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean? = false) : SyncChangesResponse {
+        val localVarResponse = getSyncChangesWithHttpInfo(householdId = householdId, cursor = cursor, measurements = measurements)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SyncChangesResponse
@@ -3955,14 +4358,15 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * 
      * @param householdId 
      * @param cursor Return changes and tombstones at or after this timestamp.
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return ApiResponse<SyncChangesResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getSyncChangesWithHttpInfo(householdId: kotlin.Int, cursor: java.time.OffsetDateTime) : ApiResponse<SyncChangesResponse?> {
-        val localVariableConfig = getSyncChangesRequestConfig(householdId = householdId, cursor = cursor)
+    fun getSyncChangesWithHttpInfo(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean?) : ApiResponse<SyncChangesResponse?> {
+        val localVariableConfig = getSyncChangesRequestConfig(householdId = householdId, cursor = cursor, measurements = measurements)
 
         return request<Unit, SyncChangesResponse>(
             localVariableConfig
@@ -3974,12 +4378,16 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      *
      * @param householdId 
      * @param cursor Return changes and tombstones at or after this timestamp.
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return RequestConfig
      */
-    fun getSyncChangesRequestConfig(householdId: kotlin.Int, cursor: java.time.OffsetDateTime) : RequestConfig<Unit> {
+    fun getSyncChangesRequestConfig(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
+                if (measurements != null) {
+                    put("measurements", listOf(measurements.toString()))
+                }
                 put("cursor", listOf(parseDateToQueryString(cursor)))
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
@@ -4000,6 +4408,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * Read a portable v2 sync snapshot.
      * 
      * @param householdId 
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return SyncSnapshotResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -4009,8 +4418,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getSyncSnapshot(householdId: kotlin.Int) : SyncSnapshotResponse {
-        val localVarResponse = getSyncSnapshotWithHttpInfo(householdId = householdId)
+    fun getSyncSnapshot(householdId: kotlin.Int, measurements: kotlin.Boolean? = false) : SyncSnapshotResponse {
+        val localVarResponse = getSyncSnapshotWithHttpInfo(householdId = householdId, measurements = measurements)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SyncSnapshotResponse
@@ -4032,14 +4441,15 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * Read a portable v2 sync snapshot.
      * 
      * @param householdId 
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return ApiResponse<SyncSnapshotResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getSyncSnapshotWithHttpInfo(householdId: kotlin.Int) : ApiResponse<SyncSnapshotResponse?> {
-        val localVariableConfig = getSyncSnapshotRequestConfig(householdId = householdId)
+    fun getSyncSnapshotWithHttpInfo(householdId: kotlin.Int, measurements: kotlin.Boolean?) : ApiResponse<SyncSnapshotResponse?> {
+        val localVariableConfig = getSyncSnapshotRequestConfig(householdId = householdId, measurements = measurements)
 
         return request<Unit, SyncSnapshotResponse>(
             localVariableConfig
@@ -4050,11 +4460,17 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * To obtain the request config of the operation getSyncSnapshot
      *
      * @param householdId 
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return RequestConfig
      */
-    fun getSyncSnapshotRequestConfig(householdId: kotlin.Int) : RequestConfig<Unit> {
+    fun getSyncSnapshotRequestConfig(householdId: kotlin.Int, measurements: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
-        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (measurements != null) {
+                    put("measurements", listOf(measurements.toString()))
+                }
+            }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
         localVariableHeaders["Accept"] = "application/json"
 
@@ -4169,6 +4585,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param page  (optional, default to 1)
      * @param perPage  (optional, default to 20)
      * @param updatedSince  (optional)
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return HealthEventCollectionResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -4178,8 +4595,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun listHealthEvents(householdId: kotlin.Int, page: kotlin.Int? = 1, perPage: kotlin.Int? = 20, updatedSince: java.time.OffsetDateTime? = null) : HealthEventCollectionResponse {
-        val localVarResponse = listHealthEventsWithHttpInfo(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince)
+    fun listHealthEvents(householdId: kotlin.Int, page: kotlin.Int? = 1, perPage: kotlin.Int? = 20, updatedSince: java.time.OffsetDateTime? = null, includeEntries: kotlin.Boolean? = null) : HealthEventCollectionResponse {
+        val localVarResponse = listHealthEventsWithHttpInfo(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, includeEntries = includeEntries)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventCollectionResponse
@@ -4204,14 +4621,15 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param page  (optional, default to 1)
      * @param perPage  (optional, default to 20)
      * @param updatedSince  (optional)
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return ApiResponse<HealthEventCollectionResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun listHealthEventsWithHttpInfo(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?) : ApiResponse<HealthEventCollectionResponse?> {
-        val localVariableConfig = listHealthEventsRequestConfig(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince)
+    fun listHealthEventsWithHttpInfo(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, includeEntries: kotlin.Boolean?) : ApiResponse<HealthEventCollectionResponse?> {
+        val localVariableConfig = listHealthEventsRequestConfig(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, includeEntries = includeEntries)
 
         return request<Unit, HealthEventCollectionResponse>(
             localVariableConfig
@@ -4225,9 +4643,10 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param page  (optional, default to 1)
      * @param perPage  (optional, default to 20)
      * @param updatedSince  (optional)
+     * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @return RequestConfig
      */
-    fun listHealthEventsRequestConfig(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?) : RequestConfig<Unit> {
+    fun listHealthEventsRequestConfig(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, includeEntries: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -4239,6 +4658,9 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
                 }
                 if (updatedSince != null) {
                     put("updated_since", listOf(parseDateToQueryString(updatedSince)))
+                }
+                if (includeEntries != null) {
+                    put("include_entries", listOf(includeEntries.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
@@ -4340,6 +4762,132 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/households/{household_id}/locations".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * enum for parameter kind
+     */
+     enum class KindListMeasurements(val value: kotlin.String) {
+         @Json(name = "body_weight") body_weight("body_weight"),
+         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * GET /households/{household_id}/measurements
+     * List weight readings in descending observation and UUID order.
+     * 
+     * @param householdId 
+     * @param personId 
+     * @param kind  (optional)
+     * @param from Inclusive local date. (optional)
+     * @param until Exclusive local date. (optional)
+     * @param cursor  (optional)
+     * @param limit  (optional, default to 20)
+     * @return MeasurementHistory
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun listMeasurements(householdId: kotlin.Int, personId: kotlin.String, kind: KindListMeasurements? = null, from: java.time.LocalDate? = null, until: java.time.LocalDate? = null, cursor: kotlin.String? = null, limit: kotlin.Int? = 20) : MeasurementHistory {
+        val localVarResponse = listMeasurementsWithHttpInfo(householdId = householdId, personId = personId, kind = kind, from = from, until = until, cursor = cursor, limit = limit)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as MeasurementHistory
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /households/{household_id}/measurements
+     * List weight readings in descending observation and UUID order.
+     * 
+     * @param householdId 
+     * @param personId 
+     * @param kind  (optional)
+     * @param from Inclusive local date. (optional)
+     * @param until Exclusive local date. (optional)
+     * @param cursor  (optional)
+     * @param limit  (optional, default to 20)
+     * @return ApiResponse<MeasurementHistory?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun listMeasurementsWithHttpInfo(householdId: kotlin.Int, personId: kotlin.String, kind: KindListMeasurements?, from: java.time.LocalDate?, until: java.time.LocalDate?, cursor: kotlin.String?, limit: kotlin.Int?) : ApiResponse<MeasurementHistory?> {
+        val localVariableConfig = listMeasurementsRequestConfig(householdId = householdId, personId = personId, kind = kind, from = from, until = until, cursor = cursor, limit = limit)
+
+        return request<Unit, MeasurementHistory>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation listMeasurements
+     *
+     * @param householdId 
+     * @param personId 
+     * @param kind  (optional)
+     * @param from Inclusive local date. (optional)
+     * @param until Exclusive local date. (optional)
+     * @param cursor  (optional)
+     * @param limit  (optional, default to 20)
+     * @return RequestConfig
+     */
+    fun listMeasurementsRequestConfig(householdId: kotlin.Int, personId: kotlin.String, kind: KindListMeasurements?, from: java.time.LocalDate?, until: java.time.LocalDate?, cursor: kotlin.String?, limit: kotlin.Int?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                put("person_id", listOf(personId.toString()))
+                if (kind != null) {
+                    put("kind", listOf(kind.value))
+                }
+                if (from != null) {
+                    put("from", listOf(parseDateToQueryString(from)))
+                }
+                if (until != null) {
+                    put("until", listOf(parseDateToQueryString(until)))
+                }
+                if (cursor != null) {
+                    put("cursor", listOf(cursor.toString()))
+                }
+                if (limit != null) {
+                    put("limit", listOf(limit.toString()))
+                }
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/households/{household_id}/measurements".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
@@ -8076,6 +8624,90 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
         return RequestConfig(
             method = RequestMethod.PUT,
             path = "/households/{household_id}/locations/{id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PATCH /households/{household_id}/measurements/{id}
+     * Replace the complete observation without changing its person.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param ifMatch 
+     * @param updateMeasurementRequest 
+     * @return MeasurementResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun updateMeasurement(householdId: kotlin.Int, id: java.util.UUID, ifMatch: kotlin.String, updateMeasurementRequest: UpdateMeasurementRequest) : MeasurementResponse {
+        val localVarResponse = updateMeasurementWithHttpInfo(householdId = householdId, id = id, ifMatch = ifMatch, updateMeasurementRequest = updateMeasurementRequest)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as MeasurementResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PATCH /households/{household_id}/measurements/{id}
+     * Replace the complete observation without changing its person.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param ifMatch 
+     * @param updateMeasurementRequest 
+     * @return ApiResponse<MeasurementResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun updateMeasurementWithHttpInfo(householdId: kotlin.Int, id: java.util.UUID, ifMatch: kotlin.String, updateMeasurementRequest: UpdateMeasurementRequest) : ApiResponse<MeasurementResponse?> {
+        val localVariableConfig = updateMeasurementRequestConfig(householdId = householdId, id = id, ifMatch = ifMatch, updateMeasurementRequest = updateMeasurementRequest)
+
+        return request<UpdateMeasurementRequest, MeasurementResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation updateMeasurement
+     *
+     * @param householdId 
+     * @param id 
+     * @param ifMatch 
+     * @param updateMeasurementRequest 
+     * @return RequestConfig
+     */
+    fun updateMeasurementRequestConfig(householdId: kotlin.Int, id: java.util.UUID, ifMatch: kotlin.String, updateMeasurementRequest: UpdateMeasurementRequest) : RequestConfig<UpdateMeasurementRequest> {
+        val localVariableBody = updateMeasurementRequest
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        ifMatch.apply { localVariableHeaders["If-Match"] = this.toString() }
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.PATCH,
+            path = "/households/{household_id}/measurements/{id}".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,

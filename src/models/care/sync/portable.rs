@@ -153,18 +153,48 @@ pub(super) async fn visible_people(
 pub(super) fn occurrence_etag(row: &dose_occurrence::Model) -> String {
     crate::models::care::dose_occurrences::record_etag(row)
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HealthEventContent {
+    Legacy,
+    Journal,
+    Detailed,
+}
+
 pub(super) async fn payload(
     tenant: &TenantTransaction,
     zone: chrono_tz::Tz,
+    include_details: bool,
 ) -> Result<AppliedBatch, OperationError> {
-    scoped_payload(tenant, zone, false, false, PortableFormat::V2, true, false).await
+    scoped_payload(
+        tenant,
+        zone,
+        false,
+        false,
+        PortableFormat::V2,
+        Some(if include_details {
+            HealthEventContent::Detailed
+        } else {
+            HealthEventContent::Legacy
+        }),
+        false,
+    )
+    .await
 }
 
 pub(crate) async fn export_payload(
     tenant: &TenantTransaction,
     zone: chrono_tz::Tz,
 ) -> Result<AppliedBatch, OperationError> {
-    scoped_payload(tenant, zone, true, true, PortableFormat::V2, true, true).await
+    scoped_payload(
+        tenant,
+        zone,
+        true,
+        true,
+        PortableFormat::V2,
+        Some(HealthEventContent::Journal),
+        true,
+    )
+    .await
 }
 
 pub(crate) async fn api_export_payload(
@@ -179,7 +209,7 @@ pub(crate) async fn api_export_payload(
         true,
         false,
         format,
-        include_health_events,
+        include_health_events.then_some(HealthEventContent::Journal),
         true,
     )
     .await
@@ -189,7 +219,16 @@ pub(crate) async fn mobile_payload(
     tenant: &TenantTransaction,
     zone: chrono_tz::Tz,
 ) -> Result<AppliedBatch, OperationError> {
-    scoped_payload(tenant, zone, true, false, PortableFormat::V1, true, false).await
+    scoped_payload(
+        tenant,
+        zone,
+        true,
+        false,
+        PortableFormat::V1,
+        Some(HealthEventContent::Legacy),
+        false,
+    )
+    .await
 }
 
 pub(crate) async fn bundle_payload(
@@ -241,7 +280,7 @@ async fn scoped_payload(
     exporting: bool,
     household_wide: bool,
     format: PortableFormat,
-    include_health_events: bool,
+    health_event_content: Option<HealthEventContent>,
     require_exportable_stock: bool,
 ) -> Result<AppliedBatch, OperationError> {
     super::super::person_schedules::projection::refresh(tenant).await?;
@@ -282,7 +321,7 @@ async fn scoped_payload(
         .order_by_asc(medication_take::Column::Id)
         .all(db)
         .await?;
-    let health = if include_health_events {
+    let health = if health_event_content.is_some() {
         health_event::Entity::find()
             .in_tenant(household_id)
             .filter(health_event::Column::PersonId.is_in(person_ids.clone()))
@@ -292,7 +331,8 @@ async fn scoped_payload(
     } else {
         Vec::new()
     };
-    let include_med2 = matches!(format, PortableFormat::V3) || !exporting;
+    let include_med2 = matches!(format, PortableFormat::V3)
+        || health_event_content == Some(HealthEventContent::Detailed);
     let conditions_rows = if include_med2 {
         condition::Entity::find()
             .in_tenant(household_id)
@@ -351,7 +391,7 @@ async fn scoped_payload(
             .map(|row| row.medication_id)
             .chain(assignments.iter().map(|row| row.medication_id))
             .collect();
-        if include_health_events {
+        if health_event_content.is_some() {
             let health_links = health_event_medication::Entity::find()
                 .in_tenant(household_id)
                 .filter(
@@ -505,10 +545,6 @@ async fn scoped_payload(
         .map(|row| (row.person_id, row.portable_id.as_str()))
         .collect();
     let canonical_health = health_events::values(db, &health).await?;
-    let health_medications: HashMap<i64, &[String]> = canonical_health
-        .iter()
-        .map(|row| (row.id, row.medication_portable_ids.as_slice()))
-        .collect();
 
     let slot_profiles = if format.includes_extended_records() {
         super::super::dose_slots::portable::profiles(db, &person_ids).await?
@@ -644,36 +680,33 @@ async fn scoped_payload(
         "person_medications": assignment_values, "medication_takes": take_values,
         "notification_preferences": preference_values,
     });
-    if include_health_events {
-        if include_med2 {
-            records["health_events"] = json!(health.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
-                "person_portable_id": person_ids_by_id.get(&row.person_id),
-                "event_kind": event_kind(row.event_kind),
-                "severity": severity(row.severity),
-                "title": row.title,
-                "notes": row.notes,
-                "started_on": row.started_on.to_string(),
-                "ended_on": row.ended_on.map(|date| date.to_string()),
-                "started_time": row.started_time.map(|t| t.format("%H:%M:%S").to_string()),
-                "ended_time": row.ended_time.map(|t| t.format("%H:%M:%S").to_string()),
-                "time_zone": row.time_zone,
-                "ongoing": row.ended_on.is_none(),
-                "tags": entry_domain::tags_from_json(&row.tags),
-                "clinician_name": row.clinician_name,
-                "practice_name": row.practice_name,
-                "source": row.source,
-                "action_taken": row.action_taken,
-                "medical_help_sought": row.medical_help_sought,
-                "medication_portable_ids": health_medications.get(&row.id).copied().unwrap_or_default(),
-            }))).collect::<Vec<_>>());
-        } else {
-            records["health_events"] = json!(health.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
+    if health_event_content.is_some() {
+        records["health_events"] = Value::Array(health.iter().zip(&canonical_health).map(|(row, event)| {
+            let mut fields = json!({
                 "person_portable_id": person_ids_by_id.get(&row.person_id), "event_kind": event_kind(row.event_kind),
                 "severity": severity(row.severity), "title": row.title, "notes": row.notes,
                 "started_on": row.started_on.to_string(), "ended_on": row.ended_on.map(|date| date.to_string()),
-                "medication_portable_ids": health_medications.get(&row.id).copied().unwrap_or_default(),
-            }))).collect::<Vec<_>>());
-        }
+                "medication_portable_ids": event.medication_portable_ids,
+            });
+            if include_med2 {
+                fields["started_time"] = json!(event.started_time);
+                fields["ended_time"] = json!(event.ended_time);
+                fields["time_zone"] = json!(event.time_zone);
+                fields["ongoing"] = json!(event.ongoing);
+                fields["tags"] = json!(event.tags);
+                fields["clinician_name"] = json!(event.clinician_name);
+                fields["practice_name"] = json!(event.practice_name);
+                fields["source"] = json!(event.source);
+                fields["action_taken"] = json!(event.action_taken);
+                fields["medical_help_sought"] = json!(event.medical_help_sought);
+            } else if health_event_content == Some(HealthEventContent::Journal) {
+                let entries = event.legacy_journal();
+                if !entries.is_empty() {
+                    fields["entries"] = json!(entries);
+                }
+            }
+            merge(identity(&row.portable_id, row.updated_at), fields)
+        }).collect());
     }
     let condition_views = if include_med2 {
         condition_domain::values(db, &conditions_rows).await?
@@ -720,7 +753,7 @@ async fn scoped_payload(
             "occurred_time": row.occurred_time.map(|t| t.format("%H:%M:%S").to_string()),
             "time_zone": row.time_zone,
             "title": row.title,
-            "body": row.body,
+            "body": (!row.body.is_empty()).then_some(&row.body),
             "severity": severity(row.severity),
             "measurement_kind": row.measurement_kind,
             "measurement_value": row.measurement_value,
@@ -732,7 +765,7 @@ async fn scoped_payload(
             "action_taken": row.action_taken,
             "source": row.source,
             "tags": entry_domain::tags_from_json(&row.tags),
-            "created_at": timestamp(row.created_at),
+            "created_at": row.created_at.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
         }))).collect::<Vec<_>>());
 
         records["health_event_conditions"] = json!(

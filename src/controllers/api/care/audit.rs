@@ -105,6 +105,30 @@ impl RequestAudit {
             query: if action == "show" { "show?" } else { "update?" },
         }
     }
+    pub fn measurement(method: &'static str, action: &'static str) -> Self {
+        Self {
+            method,
+            action,
+            controller: "api/v1/measurements",
+            policy: "MeasurementPolicy",
+            query: match action {
+                "create" => "create?",
+                "update" => "update?",
+                "delete" => "delete?",
+                "show" => "show?",
+                _ => "index?",
+            },
+        }
+    }
+    pub fn measurement_trends() -> Self {
+        Self {
+            method: "GET",
+            controller: "api/v1/measurement_trends",
+            action: "index",
+            policy: "MeasurementPolicy",
+            query: "index?",
+        }
+    }
     pub fn health_event(method: &'static str, action: &'static str) -> Self {
         Self {
             method,
@@ -462,6 +486,22 @@ impl RequestAudit {
             },
         }
     }
+}
+
+pub(in crate::controllers) async fn record_browser_measurement_trends(
+    tenant: &TenantTransaction,
+    provenance: &CredentialProvenance,
+) -> std::result::Result<(), OperationError> {
+    record(
+        tenant,
+        provenance,
+        RequestAudit {
+            controller: "people/measurement_trends",
+            ..RequestAudit::measurement_trends()
+        },
+        StatusCode::OK,
+    )
+    .await
 }
 
 pub(super) async fn record(

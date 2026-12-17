@@ -10,6 +10,7 @@ use crate::views::health_events::{
     HealthEventEntryResponse, HealthEventResponse, HealthEventSeverity,
 };
 use chrono::{NaiveDate, NaiveTime, Utc};
+use chrono_tz::Tz;
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, IntoActiveModel, Order,
@@ -185,7 +186,17 @@ pub(crate) fn parse_attributes(
         .transpose()?;
     let body = fields
         .get("body")
-        .map(|v| optional_trimmed(v, "body"))
+        .map(|value| match value {
+            Value::Null => Ok(None),
+            Value::String(text) if !text.contains('\0') && text.chars().count() <= 10_000 => {
+                let body = text.replace("\r\n", "\n").replace('\r', "\n");
+                Ok((!body.trim().is_empty()).then_some(body))
+            }
+            _ => Err(validation_err(
+                "body",
+                "must be valid text of at most 10,000 characters",
+            )),
+        })
         .transpose()?;
     let severity = match fields.get("severity") {
         Some(Value::Null) => Some(None),
@@ -334,7 +345,7 @@ pub(crate) fn snapshot(row: &health_event_entry::Model) -> Value {
         "occurred_time": row.occurred_time.map(|t| t.format("%H:%M:%S").to_string()),
         "time_zone": row.time_zone,
         "title": row.title,
-        "body": row.body,
+        "body": (!row.body.is_empty()).then_some(&row.body),
         "severity": row.severity,
         "measurement_kind": row.measurement_kind,
         "measurement_value": row.measurement_value,
@@ -378,7 +389,7 @@ pub(crate) fn to_view(
         occurred_time: row.occurred_time.map(|t| t.format("%H:%M:%S").to_string()),
         time_zone: row.time_zone.clone(),
         title: row.title.clone(),
-        body: row.body.clone(),
+        body: (!row.body.is_empty()).then(|| row.body.clone()),
         severity: row.severity.map(|s| match s {
             0 => HealthEventSeverity::Mild,
             1 => HealthEventSeverity::Moderate,
@@ -395,8 +406,14 @@ pub(crate) fn to_view(
         source: row.source.clone(),
         tags: tags_from_json(&row.tags),
         recorded_by_membership_id: row.recorded_by_membership_id,
-        created_at: row.created_at.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
-        updated_at: row.updated_at.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        created_at: row
+            .created_at
+            .to_utc()
+            .to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+        updated_at: row
+            .updated_at
+            .and_utc()
+            .to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
     }
 }
 
@@ -561,40 +578,111 @@ fn validate_entry_fields(
     kind: HealthEventEntryKind,
     attrs: &EntryAttributes,
 ) -> Result<(), OperationError> {
-    if matches!(kind, HealthEventEntryKind::Note)
-        && attrs
-            .body
+    let has_body = attrs.body.as_ref().is_some_and(Option::is_some);
+    let has_title = attrs.title.as_ref().is_some_and(Option::is_some);
+    let has_severity = attrs.severity.flatten().is_some();
+    let measurement_kind = attrs.measurement_kind.as_ref().is_some_and(Option::is_some);
+    let measurement_value = attrs
+        .measurement_value
+        .as_ref()
+        .is_some_and(Option::is_some);
+    let measurement_details = attrs.measurement_unit.as_ref().is_some_and(Option::is_some)
+        || attrs
+            .measurement_source
             .as_ref()
-            .and_then(|b| b.as_ref())
-            .is_none_or(|b| b.trim().is_empty())
-        && attrs
-            .title
-            .as_ref()
-            .and_then(|t| t.as_ref())
-            .is_none_or(|t| t.trim().is_empty())
+            .is_some_and(Option::is_some);
+    let contact_details = [
+        &attrs.contact_kind,
+        &attrs.clinician_name,
+        &attrs.practice_name,
+        &attrs.action_taken,
+    ]
+    .into_iter()
+    .any(|value| value.as_ref().is_some_and(Option::is_some));
+
+    if kind != HealthEventEntryKind::Observation
+        && (has_severity || measurement_kind || measurement_value || measurement_details)
     {
         return Err(validation_err(
-            "body",
-            "note entries require a title or body",
+            "measurement_kind",
+            "observation fields require an observation",
         ));
     }
-    if matches!(kind, HealthEventEntryKind::Observation) {
-        let mk = attrs.measurement_kind.as_ref().and_then(|v| v.as_ref());
-        let mv = attrs.measurement_value.as_ref().and_then(|v| v.as_ref());
-        if (mk.is_some() != mv.is_some())
-            && attrs
-                .body
-                .as_ref()
-                .and_then(|b| b.as_ref())
-                .is_none_or(|b| b.trim().is_empty())
+    if kind != HealthEventEntryKind::CareContact && contact_details {
+        return Err(validation_err(
+            "contact_kind",
+            "contact fields require a care contact",
+        ));
+    }
+    match kind {
+        HealthEventEntryKind::Note if !has_body && !has_title => Err(validation_err(
+            "body",
+            "note entries require a title or body",
+        )),
+        HealthEventEntryKind::Observation
+            if measurement_kind != measurement_value
+                || (measurement_details && !measurement_kind) =>
         {
-            return Err(validation_err(
+            Err(validation_err(
                 "measurement_value",
-                "measurement_kind and measurement_value must both be provided",
-            ));
+                "measurement kind and value must both be provided",
+            ))
+        }
+        _ => Ok(()),
+    }
+}
+
+async fn validate_entry_occurrence(
+    tenant: &TenantTransaction,
+    event: &health_event::Model,
+    date: NaiveDate,
+    time: Option<NaiveTime>,
+    zone: Option<String>,
+) -> Result<Option<String>, OperationError> {
+    let now = Utc::now();
+    if date < event.started_on || event.ended_on.is_some_and(|end| date > end) {
+        return Err(validation_err(
+            "occurred_on",
+            "must be within the episode's dates",
+        ));
+    }
+    match (time, zone) {
+        (None, None) => {
+            let care_zone = crate::models::care::weekly_recap::household_zone(tenant).await?;
+            if date > now.with_timezone(&care_zone).date_naive() {
+                return Err(validation_err("occurred_on", "must be on or before today"));
+            }
+            Ok(None)
+        }
+        (None, Some(_)) => Err(validation_err("time_zone", "requires a time")),
+        (Some(time), zone) => {
+            let time_zone = match zone.as_deref() {
+                Some(name) => name
+                    .parse::<Tz>()
+                    .map_err(|_| validation_err("time_zone", "must be an IANA time zone"))?,
+                None => crate::models::care::weekly_recap::household_zone(tenant).await?,
+            };
+            if date
+                .and_time(time)
+                .and_local_timezone(time_zone)
+                .single()
+                .is_none_or(|instant| instant.to_utc() > now)
+            {
+                return Err(validation_err(
+                    "occurred_time",
+                    "must identify a local time at or before now",
+                ));
+            }
+            Ok(Some(zone.unwrap_or_else(|| time_zone.to_string())))
         }
     }
-    Ok(())
+}
+
+fn episode_changed() -> OperationError {
+    OperationError::Conflict {
+        code: "sync_conflict".into(),
+        details: json!({"error":"Record has changed since it was last read"}),
+    }
 }
 
 pub(crate) async fn create(
@@ -607,8 +695,52 @@ pub(crate) async fn create(
     sync::lock(tenant).await?;
     let event =
         lock_event_for_person(tenant, event_id, expected_person_id, PersonAccess::Record).await?;
-    let kind = attrs.entry_kind.unwrap();
+    create_for_event(tenant, event, attrs, provenance).await
+}
+
+pub(crate) async fn create_browser(
+    tenant: &TenantTransaction,
+    event_id: &str,
+    person_id: i64,
+    expected: &str,
+    attrs: EntryAttributes,
+    provenance: &CredentialProvenance,
+) -> Result<(health_event_entry::Model, HealthEventEntryResponse, String), OperationError> {
+    sync::lock(tenant).await?;
+    let event =
+        lock_event_for_person(tenant, event_id, Some(person_id), PersonAccess::Record).await?;
+    let (_, revision) = sync::health_events::representation(tenant.transaction(), &event).await?;
+    if expected != revision {
+        return Err(episode_changed());
+    }
+    create_for_event(tenant, event, attrs, provenance).await
+}
+
+async fn create_for_event(
+    tenant: &TenantTransaction,
+    event: health_event::Model,
+    attrs: EntryAttributes,
+    provenance: &CredentialProvenance,
+) -> Result<(health_event_entry::Model, HealthEventEntryResponse, String), OperationError> {
+    if event.ended_on.is_some() {
+        return Err(episode_changed());
+    }
+    let kind = attrs
+        .entry_kind
+        .ok_or_else(|| validation_err("entry_kind", "is required"))?;
+    let occurred_on = attrs
+        .occurred_on
+        .ok_or_else(|| validation_err("occurred_on", "is required"))?;
     validate_entry_fields(kind, &attrs)?;
+    let occurred_time = attrs.occurred_time.flatten();
+    let time_zone = validate_entry_occurrence(
+        tenant,
+        &event,
+        occurred_on,
+        occurred_time,
+        attrs.time_zone.flatten(),
+    )
+    .await?;
     let now = Utc::now().naive_utc();
     let entry = health_event_entry::ActiveModel {
         household_id: Set(tenant.scope().household_id),
@@ -616,11 +748,11 @@ pub(crate) async fn create(
         person_id: Set(event.person_id),
         portable_id: Set(Uuid::new_v4().to_string()),
         entry_kind: Set(kind.to_db()),
-        occurred_on: Set(attrs.occurred_on.unwrap()),
-        occurred_time: Set(attrs.occurred_time.flatten()),
-        time_zone: Set(attrs.time_zone.flatten()),
+        occurred_on: Set(occurred_on),
+        occurred_time: Set(occurred_time),
+        time_zone: Set(time_zone),
         title: Set(attrs.title.flatten()),
-        body: Set(attrs.body.flatten()),
+        body: Set(attrs.body.flatten().unwrap_or_default()),
         severity: Set(attrs.severity.flatten().map(|s| match s {
             HealthEventSeverity::Mild => 0,
             HealthEventSeverity::Moderate => 1,
@@ -637,7 +769,7 @@ pub(crate) async fn create(
         source: Set(attrs.source.flatten()),
         tags: Set(json!(attrs.tags.unwrap_or_default())),
         recorded_by_membership_id: Set(Some(tenant.membership().id)),
-        created_at: Set(now),
+        created_at: Set(now.and_utc().fixed_offset()),
         updated_at: Set(now),
         ..Default::default()
     }
@@ -691,7 +823,7 @@ pub(crate) async fn update(
     entry_id: &str,
     expected_person_id: Option<i64>,
     if_match: Option<&str>,
-    attrs: EntryAttributes,
+    mut attrs: EntryAttributes,
     provenance: &CredentialProvenance,
 ) -> Result<
     (
@@ -720,45 +852,69 @@ pub(crate) async fn update(
         });
     }
 
-    let entry_kind = attrs
+    let kind = attrs
         .entry_kind
-        .map_or(record.entry_kind, HealthEventEntryKind::to_db);
-    let occurred_on = attrs.occurred_on.unwrap_or(record.occurred_on);
-    let occurred_time = attrs.occurred_time.unwrap_or(record.occurred_time);
-    let time_zone = attrs.time_zone.unwrap_or_else(|| record.time_zone.clone());
-    let title = attrs.title.unwrap_or_else(|| record.title.clone());
-    let body = attrs.body.unwrap_or_else(|| record.body.clone());
-    let severity = attrs.severity.map_or(record.severity, |opt| {
-        opt.map(|s| match s {
-            HealthEventSeverity::Mild => 0,
-            HealthEventSeverity::Moderate => 1,
-            HealthEventSeverity::Severe => 2,
+        .unwrap_or_else(|| HealthEventEntryKind::from_db(record.entry_kind));
+    attrs.title.get_or_insert_with(|| record.title.clone());
+    attrs
+        .body
+        .get_or_insert_with(|| (!record.body.is_empty()).then(|| record.body.clone()));
+    attrs.severity.get_or_insert_with(|| {
+        record.severity.map(|severity| match severity {
+            0 => HealthEventSeverity::Mild,
+            1 => HealthEventSeverity::Moderate,
+            _ => HealthEventSeverity::Severe,
         })
     });
-    let measurement_kind = attrs
+    attrs
         .measurement_kind
-        .unwrap_or_else(|| record.measurement_kind.clone());
-    let measurement_value = attrs
+        .get_or_insert_with(|| record.measurement_kind.clone());
+    attrs
         .measurement_value
-        .unwrap_or_else(|| record.measurement_value.clone());
-    let measurement_unit = attrs
+        .get_or_insert_with(|| record.measurement_value.clone());
+    attrs
         .measurement_unit
-        .unwrap_or_else(|| record.measurement_unit.clone());
-    let measurement_source = attrs
+        .get_or_insert_with(|| record.measurement_unit.clone());
+    attrs
         .measurement_source
-        .unwrap_or_else(|| record.measurement_source.clone());
-    let contact_kind = attrs
+        .get_or_insert_with(|| record.measurement_source.clone());
+    attrs
         .contact_kind
-        .unwrap_or_else(|| record.contact_kind.clone());
-    let clinician_name = attrs
+        .get_or_insert_with(|| record.contact_kind.clone());
+    attrs
         .clinician_name
-        .unwrap_or_else(|| record.clinician_name.clone());
-    let practice_name = attrs
+        .get_or_insert_with(|| record.clinician_name.clone());
+    attrs
         .practice_name
-        .unwrap_or_else(|| record.practice_name.clone());
-    let action_taken = attrs
+        .get_or_insert_with(|| record.practice_name.clone());
+    attrs
         .action_taken
-        .unwrap_or_else(|| record.action_taken.clone());
+        .get_or_insert_with(|| record.action_taken.clone());
+    validate_entry_fields(kind, &attrs)?;
+
+    let entry_kind = kind.to_db();
+    let occurred_on = attrs.occurred_on.unwrap_or(record.occurred_on);
+    let occurred_time = attrs.occurred_time.unwrap_or(record.occurred_time);
+    let time_zone = attrs
+        .time_zone
+        .unwrap_or_else(|| occurred_time.and(record.time_zone.clone()));
+    let time_zone =
+        validate_entry_occurrence(tenant, &event, occurred_on, occurred_time, time_zone).await?;
+    let title = attrs.title.flatten();
+    let body = attrs.body.flatten().unwrap_or_default();
+    let severity = attrs.severity.flatten().map(|severity| match severity {
+        HealthEventSeverity::Mild => 0,
+        HealthEventSeverity::Moderate => 1,
+        HealthEventSeverity::Severe => 2,
+    });
+    let measurement_kind = attrs.measurement_kind.flatten();
+    let measurement_value = attrs.measurement_value.flatten();
+    let measurement_unit = attrs.measurement_unit.flatten();
+    let measurement_source = attrs.measurement_source.flatten();
+    let contact_kind = attrs.contact_kind.flatten();
+    let clinician_name = attrs.clinician_name.flatten();
+    let practice_name = attrs.practice_name.flatten();
+    let action_taken = attrs.action_taken.flatten();
     let source = attrs.source.unwrap_or_else(|| record.source.clone());
     let tags = attrs
         .tags

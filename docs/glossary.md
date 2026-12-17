@@ -63,6 +63,12 @@ The transactional workflow that coordinates responsibility and authority.
 - An independent manual grant is preserved and must be resolved explicitly
   when it conflicts with delegation changes.
 
+## Household time zone
+
+The **household time zone** defines the local calendar day for everyone receiving
+care in that household. A guardian viewing the record from elsewhere sees the
+same care day. See [ADR 0028](adrs/0028-household-time-zone.md).
+
 ## Household Access Terms
 
 ### Pending invitation
@@ -378,6 +384,13 @@ A person's choices for reminder and stock-notification delivery.
   delivery deduplication, and push transport.
 - The context that produces an administration or inventory outcome retains
   ownership of the event that triggered a notification.
+
+### Weekly Recap
+
+An optional household email that links to a signed-in review of the previous
+week’s recorded doses, missed doses and stock changes. The review also shows
+refills to arrange based on current supply. Each recipient opts in separately
+for each household.
 
 ## Usage Guidance
 

@@ -6,22 +6,32 @@ use crate::models::care::{
     sync,
 };
 use crate::views::{DataResponse, sync::AppliedBatch};
+use axum::extract::{Query, rejection::QueryRejection};
 
 type BatchMutation = response::MutationBody<DataResponse<AppliedBatch>>;
 
 #[derive(serde::Deserialize)]
 pub(super) struct ChangeQuery {
     cursor: Option<String>,
+    #[serde(default)]
+    measurements: bool,
+    #[serde(default)]
+    include_details: bool,
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct SnapshotQuery {
+    #[serde(default)]
+    measurements: bool,
+    #[serde(default)]
+    include_details: bool,
 }
 pub(super) async fn changes(
     State(ctx): State<AppContext>,
     ApiPath(household_id): ApiPath<i64>,
     headers: HeaderMap,
     request: Option<Extension<LocoRequestId>>,
-    query: std::result::Result<
-        axum::extract::Query<ChangeQuery>,
-        axum::extract::rejection::QueryRejection,
-    >,
+    query: std::result::Result<Query<ChangeQuery>, QueryRejection>,
 ) -> Response {
     let request_id = request_id(request);
     let (principal, tenant) = match begin(&ctx, &headers, household_id, &request_id).await {
@@ -29,13 +39,15 @@ pub(super) async fn changes(
         Err(error) => return response::error(error, &request_id),
     };
     let result = match query {
-        Ok(axum::extract::Query(ChangeQuery {
+        Ok(Query(ChangeQuery {
             cursor: Some(cursor),
-        })) => sync::changes(&tenant, &cursor)
+            measurements,
+            include_details,
+        })) => sync::changes(&tenant, &cursor, measurements, include_details)
             .await
             .map(|body| (StatusCode::OK, response::MutationBody::Resource(body), None))
             .or_else(|error| Ok(error_reply(error, &request_id))),
-        Ok(axum::extract::Query(ChangeQuery { cursor: None })) => Ok((
+        Ok(Query(ChangeQuery { cursor: None, .. })) => Ok((
             StatusCode::BAD_REQUEST,
             error_body("bad_request", "cursor is required", &request_id),
             None,
@@ -64,36 +76,71 @@ pub(super) async fn snapshot(
     ApiPath(household_id): ApiPath<i64>,
     headers: HeaderMap,
     request: Option<Extension<LocoRequestId>>,
+    query: std::result::Result<Query<SnapshotQuery>, QueryRejection>,
 ) -> Response {
     let request_id = request_id(request);
     let (principal, tenant) = match begin(&ctx, &headers, household_id, &request_id).await {
         Ok(value) => value,
         Err(error) => return response::error(error, &request_id),
     };
-    let result = sync::snapshot(&tenant, principal.time_zone())
-        .await
-        .map(|mut snapshot| {
-            let etags: std::collections::HashMap<_, _> = snapshot
-                .takes
-                .iter()
-                .map(|take| (take.portable_id.as_str(), projection::take_etag(take)))
-                .collect();
-            for row in snapshot.body.data["records"]["medication_takes"]
-                .as_array_mut()
-                .into_iter()
-                .flatten()
-            {
-                if let Some(etag) = row["portable_id"].as_str().and_then(|id| etags.get(id)) {
-                    row["etag"] = json!(etag);
-                }
-            }
-            (
-                StatusCode::OK,
-                response::MutationBody::Resource(snapshot.body),
-                None,
+    let (measurements, include_details) = match query {
+        Ok(Query(query)) => (query.measurements, query.include_details),
+        Err(_) => {
+            return finish_typed(
+                tenant,
+                principal.provenance(),
+                audit::RequestAudit::sync("GET", "snapshot"),
+                Ok((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    error_body::<DataResponse<Value>>(
+                        "unprocessable_content",
+                        "measurements must be a boolean",
+                        &request_id,
+                    ),
+                    None,
+                )),
+                &request_id,
             )
-        })
-        .or_else(|error| Ok(error_reply(error, &request_id)));
+            .await;
+        }
+    };
+    let measurement_write = if measurements {
+        match principal.can_submit_sync_batch(&tenant).await {
+            Ok(write) => Some(write),
+            Err(error) => return response::error(response::authentication(error), &request_id),
+        }
+    } else {
+        None
+    };
+    let result = sync::snapshot(
+        &tenant,
+        principal.time_zone(),
+        measurement_write,
+        include_details,
+    )
+    .await
+    .map(|mut snapshot| {
+        let etags: std::collections::HashMap<_, _> = snapshot
+            .takes
+            .iter()
+            .map(|take| (take.portable_id.as_str(), projection::take_etag(take)))
+            .collect();
+        for row in snapshot.body.data["records"]["medication_takes"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(etag) = row["portable_id"].as_str().and_then(|id| etags.get(id)) {
+                row["etag"] = json!(etag);
+            }
+        }
+        (
+            StatusCode::OK,
+            response::MutationBody::Resource(snapshot.body),
+            None,
+        )
+    })
+    .or_else(|error| Ok(error_reply(error, &request_id)));
     finish_typed(
         tenant,
         principal.provenance(),
@@ -170,6 +217,10 @@ async fn process(
                     )
                     .await
                     .map_err(response::operation)?;
+                } else {
+                    sync::authorize_error_replay(tenant, &body)
+                        .await
+                        .map_err(response::operation)?;
                 }
                 let mut reply = saved.response_body;
                 if let Some(error) = reply.get_mut("error").and_then(Value::as_object_mut) {
@@ -200,13 +251,13 @@ async fn process(
         .map_err(|_| response::unavailable())?;
     let result = dose_occurrences::with_dashboard_timezone(
         principal.time_zone(),
-        sync::apply(
+        Box::pin(sync::apply(
             tenant,
             &body,
             principal.time_zone(),
             secret.as_ref(),
             principal.provenance(),
-        ),
+        )),
     )
     .await;
     let (status, reply, etag) = match result {
@@ -290,10 +341,10 @@ fn error_reply<T>(
             )
         }
         OperationError::Conflict { code, details } => (
-            if code == "precondition_required" {
-                StatusCode::PRECONDITION_REQUIRED
-            } else {
-                StatusCode::CONFLICT
+            match code.as_str() {
+                "precondition_required" => StatusCode::PRECONDITION_REQUIRED,
+                "stale_version" => StatusCode::PRECONDITION_FAILED,
+                _ => StatusCode::CONFLICT,
             },
             error_body(
                 &code,

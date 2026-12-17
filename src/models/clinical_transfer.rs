@@ -149,7 +149,15 @@ pub fn prepare(
         }
         let mut ids = BTreeSet::new();
         for row in rows {
-            exact_keys(row, fields(kind))?;
+            if kind == "health_events"
+                && let Some(entries) = row.get("entries")
+            {
+                exact_keys(row, &format!("{} entries", fields(kind)))?;
+                super::care::portable_imports::entries::parse(entries)
+                    .map_err(|_| PreparationError::InvalidGraph)?;
+            } else {
+                exact_keys(row, fields(kind))?;
+            }
             if !ids.insert(text(&row["portable_id"])?) {
                 return Err(PreparationError::InvalidGraph);
             }
@@ -657,6 +665,39 @@ mod tests {
             leaf = &leaf["nested"];
         }
         assert_eq!(leaf.as_str().unwrap().len(), padding_len);
+    }
+
+    #[test]
+    fn preparation_preserves_episode_entries_without_assigning_a_local_recorder() {
+        let mut payload: Value = serde_json::from_slice(PAYLOAD).unwrap();
+        let event = &mut payload["records"]["health_events"][0];
+        let entries = json!([{
+            "portable_id": "fb4e660a-f395-4360-b3b0-65fa1ccaee1d",
+            "occurred_on": event["started_on"],
+            "occurred_time": null,
+            "time_zone": null,
+            "body": "A date-only update",
+            "created_at": "2026-10-11T09:21:13Z"
+        }]);
+        event["entries"] = entries.clone();
+        let prepared = prepare(
+            &serde_json::to_vec(&payload).unwrap(),
+            MANIFEST,
+            "fixture secret",
+        )
+        .unwrap();
+        let restored = portable_crypto::decrypt(&prepared.bundle, "fixture secret").unwrap();
+        assert_eq!(restored["records"]["health_events"][0]["entries"], entries);
+        payload["records"]["health_events"][0]["entries"][0]["recorded_by_membership_id"] =
+            json!(9);
+        assert!(
+            prepare(
+                &serde_json::to_vec(&payload).unwrap(),
+                MANIFEST,
+                "fixture secret"
+            )
+            .is_err()
+        );
     }
 
     #[test]

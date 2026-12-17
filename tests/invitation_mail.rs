@@ -4,6 +4,8 @@ mod db;
 pub mod fixtures;
 #[path = "support/harness.rs"]
 pub mod harness;
+#[path = "support/local_mail.rs"]
+mod local_mail;
 #[path = "support/template.rs"]
 mod template;
 

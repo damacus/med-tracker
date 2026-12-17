@@ -2,6 +2,7 @@ mod administration;
 mod ai_suggestions;
 mod assignments;
 mod audit;
+pub(in crate::controllers) use audit::record_browser_measurement_trends;
 pub(super) mod avatar;
 mod conditions;
 mod data_exports;
@@ -13,6 +14,7 @@ mod input;
 mod invitations;
 mod locations;
 mod me;
+mod measurements;
 mod medication_crud;
 mod medication_lookup;
 mod medication_reads;
@@ -156,6 +158,22 @@ pub fn routes() -> Routes {
                 .layer(axum::middleware::map_response(|response| async {
                     avatar::no_store(response)
                 })),
+        )
+        .add(
+            "/{household_id}/measurements",
+            get(measurements::index).post(measurements::create),
+        )
+        .add(
+            "/{household_id}/measurements/{id}",
+            get(measurements::show)
+                .patch(measurements::update)
+                .delete(measurements::delete),
+        )
+        .add(
+            "/{household_id}/measurement_trends",
+            get(measurements::trends).layer(axum::middleware::map_response(|response| async {
+                profile::no_store(response)
+            })),
         )
         .add(
             "/{household_id}/health_events",

@@ -37,5 +37,10 @@ set -gx ACTIVE_STORAGE_S3_FORCE_PATH_STYLE true
 
 task foundation:storage-init STORAGE_ENDPOINT=$storage_endpoint
 or exit $status
-task host:test:browser TARGET=invitation_mail FILTER=invitation_smtp
+set -l capture_filter invitation_smtp
+if test (count $argv) -eq 1
+    set capture_filter $argv[1]
+end
+set -lx NEXTEST_TEST_THREADS 1
+task host:test:browser TARGET=invitation_mail FILTER=$capture_filter
 exit $status

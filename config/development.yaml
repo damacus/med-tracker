@@ -59,6 +59,8 @@ settings:
   browser_push:
     private_key: <%= get_env(name="MEDTRACKER_WEB_PUSH_PRIVATE_KEY", default="") %>
     subject: <%= get_env(name="MEDTRACKER_WEB_PUSH_SUBJECT", default="") %>
+  weekly_recap:
+    from: <%= get_env(name="MEDTRACKER_INVITATION_MAIL_FROM", default="no-reply@example.test") %>
   avatar_storage:
     endpoint: <%= get_env(name="ACTIVE_STORAGE_S3_ENDPOINT", default="") %>
     bucket: <%= get_env(name="ACTIVE_STORAGE_S3_BUCKET", default="") %>
@@ -128,6 +130,9 @@ scheduler:
       schedule: "0 */5 * * * *"
     browser_reminders:
       run: browser-reminders
+      schedule: "0 * * * * *"
+    weekly_recaps:
+      run: weekly-recaps
       schedule: "0 * * * * *"
 mailer:
   smtp:

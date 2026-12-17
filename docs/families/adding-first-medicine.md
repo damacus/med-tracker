@@ -1,51 +1,33 @@
-# Add Your First Medicine
+# Add your first medication
 
-Add a medication to a person's profile before you create a schedule or record
-a dose.
+Use the address for your MedTracker installation and sign in. Select the
+household, then open **People** and select the person who takes the medication.
+You can set up your own treatment or manage treatment for someone for whom you
+have guardian authority.
 
-## Step 1: Log in
-Open [https://med-tracker.localhost](https://med-tracker.localhost) in your web
-browser.
+## Make the medication available
 
-Sign in with the local demo account you selected during setup, or with the
-account your administrator invited. Do not use development fixture accounts on
-a public or shared server.
+The treatment form uses medicines from the household inventory. If the
+medication is missing, open **Inventory** to add it, or ask a household manager
+to add it. Check the medication, strength and storage location before using
+that inventory item in a treatment.
 
-## Step 2: Open the person's profile
+## Set up the treatment
 
-Open **People**, then select the person who uses the medication.
+On the person's page, open **Manage treatments**. Choose the action that fits
+the medication instructions:
 
-## Step 3: Start the medication workflow
+- **Add schedule** for a treatment with planned doses. Select the medication,
+  then enter the prescribed dose, start date and timing. The fields depend on
+  the schedule type. Enter an end date when the treatment has one.
+- **Assign medication** for a medication taken as needed. Select the
+  medication and choose **as needed** under **Administration**. Enter the
+  dose and any limits or minimum intervals given in the medication
+  instructions.
 
-Select **Add Medication** on the person's profile. MedTracker asks how the
-medication is taken.
+Review the person, dose and treatment details before saving. Return to the
+person's profile to check the treatment under **Current medications**. For a
+scheduled treatment, check upcoming doses on the dashboard.
 
----
-
-## Add a prescribed or scheduled medication
-
-Choose **Prescribed / Scheduled** when the medication has a fixed schedule.
-
-1. Search for and select the medication.
-2. Choose the dose.
-3. Set the active dates and schedule.
-4. Review the plan before you save it.
-
-## Add an as-needed medication
-
-Choose **As needed** when the medication does not have a fixed schedule.
-
-1. Search for and select the medication.
-2. Choose the dose.
-3. Add any guidance, such as a dose limit or minimum time between doses.
-4. Choose **Add Medication**.
-
----
-
-The saved medication appears on the person's profile. A scheduled medication
-also appears as a task when a dose is due.
-
-## Record a dose
-
-Follow [Record a dose](taking-first-dose.md) when the person takes the
-medication.
+When the person takes or receives the medication, follow [Record a
+dose](taking-first-dose.md).

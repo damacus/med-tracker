@@ -1,11 +1,13 @@
 {% extends "layouts/base.html" %}
 {% block content %}
-<section class="max-w-5xl mx-auto space-y-6">
+<script src="/static/js/health-filters.js?v={{ asset_version }}" defer></script>
+<section class="max-w-5xl mx-auto space-y-6 pb-24 md:pb-0">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="flex flex-wrap items-center gap-4">
-      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events?locale={{ lang }}">{{ health_labels.actions.back_to_episodes }}</a>
+    <nav class="flex flex-wrap items-center gap-4" aria-label="{{ health_labels.overview.title }}">
+      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health?locale={{ lang }}">{{ health_labels.overview.title }}</a>
+      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events?locale={{ lang }}#event-{{ event.id }}">{{ health_labels.overview.all }}</a>
       <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }}</a>
-    </div>
+    </nav>
     <div class="flex items-center gap-2 text-sm text-base-content/80">
       {% set photo = "" %}{% if avatar_attached | default(value=false) %}{% set photo = "/households/" ~ slug ~ "/people/" ~ person.id ~ "/avatar" %}{% endif %}
       <span class="[--avatar-size:2rem] shrink-0">{{ <PersonAvatar key={avatar_key | default(value="")} initials={avatar_initials | default(value="")} photo={photo} gravatar={gravatar_url | default(value="")} /> }}</span>
@@ -52,15 +54,15 @@
       {% if event.action_taken %}<p class="whitespace-pre-wrap text-sm">{{ health_labels.form.action_taken }}: {{ event.action_taken }}</p>{% endif %}
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      {% if can_manage and event.ongoing %}
+      {% if can_append %}
+      <button type="button" class="btn btn-primary" data-dialog-open="add-entry-dialog">{{ health_labels.actions.add_update }}</button>
+      {% endif %}
+      {% if can_manage and can_end %}
       <button type="button" class="btn btn-outline" data-dialog-open="close-episode-dialog">{{ health_labels.actions.end_episode }}</button>
       {% endif %}
       {% if can_manage %}
       <a class="btn btn-outline" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>
-      <button type="button" class="btn btn-outline btn-error" data-dialog-open="delete-episode-dialog">{{ health_labels.actions.delete }}</button>
-      {% endif %}
-      {% if can_record %}
-      <button type="button" class="btn btn-primary" data-dialog-open="add-entry-dialog">{{ health_labels.actions.add_update }}</button>
+      {% if event.entry_count == 0 %}<button type="button" class="btn btn-outline btn-error" data-dialog-open="delete-episode-dialog" aria-label="{{ health_labels.actions.delete }} {{ event.title }}">{{ health_labels.actions.delete }}</button>{% endif %}
       {% endif %}
     </div>
   </header>
@@ -107,15 +109,23 @@
         <p class="text-base-content/70">{{ health_labels.show.timeline_empty }}</p>
         {% else %}
         <ol class="divide-y divide-base-300">
+          {% if event.ended_on %}
+          <li class="flex items-center gap-3 py-4">
+            {% set symbol = "end" %}{% include "health_events/episode-icon.html" %}
+            <div><p class="text-sm text-base-content/70">{{ event.ended_on }}{% if event.ended_time %} · {{ event.ended_time }}{% endif %}</p><strong>{{ health_labels.episode.ended }}</strong></div>
+          </li>
+          {% endif %}
           {% for item in timeline %}
-          <li id="{{ item.anchor_id }}" class="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-start gap-3">
-            <div class="sm:w-28 shrink-0 text-sm font-medium text-base-content/70">
-              <time datetime="{{ item.occurred_on }}">{{ item.occurred_on }}</time>
+          <li id="{{ item.anchor_id }}" data-health-update tabindex="-1" class="scroll-mt-24 scroll-mb-24 target:outline-2 target:outline-primary rounded-lg py-4 first:pt-0 last:pb-0 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 sm:flex sm:items-start">
+            {% if item.item_type == "dose_link" %}{% set symbol = "medicine" %}{% elif item.item_type == "entry" %}{% set symbol = "note" %}{% else %}{% set symbol = "pulse" %}{% endif %}
+            {% include "health_events/episode-icon.html" %}
+            <div class="self-center sm:w-28 shrink-0 text-sm font-medium text-base-content/70">
+              <time datetime="{{ item.occurred_on }}">{{ item.date }}</time>
             </div>
-            <div class="min-w-0 flex-1 space-y-1">
+            <div class="col-start-2 min-w-0 flex-1 space-y-1">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="badge badge-outline">{{ item.kind_label }}</span>
-                {% if item.occurred_time %}<span class="text-xs text-base-content/70">{{ item.occurred_time }}</span>{% endif %}
+                {% if item.occurred_time %}<span class="text-xs text-base-content/70">{{ item.occurred_time }}{% if item.time_zone %} {{ item.time_zone | replace(from="Etc/UTC", to="UTC") }}{% endif %}</span>{% endif %}
                 {% if item.subtitle %}<span class="text-xs text-base-content/70">{{ item.subtitle }}</span>{% endif %}
               </div>
               {% if item.title %}<h3 class="font-semibold break-words">{{ item.title }}</h3>{% endif %}
@@ -123,12 +133,13 @@
               {% if item.action_taken %}<p class="text-sm text-base-content/80">{{ health_labels.form.action_taken }}: {{ item.action_taken }}</p>{% endif %}
             </div>
             {% if can_manage and item.item_type == "entry" %}
-            <div class="flex flex-wrap gap-2 shrink-0">
-              <a class="btn btn-outline btn-xs" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/entries/{{ item.id }}/edit?locale={{ lang }}" aria-label="{{ health_labels.actions.edit_entry }} {{ item.title | default(value=item.occurred_on) }}">{{ health_labels.actions.edit }}</a>
-              <button type="button" class="btn btn-outline btn-error btn-xs" data-dialog-open="entry-delete-{{ item.id }}" aria-label="{{ health_labels.actions.delete_entry }} {{ item.title | default(value=item.occurred_on) }}">{{ health_labels.actions.delete }}</button>
-              <dialog id="entry-delete-{{ item.id }}" class="modal" aria-labelledby="entry-delete-title-{{ item.id }}">
+            <div class="col-start-2 flex flex-wrap gap-2 shrink-0">
+              <a class="btn btn-outline btn-xs" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/entries/{{ item.id }}/edit?locale={{ lang }}" aria-label="{{ health_labels.actions.edit_entry }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.edit }}</a>
+              <button type="button" class="btn btn-outline btn-error btn-xs" data-dialog-open="entry-delete-{{ item.id }}" aria-label="{{ health_labels.actions.delete_entry }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.delete }}</button>
+              <dialog id="entry-delete-{{ item.id }}" class="modal" aria-labelledby="entry-delete-title-{{ item.id }} entry-delete-context-{{ item.id }}">
                 <div class="modal-box space-y-4">
                   <h3 id="entry-delete-title-{{ item.id }}" class="text-xl font-semibold">{{ health_labels.browser.entry_delete_confirm }}</h3>
+                  <p id="entry-delete-context-{{ item.id }}">{{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}</p>
                   <p>{{ health_labels.browser.entry_delete_body }}</p>
                   <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/entries/{{ item.id }}/delete" class="flex flex-wrap gap-3">
                     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
@@ -145,7 +156,7 @@
               <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
               <input type="hidden" name="etag" value="{{ event.api_etag }}">
               <input type="hidden" name="locale" value="{{ lang }}">
-              <button type="submit" class="btn btn-outline btn-xs" aria-label="{{ health_labels.actions.unlink_dose }} {{ item.title | default(value=item.occurred_on) }}">{{ health_labels.actions.unlink_dose }}</button>
+              <button type="submit" class="btn btn-outline btn-xs" aria-label="{{ health_labels.actions.unlink_dose }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.unlink_dose }}</button>
             </form>
             {% endif %}
           </li>
@@ -283,10 +294,22 @@
         </div>
       </section>
       {% endif %}
+      {% if other_episodes %}
+      <section class="card shell-panel" aria-labelledby="other-episodes-heading">
+        <div class="card-body">
+          <h2 id="other-episodes-heading" class="card-title">{{ health_labels.episode.others }}</h2>
+          <ul class="divide-y divide-base-300">
+            {% for event in other_episodes %}
+            <li><a class="link block py-2" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}">{{ event.title }} <span class="block text-sm">{% include "health_events/dates.html" %}</span></a></li>
+            {% endfor %}
+          </ul>
+        </div>
+      </section>
+      {% endif %}
     </aside>
   </div>
 
-  {% if can_record %}
+  {% if can_append %}
   <dialog id="add-entry-dialog" class="modal" aria-labelledby="add-entry-title" {% if entry_error | default(value=false) %}data-dialog-auto-open{% endif %}>
     <div class="modal-box max-w-2xl space-y-4">
       <h2 id="add-entry-title" class="text-xl font-semibold">{{ health_labels.show.add_update_heading }}</h2>
@@ -312,14 +335,15 @@
           </div>
           <div class="grid gap-1">
             <label for="entry-occurred-time" class="font-semibold">{{ health_labels.entries.form.occurred_time }}</label>
-            <input id="entry-occurred-time" name="occurred_time" type="time" value="{{ entry_draft.occurred_time | default(value='') }}" class="input w-full">
+            <input id="entry-occurred-time" name="occurred_time" type="time" value="{{ entry_draft.occurred_time | default(value='') }}" class="input w-full" aria-describedby="entry-zone">
+            <p id="entry-zone" class="text-sm text-base-content/70">{{ entry_zone | replace(from="Etc/UTC", to="UTC") }}</p>
           </div>
         </div>
         <div class="grid gap-1">
           <label for="entry-title" class="font-semibold">{{ health_labels.entries.form.title }}</label>
           <input id="entry-title" name="title" type="text" value="{{ entry_draft.title | default(value='') }}" class="input w-full">
         </div>
-        <div class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="observation">
+        <fieldset class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="observation" {% if entry_draft.entry_kind | default(value="note") != "observation" %}disabled hidden{% endif %}>
           <div class="grid sm:grid-cols-3 gap-3">
             <div class="grid gap-1">
               <label for="entry-measurement-kind" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_kind }}</label>
@@ -337,18 +361,20 @@
           <div class="grid gap-1">
             <label for="entry-measurement-source" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_source }}</label>
             <select id="entry-measurement-source" name="measurement_source" class="select w-full">
-              <option value="manual" {% if entry_draft.measurement_source | default(value="manual") == "manual" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.manual }}</option>
-              <option value="device" {% if entry_draft.measurement_source | default(value="manual") == "device" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.device }}</option>
-              <option value="clinician" {% if entry_draft.measurement_source | default(value="manual") == "clinician" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.clinician }}</option>
+              <option value="">{{ health_labels.form.sources.not_specified }}</option>
+              <option value="manual" {% if entry_draft.measurement_source | default(value="") == "manual" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.manual }}</option>
+              <option value="device" {% if entry_draft.measurement_source | default(value="") == "device" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.device }}</option>
+              <option value="clinician" {% if entry_draft.measurement_source | default(value="") == "clinician" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.clinician }}</option>
             </select>
           </div>
-        </div>
-        <div class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="care_contact">
+        </fieldset>
+        <fieldset class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="care_contact" {% if entry_draft.entry_kind | default(value="note") != "care_contact" %}disabled hidden{% endif %}>
           <div class="grid gap-1">
             <label for="entry-contact-kind" class="text-sm font-semibold">{{ health_labels.entries.form.contact_kind }}</label>
             <select id="entry-contact-kind" name="contact_kind" class="select w-full">
+              <option value="">{{ health_labels.form.sources.not_specified }}</option>
               {% for kind_key in ["gp_visit","clinic_visit","phone_call","urgent_care","hospital","pharmacy","other"] %}
-              <option value="{{ kind_key }}" {% if entry_draft.contact_kind | default(value="gp_visit") == kind_key %}selected{% endif %}>{{ health_labels.entries.contact_kinds[kind_key] }}</option>
+              <option value="{{ kind_key }}" {% if entry_draft.contact_kind | default(value="") == kind_key %}selected{% endif %}>{{ health_labels.entries.contact_kinds[kind_key] }}</option>
               {% endfor %}
             </select>
           </div>
@@ -366,13 +392,13 @@
             <label for="entry-action-taken" class="text-sm font-semibold">{{ health_labels.entries.form.action_taken }}</label>
             <input id="entry-action-taken" name="action_taken" type="text" value="{{ entry_draft.action_taken | default(value='') }}" class="input w-full">
           </div>
-        </div>
+        </fieldset>
         <div class="grid gap-1">
           <label for="entry-body" class="font-semibold">{{ health_labels.entries.form.body }}</label>
           <textarea id="entry-body" name="body" class="textarea w-full" rows="3">{{ entry_draft.body | default(value='') }}</textarea>
         </div>
         <div class="flex flex-wrap gap-3 pt-2">
-          <button type="submit" class="btn btn-primary">{{ health_labels.actions.add_entry }}</button>
+          <button type="submit" class="btn btn-primary">{{ health_labels.actions.save }}</button>
           <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
         </div>
       </form>
@@ -381,10 +407,10 @@
   <script src="/static/js/health-episodes.js?v={{ asset_version }}" defer></script>
   {% endif %}
 
-  {% if can_manage and event.ongoing %}
+  {% if can_manage and can_end %}
   <dialog id="close-episode-dialog" class="modal" aria-labelledby="close-episode-title">
     <div class="modal-box space-y-4">
-      <h2 id="close-episode-title" class="text-xl font-semibold">{{ health_labels.browser.close_confirm }}</h2>
+      <h2 id="close-episode-title" class="text-xl font-semibold">{{ health_labels.actions.end_episode }}</h2>
       <p>{{ health_labels.browser.close_body }}</p>
       <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/close" class="grid gap-4">
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
@@ -393,7 +419,7 @@
         <div class="grid sm:grid-cols-2 gap-4">
           <div class="grid gap-1">
             <label for="close-ended-on" class="font-semibold">{{ health_labels.show.close_ended_on }}</label>
-            <input id="close-ended-on" name="ended_on" type="date" value="{{ today }}" class="input w-full" required>
+            <input id="close-ended-on" name="ended_on" type="date" min="{{ end_min }}" max="{{ today }}" value="{{ today }}" class="input w-full" required>
           </div>
           <div class="grid gap-1">
             <label for="close-ended-time" class="font-semibold">{{ health_labels.show.close_ended_time }}</label>
@@ -401,7 +427,7 @@
           </div>
         </div>
         <div class="flex flex-wrap gap-3">
-          <button type="submit" class="btn btn-neutral">{{ health_labels.actions.end_episode }}</button>
+          <button type="submit" class="btn btn-neutral">{{ health_labels.actions.save }}</button>
           <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
         </div>
       </form>
@@ -409,10 +435,11 @@
   </dialog>
   {% endif %}
 
-  {% if can_manage %}
-  <dialog id="delete-episode-dialog" class="modal" aria-labelledby="delete-episode-title">
+  {% if can_manage and event.entry_count == 0 %}
+  <dialog id="delete-episode-dialog" class="modal" aria-labelledby="delete-episode-title delete-episode-record">
     <div class="modal-box space-y-4">
       <h2 id="delete-episode-title" class="text-xl font-semibold">{{ health_labels.browser.delete_confirm }}</h2>
+      <p id="delete-episode-record">{{ event.title }} · {% include "health_events/dates.html" %}</p>
       <p>{{ event.title }}</p>
       <p>{{ health_labels.browser.delete_body }}</p>
       <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/delete" class="flex flex-wrap gap-3">

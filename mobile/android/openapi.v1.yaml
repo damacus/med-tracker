@@ -2868,6 +2868,288 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/measurements:
+    get:
+      operationId: listMeasurements
+      tags: [Household]
+      summary: List weight readings in descending observation and UUID order.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - name: person_id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: kind
+          in: query
+          schema: { type: string, enum: [body_weight] }
+        - name: from
+          in: query
+          description: Inclusive local date.
+          schema: { type: string, format: date }
+        - name: until
+          in: query
+          description: Exclusive local date.
+          schema: { type: string, format: date }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Visible history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeasurementHistory"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createMeasurement
+      tags: [Household]
+      summary: Record a manual weight. Retries with the original UUID and content return identity only.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [measurement]
+              properties:
+                measurement:
+                  $ref: "#/components/schemas/MeasurementCreate"
+      responses:
+        "200":
+          description: Original identity, including after correction or deletion.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [portable_id]
+                    properties:
+                      portable_id: { type: string, format: uuid }
+        "409":
+          description: Incompatible UUID reuse.
+        "201":
+          description: Saved reading.
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeasurementResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/measurements/{id}:
+    get:
+      operationId: getMeasurement
+      tags: [Household]
+      summary: Read one current weight.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Saved reading.
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeasurementResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    patch:
+      operationId: updateMeasurement
+      tags: [Household]
+      summary: Replace the complete observation without changing its person.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [measurement]
+              properties:
+                measurement:
+                  $ref: "#/components/schemas/MeasurementCorrection"
+      responses:
+        "200":
+          description: Saved reading.
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeasurementResponse"
+        "412":
+          description: Stale version. Refresh the reading.
+        "428":
+          description: Supply the current ETag.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: deleteMeasurement
+      tags: [Household]
+      summary: Remove one reading and retain its sync tombstone.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Reading removed.
+        "412":
+          description: Stale version. Refresh the reading.
+        "428":
+          description: Supply the current ETag.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/measurement_trends:
+    get:
+      operationId: getMeasurementTrends
+      tags: [Household]
+      summary: Read a shared household member's weight trends.
+      description: |
+        Dates refer to the local dates stored with readings. Each recorded day has
+        equal weight, regardless of the number of observations. Rolling windows
+        include the six days before each visible date. Calendar weeks run Monday
+        through Sunday and include the whole week for each intersecting period. The
+        current week counts elapsed days including today in the caller’s timezone.
+        Readings dated after that date are excluded from every projection.
+        Individual points include observations within the requested range, ordered by
+        observation instant. They preserve the original offset. The visible
+        range is limited to 366 days. A readings_and_average request whose calculation
+        spans more than 10,000 observations fails with 422. Every response is no-store.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - name: person_id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, enum: [body_weight] }
+        - name: from
+          in: query
+          required: true
+          description: Inclusive local date.
+          schema: { type: string, format: date }
+        - name: until
+          in: query
+          required: true
+          description: Exclusive local date.
+          schema: { type: string, format: date }
+        - name: period
+          in: query
+          required: true
+          schema: { type: string, enum: [rolling_7d, calendar_week] }
+        - name: display
+          in: query
+          required: true
+          schema: { type: string, enum: [readings_and_average, average_only, direction_only] }
+      responses:
+        "200":
+          description: Weight trends for the selected display.
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeasurementTrendResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /households/{household_id}/health_events:
     get:
       operationId: listHealthEvents
@@ -2880,6 +3162,7 @@ paths:
         - $ref: "#/components/parameters/page"
         - $ref: "#/components/parameters/per_page"
         - $ref: "#/components/parameters/updated_since"
+        - $ref: "#/components/parameters/include_entries"
       responses:
         "200":
           description: Health event collection.
@@ -2947,6 +3230,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/household_id"
         - $ref: "#/components/parameters/resource_id"
+        - $ref: "#/components/parameters/include_entries"
       responses:
         "200":
           description: Health event resource.
@@ -5008,6 +5292,7 @@ paths:
         - Synchronization
       summary: Read a portable v2 sync snapshot.
       parameters:
+        - $ref: "#/components/parameters/measurements"
         - $ref: "#/components/parameters/household_id"
       responses:
         "200":
@@ -5034,6 +5319,7 @@ paths:
         - Synchronization
       summary: Read sync changes after a cursor.
       parameters:
+        - $ref: "#/components/parameters/measurements"
         - $ref: "#/components/parameters/household_id"
         - name: cursor
           in: query
@@ -5069,6 +5355,7 @@ paths:
       summary: Apply transactional sync batch operations.
       parameters:
         - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/idempotency_key"
       requestBody:
         required: true
         content:
@@ -5082,6 +5369,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SyncBatchResponse"
+        "412":
+          description: A measurement has changed since the supplied ETag.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -5758,12 +6047,22 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    include_entries:
+      name: include_entries
+      in: query
+      description: Include dated episode notes in this response. Omitted by default.
+      schema: { type: boolean }
     updated_since:
       name: updated_since
       in: query
       required: false
       schema:
         $ref: "#/components/schemas/Timestamp"
+    measurements:
+      name: measurements
+      in: query
+      description: Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively.
+      schema: { type: boolean, default: false }
     if_match:
       name: If-Match
       in: header
@@ -8589,6 +8888,178 @@ components:
           $ref: "#/components/schemas/NullableDecimalValue"
         reorder_threshold:
           $ref: "#/components/schemas/NullableDecimalValue"
+    WeightComponent:
+      type: object
+      required: [code, value, unit]
+      additionalProperties: false
+      properties:
+        code: { type: string, enum: [mass] }
+        value:
+          type: string
+          description: Positive decimal. Input accepts up to 16 digits including up to eight fractional digits.
+          pattern: '^[0-9]+(\.[0-9]+)?$'
+        unit: { type: string, enum: [kg, "[lb_av]"] }
+    MeasurementCorrection:
+      type: object
+      required: [kind, observed_at, time_zone, components]
+      properties:
+        kind: { type: string, enum: [body_weight] }
+        observed_at: { type: string, format: date-time }
+        time_zone:
+          type: string
+          description: IANA zone matching the observed offset.
+        components:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: "#/components/schemas/WeightComponent"
+        note: { type: string, nullable: true, maxLength: 1000 }
+    MeasurementCreate:
+      allOf:
+        - $ref: "#/components/schemas/MeasurementCorrection"
+        - type: object
+          required: [portable_id, person_id]
+          properties:
+            portable_id: { type: string, format: uuid }
+            person_id: { type: string }
+    Measurement:
+      allOf:
+        - $ref: "#/components/schemas/MeasurementCreate"
+        - type: object
+          required: [local_date, normalised_components, source, version, etag, created_at, updated_at, created_by, updated_by]
+          properties:
+            local_date: { type: string, format: date }
+            normalised_components:
+              type: array
+              items:
+                $ref: "#/components/schemas/WeightComponent"
+            source: { type: string, enum: [manual] }
+            version: { type: integer, format: int64 }
+            etag: { type: string }
+            created_by: { type: string }
+            updated_by: { type: string }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+    MeasurementResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/Measurement"
+    MeasurementHistory:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Measurement"
+        next_cursor: { type: string, nullable: true }
+    MeasurementTrendResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/MeasurementTrendData"
+    MeasurementTrendData:
+      oneOf:
+        - $ref: "#/components/schemas/MeasurementTrendReadingsAndAverage"
+        - $ref: "#/components/schemas/MeasurementTrendAverageOnly"
+        - $ref: "#/components/schemas/MeasurementTrendDirectionOnly"
+    MeasurementTrendReadingsAndAverage:
+      type: object
+      additionalProperties: false
+      required: [kind, period, display, points, unit, readings]
+      properties:
+        kind: { type: string, enum: [body_weight] }
+        period: { type: string, enum: [rolling_7d, calendar_week] }
+        display: { type: string, enum: [readings_and_average] }
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasurementTrendAveragePoint"
+        unit: { type: string, enum: [kg] }
+        readings:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasurementTrendReading"
+    MeasurementTrendAverageOnly:
+      type: object
+      additionalProperties: false
+      required: [kind, period, display, points, unit]
+      properties:
+        kind: { type: string, enum: [body_weight] }
+        period: { type: string, enum: [rolling_7d, calendar_week] }
+        display: { type: string, enum: [average_only] }
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasurementTrendAveragePoint"
+        unit: { type: string, enum: [kg] }
+    MeasurementTrendDirectionOnly:
+      type: object
+      additionalProperties: false
+      required: [kind, period, display, points]
+      properties:
+        kind: { type: string, enum: [body_weight] }
+        period: { type: string, enum: [rolling_7d, calendar_week] }
+        display: { type: string, enum: [direction_only] }
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeasurementTrendDirectionPoint"
+    MeasurementTrendAveragePoint:
+      type: object
+      additionalProperties: false
+      required: [start_date, end_date, recorded_days, possible_days, in_progress, average]
+      properties:
+        start_date: { type: string, format: date }
+        end_date:
+          type: string
+          format: date
+          description: Inclusive end of the period.
+        recorded_days: { type: integer, minimum: 0, maximum: 7 }
+        possible_days: { type: integer, minimum: 0, maximum: 7 }
+        in_progress: { type: boolean }
+        average:
+          type: string
+          nullable: true
+          description: Decimal kilograms. Null when the period has no readings.
+    MeasurementTrendDirectionPoint:
+      type: object
+      additionalProperties: false
+      required: [start_date, end_date, recorded_days, possible_days, in_progress, direction, position]
+      properties:
+        start_date: { type: string, format: date }
+        end_date:
+          type: string
+          format: date
+          description: Inclusive end of the period.
+        recorded_days: { type: integer, minimum: 0, maximum: 7 }
+        possible_days: { type: integer, minimum: 0, maximum: 7 }
+        in_progress: { type: boolean }
+        direction:
+          type: string
+          nullable: true
+          enum: [up, down, steady, null]
+          description: Change from the preceding comparable period. Null when direction cannot be established.
+        position:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: Ordinal position among comparable points. Equal averages share a position. Null when data is insufficient.
+    MeasurementTrendReading:
+      type: object
+      additionalProperties: false
+      required: [observed_at, local_date, value]
+      properties:
+        observed_at: { type: string, format: date-time }
+        local_date: { type: string, format: date }
+        value:
+          type: string
+          description: Decimal kilograms.
     HealthEvent:
       type: object
       additionalProperties: false
@@ -8649,6 +9120,41 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PortableId"
+        entries:
+          type: array
+          description: Returned on reads with include_entries=true when the episode has updates.
+          items:
+            $ref: "#/components/schemas/HealthEventEntry"
+    HealthEventEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - portable_id
+        - occurred_on
+        - occurred_time
+        - time_zone
+        - body
+        - created_at
+      properties:
+        portable_id:
+          $ref: "#/components/schemas/PortableId"
+        occurred_on:
+          $ref: "#/components/schemas/Date"
+        occurred_time:
+          type: string
+          nullable: true
+          pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+          description: Local time, or null when only the date is known.
+        time_zone:
+          type: string
+          nullable: true
+          description: IANA time zone for the local time, or null for a date alone.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 10000
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
     HealthEventResponse:
       type: object
       additionalProperties: false
@@ -11072,6 +11578,11 @@ components:
           $ref: "#/components/schemas/PortableRecordCollection"
         health_events:
           $ref: "#/components/schemas/PortableRecordCollection"
+        measurements:
+          type: array
+          description: Only returned for explicitly opted-in sync snapshots.
+          items:
+            $ref: "#/components/schemas/Measurement"
     PortableDoseOccurrence:
       type: object
       additionalProperties: false
@@ -11212,6 +11723,18 @@ components:
           $ref: "#/components/schemas/PortableRecords"
         cursor:
           $ref: "#/components/schemas/Timestamp"
+        capabilities:
+          type: object
+          required: [measurements]
+          properties:
+            measurements:
+              type: array
+              items:
+                type: object
+                required: [person_id, write]
+                properties:
+                  person_id: { type: string }
+                  write: { type: boolean }
     SyncSnapshotResponse:
       type: object
       additionalProperties: false
@@ -11482,7 +12005,6 @@ components:
       required:
         - id
         - record_type
-        - record_id
         - record_portable_id
         - action
         - occurred_at
@@ -11582,6 +12104,7 @@ components:
           enum:
             - medication
             - health_event
+            - measurement
             - medication_take
             - medication_dose_occurrence
             - schedule
@@ -11600,7 +12123,10 @@ components:
           type: object
           additionalProperties: true
           description: >-
-            Fields accepted by the selected resource and action. medication_pause_period
+            For measurement creates, put the UUID in id and supply MeasurementCreate
+            without portable_id in attributes. Updates require MeasurementCorrection.
+            Updates and deletes require if_match. A replay is a historical receipt.
+            Refresh current state before presenting results. medication_pause_period
             supports create with source_type (schedule or person_medication), portable
             source_id, required public reason and optional note; close requires the
             portable period id, if_match and empty attributes. No timestamps, update
@@ -11669,6 +12195,7 @@ components:
           enum:
             - Medication
             - HealthEvent
+            - Measurement
             - MedicationTake
             - MedicationDoseOccurrence
             - Schedule

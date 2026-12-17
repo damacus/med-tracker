@@ -60,6 +60,7 @@ struct TimelineItem {
     anchor_id: String,
     occurred_on: String,
     occurred_time: Option<String>,
+    time_zone: Option<String>,
     kind_label: String,
     title: Option<String>,
     subtitle: Option<String>,
@@ -164,7 +165,8 @@ fn build_timeline(
             id: entry.id,
             anchor_id: format!("entry-{}", entry.id),
             occurred_on: entry.occurred_on.clone(),
-            occurred_time: entry.occurred_time.clone(),
+            occurred_time: trim_seconds(entry.occurred_time.as_deref()),
+            time_zone: entry.time_zone.clone(),
             kind_label,
             title,
             subtitle,
@@ -196,6 +198,7 @@ fn build_timeline(
             anchor_id: format!("dose-link-{}", link.id),
             occurred_on,
             occurred_time,
+            time_zone: Some(zone.name().into()),
             kind_label: dose_label.clone(),
             title: Some(format!("{med_name}{dose_part}")),
             subtitle: Some(dose_label.clone()),
@@ -212,6 +215,7 @@ fn build_timeline(
         anchor_id: "episode-onset".to_owned(),
         occurred_on: detail.event.started_on.clone(),
         occurred_time: trim_seconds(detail.event.started_time.as_deref()),
+        time_zone: detail.event.time_zone.clone(),
         kind_label: show_labels["onset_label"]
             .as_str()
             .unwrap_or("Episode started")
@@ -265,17 +269,11 @@ fn entry_draft_from_view(entry: &BrowserEntryView) -> HashMap<String, String> {
         ),
         (
             "measurement_source".into(),
-            entry
-                .measurement_source
-                .clone()
-                .unwrap_or_else(|| "manual".into()),
+            entry.measurement_source.clone().unwrap_or_default(),
         ),
         (
             "contact_kind".into(),
-            entry
-                .contact_kind
-                .clone()
-                .unwrap_or_else(|| "gp_visit".into()),
+            entry.contact_kind.clone().unwrap_or_default(),
         ),
         (
             "clinician_name".into(),
@@ -292,11 +290,11 @@ fn entry_draft_from_view(entry: &BrowserEntryView) -> HashMap<String, String> {
     ])
 }
 
-pub(super) async fn index(
+pub(super) async fn index<const OVERVIEW: bool>(
     State(ctx): State<AppContext>,
     Path((slug, id)): Path<(String, String)>,
     session: Session<SessionPgPool>,
-    request: Option<Extension<LocoRequestId>>,
+    (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     token: CsrfToken,
     ViewEngine(view): ViewEngine<TeraView>,
     Query(filters): Query<Filters>,
@@ -310,6 +308,14 @@ pub(super) async fn index(
         let (person, avatar_key) =
             people::browser::detail(&tenant, &id, principal.time_zone()).await?;
         let person_id = person.id;
+        let language = report_pdf::locale(
+            filters
+                .locale
+                .as_deref()
+                .or_else(|| headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok())
+                .unwrap_or("en"),
+        );
+        let labels = report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
         let query_filter = BrowserEventFilter {
             q: filters.q.clone(),
             status: filters.status.clone(),
@@ -330,7 +336,9 @@ pub(super) async fn index(
                 .is_some_and(|s| !s.is_empty() && s != "all")
             || query_filter.condition_id.is_some();
 
-        let events = browser::collection_filtered(&tenant, person_id, &query_filter).await?;
+        let events =
+            browser::collection_filtered(&tenant, person_id, &query_filter, OVERVIEW.then_some(3))
+                .await?;
         let person_conditions = conditions_browser::collection(&tenant, person_id).await?;
         let mut condition_ids_by_event: HashMap<i64, Vec<i64>> = HashMap::new();
         for cond in &person_conditions {
@@ -341,42 +349,47 @@ pub(super) async fn index(
                     .push(cond.id);
             }
         }
-        let event_ids: Vec<i64> = events.iter().map(|e| e.id).collect();
-        let entry_rows = entries::ordered_for_events(
-            tenant.transaction(),
-            tenant.scope().household_id,
-            &event_ids,
-        )
-        .await?;
-        let mut search_text_by_event: HashMap<i64, Vec<String>> = HashMap::new();
-        for er in entry_rows {
-            let buf = search_text_by_event.entry(er.health_event_id).or_default();
-            for text in [
-                er.title,
-                er.body,
-                er.clinician_name,
-                er.practice_name,
-                er.action_taken,
-                er.measurement_kind,
-                er.measurement_value,
-            ]
-            .into_iter()
-            .flatten()
-            {
-                if !text.trim().is_empty() {
-                    buf.push(text);
-                }
+        let mut search_entries_by_event: HashMap<i64, Vec<Value>> = HashMap::new();
+        if !OVERVIEW {
+            let event_ids: Vec<_> = events.iter().map(|event| event.id).collect();
+            let journal = entries::ordered_for_events(
+                tenant.transaction(),
+                tenant.scope().household_id,
+                &event_ids,
+            )
+            .await?;
+            for entry in journal {
+                let text = [
+                    entry.title,
+                    Some(entry.body),
+                    entry.clinician_name,
+                    entry.practice_name,
+                    entry.action_taken,
+                    entry.measurement_kind,
+                    entry.measurement_value,
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|value| !value.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+                search_entries_by_event
+                    .entry(entry.health_event_id)
+                    .or_default()
+                    .push(json!({
+                        "id": entry.id,
+                        "date": entry.occurred_on,
+                        "time": entry.occurred_time.map(|time| time.format("%H:%M").to_string()),
+                        "time_zone": entry.time_zone,
+                        "body": text,
+                    }));
             }
         }
-
         let event_cards: Vec<Value> = events
             .into_iter()
             .map(|ev| {
                 let cond_ids = condition_ids_by_event.remove(&ev.id).unwrap_or_default();
-                let entry_search = search_text_by_event
-                    .remove(&ev.id)
-                    .map(|parts| parts.join(" "))
-                    .unwrap_or_default();
+                let search_entries = search_entries_by_event.remove(&ev.id).unwrap_or_default();
                 json!({
                     "id": ev.id,
                     "portable_id": ev.portable_id,
@@ -398,15 +411,15 @@ pub(super) async fn index(
                     "entry_count": ev.entry_count,
                     "condition_titles": ev.condition_titles,
                     "condition_ids": cond_ids,
-                    "entry_search_text": entry_search,
+                    "search_entries": search_entries,
+                    "has_entries": ev.entry_count > 0,
                     "etag": ev.etag,
                 })
             })
             .collect();
 
-        let language = report_pdf::locale(filters.locale.as_deref().unwrap_or("en"));
-        let labels = report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
-        let title = labels["health_events"]["index"]["title"]
+        let section = if OVERVIEW { "overview" } else { "index" };
+        let title = labels["health_events"][section]["title"]
             .as_str()
             .ok_or(OperationError::Unavailable)?
             .replace("%{person}", &person.name);
@@ -414,12 +427,26 @@ pub(super) async fn index(
         data["slug"] = json!(slug);
         data["person"] = json!(person);
         rendering::attach_person_avatar(&tenant, &person, avatar_key, &mut data).await?;
+        let mut events = event_cards;
+        data["can_manage"] =
+            json!(access::can_access_person(&tenant, person_id, PersonAccess::Manage).await?);
+        for event in &mut events {
+            localise_dates(event, &labels)?;
+            if let Some(entries) = event["search_entries"].as_array_mut() {
+                for entry in entries {
+                    let date = entry["date"]
+                        .as_str()
+                        .and_then(|value| value.parse().ok())
+                        .ok_or(OperationError::Unavailable)?;
+                    entry["date"] = json!(crate::views::local_date(date, &labels));
+                }
+            }
+        }
+        data["events"] = Value::Array(events);
         data["title"] = json!(title);
         data["lang"] = json!(language);
         data["health_labels"] = labels["health_events"].clone();
         data["labels"] = labels.clone();
-        data["back_label"] = labels["people"]["show"]["back"].clone();
-        data["events"] = json!(event_cards);
         data["person_conditions"] = json!(person_conditions);
         data["server_filtered"] = json!(server_filtered);
         data["filter_q"] = json!(filters.q.unwrap_or_default());
@@ -433,8 +460,6 @@ pub(super) async fn index(
         );
         data["can_record"] =
             json!(access::can_access_person(&tenant, person_id, PersonAccess::Record).await?);
-        data["can_manage"] =
-            json!(access::can_access_person(&tenant, person_id, PersonAccess::Manage).await?);
         Ok::<_, OperationError>(data)
     }
     .await;
@@ -442,7 +467,12 @@ pub(super) async fn index(
         Ok(data) => data,
         Err(error) => return operation_error(error),
     };
-    let response = rendering::render(&view, &token, "health_events/index.html", data, None);
+    let template = if OVERVIEW {
+        "health_events/overview.html"
+    } else {
+        "health_events/index.html"
+    };
+    let response = rendering::render(&view, &token, template, data, None);
     if tenant.commit().await.is_err() {
         return unavailable();
     }
@@ -483,7 +513,8 @@ impl ShowContext<'_> {
             let labels =
                 report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
             let health_labels = &labels["health_events"];
-            let timeline = build_timeline(&detail, health_labels, principal.time_zone());
+            let care_zone = browser::care_zone(&tenant).await?;
+            let timeline = build_timeline(&detail, health_labels, care_zone);
 
             let related_episodes: Vec<Value> = detail
                 .related_episodes
@@ -572,20 +603,52 @@ impl ShowContext<'_> {
                 })
             });
 
+            let others = detail
+                .related_episode_options
+                .iter()
+                .take(3)
+                .map(|candidate| {
+                    let mut event = json!(candidate);
+                    event["ongoing"] = json!(candidate.ended_on.is_none());
+                    localise_dates(&mut event, &labels)?;
+                    Ok(event)
+                })
+                .collect::<Result<Vec<Value>, OperationError>>()?;
             let mut event_json = json!(detail.event);
+            localise_dates(&mut event_json, &labels)?;
             event_json["started_time"] = json!(trim_seconds(detail.event.started_time.as_deref()));
             event_json["ended_time"] = json!(trim_seconds(detail.event.ended_time.as_deref()));
 
             let today = Utc::now()
-                .with_timezone(&principal.time_zone())
-                .format("%Y-%m-%d")
+                .with_timezone(&care_zone)
+                .date_naive()
                 .to_string();
+            let end_min = detail
+                .entries
+                .iter()
+                .map(|entry| entry.occurred_on.as_str())
+                .chain(std::iter::once(detail.event.started_on.as_str()))
+                .max()
+                .unwrap_or_default();
+            let timeline = timeline
+                .into_iter()
+                .map(|item| {
+                    let date = item
+                        .occurred_on
+                        .parse()
+                        .map_err(|_| OperationError::Unavailable)?;
+                    let mut data = json!(item);
+                    data["date"] = json!(crate::views::local_date(date, &labels));
+                    Ok(data)
+                })
+                .collect::<Result<Vec<Value>, OperationError>>()?;
 
             let mut data = super::super::medications::rendering::appearance_context();
             data["slug"] = json!(self.slug);
             data["person"] = json!(person);
             rendering::attach_person_avatar(&tenant, &person, avatar_key, &mut data).await?;
-            data["title"] = json!(detail.event.title);
+            data["title"] = health_labels["episode"]["details"].clone();
+            data["other_episodes"] = json!(others);
             data["lang"] = json!(language);
             data["health_labels"] = health_labels.clone();
             data["conditions_labels"] = labels["conditions"].clone();
@@ -600,13 +663,18 @@ impl ShowContext<'_> {
             data["ai_summary_enabled"] = json!(detail.ai_summary_enabled);
             data["ai_summary"] = ai_summary.unwrap_or(Value::Null);
             data["today"] = json!(today);
+            data["end_min"] = json!(end_min);
+            data["can_end"] = json!(detail.event.ongoing && end_min <= today.as_str());
+            data["entry_zone"] = json!(care_zone.name());
             data["notice"] = Value::Null;
             data["error"] = error_message.unwrap_or(Value::Null);
             data["entry_error"] = json!(entry_error_message.is_some());
             data["entry_error_message"] = entry_error_message.unwrap_or(Value::Null);
             data["entry_draft"] = json!(entry_draft.cloned().unwrap_or_default());
-            data["can_record"] =
-                json!(access::can_access_person(&tenant, pid, PersonAccess::Record).await?);
+            let can_record = access::can_access_person(&tenant, pid, PersonAccess::Record).await?;
+            data["can_record"] = json!(can_record);
+            data["can_append"] =
+                json!(can_record && detail.event.ongoing && detail.event.started_on <= today);
             data["can_manage"] =
                 json!(access::can_access_person(&tenant, pid, PersonAccess::Manage).await?);
             Ok::<_, OperationError>(data)
@@ -657,6 +725,16 @@ pub(super) async fn show(
         None,
     )
     .await
+}
+
+fn localise_dates(event: &mut Value, labels: &Value) -> Result<(), OperationError> {
+    for field in ["started_on", "ended_on"] {
+        if let Some(value) = event[field].as_str() {
+            let date = value.parse().map_err(|_| OperationError::Unavailable)?;
+            event[field] = json!(crate::views::local_date(date, labels));
+        }
+    }
+    Ok(())
 }
 
 struct FormPage<'a> {
@@ -723,7 +801,7 @@ impl FormPage<'_> {
                     "started_time".into(),
                     record
                         .started_time
-                        .map(|t| t.format("%H:%M").to_string())
+                        .map(|t| t.format("%H:%M:%S").to_string())
                         .unwrap_or_default(),
                 );
                 draft.insert(
@@ -734,7 +812,7 @@ impl FormPage<'_> {
                     "ended_time".into(),
                     record
                         .ended_time
-                        .map(|t| t.format("%H:%M").to_string())
+                        .map(|t| t.format("%H:%M:%S").to_string())
                         .unwrap_or_default(),
                 );
                 draft.insert(
@@ -802,6 +880,14 @@ impl FormPage<'_> {
                 ] {
                     draft.insert(field.into(), String::new());
                 }
+                let care_zone = browser::care_zone(&tenant).await?;
+                draft.insert(
+                    "started_on".into(),
+                    Utc::now()
+                        .with_timezone(&care_zone)
+                        .date_naive()
+                        .to_string(),
+                );
                 draft.insert("ongoing".into(), "1".into());
                 draft.insert(
                     "event_kind".into(),

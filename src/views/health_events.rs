@@ -27,10 +27,120 @@ pub struct HealthEvent {
     pub action_taken: Option<String>,
     pub medical_help_sought: bool,
     pub entry_count: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<HealthEventEntry>,
     pub conditions: Vec<HealthEventConditionLink>,
     pub related_episodes: Vec<HealthEventRelationLink>,
     pub dose_links: Vec<HealthEventDoseLink>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(crate) enum ApiHealthEvent {
+    Legacy(Box<LegacyHealthEvent>),
+    Detailed(Box<HealthEvent>),
+}
+
+#[derive(Serialize)]
+pub(crate) struct LegacyHealthEvent {
+    id: i64,
+    portable_id: String,
+    person_id: i64,
+    person_portable_id: Option<String>,
+    event_kind: HealthEventKind,
+    severity: Option<HealthEventSeverity>,
+    title: String,
+    notes: Option<String>,
+    started_on: String,
+    ended_on: Option<String>,
+    updated_at: String,
+    medication_ids: Vec<i64>,
+    medication_portable_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    entries: Vec<LegacyJournalEntry>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct LegacyJournalEntry {
+    portable_id: String,
+    occurred_on: String,
+    occurred_time: Option<String>,
+    time_zone: Option<String>,
+    body: String,
+    created_at: String,
+}
+
+impl HealthEvent {
+    pub(crate) fn for_api(
+        mut self,
+        include_entries: bool,
+        include_details: bool,
+    ) -> ApiHealthEvent {
+        if include_details {
+            if !include_entries {
+                self.entries.clear();
+            }
+            return ApiHealthEvent::Detailed(Box::new(self));
+        }
+        let entries = if include_entries {
+            self.legacy_journal()
+        } else {
+            Vec::new()
+        };
+        ApiHealthEvent::Legacy(Box::new(LegacyHealthEvent {
+            id: self.id,
+            portable_id: self.portable_id,
+            person_id: self.person_id,
+            person_portable_id: self.person_portable_id,
+            event_kind: self.event_kind,
+            severity: self.severity,
+            title: self.title,
+            notes: self.notes,
+            started_on: self.started_on,
+            ended_on: self.ended_on,
+            updated_at: self.updated_at,
+            medication_ids: self.medication_ids,
+            medication_portable_ids: self.medication_portable_ids,
+            entries,
+        }))
+    }
+
+    pub(crate) fn legacy_journal(&self) -> Vec<LegacyJournalEntry> {
+        let mut notes: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.entry_kind == HealthEventEntryKind::Note)
+            .collect();
+        notes.sort_by(|first, second| {
+            let first_time = first.occurred_time.as_deref();
+            let second_time = second.occurred_time.as_deref();
+            (
+                &first.occurred_on,
+                first_time.is_none(),
+                first_time,
+                first.id,
+            )
+                .cmp(&(
+                    &second.occurred_on,
+                    second_time.is_none(),
+                    second_time,
+                    second.id,
+                ))
+        });
+        notes
+            .into_iter()
+            .filter_map(|entry| {
+                Some(LegacyJournalEntry {
+                    portable_id: entry.portable_id.clone(),
+                    occurred_on: entry.occurred_on.clone(),
+                    occurred_time: entry.occurred_time.clone(),
+                    time_zone: entry.time_zone.clone(),
+                    body: entry.body.clone().or_else(|| entry.title.clone())?,
+                    created_at: entry.created_at.clone(),
+                })
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

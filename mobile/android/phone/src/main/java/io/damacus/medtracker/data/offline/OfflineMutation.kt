@@ -12,7 +12,8 @@ enum class MutationType {
     UPDATE_MEDICATION,
     CREATE_SCHEDULE,
     PAUSE_SCHEDULE,
-    RESUME_SCHEDULE
+    RESUME_SCHEDULE,
+    WRITE_WEIGHT
 }
 
 @Serializable
@@ -24,5 +25,7 @@ data class OfflineMutation(
     val createdAtMs: Long = System.currentTimeMillis(),
     val attempts: Int = 0,
     val lastError: String? = null,
-    val owner: SessionOwner? = null
+    val owner: SessionOwner? = null,
+    val personPortableId: String? = null,
+    val offlineQueueSessionId: String? = null
 )

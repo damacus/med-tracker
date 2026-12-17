@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.6.17](https://github.com/damacus/med-tracker/compare/v0.6.16...v0.6.17) (2026-12-16)
+
+
+### Features
+
+* **android:** show and record weight trends ([#3361](https://github.com/damacus/med-tracker/issues/3361)) ([84c035d](https://github.com/damacus/med-tracker/commit/84c035da1f46d044841695d0c573af4b1411abb9))
+* **health:** add dated updates to episode timelines ([#3366](https://github.com/damacus/med-tracker/issues/3366)) ([5c13ef6](https://github.com/damacus/med-tracker/commit/5c13ef6436c306fe8cf66a89e282c7a66eaf33b1))
+* **health:** find dated episode updates in event history ([#3367](https://github.com/damacus/med-tracker/issues/3367)) ([ad8101d](https://github.com/damacus/med-tracker/commit/ad8101d48f9b7f4ed3ef99d4adc6b6f77b470580))
+* **health:** open and end episodes from event history ([#3364](https://github.com/damacus/med-tracker/issues/3364)) ([90ad480](https://github.com/damacus/med-tracker/commit/90ad4801afaf05334b2a0e3ad4039abd1e79605d))
+* send opt-in weekly recaps ([#3363](https://github.com/damacus/med-tracker/issues/3363)) ([c6f4dba](https://github.com/damacus/med-tracker/commit/c6f4dba9473cf1a501106c45e7622ff849419dc1))
+
+## [0.6.16](https://github.com/damacus/med-tracker/compare/v0.6.15...v0.6.16) (2026-12-15)
+
+
+### Features
+
+* **api:** calculate household weight trends ([#3357](https://github.com/damacus/med-tracker/issues/3357)) ([6e83cef](https://github.com/damacus/med-tracker/commit/6e83cefe5ba7166bc65e6723750c3fb7dc21a9aa))
+* **avatars:** assign persistent person avatars ([#3346](https://github.com/damacus/med-tracker/issues/3346)) ([8f8511e](https://github.com/damacus/med-tracker/commit/8f8511e6a09f55a2ba56f06d69af360fc16d1208))
+* **avatars:** let guardians choose dependent avatars ([#3349](https://github.com/damacus/med-tracker/issues/3349)) ([fa06cba](https://github.com/damacus/med-tracker/commit/fa06cba3bfe523de5deab7252ce2afda44bb7178))
+* **avatars:** let people choose their own avatar ([#3348](https://github.com/damacus/med-tracker/issues/3348)) ([05406ee](https://github.com/damacus/med-tracker/commit/05406ee9879d12fc1fb4f86f9f00c6c1b6c7c3e3))
+* **dashboard:** switch people in place and improve selector accessibility ([#3342](https://github.com/damacus/med-tracker/issues/3342)) ([6c2e31d](https://github.com/damacus/med-tracker/commit/6c2e31de5fe11c67837cb0ed84f3e27da5268c29))
+* **health:** search and filter event history ([#3353](https://github.com/damacus/med-tracker/issues/3353)) ([75d7262](https://github.com/damacus/med-tracker/commit/75d7262ae2a829b2b2d3131638728f292acbb518))
+* **health:** show recent events with localised dates and links to history ([#3351](https://github.com/damacus/med-tracker/issues/3351)) ([105e3a0](https://github.com/damacus/med-tracker/commit/105e3a051f58264aae705afaca43155cbc7dd69f))
+* record and sync manual weight readings ([#3356](https://github.com/damacus/med-tracker/issues/3356)) ([bd8a72b](https://github.com/damacus/med-tracker/commit/bd8a72b32b37601e7ff19442f793145f60962f95))
+* **reports:** offer weekly weight in GP PDFs ([#3359](https://github.com/damacus/med-tracker/issues/3359)) ([bebd68c](https://github.com/damacus/med-tracker/commit/bebd68c4572cca9a4bc362009a62bc24b582ba17))
+* **reports:** switch people in place ([6b733bc](https://github.com/damacus/med-tracker/commit/6b733bca45a273afff27fb476dabbeb64d611bff))
+* show live NHS dm+d import progress ([#3350](https://github.com/damacus/med-tracker/issues/3350)) ([c86ecd8](https://github.com/damacus/med-tracker/commit/c86ecd85c6a966b931f5a20b57b470019b813075))
+* **web:** show private weight trends ([#3358](https://github.com/damacus/med-tracker/issues/3358)) ([8670d7e](https://github.com/damacus/med-tracker/commit/8670d7eb12f72dcddb8c123da0c145cc23c6a41b))
+
+
+### Bug Fixes
+
+* **dashboard:** clarify timeline outcomes ([#3347](https://github.com/damacus/med-tracker/issues/3347)) ([3f3f7bd](https://github.com/damacus/med-tracker/commit/3f3f7bd0c7762df2a676a5745ac9eb865b7600ca))
+* refresh sign-in household chooser ([#3345](https://github.com/damacus/med-tracker/issues/3345)) ([869b278](https://github.com/damacus/med-tracker/commit/869b2780208a1072523817255c3537d898689346))
+* **web:** align buttons with their actions ([#3354](https://github.com/damacus/med-tracker/issues/3354)) ([e57c263](https://github.com/damacus/med-tracker/commit/e57c2630ec31792767275dd5ee35871a556181cc))
+
 ## [0.6.15](https://github.com/damacus/med-tracker/compare/v0.6.14...v0.6.15) (2026-12-12)
 
 

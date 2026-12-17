@@ -101,9 +101,12 @@ class OfflineQueueRepository(
         }
     }
 
-    suspend fun dequeue(mutationId: String) {
+    suspend fun dequeue(mutationId: String) = removeWhere { it.id == mutationId }
+
+    suspend fun removeWhere(predicate: (OfflineMutation) -> Boolean) {
         mutex.withLock {
-            val updated = _pendingMutations.value.filterNot { it.id == mutationId }
+            val updated = _pendingMutations.value.filterNot(predicate)
+            if (updated.size == _pendingMutations.value.size) return
             store.save(updated)
             _pendingMutations.value = updated
         }

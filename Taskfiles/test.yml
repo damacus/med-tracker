@@ -41,6 +41,10 @@ tasks:
   up:
     desc: "Local test up"
     cmds: [{task: "internal:up"}]
+  local-mail:
+    desc: "Verify security emails and weekly recap delivery against disposable Mailpit"
+    cmds:
+      - 'fish --no-config scripts/invitation_mail.fish {{.FILTER | default "local_mail" | shellQuote}}'
   down:
     desc: "Local test down"
     cmds: [{task: "internal:down"}]

@@ -211,7 +211,80 @@ es:
       too_short: es demasiado corto (mínimo %{count} caracteres)
       linked_to_health_event: ya se ha vinculado a este evento de salud
       on_or_after_start_date: debe ser igual o posterior a la fecha de inicio
+  weight:
+    precision: "Introduce un peso con un máximo de dos decimales."
+    history: "Historial de peso"
+    correct: "Corregir lectura"
+    record: "Registrar peso"
+    weight: "Peso"
+    unit: "Unidad"
+    when: "Fecha y hora"
+    offset: "Elige el desfase UTC para esta hora repetida"
+    note: "Nota (opcional)"
+    save_edit: "Guardar corrección"
+    cancel: "Cancelar"
+    save: "Guardar lectura"
+    readings: "Lecturas"
+    empty: "Todavía no hay lecturas."
+    by: "Registrado por"
+    edited: "Corregido por"
+    delete: "Eliminar"
+    confirm: "Confirmar eliminación"
+    older: "Lecturas anteriores"
+    invalid: "Introduce un peso positivo y una hora local válida. Comprueba el desfase UTC si cambió la hora."
+    stale: "Esta lectura ha cambiado. Ábrela de nuevo antes de corregirla."
+    trends:
+      title: "Peso"
+      link: "Tendencias de peso"
+      trend: "Tendencia"
+      history: "Historial de lecturas"
+      display: "Mostrar"
+      readings_average: "Lecturas + media"
+      average_only: "Solo la media"
+      direction_only: "Solo la dirección"
+      period: "Calcular la media por"
+      rolling: "Media móvil de 7 días"
+      calendar: "Semanas naturales"
+      previous: "Periodo anterior"
+      next: "Periodo siguiente"
+      latest: "Más reciente"
+      up: "Subida general"
+      down: "Bajada general"
+      steady: "Estable en general"
+      insufficient: "No hay suficientes lecturas para mostrar una tendencia"
+      recorded: "Registrado"
+      missing: "Sin lectura"
+      coverage: "Días con lecturas"
+      partial: "Semana en curso"
+      history_confirm: "¿Mostrar los pesos individuales?"
+      history_message: "El historial de lecturas muestra los pesos individuales. Tu ajuste de tendencia se mantiene."
+      show_readings: "Mostrar lecturas"
+      checking: "Comprobando la tendencia de peso"
+      unavailable: "Tendencia de peso no disponible"
+      retry: "Volver a intentarlo"
+      average: "Media"
+      gap: "Sin lecturas"
+      details: "Detalles del periodo"
   health_events:
+    episode:
+      timeline: "Cronología del episodio"
+      details: "Detalles del episodio"
+      end: "Finalizar episodio"
+      started: "Inicio del episodio"
+      ended: "Fin del episodio"
+      others: "Otros episodios"
+      notes: "Notas del episodio"
+      add_update: "Añadir actualización"
+      entry_date: "Fecha"
+      entry_time: "Hora (opcional)"
+      entry_note: "Nota"
+      entry_invalid: "Escribe una nota y elige una fecha entre el inicio y hoy. Si indicas una hora, elige una hora local válida que ya haya pasado."
+      end_update_range: "Elige una fecha de finalización entre la última actualización y hoy."
+      end_range: "Elige una fecha de finalización entre la fecha de inicio y hoy."
+    overview:
+      title: "Resumen de salud"
+      recent: "Eventos de salud recientes"
+      all: "Todos los eventos de salud"
     browser:
       form_error: "Revisa los datos del evento de salud."
       date_error: "La fecha de fin debe ser igual o posterior a la fecha de inicio."
@@ -286,7 +359,7 @@ es:
       status_ended: "Finalizado"
     filters:
       search: "Buscar eventos de salud"
-      hint: "Título, notas, profesional, centro, etiquetas o medicamento"
+      hint: "Título, notas, acción o medicamento"
       status: "Estado"
       all: "Todos los eventos"
       ongoing: "En curso"
@@ -2229,6 +2302,9 @@ es:
       history_empty: "No se han registrado dosis tomadas para ti."
       history_next: "Registros anteriores"
       care_history:
+        weight_title: "Historial de peso"
+        weight_empty: "No hay registros de peso."
+        corrected_by: "Corregido por"
         title: "Historial de cuidados"
         empty: "No hay registros de cuidados."
         administration: "Administración"
@@ -3238,6 +3314,7 @@ es:
           last_word_connector: " y "
         reporting_period: "Periodo del informe: %{start_date} a %{end_date}"
         medication_takes_appendix: Apéndice de administraciones de medicamentos
+        weekly_weight_title: Promedios semanales de peso
         page_number: Página <page> de <total>
         identity:
           title: Datos de la persona
@@ -3377,6 +3454,7 @@ es:
       timeline_title: Cronología de adherencia
       timeline_no_doses_expected: No se esperan dosis
       download_pdf: Descargar PDF
+      download_pdf_weekly_weight: Descargar PDF con promedios semanales de peso
       gp_person_label: Persona para el informe del médico de cabecera
       gp_person_prompt: Selecciona una persona
       include_medication_takes: Incluir registro de administraciones de medicamentos

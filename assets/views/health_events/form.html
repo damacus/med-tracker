@@ -18,13 +18,13 @@
           <label for="health-started" class="font-semibold">{{ health_labels.form.started_on }}</label>
           <input id="health-started" name="started_on" type="date" value="{{ draft.started_on }}" class="input w-full min-w-0" required>
           <label for="health-started-time" class="text-sm font-medium">{{ health_labels.form.started_time }}</label>
-          <input id="health-started-time" name="started_time" type="time" value="{{ draft.started_time | default(value='') }}" class="input w-full min-w-0">
+          <input id="health-started-time" name="started_time" type="time" step="1" value="{{ draft.started_time | default(value='') }}" class="input w-full min-w-0">
         </div>
         <div class="grid gap-2">
           <label for="health-ended" class="font-semibold">{{ health_labels.form.ended_on }}</label>
           <input id="health-ended" name="ended_on" type="date" value="{{ draft.ended_on }}" class="input w-full min-w-0" {% if end_error %}aria-invalid="true" aria-describedby="health-event-error"{% endif %}>
           <label for="health-ended-time" class="text-sm font-medium">{{ health_labels.form.ended_time }}</label>
-          <input id="health-ended-time" name="ended_time" type="time" value="{{ draft.ended_time | default(value='') }}" class="input w-full min-w-0">
+          <input id="health-ended-time" name="ended_time" type="time" step="1" value="{{ draft.ended_time | default(value='') }}" class="input w-full min-w-0">
           <label class="flex items-center gap-3"><input name="ongoing" type="checkbox" value="1" class="checkbox" {% if draft.ongoing | default(value="") == "1" %}checked{% endif %}>{{ health_labels.form.ongoing }}</label>
         </div>
       </div>
@@ -59,7 +59,7 @@
       <div class="grid gap-2"><label for="health-action" class="font-semibold">{{ health_labels.form.action_taken }}</label><textarea id="health-action" name="action_taken" class="textarea w-full" rows="3">{{ draft.action_taken }}</textarea></div>
       <label class="flex items-center gap-3"><input name="medical_help_sought" type="checkbox" value="1" class="checkbox" {% if draft.medical_help_sought | default(value="") == "1" %}checked{% endif %}>{{ health_labels.form.medical_help_sought }}</label>
       <div class="flex flex-wrap gap-3">
-        <button type="submit" class="btn btn-neutral">{{ health_labels.actions.save }}</button>
+        <button type="submit" class="btn btn-primary">{{ health_labels.actions.save }}</button>
         <a class="btn btn-ghost" href="/households/{{ slug }}/people/{{ person.id }}/health_events?locale={{ lang }}">{{ health_labels.actions.cancel }}</a>
       </div>
     </div>

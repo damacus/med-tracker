@@ -23,6 +23,8 @@ ALTER TABLE public.health_events
     CHECK (source IS NULL OR source IN ('patient', 'carer', 'clinician', 'pharmacy', 'imported'));
 
 ALTER TABLE public.health_event_entries
+  ADD CONSTRAINT chk_health_event_entries_kind CHECK (entry_kind IN (0, 1, 2)),
+  ADD CONSTRAINT chk_health_event_entries_severity CHECK (severity IN (0, 1, 2)),
   ADD CONSTRAINT chk_health_event_entries_tags_array
     CHECK (pg_catalog.jsonb_typeof(tags) = 'array');
 
@@ -38,17 +40,18 @@ CREATE UNIQUE INDEX uq_health_event_relations_pair
     GREATEST(health_event_id, related_health_event_id)
   );
 
--- Enable and force RLS, lock down PUBLIC, and grant explicit table + sequence permissions to med_tracker_app.
-ALTER TABLE public.health_event_entries ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.health_event_entries FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON public.health_event_entries FROM PUBLIC, med_tracker_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.health_event_entries TO med_tracker_app;
-GRANT SELECT, USAGE ON SEQUENCE public.health_event_entries_id_seq TO med_tracker_app;
-CREATE POLICY household_tenant_isolation ON public.health_event_entries
-  USING (household_id = med_tracker.current_household_id())
-  WITH CHECK (household_id = med_tracker.current_household_id());
-CREATE POLICY care_history_subject ON public.health_event_entries FOR SELECT TO med_tracker_owner
-  USING (person_id = (SELECT public.current_care_history_subject()));
+GRANT UPDATE (entry_kind, occurred_on, occurred_time, time_zone, title, body,
+  severity, measurement_kind, measurement_value, measurement_unit, measurement_source,
+  contact_kind, clinician_name, practice_name, action_taken, source, tags, updated_at)
+  ON public.health_event_entries TO med_tracker_app;
+GRANT DELETE ON public.health_event_entries TO med_tracker_app;
+CREATE POLICY health_event_entries_household_update ON public.health_event_entries
+  FOR UPDATE TO med_tracker_app
+  USING (public.measurement_household_access(household_id, person_id))
+  WITH CHECK (public.measurement_household_access(household_id, person_id));
+CREATE POLICY health_event_entries_household_delete ON public.health_event_entries
+  FOR DELETE TO med_tracker_app
+  USING (public.measurement_household_access(household_id, person_id));
 
 ALTER TABLE public.conditions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.conditions FORCE ROW LEVEL SECURITY;
@@ -130,14 +133,14 @@ BEGIN
     INSERT INTO public.retained_care_events
       (id, kind, person_id, origin_household_id, occurred_at, recorded_at,
        title, notes, detail, recorded_by, ended_on,
-       health_event_id, started_time, ended_time, clinician_name, practice_name, condition_titles)
+       health_event_id, started_time, ended_time, time_zone, clinician_name, practice_name, condition_titles)
     VALUES (OLD.id, 2, OLD.person_id, OLD.household_id, OLD.started_on::timestamp, OLD.created_at,
       OLD.title, OLD.notes, OLD.action_taken,
       (SELECT whodunnit FROM public.versions
         WHERE item_type = 'HealthEvent' AND item_id = OLD.id AND event = 'create'
         ORDER BY id LIMIT 1),
       OLD.ended_on,
-      OLD.id, OLD.started_time, OLD.ended_time, OLD.clinician_name, OLD.practice_name, v_condition_titles);
+      OLD.id, OLD.started_time, OLD.ended_time, OLD.time_zone, OLD.clinician_name, OLD.practice_name, v_condition_titles);
   ELSIF OLD.resolved_at IS NOT NULL THEN
     INSERT INTO public.retained_care_events
       (id, kind, person_id, origin_household_id, occurred_at, recorded_at,
@@ -170,7 +173,7 @@ DECLARE
   v_title text;
   v_measurement_summary text;
 BEGIN
-  IF NOT EXISTS (
+  IF OLD.entry_kind = 0 OR NOT EXISTS (
     SELECT 1 FROM public.households
     WHERE id = OLD.household_id AND status = 'archived' AND lifecycle_state = 'purging'
       AND offboarded_at IS NOT NULL
@@ -200,14 +203,14 @@ BEGIN
   INSERT INTO public.retained_care_events
     (id, kind, person_id, origin_household_id, occurred_at, recorded_at,
      title, notes, detail, recorded_by, recorder_membership_id,
-     health_event_id, started_time, entry_kind, clinician_name, practice_name, measurement_summary)
+     health_event_id, started_time, time_zone, entry_kind, clinician_name, practice_name, measurement_summary, contact_kind, entry_source)
   VALUES (
     OLD.id,
     3,
     OLD.person_id,
     OLD.household_id,
     OLD.occurred_on::timestamp,
-    OLD.created_at,
+    OLD.created_at AT TIME ZONE 'UTC',
     v_title,
     OLD.body,
     OLD.action_taken,
@@ -217,10 +220,13 @@ BEGIN
     OLD.recorded_by_membership_id,
     OLD.health_event_id,
     OLD.occurred_time,
+    OLD.time_zone,
     v_entry_kind,
     OLD.clinician_name,
     OLD.practice_name,
-    v_measurement_summary
+    v_measurement_summary,
+    OLD.contact_kind,
+    OLD.source
   );
 
   RETURN OLD;
@@ -301,6 +307,3 @@ REVOKE ALL ON FUNCTION public.retain_deleted_dose_link() FROM PUBLIC, med_tracke
 CREATE TRIGGER retain_deleted_dose_link BEFORE DELETE ON public.health_event_dose_links
 FOR EACH ROW WHEN (OLD.household_id = med_tracker.current_household_id())
 EXECUTE FUNCTION public.retain_deleted_dose_link();
-
-DROP VIEW IF EXISTS public.personal_care_records;
-DROP VIEW IF EXISTS public.personal_care_record_events;

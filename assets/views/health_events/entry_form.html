@@ -27,14 +27,14 @@
         </div>
         <div class="grid gap-1">
           <label for="edit-entry-occurred-time" class="font-semibold">{{ health_labels.entries.form.occurred_time }}</label>
-          <input id="edit-entry-occurred-time" name="occurred_time" type="time" value="{{ draft.occurred_time | default(value='') }}" class="input w-full">
+          <input id="edit-entry-occurred-time" name="occurred_time" type="time" step="1" value="{{ draft.occurred_time | default(value='') }}" class="input w-full">
         </div>
       </div>
       <div class="grid gap-1">
         <label for="edit-entry-title" class="font-semibold">{{ health_labels.entries.form.title }}</label>
         <input id="edit-entry-title" name="title" type="text" value="{{ draft.title | default(value='') }}" class="input w-full">
       </div>
-      <div class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="observation">
+      <fieldset class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="observation" {% if draft.entry_kind | default(value="note") != "observation" %}disabled hidden{% endif %}>
         <div class="grid sm:grid-cols-3 gap-3">
           <div class="grid gap-1">
             <label for="edit-entry-measurement-kind" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_kind }}</label>
@@ -52,18 +52,20 @@
         <div class="grid gap-1">
           <label for="edit-entry-measurement-source" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_source }}</label>
           <select id="edit-entry-measurement-source" name="measurement_source" class="select w-full">
-            <option value="manual" {% if draft.measurement_source | default(value="manual") == "manual" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.manual }}</option>
-            <option value="device" {% if draft.measurement_source | default(value="manual") == "device" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.device }}</option>
-            <option value="clinician" {% if draft.measurement_source | default(value="manual") == "clinician" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.clinician }}</option>
+              <option value="">{{ health_labels.form.sources.not_specified }}</option>
+            <option value="manual" {% if draft.measurement_source | default(value="") == "manual" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.manual }}</option>
+            <option value="device" {% if draft.measurement_source | default(value="") == "device" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.device }}</option>
+            <option value="clinician" {% if draft.measurement_source | default(value="") == "clinician" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.clinician }}</option>
           </select>
         </div>
-      </div>
-      <div class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="care_contact">
+      </fieldset>
+      <fieldset class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="care_contact" {% if draft.entry_kind | default(value="note") != "care_contact" %}disabled hidden{% endif %}>
         <div class="grid gap-1">
           <label for="edit-entry-contact-kind" class="text-sm font-semibold">{{ health_labels.entries.form.contact_kind }}</label>
           <select id="edit-entry-contact-kind" name="contact_kind" class="select w-full">
+              <option value="">{{ health_labels.form.sources.not_specified }}</option>
             {% for kind_key in ["gp_visit","clinic_visit","phone_call","urgent_care","hospital","pharmacy","other"] %}
-            <option value="{{ kind_key }}" {% if draft.contact_kind | default(value="gp_visit") == kind_key %}selected{% endif %}>{{ health_labels.entries.contact_kinds[kind_key] }}</option>
+            <option value="{{ kind_key }}" {% if draft.contact_kind | default(value="") == kind_key %}selected{% endif %}>{{ health_labels.entries.contact_kinds[kind_key] }}</option>
             {% endfor %}
           </select>
         </div>
@@ -81,7 +83,7 @@
           <label for="edit-entry-action-taken" class="text-sm font-semibold">{{ health_labels.entries.form.action_taken }}</label>
           <input id="edit-entry-action-taken" name="action_taken" type="text" value="{{ draft.action_taken | default(value='') }}" class="input w-full">
         </div>
-      </div>
+      </fieldset>
       <div class="grid gap-1">
         <label for="edit-entry-body" class="font-semibold">{{ health_labels.entries.form.body }}</label>
         <textarea id="edit-entry-body" name="body" class="textarea w-full" rows="4">{{ draft.body | default(value='') }}</textarea>

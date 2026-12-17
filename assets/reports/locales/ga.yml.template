@@ -211,7 +211,80 @@ ga:
       too_short: ró-ghearr (is é %{count} carachtar an t-íosmhéid)
       linked_to_health_event: ceangailte leis an imeacht sláinte seo cheana
       on_or_after_start_date: caithfidh sé a bheith ar an dáta tosaithe nó ina dhiaidh
+  weight:
+    precision: "Cuir isteach meáchan le suas le dhá ionad dheachúlacha."
+    history: "Stair meáchain"
+    correct: "Ceartaigh léamh"
+    record: "Taifead meáchan"
+    weight: "Meáchan"
+    unit: "Aonad"
+    when: "Am tomhais"
+    offset: "Roghnaigh an fritháireamh UTC don uair athfhillteach"
+    note: "Nóta (roghnach)"
+    save_edit: "Sábháil ceartúchán"
+    cancel: "Cealaigh"
+    save: "Sábháil léamh"
+    readings: "Léamha"
+    empty: "Níl aon léamha ann fós."
+    by: "Taifeadta ag"
+    edited: "Ceartaithe ag"
+    delete: "Scrios"
+    confirm: "Deimhnigh scriosadh"
+    older: "Léamha níos sine"
+    invalid: "Cuir isteach meáchan dearfach agus am áitiúil bailí. Seiceáil an fritháireamh UTC má athraíodh na cloig."
+    stale: "Tá an léamh athraithe. Oscail arís é sula gceartaíonn tú é."
+    trends:
+      title: "Meáchan"
+      link: "Treochtaí meáchain"
+      trend: "Treocht"
+      history: "Stair na léamh"
+      display: "Taispeáin"
+      readings_average: "Léamha + meán"
+      average_only: "Meán amháin"
+      direction_only: "Treo amháin"
+      period: "Meán de réir"
+      rolling: "Meán rollach 7 lá"
+      calendar: "Seachtainí féilire"
+      previous: "An tréimhse roimhe seo"
+      next: "An chéad tréimhse eile"
+      latest: "Is déanaí"
+      up: "Ag ardú ar an iomlán"
+      down: "Ag titim ar an iomlán"
+      steady: "Seasmhach ar an iomlán"
+      insufficient: "Níl go leor léamh ann chun treocht a thaispeáint"
+      recorded: "Taifeadta"
+      missing: "Gan léamh"
+      coverage: "Laethanta le léamha"
+      partial: "Seachtain ar siúl"
+      history_confirm: "Taispeáin na meáchain aonair?"
+      history_message: "Taispeántar na meáchain aonair i stair na léamh. Fanfaidh do shocrú treochta mar atá."
+      show_readings: "Taispeáin na léamha"
+      checking: "An treocht meáchain á seiceáil"
+      unavailable: "Níl an treocht meáchain ar fáil"
+      retry: "Bain triail eile as"
+      average: "Meán"
+      gap: "Gan léamha"
+      details: "Sonraí na tréimhse"
   health_events:
+    episode:
+      timeline: "Amlíne na heipeasóide"
+      details: "Sonraí na heipeasóide"
+      end: "Cuir deireadh leis an eipeasóid"
+      started: "Thosaigh an eipeasóid"
+      ended: "Tháinig deireadh leis an eipeasóid"
+      others: "Eipeasóidí eile"
+      notes: "Nótaí na heipeasóide"
+      add_update: "Cuir nuashonrú leis"
+      entry_date: "Dáta"
+      entry_time: "Am (roghnach)"
+      entry_note: "Nóta"
+      entry_invalid: "Scríobh nóta agus roghnaigh dáta idir an dáta tosaithe agus inniu. Má chuireann tú am isteach, roghnaigh am áitiúil bailí atá thart cheana."
+      end_update_range: "Roghnaigh dáta deiridh idir an nuashonrú is déanaí agus inniu."
+      end_range: "Roghnaigh dáta deiridh idir an dáta tosaithe agus inniu."
+    overview:
+      title: "Forbhreathnú sláinte"
+      recent: "Imeachtaí sláinte le déanaí"
+      all: "Gach imeacht sláinte"
     browser:
       form_error: "Seiceáil sonraí an imeachta sláinte."
       date_error: "Caithfidh an dáta deiridh a bheith ar an dáta tosaigh nó ina dhiaidh."
@@ -286,7 +359,7 @@ ga:
       status_ended: "Críochnaithe"
     filters:
       search: "Cuardaigh imeachtaí sláinte"
-      hint: "Teideal, nótaí, cliniceoir, clinic, clibeanna nó cógas"
+      hint: "Teideal, nótaí, gníomh nó cógas"
       status: "Stádas"
       all: "Gach imeacht"
       ongoing: "Ar siúl"
@@ -2230,6 +2303,9 @@ ga:
       history_empty: "Níor taifeadadh aon dáileoga a ghlac tú."
       history_next: "Taifid níos sine"
       care_history:
+        weight_title: "Stair mheáchain"
+        weight_empty: "Níl aon taifid mheáchain ann."
+        corrected_by: "Ceartaithe ag"
         title: "Stair chúraim"
         empty: "Níl aon taifid chúraim ann."
         administration: "Tabhairt cógais"
@@ -2881,6 +2957,7 @@ ga:
           last_word_connector: ", agus "
         reporting_period: "Tréimhse tuairisce: %{start_date} go %{end_date}"
         medication_takes_appendix: Aguisín riaracháin cógais
+        weekly_weight_title: Meánmheáchain sheachtainiúla
         page_number: Leathanach <page> de <total>
         identity:
           title: Sonraí an duine
@@ -3020,6 +3097,7 @@ ga:
       timeline_title: Amlíne Cloí
       timeline_no_doses_expected: Níltear ag súil le haon dáileoga
       download_pdf: Íoslódáil PDF
+      download_pdf_weekly_weight: Íoslódáil PDF le meánmheáchain sheachtainiúla
       gp_person_label: Duine don tuarascáil don dochtúir teaghlaigh
       gp_person_prompt: Roghnaigh duine
       include_medication_takes: Cuir log riaracháin cógais san áireamh

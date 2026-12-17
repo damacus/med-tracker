@@ -10,7 +10,7 @@
     {% for subject in subjects %}
       <li class="card bg-base-100 border border-base-300"><div class="card-body flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <span class="font-semibold">{{ subject.name }}</span>
-        <a class="btn btn-neutral" href="/households/{{ slug }}/admin/carer_relationships/recover/{{ subject.id }}{{ language_suffix }}">{{ admin_labels.recovery.choose }}</a>
+        <a class="btn btn-primary" href="/households/{{ slug }}/admin/carer_relationships/recover/{{ subject.id }}{{ language_suffix }}">{{ admin_labels.recovery.choose }}</a>
       </div></li>
     {% else %}<li>{{ admin_labels.recovery.empty }}</li>{% endfor %}
   </ul>

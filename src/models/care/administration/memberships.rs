@@ -341,11 +341,12 @@ async fn change_record(
         )
         .await;
     }
+    let now = Utc::now().naive_utc();
     let mut next = current.clone();
     if mutation.revoke {
         next.status = "revoked".into();
         if next.revoked_at.is_none() {
-            next.revoked_at = Some(Utc::now().naive_utc());
+            next.revoked_at = Some(now);
         }
     } else {
         if let Some(role) = mutation.role {
@@ -355,6 +356,8 @@ async fn change_record(
             next.status = status.as_str().into();
             if next.status == "active" {
                 next.revoked_at = None;
+            } else if next.status == "revoked" && next.revoked_at.is_none() {
+                next.revoked_at = Some(now);
             }
         }
         if let Some(person_id) = mutation.person_id
@@ -423,7 +426,12 @@ async fn change_record(
         active.status = Set(next.status);
         active.person_id = Set(next.person_id);
         active.revoked_at = Set(next.revoked_at);
-        active.updated_at = Set(Utc::now().naive_utc());
+        if active.status.as_ref() == "active"
+            && (current.status == "revoked" || current.revoked_at.is_some())
+        {
+            active.joined_at = Set(now);
+        }
+        active.updated_at = Set(now);
         next = active.update(tenant.transaction()).await?;
         if current.status == "suspended" && next.status == "active" {
             crate::models::care::person_schedules::restore_participation(tenant, current.person_id)

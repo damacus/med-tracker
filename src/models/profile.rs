@@ -283,13 +283,16 @@ async fn save_preferences(
         preferences.insert("mobile_shortcuts".into(), json!(shortcuts));
     }
     if Value::Object(preferences.clone()) != account.preferences || source_change.is_some() {
-        let before = account.preferences.clone();
+        let before =
+            crate::models::care::measurements::trends::preferences::for_audit(&account.preferences);
         let mut active: account::ActiveModel = account.into();
         active.preferences = Set(Value::Object(preferences));
         active.updated_at = Set(Utc::now());
         account = active.update(tenant.transaction()).await?;
         let mut object = json!({"preferences":before});
-        let mut object_changes = json!({"preferences":[before,account.preferences]});
+        let after =
+            crate::models::care::measurements::trends::preferences::for_audit(&account.preferences);
+        let mut object_changes = json!({"preferences":[before,after]});
         if let Some(change) = source_change {
             object["avatar_source"] = json!(change[0]);
             object_changes["avatar_source"] = json!(change);

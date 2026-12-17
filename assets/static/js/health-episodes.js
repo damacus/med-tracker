@@ -7,7 +7,8 @@
       const kind = select.value;
       for (const section of sections) {
         const expected = section.dataset.entrySection;
-        section.hidden = expected !== kind;
+        section.disabled = expected !== kind;
+        section.hidden = section.disabled;
       }
     };
     select.addEventListener('change', sync);

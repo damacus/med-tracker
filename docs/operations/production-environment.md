@@ -1,105 +1,69 @@
-# Production Environment Reference
+# Production environment reference
 
-This reference lists MedTracker's core production settings. Put secrets in the
-deployment platform's secret store. Do not commit them or bake them into the
-container image.
+Use the [installation guide](install-medtracker.md) for the complete Docker
+Compose and Kubernetes procedures. Store credentials in private deployment
+configuration.
 
-Optional service integrations have their own setup guides. This page covers the
-application origin, database, registration policy, and process sizing.
-
-Notification provider settings are documented in
-[Notification delivery configuration](notification-delivery.md).
-Medication data services, AI help, and OIDC settings are documented in
-[Optional integration configuration](optional-integrations.md).
-
-## Required settings
+## Public origin and sessions
 
 | Variable | Purpose |
 | --- | --- |
-| `APP_URL` | Public application origin, including the HTTPS scheme and host. Rails uses it for host checks and generated links. |
-| `DATABASE_URL` | Primary PostgreSQL connection string. Production must use PostgreSQL 18. |
-| `RAILS_MASTER_KEY` or `SECRET_KEY_BASE` | Rails application secret source. Use the deployment's existing encrypted-credentials or secret-key method. |
+| `MEDTRACKER_PUBLIC_HOST` | Public HTTPS origin in Loco server configuration. |
+| `MEDTRACKER_PUBLIC_ORIGIN` | Canonical public HTTPS origin for authentication and generated links. Set it to the same origin as the public host. |
+| `MEDTRACKER_COOKIE_SECURE` | Leave `true` for production, including when TLS terminates at a reverse proxy. |
+| `AUTH_SESSION_SECRET` | Persistent authentication and signing secret. |
+| `MEDTRACKER_SESSION_KEY` | Persistent Base64-encoded 64-byte browser session key. |
+| `PORT` / `BINDING` | Internal listen port and address. The release image defaults to `0.0.0.0:5150`. |
 
-`APP_URL` must contain a host. MedTracker refuses to start in production when it
-is absent or invalid.
+The Compose setup task generates the secrets and saves them in its configuration
+volumes. Helm reads supplied secrets from `med-tracker-runtime`. Keep them
+stable across replicas, upgrades and restarts.
 
-## Database roles and connections
+## Database connections
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `DATABASE_ROLE` | unset | PostgreSQL role selected after connection. Use `med_tracker_app` for hosted web and worker processes. Leave it unset for migrations unless the deployment has a separate owner role. |
-| `SOLID_CACHE_DATABASE_URL` | derived from `DATABASE_URL` | Solid Cache database. |
-| `SOLID_QUEUE_DATABASE_URL` | derived from `DATABASE_URL` | Solid Queue database. |
-| `SOLID_CABLE_DATABASE_URL` | derived from `DATABASE_URL` | Solid Cable database. |
-| `PRIMARY_DB_POOL` | `8` | Primary Active Record pool size per process. |
-| `QUEUE_DB_POOL` | `8` | Solid Queue Active Record pool size per process. |
+Use PostgreSQL 18 or later. Docker Compose defaults to PostgreSQL 19.
+Set `DATABASE_URL`, or supply `PGHOST`, `PGDATABASE`,
+`PGUSER` and `PGPASSWORD` together. `PGPORT` defaults to 5432. An explicit
+`DATABASE_URL` takes precedence.
 
-The derived database names are `medtracker_production_cache`,
-`medtracker_production_queue`, and `medtracker_production_cable`. Set explicit
-URLs when the deployment uses different databases or credentials.
+| Process | Database access |
+| --- | --- |
+| Initial database setup | Administrator for the fresh database. |
+| Schema update | Separate non-superuser schema-update login. |
+| Web, worker, scheduler | Restricted runtime login, subject to row-level security. |
 
-Migration processes need the owner-capable database role. Hosted application
-processes use `med_tracker_app` so forced row-level security remains effective.
-See the [hosted private beta runbook](hosted-private-beta-runbook.md) before
-changing these roles.
-
-## Public origin and host checks
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `RAILS_ALLOWED_HOSTS` | empty | Comma-separated extra hosts accepted by Rails. The host from `APP_URL` is always included. |
-| `PORT` | `3000` | Puma listen port. A platform can override it. |
-| `RAILS_LOG_LEVEL` | `info` | Rails log level. Do not enable verbose production logging without a privacy review. |
-
-Only add hosts that route to this deployment. The `/up` and `/health` paths are
-excluded from host authorization for platform health checks.
+See [PostgreSQL connection fields](install-medtracker.md#postgresql-connection-fields)
+for the setup credentials. The packaged configuration uses a database pool of
+one to four connections per process and a PostgreSQL job queue. Account for
+database connections across replicas and the queue. Run one scheduler and keep
+runtime schema migration disabled.
 
 ## Registration policy
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `INVITE_ONLY` | database setting or automatic owner lock | Pins invitation-only registration when present. |
+`INVITE_ONLY=true` requires an invitation for new registrations.
+`INVITE_ONLY=false` explicitly opens registration. When unset, the service uses
+the stored setting. A missing setting is initialised based on whether there is
+an active household owner. An existing open setting stays open until changed.
 
-When `INVITE_ONLY` is absent, MedTracker uses the stored application setting. A
-new database defaults to open registration. Once an active owner exists, a
-database without a stored setting defaults to invitation-only registration.
+For a fresh private self-hosted installation, allow the first owner to
+register while the endpoint is restricted to the operator. Then set
+**Invite only** under **Administration** → **Service settings** →
+**Registration access**, or pin `INVITE_ONLY=true` in the runtime environment.
+The stock Compose overlay uses the stored setting. To pin it in Compose, pass
+the variable to the runtime containers through an additional Compose override.
+Set the Kubernetes environment on the web container in the Helm runtime
+values, which share their environment with worker and scheduler.
 
-Hosted deployments should set `INVITE_ONLY=true`. Do not disable it to create
-another household. The missing hosted provisioning flow is tracked by issue
-[#1892](https://github.com/damacus/med-tracker/issues/1892).
+Keep the hosted beta invite-only. See the
+[hosted beta runbook](hosted-private-beta-runbook.md) for separate household
+provisioning status.
 
-## Web and job sizing
+## Mail and optional integrations
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `WEB_CONCURRENCY` | `1` | Puma worker process count. Set it only when the deployment needs two or more workers. |
-| `RAILS_MAX_THREADS` | `3` | Puma threads per worker. |
-| `SOLID_QUEUE_IN_PUMA` | unset | Runs the Solid Queue supervisor inside Puma when present. Use this only for a single-server layout. |
-| `SOLID_QUEUE_SUPERVISOR_MODE` | `fork` | Puma Solid Queue supervisor mode. |
-| `JOB_FIBERS` | `2` | Fibers used by the notifications queue worker. |
-
-Database pools are per process. Check the total database connection budget
-before increasing worker, thread, or job concurrency. A split web and worker
-deployment should run Solid Queue outside Puma.
-
-## Storage
-
-`ACTIVE_STORAGE_SERVICE` defaults to `persistent`. A Disk-backed production
-service requires a writable persistent mount at `ACTIVE_STORAGE_ROOT`, which
-defaults to `/app/storage`.
-
-For S3 and migration settings, see
-[Upload storage backup and restore](upload-storage-backup-and-restore.md) and
-[Home-Ops portable storage handoff](home-ops-portable-storage-handoff.md).
-
-## Deployment check
-
-Before release, confirm:
-
-- required secrets come from the platform secret store;
-- `APP_URL` matches the public HTTPS origin;
-- web and worker processes use the expected database role;
-- migrations use owner-capable credentials;
-- connection pools fit the database limit;
-- registration policy matches the deployment;
-- storage and backup settings match the selected service.
+- [Mail setup](../mail-setup.md) covers SMTP and verification.
+- [Notification delivery](notification-delivery.md) covers push notification
+  settings.
+- [Optional integrations](optional-integrations.md) covers private object
+  storage, catalogue services, AI help and OIDC.
+- [Linux images](container-images.md) lists runtime processes, health probes and
+  temporary storage requirements.

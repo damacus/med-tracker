@@ -47,7 +47,7 @@ pub fn parse(body: &Value) -> Result<Vec<Operation>, OperationError> {
             "health_event_dose_link" | "health_event_condition" | "health_event_relation" => {
                 &["create", "delete"]
             }
-            "location" => &["create", "update", "delete"],
+            "location" | "measurement" => &["create", "update", "delete"],
             "medication_review_prompt" => &["update"],
             "schedule" => &["create", "update", "delete", "pause", "resume"],
             "person_medication" => &["create", "update", "delete", "pause", "resume", "reorder"],

@@ -21,7 +21,7 @@ use crate::views::{
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
     QueryTrait,
-    sea_query::{Expr, ExprTrait, Func},
+    sea_query::{Alias, Expr, ExprTrait, Func},
 };
 use serde_json::json;
 pub(crate) use sync::health_events::HealthInput;
@@ -48,16 +48,29 @@ pub async fn selected(
     tenant: &TenantTransaction,
     id: &str,
 ) -> Result<health_event::Model, OperationError> {
+    selected_for(tenant, id, None, false).await
+}
+
+async fn selected_for(
+    tenant: &TenantTransaction,
+    id: &str,
+    subject: Option<i64>,
+    lock: bool,
+) -> Result<health_event::Model, OperationError> {
     access::recheck(tenant).await?;
     if !super::doses::valid_identifier(id) {
         return Err(OperationError::NotFound);
     }
-    let query = scope(tenant);
+    let query = scope(tenant).filter(
+        sea_orm::Condition::all()
+            .add_option(subject.map(|subject| health_event::Column::PersonId.eq(subject))),
+    );
     let query = if let Ok(id) = id.parse::<i64>() {
         query.filter(health_event::Column::Id.eq(id))
     } else {
         query.filter(health_event::Column::PortableId.eq(id))
     };
+    let query = if lock { query.lock_exclusive() } else { query };
     let row = query
         .one(tenant.transaction())
         .await?
@@ -75,31 +88,41 @@ pub async fn read(
 }
 
 pub(crate) fn search_condition(household_id: i64, query_text: &str) -> Condition {
-    let pattern = format!("%{}%", query_text.trim().to_ascii_lowercase());
-    let pat_ref = pattern.as_str();
-    let matches_col = |col: health_event::Column| Func::lower(Expr::col(col)).like(pat_ref);
+    let pattern = format!("%{}%", query_text.trim().to_lowercase().replace('ς', "σ"));
+    let matches_text = |expr: Expr| {
+        Func::cust(Alias::new("replace"))
+            .arg(Func::lower(expr))
+            .arg("ς")
+            .arg("σ")
+            .like(pattern.as_str())
+    };
+    let matches_col = |col: health_event::Column| matches_text(Expr::col(col));
     let entry_subquery = health_event_entry::Entity::find()
         .select_only()
         .column(health_event_entry::Column::HealthEventId)
         .in_tenant(household_id)
         .filter(
             Condition::any()
-                .add(Func::lower(Expr::col(health_event_entry::Column::Title)).like(pat_ref))
-                .add(Func::lower(Expr::col(health_event_entry::Column::Body)).like(pat_ref))
-                .add(
-                    Func::lower(Expr::col(health_event_entry::Column::ClinicianName)).like(pat_ref),
-                )
-                .add(Func::lower(Expr::col(health_event_entry::Column::PracticeName)).like(pat_ref))
-                .add(Func::lower(Expr::col(health_event_entry::Column::ActionTaken)).like(pat_ref)),
+                .add(matches_text(Expr::col(health_event_entry::Column::Title)))
+                .add(matches_text(Expr::col(health_event_entry::Column::Body)))
+                .add(matches_text(Expr::col(
+                    health_event_entry::Column::ClinicianName,
+                )))
+                .add(matches_text(Expr::col(
+                    health_event_entry::Column::PracticeName,
+                )))
+                .add(matches_text(Expr::col(
+                    health_event_entry::Column::ActionTaken,
+                ))),
         )
         .into_query();
     let med_subquery = health_event_medication::Entity::find()
         .select_only()
         .column(health_event_medication::Column::HealthEventId)
         .in_tenant(household_id)
-        .filter(
-            Func::lower(Expr::col(health_event_medication::Column::MedicationName)).like(pat_ref),
-        )
+        .filter(matches_text(Expr::col(
+            health_event_medication::Column::MedicationName,
+        )))
         .into_query();
     let cond_subquery = health_event_condition::Entity::find()
         .select_only()
@@ -111,7 +134,7 @@ pub(crate) fn search_condition(household_id: i64, query_text: &str) -> Condition
                     .select_only()
                     .column(condition::Column::Id)
                     .in_tenant(household_id)
-                    .filter(Func::lower(Expr::col(condition::Column::Title)).like(pat_ref))
+                    .filter(matches_text(Expr::col(condition::Column::Title)))
                     .into_query(),
             ),
         )
@@ -123,7 +146,9 @@ pub(crate) fn search_condition(household_id: i64, query_text: &str) -> Condition
         .add(matches_col(health_event::Column::ClinicianName))
         .add(matches_col(health_event::Column::PracticeName))
         .add(matches_col(health_event::Column::ActionTaken))
-        .add(Func::lower(Expr::col(health_event::Column::Tags).cast_as("text")).like(pat_ref))
+        .add(matches_text(
+            Expr::col(health_event::Column::Tags).cast_as("text"),
+        ))
         .add(health_event::Column::Id.in_subquery(entry_subquery))
         .add(health_event::Column::Id.in_subquery(med_subquery))
         .add(health_event::Column::Id.in_subquery(cond_subquery))

@@ -57,6 +57,7 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * 
      * @param householdId 
      * @param syncBatchRequest 
+     * @param idempotencyKey A key is scoped to one household for 24 hours. The same authorized account can replay a matching method, path and request through another current credential; another account or changed request receives 409. Current authentication and operation authorization are checked before replay. A replay does not repeat the domain write or its domain audit. (optional)
      * @return SyncBatchResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -66,8 +67,8 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun createSyncBatch(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest) : SyncBatchResponse {
-        val localVarResponse = createSyncBatchWithHttpInfo(householdId = householdId, syncBatchRequest = syncBatchRequest)
+    fun createSyncBatch(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest, idempotencyKey: kotlin.String? = null) : SyncBatchResponse {
+        val localVarResponse = createSyncBatchWithHttpInfo(householdId = householdId, syncBatchRequest = syncBatchRequest, idempotencyKey = idempotencyKey)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SyncBatchResponse
@@ -90,14 +91,15 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * 
      * @param householdId 
      * @param syncBatchRequest 
+     * @param idempotencyKey A key is scoped to one household for 24 hours. The same authorized account can replay a matching method, path and request through another current credential; another account or changed request receives 409. Current authentication and operation authorization are checked before replay. A replay does not repeat the domain write or its domain audit. (optional)
      * @return ApiResponse<SyncBatchResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun createSyncBatchWithHttpInfo(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest) : ApiResponse<SyncBatchResponse?> {
-        val localVariableConfig = createSyncBatchRequestConfig(householdId = householdId, syncBatchRequest = syncBatchRequest)
+    fun createSyncBatchWithHttpInfo(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest, idempotencyKey: kotlin.String?) : ApiResponse<SyncBatchResponse?> {
+        val localVariableConfig = createSyncBatchRequestConfig(householdId = householdId, syncBatchRequest = syncBatchRequest, idempotencyKey = idempotencyKey)
 
         return request<SyncBatchRequest, SyncBatchResponse>(
             localVariableConfig
@@ -109,12 +111,14 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      *
      * @param householdId 
      * @param syncBatchRequest 
+     * @param idempotencyKey A key is scoped to one household for 24 hours. The same authorized account can replay a matching method, path and request through another current credential; another account or changed request receives 409. Current authentication and operation authorization are checked before replay. A replay does not repeat the domain write or its domain audit. (optional)
      * @return RequestConfig
      */
-    fun createSyncBatchRequestConfig(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest) : RequestConfig<SyncBatchRequest> {
+    fun createSyncBatchRequestConfig(householdId: kotlin.Int, syncBatchRequest: SyncBatchRequest, idempotencyKey: kotlin.String?) : RequestConfig<SyncBatchRequest> {
         val localVariableBody = syncBatchRequest
         val localVariableQuery: MultiValueMap = mutableMapOf()
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        idempotencyKey?.apply { localVariableHeaders["Idempotency-Key"] = this.toString() }
         localVariableHeaders["Content-Type"] = "application/json"
         localVariableHeaders["Accept"] = "application/json"
 
@@ -207,6 +211,7 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * 
      * @param householdId 
      * @param cursor Return changes and tombstones at or after this timestamp.
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return SyncChangesResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -216,8 +221,8 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getSyncChanges(householdId: kotlin.Int, cursor: java.time.OffsetDateTime) : SyncChangesResponse {
-        val localVarResponse = getSyncChangesWithHttpInfo(householdId = householdId, cursor = cursor)
+    fun getSyncChanges(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean? = false) : SyncChangesResponse {
+        val localVarResponse = getSyncChangesWithHttpInfo(householdId = householdId, cursor = cursor, measurements = measurements)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SyncChangesResponse
@@ -240,14 +245,15 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * 
      * @param householdId 
      * @param cursor Return changes and tombstones at or after this timestamp.
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return ApiResponse<SyncChangesResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getSyncChangesWithHttpInfo(householdId: kotlin.Int, cursor: java.time.OffsetDateTime) : ApiResponse<SyncChangesResponse?> {
-        val localVariableConfig = getSyncChangesRequestConfig(householdId = householdId, cursor = cursor)
+    fun getSyncChangesWithHttpInfo(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean?) : ApiResponse<SyncChangesResponse?> {
+        val localVariableConfig = getSyncChangesRequestConfig(householdId = householdId, cursor = cursor, measurements = measurements)
 
         return request<Unit, SyncChangesResponse>(
             localVariableConfig
@@ -259,12 +265,16 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      *
      * @param householdId 
      * @param cursor Return changes and tombstones at or after this timestamp.
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return RequestConfig
      */
-    fun getSyncChangesRequestConfig(householdId: kotlin.Int, cursor: java.time.OffsetDateTime) : RequestConfig<Unit> {
+    fun getSyncChangesRequestConfig(householdId: kotlin.Int, cursor: java.time.OffsetDateTime, measurements: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
+                if (measurements != null) {
+                    put("measurements", listOf(measurements.toString()))
+                }
                 put("cursor", listOf(parseDateToQueryString(cursor)))
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
@@ -285,6 +295,7 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * Read a portable v2 sync snapshot.
      * 
      * @param householdId 
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return SyncSnapshotResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -294,8 +305,8 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getSyncSnapshot(householdId: kotlin.Int) : SyncSnapshotResponse {
-        val localVarResponse = getSyncSnapshotWithHttpInfo(householdId = householdId)
+    fun getSyncSnapshot(householdId: kotlin.Int, measurements: kotlin.Boolean? = false) : SyncSnapshotResponse {
+        val localVarResponse = getSyncSnapshotWithHttpInfo(householdId = householdId, measurements = measurements)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SyncSnapshotResponse
@@ -317,14 +328,15 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * Read a portable v2 sync snapshot.
      * 
      * @param householdId 
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return ApiResponse<SyncSnapshotResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getSyncSnapshotWithHttpInfo(householdId: kotlin.Int) : ApiResponse<SyncSnapshotResponse?> {
-        val localVariableConfig = getSyncSnapshotRequestConfig(householdId = householdId)
+    fun getSyncSnapshotWithHttpInfo(householdId: kotlin.Int, measurements: kotlin.Boolean?) : ApiResponse<SyncSnapshotResponse?> {
+        val localVariableConfig = getSyncSnapshotRequestConfig(householdId = householdId, measurements = measurements)
 
         return request<Unit, SyncSnapshotResponse>(
             localVariableConfig
@@ -335,11 +347,17 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * To obtain the request config of the operation getSyncSnapshot
      *
      * @param householdId 
+     * @param measurements Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @return RequestConfig
      */
-    fun getSyncSnapshotRequestConfig(householdId: kotlin.Int) : RequestConfig<Unit> {
+    fun getSyncSnapshotRequestConfig(householdId: kotlin.Int, measurements: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
-        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (measurements != null) {
+                    put("measurements", listOf(measurements.toString()))
+                }
+            }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
         localVariableHeaders["Accept"] = "application/json"
 

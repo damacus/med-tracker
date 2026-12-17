@@ -1,6 +1,862 @@
+#[path = "health_events/validation.rs"]
+mod validation;
+
 use super::*;
 use med_tracker::models::_entities::medications;
 use sea_orm::sea_query::{Expr as QueryExpr, ExprTrait as _, Func as QueryFunc, Query};
+
+#[tokio::test]
+async fn health_episode_journal_record_authority_can_append_but_other_tenant_cannot() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let path = journal_episode(&app, app.fixture.minor.id, &token).await;
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
+    assert!(html.contains("Add update"));
+    assert!(!html.contains("End episode"));
+    let mut form = JournalForm::from_html(&html);
+    let foreign = path.replace(&app.fixture.household.slug, "unrelated-household");
+    form.body = "Rejected household update";
+    let response = form.post(&app, &cookie, &foreign).await;
+    assert!([403, 404].contains(&response.status().as_u16()));
+    assert!(
+        !response
+            .text()
+            .await
+            .unwrap()
+            .contains("Original [episode] note")
+    );
+    let wrong_person = path.replace(
+        &format!("/people/{}/", app.fixture.minor.id),
+        &format!("/people/{}/", app.fixture.adult.id),
+    );
+    assert_eq!(
+        form.post(&app, &cookie, &wrong_person)
+            .await
+            .status()
+            .as_u16(),
+        404
+    );
+    form.body = "Record-only journal update";
+    let response = form.post(&app, &cookie, &path).await;
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.url().path(), path);
+    let html = response.text().await.unwrap();
+    assert!(html.contains("Record-only journal update"));
+    assert!(html.contains("Original [episode] note\nSecond line"));
+    assert!(!html.contains("Rejected household update"));
+    app.close().await;
+}
+
+#[tokio::test]
+async fn health_episode_journal_rejects_invalid_stale_and_closed_updates() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let path = journal_episode(&app, app.fixture.adult.id, &token).await;
+    let id = path.rsplit('/').next().unwrap();
+    let endpoint = format!(
+        "{}/api/v1/households/{}/health_events/{id}",
+        app.origin, app.fixture.household.id
+    );
+    let before = app
+        .client
+        .get(&endpoint)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(before.status().as_u16(), 200);
+    let previous = before.headers()["etag"].clone();
+    assert!(
+        before.json::<Value>().await.unwrap()["data"]
+            .get("entries")
+            .is_none()
+    );
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
+    assert!(html.contains("Add update"));
+    let mut form = JournalForm::from_html(&html);
+    let open = form.clone();
+    for (date, time, body) in [
+        ("2026-06-16", "", "Before episode start"),
+        ("2099-12-31", "", "After today"),
+        ("2026-06-19", "24:00", "Invalid time"),
+        ("2026-06-19", "", "Invalid\0body"),
+        ("2026-06-19", "", "   "),
+    ] {
+        form.date = date;
+        form.time = time;
+        form.body = body;
+        assert_eq!(form.post(&app, &cookie, &path).await.status().as_u16(), 422);
+    }
+    let updated_since = chrono::Utc::now().to_rfc3339();
+    let response = open.post(&app, &cookie, &path).await;
+    assert_eq!(response.status().as_u16(), 200);
+    let current = JournalForm::from_html(&response.text().await.unwrap());
+    assert_ne!(current.etag, open.etag);
+    let after = app
+        .client
+        .get(format!("{endpoint}?include_entries=true"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(after.status().as_u16(), 200);
+    assert_eq!(after.headers()["cache-control"], "no-store");
+    let revision = after.headers()["etag"].clone();
+    assert_ne!(revision, previous);
+    let data = after.json::<Value>().await.unwrap()["data"].clone();
+    assert_eq!(data["notes"], "Original [episode] note\nSecond line");
+    assert_eq!(data["entries"].as_array().unwrap().len(), 1);
+    let entry = &data["entries"][0];
+    assert_eq!(entry["occurred_on"], "2026-06-19");
+    assert_eq!(entry["body"], open.body);
+    assert_eq!(entry["occurred_time"], Value::Null);
+    assert_eq!(entry["time_zone"], Value::Null);
+    let collection = endpoint.rsplit_once('/').unwrap().0;
+    let mut changes_url = reqwest::Url::parse(collection).unwrap();
+    changes_url
+        .query_pairs_mut()
+        .append_pair("updated_since", &updated_since)
+        .append_pair("include_entries", "true");
+    let changes = app
+        .client
+        .get(changes_url)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(changes.status().as_u16(), 200);
+    assert!(
+        changes.json::<Value>().await.unwrap()["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|change| change["id"] == data["id"] && change["entries"] == data["entries"])
+    );
+    let stale = app
+        .client
+        .patch(&endpoint)
+        .bearer_auth(&token)
+        .header("if-match", previous)
+        .json(&json!({"health_event":{"title":"Rejected stale title"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status().as_u16(), 409);
+    let moved = app
+        .client
+        .patch(&endpoint)
+        .bearer_auth(&token)
+        .header("if-match", revision)
+        .json(&json!({"health_event":{"person_id":app.fixture.minor.id.to_string()}}))
+        .send()
+        .await
+        .unwrap();
+    assert!([403, 422].contains(&moved.status().as_u16()));
+    assert_eq!(open.post(&app, &cookie, &path).await.status().as_u16(), 409);
+    assert_eq!(
+        open.end(&app, &cookie, &path, "2026-06-19")
+            .await
+            .status()
+            .as_u16(),
+        409
+    );
+    assert_eq!(
+        current
+            .end(&app, &cookie, &path, "2026-06-18")
+            .await
+            .status()
+            .as_u16(),
+        422
+    );
+    let closed = current.end(&app, &cookie, &path, "2026-06-19").await;
+    assert_eq!(closed.status().as_u16(), 200);
+    let html = closed.text().await.unwrap();
+    assert!(!html.contains("Add update"));
+    assert!(html.contains(open.body));
+    assert_eq!(
+        current.post(&app, &cookie, &path).await.status().as_u16(),
+        409
+    );
+    app.close().await;
+}
+
+#[tokio::test]
+async fn health_episode_journal_requires_opt_in_for_api_entries() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let path = journal_episode(&app, app.fixture.adult.id, &token).await;
+    let id = path.rsplit('/').next().unwrap();
+    let household = format!(
+        "{}/api/v1/households/{}",
+        app.origin, app.fixture.household.id
+    );
+    let collection = format!("{household}/health_events");
+    let endpoint = format!("{collection}/{id}");
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
+    let form = JournalForm::from_html(&html);
+    assert_eq!(form.post(&app, &cookie, &path).await.status().as_u16(), 200);
+
+    let default = app
+        .client
+        .get(&endpoint)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(default.status().as_u16(), 200);
+    let revision = default.headers()["etag"].clone();
+    let legacy = default.json::<Value>().await.unwrap()["data"].clone();
+    let expected_fields = [
+        "ended_on",
+        "event_kind",
+        "id",
+        "medication_ids",
+        "medication_portable_ids",
+        "notes",
+        "person_id",
+        "person_portable_id",
+        "portable_id",
+        "severity",
+        "started_on",
+        "title",
+        "updated_at",
+    ];
+    assert_eq!(
+        legacy
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect::<std::collections::BTreeSet<_>>(),
+        expected_fields.into_iter().collect(),
+    );
+
+    for (url, shown) in [
+        (collection.clone(), false),
+        (format!("{collection}?include_entries=true"), true),
+    ] {
+        let reply = app
+            .client
+            .get(url)
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.status().as_u16(), 200);
+        let body = reply.json::<Value>().await.unwrap();
+        let item = body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == legacy["id"])
+            .unwrap();
+        assert_eq!(item.get("entries").is_some(), shown);
+    }
+
+    let opt_in = app
+        .client
+        .get(format!("{endpoint}?include_entries=true"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(opt_in.status().as_u16(), 200);
+    assert_eq!(opt_in.headers()["etag"], revision);
+    let data = opt_in.json::<Value>().await.unwrap()["data"].clone();
+    assert_eq!(data["entries"][0]["body"], form.body);
+
+    for route in ["sync/snapshot", "mobile_snapshot"] {
+        let sync = app
+            .client
+            .get(format!("{household}/{route}"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sync.status().as_u16(), 200);
+        let body = sync.json::<Value>().await.unwrap();
+        let event = body["data"]["records"]["health_events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["portable_id"] == legacy["portable_id"])
+            .unwrap();
+        let expected_sync_fields = [
+            "ended_on",
+            "etag",
+            "event_kind",
+            "medication_portable_ids",
+            "notes",
+            "person_portable_id",
+            "portable_id",
+            "severity",
+            "started_on",
+            "title",
+            "updated_at",
+        ];
+        assert_eq!(
+            event
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<std::collections::BTreeSet<_>>(),
+            expected_sync_fields.into_iter().collect(),
+            "{route}",
+        );
+        assert_eq!(event["etag"], revision.to_str().unwrap());
+    }
+
+    let patch = app
+        .client
+        .patch(format!("{endpoint}?include_entries=true"))
+        .bearer_auth(&token)
+        .header("if-match", revision)
+        .json(&json!({"health_event":{"title":"Synthetic corrected title"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(patch.status().as_u16(), 200);
+    let updated = patch.headers()["etag"].clone();
+    assert_eq!(
+        patch.json::<Value>().await.unwrap()["data"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect::<std::collections::BTreeSet<_>>(),
+        expected_fields.into_iter().collect(),
+    );
+    let refreshed = app
+        .client
+        .get(format!("{endpoint}?include_entries=true"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refreshed.status().as_u16(), 200);
+    assert_eq!(refreshed.headers()["etag"], updated);
+    assert_eq!(
+        refreshed.json::<Value>().await.unwrap()["data"]["entries"],
+        data["entries"]
+    );
+    app.close().await;
+}
+
+#[tokio::test]
+async fn health_episode_close_defaults_to_household_care_day() {
+    use chrono::Timelike;
+    use med_tracker::models::_entities::households;
+
+    let app = Application::new().await;
+    let token = app.token().await;
+    let now = chrono::Utc::now();
+    let zone: chrono_tz::Tz = if now.hour() < 10 {
+        "Etc/GMT+12"
+    } else {
+        "Pacific/Kiritimati"
+    }
+    .parse()
+    .unwrap();
+    let today = now.with_timezone(&zone).date_naive();
+    assert_ne!(today, now.date_naive());
+    households::ActiveModel {
+        id: Set(app.fixture.household.id),
+        timezone: Set(zone.name().to_owned()),
+        ..Default::default()
+    }
+    .update(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    let path = journal_episode(&app, app.fixture.adult.id, &token).await;
+    let id = path.rsplit('/').next().unwrap();
+    let url = format!(
+        "{}/api/v1/households/{}/health_events/{id}",
+        app.origin, app.fixture.household.id
+    );
+    let episode = app
+        .client
+        .get(&url)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(episode.status().as_u16(), 200);
+    let closed = app
+        .client
+        .post(format!("{url}/close"))
+        .bearer_auth(&token)
+        .header("if-match", episode.headers()["etag"].clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(closed.status().as_u16(), 200);
+    let body = closed.json::<Value>().await.unwrap();
+    assert_eq!(body["data"]["ended_on"], today.to_string());
+    assert_eq!(body["data"].get("ended_time"), Some(&Value::Null));
+    app.close().await;
+}
+
+#[tokio::test]
+async fn health_episode_journal_rollback_delete_preserves_entries() {
+    use med_tracker::models::{access, entities::health_event};
+
+    let app = Application::new().await;
+    let token = app.token().await;
+    let person = app.fixture.adult.id;
+    let journalled = journal_episode(&app, person, &token).await;
+    let empty = journal_episode(&app, person, &token).await;
+    let (cookie, html) = platform::form_page(
+        &app,
+        &platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await,
+        &journalled,
+    )
+    .await;
+    let form = JournalForm::from_html(&html);
+    assert_eq!(
+        form.post(&app, &cookie, &journalled)
+            .await
+            .status()
+            .as_u16(),
+        200
+    );
+    let id = |path: &str| path.rsplit('/').next().unwrap().parse::<i64>().unwrap();
+
+    let scope = app.fixture.scope();
+    let tenant = access::begin(&app.fixture.runtime, &scope, None)
+        .await
+        .unwrap();
+    let ordinary = health_event::Entity::delete_by_id(id(&empty))
+        .exec(tenant.transaction())
+        .await
+        .unwrap();
+    assert_eq!(ordinary.rows_affected, 1);
+    tenant.commit().await.unwrap();
+
+    let tenant = access::begin(&app.fixture.runtime, &scope, None)
+        .await
+        .unwrap();
+    let error = health_event::Entity::delete_by_id(id(&journalled))
+        .exec(tenant.transaction())
+        .await
+        .expect_err("the legacy delete must fail before cascading to journal entries");
+    assert!(matches!(
+        error.sql_err(),
+        Some(sea_orm::SqlErr::ForeignKeyConstraintViolation(_))
+    ));
+    tenant.rollback().await.unwrap();
+
+    let reply = app
+        .client
+        .get(format!(
+            "{}/api/v1/households/{}/health_events/{}?include_entries=true",
+            app.origin,
+            app.fixture.household.id,
+            id(&journalled),
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reply.status().as_u16(), 200);
+    let body = reply.json::<Value>().await.unwrap();
+    assert_eq!(body["data"]["entries"][0]["body"], form.body);
+    app.close().await;
+}
+
+#[derive(Clone)]
+struct JournalForm {
+    csrf: String,
+    etag: String,
+    date: &'static str,
+    time: &'static str,
+    body: &'static str,
+}
+
+impl JournalForm {
+    fn from_html(html: &str) -> Self {
+        let document = scraper::Html::parse_document(html);
+        let selector =
+            scraper::Selector::parse("form[action$='/entries'] input[name=etag]").unwrap();
+        let etag = document
+            .select(&selector)
+            .next()
+            .unwrap()
+            .value()
+            .attr("value")
+            .unwrap()
+            .to_owned();
+        Self {
+            csrf: platform::hidden_field(html, "authenticity_token"),
+            etag,
+            date: "2026-06-19",
+            time: "",
+            body: "Accepted journal note",
+        }
+    }
+
+    async fn post(&self, app: &Application, cookie: &str, path: &str) -> reqwest::Response {
+        platform::post_form(
+            app,
+            cookie,
+            &format!("{path}/entries"),
+            &[
+                ("authenticity_token", self.csrf.as_str()),
+                ("etag", self.etag.as_str()),
+                ("occurred_on", self.date),
+                ("occurred_time", self.time),
+                ("body", self.body),
+                ("locale", "en"),
+            ],
+        )
+        .await
+    }
+
+    async fn end(
+        &self,
+        app: &Application,
+        cookie: &str,
+        path: &str,
+        date: &str,
+    ) -> reqwest::Response {
+        platform::post_form(
+            app,
+            cookie,
+            &format!("{path}/end"),
+            &[
+                ("authenticity_token", self.csrf.as_str()),
+                ("etag", self.etag.as_str()),
+                ("ended_on", date),
+                ("locale", "en"),
+            ],
+        )
+        .await
+    }
+}
+
+async fn journal_episode(app: &Application, person: i64, token: &str) -> String {
+    let response = app.client.post(format!("{}/api/v1/households/{}/health_events", app.origin, app.fixture.household.id))
+        .bearer_auth(token).json(&json!({"health_event":{
+            "person_id":person.to_string(), "event_kind":"illness", "title":"Synthetic episode journal",
+            "started_on":"2026-06-17", "notes":"Original [episode] note\nSecond line",
+        }})).send().await.unwrap();
+    assert_eq!(response.status().as_u16(), 201);
+    let id = response.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+    format!(
+        "/households/{}/people/{person}/health_events/{id}",
+        app.fixture.household.slug
+    )
+}
+
+#[tokio::test]
+async fn health_episode_detail_end_preserves_the_authoritative_event() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let endpoint = format!(
+        "{}/api/v1/households/{}/health_events",
+        app.origin, app.fixture.household.id
+    );
+    let original = app
+        .client
+        .post(&endpoint)
+        .bearer_auth(&token)
+        .json(&json!({"health_event":{
+            "person_id":app.fixture.adult.id.to_string(),"event_kind":"suspected_side_effect",
+            "title":"Synthetic episode detail","started_on":"2026-06-17","severity":"moderate",
+            "notes":"Literal [episode] note\nSecond line",
+            "medication_ids":[app.fixture.medication.id.to_string()]
+        }}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(original.status().as_u16(), 201);
+    let original = original.json::<Value>().await.unwrap();
+    let id = original["data"]["id"].as_i64().unwrap();
+    let path = format!(
+        "/households/{}/people/{}/health_events/{id}",
+        app.fixture.household.slug, app.fixture.adult.id
+    );
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
+    assert!(html.contains("Literal [episode] note\nSecond line"));
+    let csrf = platform::hidden_field(&html, "authenticity_token");
+    let etag = episode_browser_revision(&html);
+    let end = format!("{path}/end");
+    for (date, revision, authenticity, expected) in [
+        ("2026-06-16", etag.as_str(), csrf.as_str(), 422),
+        ("9999-12-31", etag.as_str(), csrf.as_str(), 422),
+        ("2026-06-19", "stale", csrf.as_str(), 409),
+        ("2026-06-19", etag.as_str(), "", 403),
+    ] {
+        let response = platform::post_form(
+            &app,
+            &cookie,
+            &end,
+            &[
+                ("authenticity_token", authenticity),
+                ("etag", revision),
+                ("ended_on", date),
+                ("locale", "en"),
+            ],
+        )
+        .await;
+        assert_eq!(response.status().as_u16(), expected);
+    }
+    let wrong = path.replace(
+        &format!("/people/{}/", app.fixture.adult.id),
+        &format!("/people/{}/", app.fixture.minor.id),
+    );
+    let form = [
+        ("authenticity_token", csrf.as_str()),
+        ("etag", etag.as_str()),
+        ("ended_on", "2026-06-19"),
+        ("locale", "en"),
+    ];
+    let denied = platform::post_form(&app, &cookie, &format!("{wrong}/end"), &form).await;
+    assert!([403, 404].contains(&denied.status().as_u16()));
+    assert!(
+        !denied
+            .text()
+            .await
+            .unwrap()
+            .contains("Synthetic episode detail")
+    );
+    let wrong_household = path.replace(&app.fixture.household.slug, "unrelated-household");
+    let denied = platform::post_form(&app, &cookie, &format!("{wrong_household}/end"), &form).await;
+    assert!([403, 404].contains(&denied.status().as_u16()));
+    assert!(
+        !denied
+            .text()
+            .await
+            .unwrap()
+            .contains("Synthetic episode detail")
+    );
+    let forged = [form.as_slice(), &[("notes", "Replacement")]].concat();
+    assert_eq!(
+        platform::post_form(&app, &cookie, &end, &forged)
+            .await
+            .status()
+            .as_u16(),
+        422
+    );
+    for missing in ["etag", "ended_on"] {
+        let incomplete = form
+            .into_iter()
+            .filter(|(name, _)| *name != missing)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            platform::post_form(&app, &cookie, &end, &incomplete)
+                .await
+                .status()
+                .as_u16(),
+            422
+        );
+    }
+    assert_eq!(episode_update_counts(&app, id).await, (0, 0));
+    let response = platform::post_form(&app, &cookie, &end, &form).await;
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.url().path(), path);
+    let fresh = app
+        .client
+        .get(format!("{endpoint}/{id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(fresh["data"]["ended_on"], "2026-06-19");
+    for field in [
+        "title",
+        "started_on",
+        "event_kind",
+        "severity",
+        "notes",
+        "medication_ids",
+    ] {
+        assert_eq!(fresh["data"][field], original["data"][field], "{field}");
+    }
+    assert_eq!(
+        platform::post_form(&app, &cookie, &end, &form)
+            .await
+            .status()
+            .as_u16(),
+        409
+    );
+    let (cookie, html) = platform::form_page(&app, &cookie, &format!("{path}/edit")).await;
+    let csrf = platform::hidden_field(&html, "authenticity_token");
+    let ended_etag = episode_browser_revision(&html);
+    assert!(!ended_etag.is_empty() && ended_etag != etag);
+    let replay = platform::post_form(
+        &app,
+        &cookie,
+        &end,
+        &[
+            ("authenticity_token", &csrf),
+            ("etag", &ended_etag),
+            ("ended_on", "2026-06-19"),
+            ("locale", "en"),
+        ],
+    )
+    .await;
+    assert_eq!(replay.status().as_u16(), 409);
+    assert_eq!(episode_update_counts(&app, id).await, (1, 1));
+    app.close().await;
+}
+
+fn episode_browser_revision(html: &str) -> String {
+    let document = scraper::Html::parse_document(html);
+    let etag = scraper::Selector::parse("input[name=etag]").unwrap();
+    document
+        .select(&etag)
+        .next()
+        .unwrap()
+        .value()
+        .attr("value")
+        .unwrap()
+        .to_owned()
+}
+
+async fn episode_update_counts(app: &Application, id: i64) -> (u64, u64) {
+    use med_tracker::models::_entities::{api_change_events as change, versions as version};
+    let household = app.fixture.household.id;
+    let versions = version::Entity::find()
+        .filter(version::Column::HouseholdId.eq(household))
+        .filter(version::Column::ItemType.eq("HealthEvent"))
+        .filter(version::Column::ItemId.eq(id))
+        .filter(version::Column::Event.eq("update"))
+        .count(&app.fixture.admin)
+        .await
+        .unwrap();
+    let changes = change::Entity::find()
+        .filter(change::Column::HouseholdId.eq(household))
+        .filter(change::Column::RecordType.eq("HealthEvent"))
+        .filter(change::Column::RecordId.eq(id))
+        .filter(change::Column::Action.eq("update"))
+        .count(&app.fixture.admin)
+        .await
+        .unwrap();
+    (versions, changes)
+}
+
+#[tokio::test]
+async fn health_episode_detail_end_rechecks_withdrawn_guardian_while_record_access_remains() {
+    use med_tracker::models::_entities::carer_relationships as relationship;
+    let app = Application::new().await;
+    let token = app.token().await;
+    let household = format!(
+        "{}/api/v1/households/{}",
+        app.origin, app.fixture.household.id
+    );
+    let child = app
+        .client
+        .post(format!("{household}/people"))
+        .bearer_auth(&token)
+        .json(
+            &json!({"person":{"name":"Synthetic episode child","date_of_birth":"2020-01-01",
+            "person_type":"minor","has_capacity":false,"initial_guardian_declaration":true}}),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(child.status().as_u16(), 201);
+    let child_id = child.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+    let original = json!({"health_event":{"person_id":child_id.to_string(),"event_kind":"illness",
+        "title":"Synthetic guardian episode","started_on":"2026-06-17"}});
+    let recorded = app
+        .client
+        .post(format!("{household}/health_events"))
+        .bearer_auth(&token)
+        .json(&original)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(recorded.status().as_u16(), 201);
+    let id = recorded.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+    let path = format!(
+        "/households/{}/people/{child_id}/health_events/{id}",
+        app.fixture.household.slug
+    );
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
+    let csrf = platform::hidden_field(&html, "authenticity_token");
+    let etag = episode_browser_revision(&html);
+    assert!(!etag.is_empty());
+    let form = [
+        ("authenticity_token", csrf.as_str()),
+        ("etag", etag.as_str()),
+        ("ended_on", "2026-06-19"),
+        ("locale", "en"),
+    ];
+    let wrong = path.replace(
+        &format!("/people/{child_id}/"),
+        &format!("/people/{}/", app.fixture.adult.id),
+    );
+    let hidden = app
+        .client
+        .get(format!("{}{wrong}", app.origin))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(hidden.status().as_u16(), 404);
+    assert!(
+        !hidden
+            .text()
+            .await
+            .unwrap()
+            .contains("Synthetic guardian episode")
+    );
+    let hidden = platform::post_form(&app, &cookie, &format!("{wrong}/end"), &form).await;
+    assert_eq!(hidden.status().as_u16(), 404);
+    let declaration = relationship::Entity::find()
+        .filter(relationship::Column::PatientId.eq(child_id))
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap()
+        .guardian_declaration_id
+        .unwrap();
+    let withdrawn = app
+        .client
+        .patch(format!(
+            "{}/api/v1/auth/guardian-declarations/{declaration}",
+            app.origin
+        ))
+        .bearer_auth(&token)
+        .json(&json!({"guardian_declaration":{"withdrawn":true,"revision":"1"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(withdrawn.status().as_u16(), 200);
+    let denied = platform::post_form(&app, &cookie, &format!("{path}/end"), &form).await;
+    assert_eq!(denied.status().as_u16(), 403);
+    let (_, html) = platform::form_page(&app, &cookie, &path).await;
+    assert!(html.contains("Synthetic guardian episode"));
+    assert!(!html.contains("End episode"));
+    let can_record = app
+        .client
+        .post(format!("{household}/health_events"))
+        .bearer_auth(&token)
+        .json(&original)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(can_record.status().as_u16(), 201);
+    assert_eq!(episode_update_counts(&app, id).await, (0, 0));
+    app.close().await;
+}
 
 #[tokio::test]
 async fn health_events_documented_routes_create_read_update_and_revoke() {
@@ -2335,6 +3191,20 @@ async fn med2_close_episode_preserves_linked_takes_stock_and_conditions() {
     let ev_etag = ev.headers()["etag"].to_str().unwrap().to_owned();
     let ev_body: Value = ev.json().await.unwrap();
     let event_id = ev_body["data"]["id"].as_i64().unwrap();
+    let ev_body = app
+        .client
+        .get(format!(
+            "{base}/health_events/{event_id}?include_details=true"
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
     let dose_link_id = ev_body["data"]["dose_links"][0]["id"].as_i64().unwrap();
 
     let closed = app
@@ -2430,9 +3300,23 @@ async fn med2_legacy_date_only_no_invented_times_and_same_day_ordering() {
         .unwrap();
     assert_eq!(ev.status().as_u16(), 201);
     let ev_body: Value = ev.json().await.unwrap();
-    assert_eq!(ev_body["data"]["started_time"], Value::Null);
-    assert_eq!(ev_body["data"]["ended_time"], Value::Null);
     let event_id = ev_body["data"]["id"].as_i64().unwrap();
+    let detailed = app
+        .client
+        .get(format!(
+            "{base}/health_events/{event_id}?include_details=true"
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(detailed["data"].get("started_time"), Some(&Value::Null));
+    assert_eq!(detailed["data"].get("ended_time"), Some(&Value::Null));
 
     // Mixed same-day entries: 09:15 observation, untimed note, 19:30 care_contact, 00:00 observation
     for payload in [
@@ -2528,11 +3412,29 @@ fn med2_ai_gated_server(
         let mut gate = gate;
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
-            let mut buffer = [0_u8; 8192];
-            let Ok(_) = std::io::Read::read(&mut stream, &mut buffer) else {
-                continue;
-            };
+            use std::io::{BufRead as _, Read as _};
             observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(4)))
+                .unwrap();
+            let mut reader = std::io::BufReader::new(&stream);
+            let mut length = None;
+            for line in reader.by_ref().lines() {
+                let line = line.unwrap();
+                if line.is_empty() {
+                    break;
+                }
+                if let Some((key, value)) = line.split_once(':')
+                    && key.eq_ignore_ascii_case("content-length")
+                {
+                    length = Some(value.trim().parse::<usize>().unwrap());
+                }
+            }
+            let mut buffer = vec![0; length.unwrap()];
+            reader.read_exact(&mut buffer).unwrap();
+            let request = String::from_utf8(buffer).unwrap();
+            assert!(!request.contains("medication_take_portable_id"));
+            assert!(!request.contains("clinician_name"));
             if let Some((entered, release)) = gate.take() {
                 let _ = entered.send(());
                 let _ = release.recv_timeout(std::time::Duration::from_secs(4));
@@ -2681,6 +3583,20 @@ async fn med2_ai_summary_adr0021_zero_send_and_withdrawal_lock() {
         .await
         .unwrap();
     let event_id = ev["data"]["id"].as_i64().unwrap();
+    let ev = app
+        .client
+        .get(format!(
+            "{base}/health_events/{event_id}?include_details=true"
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
     let dose_link_id = ev["data"]["dose_links"][0]["id"].as_i64().unwrap();
     let entry = app
         .client
@@ -2796,18 +3712,31 @@ async fn med2_ai_summary_adr0021_zero_send_and_withdrawal_lock() {
         .await
         .unwrap();
     let ok_event_id = ok_ev["data"]["id"].as_i64().unwrap();
+    let ok_ev = ok_app
+        .client
+        .get(format!(
+            "{ok_base}/health_events/{ok_event_id}?include_details=true"
+        ))
+        .bearer_auth(&ok_token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
     let ok_dose_link_id = ok_ev["data"]["dose_links"][0]["id"].as_i64().unwrap();
-    let ok_entry_id = ok_app
+    let created_entry = ok_app
         .client
         .post(format!("{ok_base}/health_events/{ok_event_id}/entries"))
         .bearer_auth(&ok_token)
         .json(&json!({"health_event_entry": {"entry_kind": "note", "occurred_on": "2026-10-01", "body": "Fever started"}}))
         .send()
         .await
-        .unwrap()
-        .json::<Value>()
-        .await
-        .unwrap()["data"]["id"]
+        .unwrap();
+    let entry_etag = created_entry.headers()["etag"].clone();
+    let ok_entry_id = created_entry.json::<Value>().await.unwrap()["data"]["id"]
         .as_i64()
         .unwrap();
 
@@ -2859,6 +3788,72 @@ async fn med2_ai_summary_adr0021_zero_send_and_withdrawal_lock() {
         json!([ok_dose_link_id])
     );
     assert_eq!(ok2_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    let summary_url = format!(
+        "{ok2_origin}/api/v1/households/{}/health_events/{ok_event_id}/ai_summary",
+        ok_app.fixture.household.id
+    );
+    let correction = ok_app
+        .client
+        .patch(format!(
+            "{ok_base}/health_events/{ok_event_id}/entries/{ok_entry_id}"
+        ))
+        .bearer_auth(&ok_token)
+        .header("if-match", entry_etag)
+        .json(&json!({"health_event_entry":{"body":"Corrected history"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(correction.status().as_u16(), 200);
+    let stale = ok_app
+        .client
+        .get(&summary_url)
+        .bearer_auth(&ok_token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status().as_u16(), 404);
+    let patient = ok_app.fixture.minor.id;
+    let other = ok_app.client.post(format!("{ok_base}/health_events")).bearer_auth(&ok_token)
+       .json(&json!({"health_event":{"person_id":patient.to_string(),"event_kind":"illness","title":"Cold","started_on":"2026-10-01"}})).send().await.unwrap().json::<Value>().await.unwrap()["data"]["id"].as_i64().unwrap();
+    let other_url = format!("{ok_base}/health_events/{other}");
+    ok_app.client.post(format!("{other_url}/entries")).bearer_auth(&ok_token)
+       .json(&json!({"health_event_entry":{"entry_kind":"note","occurred_on":"2026-10-01","body":"Cold"}})).send().await.unwrap().error_for_status().unwrap();
+    use med_tracker::models::_entities::household_memberships as participants;
+    use sea_orm::{QuerySelect as _, TransactionTrait as _};
+    let revocation = ok_app.fixture.admin.begin().await.unwrap();
+    med_tracker::models::_entities::households::Entity::find_by_id(ok_app.fixture.household.id)
+        .lock_exclusive()
+        .one(&revocation)
+        .await
+        .unwrap()
+        .unwrap();
+    participants::Entity::update_many()
+        .col_expr(participants::Column::Status, QueryExpr::value("revoked"))
+        .col_expr(
+            participants::Column::RevokedAt,
+            QueryExpr::value(chrono::Utc::now().naive_utc()),
+        )
+        .col_expr(
+            participants::Column::PermissionsVersion,
+            QueryExpr::col(participants::Column::PermissionsVersion).add(1),
+        )
+        .filter(participants::Column::HouseholdId.eq(ok_app.fixture.household.id))
+        .filter(participants::Column::PersonId.eq(patient))
+        .exec(&revocation)
+        .await
+        .unwrap();
+    let pending = ok_app
+        .client
+        .post(format!("{other_url}/ai_summary"))
+        .bearer_auth(&ok_token);
+    let sending = tokio::spawn(async move { pending.send().await.unwrap() });
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert!(!sending.is_finished());
+    revocation.commit().await.unwrap();
+    let denied = sending.await.unwrap();
+    assert!(matches!(denied.status().as_u16(), 403 | 404));
+    assert_eq!(ok_count.load(std::sync::atomic::Ordering::SeqCst), 0);
 
     // Mid-flight consent withdrawal lock test
     let mut race_cfg = app.context.config.clone();
@@ -3135,7 +4130,7 @@ async fn med2_sync_batches_replay_downgrade_and_snapshot_etag_parity() {
     let snapshot = app
         .client
         .get(format!(
-            "{}/api/v1/households/{household_id}/sync/snapshot",
+            "{}/api/v1/households/{household_id}/sync/snapshot?include_details=true",
             app.origin
         ))
         .bearer_auth(&token)
@@ -3506,7 +4501,9 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
     );
     let target_events = target
         .client
-        .get(format!("{target_base}/health_events"))
+        .get(format!(
+            "{target_base}/health_events?include_details=true&include_entries=true"
+        ))
         .bearer_auth(&target_token)
         .send()
         .await

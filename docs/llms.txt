@@ -10,12 +10,12 @@
 
 ## Stack
 
-- Rust (stable) with Loco 1.3 (Axum)
+- Rust (stable) with Loco 1.4 (Axum)
 - PostgreSQL 18 with row-level security, accessed through SeaORM
 - Tera templates with DaisyUI and Tailwind CSS
 - Better Auth: passwords, passkeys, TOTP, recovery codes, optional OIDC
 - cargo-nextest, Rust Playwright, node:test
-- Zensical documentation
+- Bridgetown documentation
 
 Use Task commands for development, tests, linting, security checks, and docs.
 
@@ -26,8 +26,8 @@ Use Task commands for development, tests, linting, security checks, and docs.
 - Core care records belong to a household and are protected by row-level
   security and the application's authorization layer.
 - Household roles live on household membership records.
-- Members receive delegated access to a person through explicit grants and
-  guardian declarations.
+- Active members can view care shared with their household. Managing someone
+  else's care requires current guardian authority.
 - Critical authentication, medication, and administrative actions are audited.
 - `/api/v1` uses bearer sessions, portable IDs, idempotent writes, sync feeds,
   transactional batches, encrypted portability, and protected FHIR reads.
@@ -39,14 +39,14 @@ Use Task commands for development, tests, linting, security checks, and docs.
 - Household membership: links an account to a household as owner,
   administrator, or member.
 - `Person`: the health and care identity.
-- Delegated access grants: member access to one person, by scope.
+- Guardian declarations: authority to manage care for an eligible person.
 - `Medication`: stock held at one location.
 - `DosageOption`: reusable dose option for a medication.
 - `PersonSchedule`: fixed or recurring medication plan.
 - `PersonMedication`: routine or as-needed medication without a fixed schedule.
 - `MedicationTake`: immutable administration event with a dose snapshot.
 - `HealthEvent`: dated health record for a person.
-- `CarerRelationship`: care relationship used by delegated access.
+- `CarerRelationship`: describes a care relationship.
 
 Person types are `adult`, `minor`, and `dependent_adult`. Minors and dependent
 adults do not have capacity to manage their own medication.
@@ -70,8 +70,8 @@ adults do not have capacity to manage their own medication.
 - `task db:prepare SEED_DATABASE_URL=...` also loads synthetic development
   fixtures; `task db:seed` loads fixtures only.
 - Seeding refuses populated application databases; existing Rails data and
-  credentials are never imported. See `docs/kubernetes-user-seeding.md` for the
-  archived deployment's seeding notes.
+  credentials are never imported. See `docs/self-hosting.md` and
+  `docs/deployment.md` for fresh installations.
 
 ## Common workflows
 

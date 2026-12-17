@@ -21,8 +21,8 @@ pub struct Model {
     pub time_zone: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
     pub title: Option<String>,
-    #[sea_orm(column_type = "Text", nullable)]
-    pub body: Option<String>,
+    #[sea_orm(column_type = "Text")]
+    pub body: String,
     pub severity: Option<i32>,
     #[sea_orm(column_type = "Text", nullable)]
     pub measurement_kind: Option<String>,
@@ -45,7 +45,7 @@ pub struct Model {
     #[sea_orm(column_type = "JsonBinary")]
     pub tags: Json,
     pub recorded_by_membership_id: Option<i64>,
-    pub created_at: DateTime,
+    pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTime,
 }
 
@@ -59,14 +59,6 @@ pub enum Relation {
         on_delete = "Cascade"
     )]
     HealthEvents,
-    #[sea_orm(
-        belongs_to = "super::household_memberships::Entity",
-        from = "Column::RecordedByMembershipId",
-        to = "super::household_memberships::Column::Id",
-        on_update = "NoAction",
-        on_delete = "SetNull"
-    )]
-    RecordedByMembership,
 }
 
 impl Related<super::health_events::Entity> for Entity {

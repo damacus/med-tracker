@@ -15,6 +15,7 @@ pub mod guardian_declarations;
 pub mod health_events;
 pub mod invitations;
 pub mod locations;
+pub(crate) mod measurements;
 pub mod medication_lookup;
 pub mod medications;
 pub mod native_device_tokens;
@@ -38,6 +39,7 @@ mod taper;
 pub(crate) mod treatment_command;
 pub mod treatments;
 pub mod ui_capabilities;
+pub mod weekly_recap;
 
 pub mod care_warning;
 pub mod conditions;

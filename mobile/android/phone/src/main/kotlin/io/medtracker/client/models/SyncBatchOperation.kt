@@ -74,12 +74,13 @@ data class SyncBatchOperation (
     /**
      * 
      *
-     * Values: medication,health_event,medication_take,medication_dose_occurrence,schedule,person_medication,medication_pause_period,person,location,medication_review_prompt,medication_dosage_option,unknown_default_open_api
+     * Values: medication,health_event,measurement,medication_take,medication_dose_occurrence,schedule,person_medication,medication_pause_period,person,location,medication_review_prompt,medication_dosage_option,unknown_default_open_api
      */
     @JsonClass(generateAdapter = false)
     enum class ResourceType(val value: kotlin.String) {
         @Json(name = "medication") medication("medication"),
         @Json(name = "health_event") health_event("health_event"),
+        @Json(name = "measurement") measurement("measurement"),
         @Json(name = "medication_take") medication_take("medication_take"),
         @Json(name = "medication_dose_occurrence") medication_dose_occurrence("medication_dose_occurrence"),
         @Json(name = "schedule") schedule("schedule"),

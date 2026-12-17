@@ -1,152 +1,42 @@
-# Kubernetes User Seeding
+# First accounts on Kubernetes
 
-> [!NOTE]
-> This document describes the archived Rails application or deployment. Its
-> `task rails:*`, `bin/rails` and `bundle exec` commands no longer exist in this
-> repository; the Rails source lives in git history.
+Follow [Install with Helm](operations/install-medtracker.md#helm) to create
+the service. Make sure the HTTPS origin and [SMTP](mail-setup.md) are working.
+Use [first sign-in](operations/install-medtracker.md#first-sign-in) to
+register and verify the first household owner through the browser.
 
-Use one-off Kubernetes Jobs to create the first household owner and invite
-initial household members. Use the same application image and runtime settings
-as the deployed MedTracker release.
+## Appoint the first system administrator
 
-## Before you begin
+The system administrator manages installation-wide settings and is a separate
+role from household owner. Appoint an existing verified and enabled account.
 
-The Job needs production database access and the same encryption, URL, and mail
-settings as the application. Keep credentials in a Secret or ExternalSecret.
-Do not put passwords or database URLs in a ConfigMap.
+Use a one-off operator process or Kubernetes Job with the deployed image and
+the PostgreSQL superuser connection for this database. Read the database
+connection from a Secret scoped to that process. Supply the following arguments
+to the image entrypoint, substituting the verified account's email and the
+operator's own identity and reason:
 
-## Create the first household owner
-
-Run this step only when no active household owner exists. The bootstrap task
-creates the first account, person, household, and owner membership.
-
-Required values:
-
-- `ADMIN_EMAIL`
-- `ADMIN_PASSWORD`
-- `ADMIN_NAME`
-- `ADMIN_DOB` in `YYYY-MM-DD` format
-
-Include `RAILS_ENV=production`, `DATABASE_URL`, and the application's normal
-production settings in the Job environment.
-
-```yaml
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: med-tracker-bootstrap-admin
-  namespace: <namespace>
-spec:
-  backoffLimit: 0
-  ttlSecondsAfterFinished: 600
-  template:
-    spec:
-      restartPolicy: Never
-      containers:
-        - name: bootstrap-admin
-          image: ghcr.io/damacus/med-tracker:<image-tag>
-          command: ["bundle", "exec", "rails", "med_tracker:bootstrap_admin"]
-          envFrom:
-            - secretRef:
-                name: med-tracker-runtime
-            - secretRef:
-                name: med-tracker-bootstrap-admin
+```text
+--environment production task platform-admin-bootstrap email:owner@example.org operator:installation-owner "reason:Initial system administrator"
 ```
 
-The command refuses to run when any active owner membership already exists. It
-also refuses duplicate email addresses or incomplete input.
+A Job uses an argument array with the reason string as a single element. Keep
+the bootstrap credential out of the web, worker and scheduler workloads. The
+host equivalent is described in [Manage people and household
+access](user-management.md#appoint-the-first-system-administrator).
 
-Check the Job log, confirm that the owner can sign in, then delete the bootstrap
-Secret and Job from the GitOps source.
+The task records the appointment in the audit trail. Repeating it for the
+same active administrator is safe. After the task succeeds, sign in to the
+account and confirm that **Administration** includes **Service settings**.
+On a private installation, select **Invite only** in **Registration access**,
+or set the deployment's `INVITE_ONLY` policy after the first account exists.
 
-## Invite initial members
+## Invite household members
 
-Production `rails db:seed` loads default locations and medication reference
-data before reading `db/seeds/users.yml`. Run the complete seed command only
-when those effects are intended.
+Sign in as the household owner or administrator. Open **Administration** →
+**Users** in that household and send an invitation to the person's email
+address. The invitation grants access to that household. Ask the recipient to
+follow the [family setup guide](families/quick-setup.md).
 
-Create a `users.yml` file with the accounts to invite:
-
-```yaml
----
-- email: admin@yourdomain.example
-  membership_role: administrator
-- email: carer@yourdomain.example
-  membership_role: member
-```
-
-The supported invitation roles are `administrator` and `member`. Owner access
-cannot be granted through an invitation.
-
-Mount the file at `/app/db/seeds/users.yml` with a ConfigMap:
-
-```yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: med-tracker-seed-users
-  namespace: <namespace>
-data:
-  users.yml: |
-    ---
-    - email: admin@yourdomain.example
-      membership_role: administrator
-    - email: carer@yourdomain.example
-      membership_role: member
-```
-
-Run the seed Job with the normal runtime Secret:
-
-```yaml
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: med-tracker-seed-users
-  namespace: <namespace>
-spec:
-  backoffLimit: 0
-  ttlSecondsAfterFinished: 600
-  template:
-    spec:
-      restartPolicy: Never
-      containers:
-        - name: seed-users
-          image: ghcr.io/damacus/med-tracker:<image-tag>
-          command: ["bundle", "exec", "rails", "db:seed"]
-          env:
-            - name: HOUSEHOLD_SLUG
-              value: <household-slug>
-          envFrom:
-            - secretRef:
-                name: med-tracker-runtime
-          volumeMounts:
-            - name: seed-users
-              mountPath: /app/db/seeds/users.yml
-              subPath: users.yml
-              readOnly: true
-      volumes:
-        - name: seed-users
-          configMap:
-            name: med-tracker-seed-users
-```
-
-Set either `HOUSEHOLD_SLUG` or `HOUSEHOLD_ID`. Without a selector, the seed uses
-the oldest household, which is unsafe when more than one household exists.
-
-The invitation step skips an email when its account already exists or the
-selected household already has a pending invitation for it.
-
-## Verify and clean up
-
-```shell
-kubectl get jobs -n <namespace>
-kubectl describe job med-tracker-seed-users -n <namespace>
-kubectl logs job/med-tracker-seed-users -n <namespace>
-```
-
-Confirm that each invitation belongs to the selected household and has the
-expected membership role. Check that invitation delivery was queued or sent.
-
-Remove the one-off Job and its ConfigMap from the GitOps source after the run.
-Keep the invitation list only when your audit policy requires it, and do not
-store personal email addresses in a public repository.
+For a private hosted installation that needs to provision a separate household,
+see the [hosted beta runbook](operations/hosted-private-beta-runbook.md).

@@ -77,11 +77,7 @@ class MainViewModel(
         val selection = uiState.value.householdSelection ?: return
         val household = selection.households.singleOrNull { it.id == householdId } ?: return
         val session = sessionState.value
-        val payload = session.sessionPayload ?: return
-        sessionManager.saveSession(
-            payload.copy(household = HouseholdDto(household.id, household.name), me = null),
-            session.serverUrl
-        )
+        if (!sessionManager.selectHousehold(session.revision, HouseholdDto(household.id, household.name))) return
         _uiState.value = MainUiState()
         loadCurrentUser(sessionState.value)
     }

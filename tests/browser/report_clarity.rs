@@ -1,5 +1,8 @@
 use med_tracker::models::_entities::{medication_takes, people, schedules};
-use playwright_rs::{expect, protocol::Viewport};
+use playwright_rs::{
+    expect,
+    protocol::{AriaRole, FulfillOptions, Viewport},
+};
 use sea_orm::{ActiveModelTrait, Set};
 use serde_json::{Value, json};
 
@@ -10,10 +13,15 @@ use crate::harness;
 async fn report_export_controls_have_separate_readable_rows() {
     harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {
         Box::pin(async move {
+            crate::fixtures::browser::seed_dependent_sharing(&journey.admin).await;
             harness::sign_in(journey).await;
             let page = &journey.page;
             page.goto(&format!("{}/households/persistence-fixture/reports", journey.origin), None).await.unwrap();
             expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
+            let form = page.locator("form[action$='/reports/health-history']");
+            let standard = form.get_by_role(AriaRole::Button, harness::named("Download PDF"));
+            let weekly = form.get_by_role(AriaRole::Button, harness::named("Download PDF with weekly weight averages"));
+            expect(weekly.clone()).to_be_visible().await.unwrap();
             for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844), ("narrow", 320, 844)] {
                 page.set_viewport_size(Viewport { width, height }).await.unwrap();
                 let layout: Value = page.evaluate(r#"() => {
@@ -31,8 +39,38 @@ async fn report_export_controls_have_separate_readable_rows() {
                 }"#, None::<&()>).await.unwrap();
                 assert_eq!(layout, json!({"separateRow":true,"readableOption":true,"contained":true}), "{size}");
                 page.evaluate::<bool>("() => { document.getElementById('gp-title').scrollIntoView({block:'start'}); return true; }", None::<()>).await.unwrap();
+                harness::device_appearance(page, "light").await;
                 harness::capture(page, &format!("report-export-{size}")).await;
+                if size != "narrow" {
+                    harness::device_appearance(page, "dark").await;
+                    harness::capture(page, &format!("report-export-{size}-dark")).await;
+                }
             }
+
+            let (submitted, mut submissions) = tokio::sync::mpsc::unbounded_channel();
+            page.route("**/reports/health-history", move |route| {
+                let submitted = submitted.clone();
+                async move {
+                    let request = route.request();
+                    assert_eq!(request.method(), "POST");
+                    submitted.send(request.post_data().unwrap()).unwrap();
+                    route.fulfill(FulfillOptions::builder().status(204).build()).await
+                }
+            }).await.unwrap();
+            form.locator("select[name=person_id]").select_option("73001", None).await.unwrap();
+            weekly.press("Enter", None).await.unwrap();
+            let included = tokio::time::timeout(std::time::Duration::from_secs(10), submissions.recv()).await.unwrap().unwrap();
+            let included: std::collections::BTreeMap<String, String> = serde_urlencoded::from_str(&included).unwrap();
+            assert_eq!(included["weekly_weight"], "1");
+            assert_eq!(included["person_id"], "73001");
+            form.locator("select[name=person_id]").select_option("73003", None).await.unwrap();
+            form.locator("[name=start_date]").fill("2025-12-30", None).await.unwrap();
+            standard.press("Enter", None).await.unwrap();
+            let ordinary = tokio::time::timeout(std::time::Duration::from_secs(10), submissions.recv()).await.unwrap().unwrap();
+            let ordinary: std::collections::BTreeMap<String, String> = serde_urlencoded::from_str(&ordinary).unwrap();
+            assert_eq!(ordinary["person_id"], "73003");
+            assert_eq!(ordinary["start_date"], "2025-12-30");
+            assert!(!ordinary.contains_key("weekly_weight"));
         })
     }).await;
 }
@@ -251,6 +289,9 @@ async fn reports_person_switch_retires_overlaps_and_refreshes_revised_access() {
             trigger.press("ArrowDown", None).await.unwrap();
             choose("73002").press("Enter", None).await.unwrap();
             expect(page.locator("form[action$='/reports'] button[type='submit']")).to_be_disabled().await.unwrap();
+            for name in ["Download PDF", "Download PDF with weekly weight averages"] {
+                expect(page.get_by_role(AriaRole::Button, harness::named(name))).to_be_disabled().await.unwrap();
+            }
             trigger.press("ArrowDown", None).await.unwrap();
             choose("73001").press("Enter", None).await.unwrap();
             page.evaluate::<()>("async () => window.heldReports[0]()", None::<()>).await.unwrap();

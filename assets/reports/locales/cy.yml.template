@@ -211,7 +211,80 @@ cy:
       too_short: yn rhy fyr (yr isafswm yw %{count} nod)
       linked_to_health_event: eisoes wedi'i gysylltu â'r digwyddiad iechyd hwn
       on_or_after_start_date: rhaid iddo fod ar neu ar ôl y dyddiad dechrau
+  weight:
+    precision: "Rhowch bwysau gyda hyd at ddau le degol."
+    history: "Hanes pwysau"
+    correct: "Cywiro darlleniad"
+    record: "Cofnodi pwysau"
+    weight: "Pwysau"
+    unit: "Uned"
+    when: "Amser mesur"
+    offset: "Dewiswch y gwrthbwyso UTC ar gyfer yr awr ailadroddus"
+    note: "Nodyn (dewisol)"
+    save_edit: "Cadw cywiriad"
+    cancel: "Canslo"
+    save: "Cadw darlleniad"
+    readings: "Darlleniadau"
+    empty: "Dim darlleniadau eto."
+    by: "Cofnodwyd gan"
+    edited: "Cywirwyd gan"
+    delete: "Dileu"
+    confirm: "Cadarnhau dileu"
+    older: "Darlleniadau hŷn"
+    invalid: "Rhowch bwysau positif ac amser lleol dilys. Gwiriwch y gwrthbwyso UTC os newidiodd y clociau."
+    stale: "Mae’r darlleniad wedi newid. Agorwch ef eto cyn ei gywiro."
+    trends:
+      title: "Pwysau"
+      link: "Tueddiadau pwysau"
+      trend: "Tuedd"
+      history: "Hanes darlleniadau"
+      display: "Dangos"
+      readings_average: "Darlleniadau + cyfartaledd"
+      average_only: "Cyfartaledd yn unig"
+      direction_only: "Cyfeiriad yn unig"
+      period: "Cyfartaleddu fesul"
+      rolling: "Y 7 diwrnod diwethaf"
+      calendar: "Wythnosau calendr"
+      previous: "Cyfnod blaenorol"
+      next: "Cyfnod nesaf"
+      latest: "Diweddaraf"
+      up: "Yn codi ar y cyfan"
+      down: "Yn gostwng ar y cyfan"
+      steady: "Yn sefydlog ar y cyfan"
+      insufficient: "Dim digon o ddarlleniadau i ddangos tuedd"
+      recorded: "Wedi’i gofnodi"
+      missing: "Dim darlleniad"
+      coverage: "Diwrnodau â darlleniad"
+      partial: "Yr wythnos ar y gweill"
+      history_confirm: "Dangos pwysau unigol?"
+      history_message: "Mae hanes darlleniadau yn dangos pwysau unigol. Bydd eich gosodiad tuedd yn aros yr un fath."
+      show_readings: "Dangos darlleniadau"
+      checking: "Wrthi’n gwirio’r duedd pwysau"
+      unavailable: "Nid yw’r duedd pwysau ar gael"
+      retry: "Rhowch gynnig arall arni"
+      average: "Cyfartaledd"
+      gap: "Dim darlleniadau"
+      details: "Manylion y cyfnod"
   health_events:
+    episode:
+      timeline: "Llinell amser y cyfnod"
+      details: "Manylion y cyfnod"
+      end: "Dod â’r cyfnod i ben"
+      started: "Dechreuodd y cyfnod"
+      ended: "Daeth y cyfnod i ben"
+      others: "Cyfnodau eraill"
+      notes: "Nodiadau’r cyfnod"
+      add_update: "Ychwanegu diweddariad"
+      entry_date: "Dyddiad"
+      entry_time: "Am (dewisol)"
+      entry_note: "Nodyn"
+      entry_invalid: "Ysgrifennwch nodyn a dewiswch ddyddiad rhwng y dyddiad dechrau a heddiw. Os nodwch amser, dewiswch amser lleol dilys sydd eisoes wedi mynd heibio."
+      end_update_range: "Dewiswch ddyddiad gorffen rhwng y diweddariad diweddaraf a heddiw."
+      end_range: "Dewiswch ddyddiad gorffen rhwng y dyddiad dechrau a heddiw."
+    overview:
+      title: "Trosolwg iechyd"
+      recent: "Digwyddiadau iechyd diweddar"
+      all: "Pob digwyddiad iechyd"
     browser:
       form_error: "Gwiriwch fanylion y digwyddiad iechyd."
       date_error: "Rhaid i’r dyddiad gorffen fod ar neu ar ôl y dyddiad dechrau."
@@ -286,7 +359,7 @@ cy:
       status_ended: "Wedi dod i ben"
     filters:
       search: "Chwilio digwyddiadau iechyd"
-      hint: "Teitl, nodiadau, clinigwr, practis, tagiau neu feddyginiaeth"
+      hint: "Teitl, nodiadau, camau neu feddyginiaeth"
       status: "Statws"
       all: "Pob digwyddiad"
       ongoing: "Yn parhau"
@@ -2257,6 +2330,9 @@ cy:
       history_empty: "Nid oes unrhyw ddosau a gymerwyd wedi'u cofnodi ar eich cyfer."
       history_next: "Cofnodion hŷn"
       care_history:
+        weight_title: "Hanes pwysau"
+        weight_empty: "Dim cofnodion pwysau."
+        corrected_by: "Cywirwyd gan"
         title: "Hanes gofal"
         empty: "Dim cofnodion gofal."
         administration: "Rhoi meddyginiaeth"
@@ -3176,6 +3252,7 @@ cy:
           last_word_connector: ", a "
         reporting_period: "Cyfnod adrodd: %{start_date} i %{end_date}"
         medication_takes_appendix: Atodiad gweinyddu meddyginiaeth
+        weekly_weight_title: Cyfartaleddau pwysau wythnosol
         page_number: Tudalen <page> o <total>
         identity:
           title: Manylion y person
@@ -3315,6 +3392,7 @@ cy:
       timeline_title: Llinell Amser Cydymffurfiaeth
       timeline_no_doses_expected: Dim dosau disgwyliedig
       download_pdf: Lawrlwytho PDF
+      download_pdf_weekly_weight: Lawrlwytho PDF gyda chyfartaleddau pwysau wythnosol
       gp_person_label: Person ar gyfer adroddiad meddyg teulu
       gp_person_prompt: Dewiswch berson
       include_medication_takes: Cynnwys cofnod gweinyddu meddyginiaeth

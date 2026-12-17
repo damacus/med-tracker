@@ -19,7 +19,7 @@
   {% if not confirmed %}<input type="hidden" name="membership_ids" value="{{ target.id }}">{% elif can_manage and target.outcome != "changed" %}<label class="flex items-center gap-2"><input class="checkbox" type="checkbox" name="membership_ids" value="{{ target.id }}" checked> {{ bulk_labels.retry_select }} {% if target.name %}{{ target.name }}{% else %}{{ bulk_labels.unavailable_name }}{% endif %}</label>{% endif %}
 </li>{% endfor %}
 </ul>
-{% if not confirmed %}<button class="btn btn-neutral mt-4" type="submit">{{ member_labels.confirm }} {{ member_labels[action] }}</button>{% elif retry_available %}<button class="btn btn-neutral mt-4" type="submit">{{ bulk_labels.retry }}</button>{% endif %}
+{% if not confirmed %}<button class="btn {% if action == 'revoke' or action == 'suspend' %}btn-error{% else %}btn-primary{% endif %} mt-4" type="submit">{{ member_labels.confirm }} {{ member_labels[action] }}</button>{% elif retry_available %}<button class="btn {% if action == 'revoke' or action == 'suspend' %}btn-error{% else %}btn-primary{% endif %} mt-4" type="submit">{{ bulk_labels.retry }}</button>{% endif %}
 </form>
 {% if can_manage %}<a class="link inline-block mt-5" href="{{ return_url }}">{{ bulk_labels.back }}</a>{% endif %}
 </section>

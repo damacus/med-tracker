@@ -8,6 +8,8 @@ use sghtmltopdf::{Converter, with_render_stack};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+mod weekly_weight;
+
 #[derive(Clone, Copy)]
 pub enum Kind {
     GpHistory,
@@ -133,6 +135,7 @@ mod locale_tests {
             active_conditions: Vec::new(),
             chronology: Vec::new(),
             medication_takes: Vec::new(),
+            weekly_weight: None,
             time_zone: Some("Europe/London".into()),
             include_medication_takes: Some(false),
             generated_label: None,
@@ -441,6 +444,15 @@ fn localize_report(report: &mut Document, labels: &Value) {
                 "reports.health_history.gp.identity.date_of_birth",
                 &[("date", &birthday)],
             ));
+            if let Some(weeks) = &mut data.weekly_weight {
+                for week in weeks {
+                    week.period_label = Some(format!(
+                        "{} – {}",
+                        crate::views::local_date(week.start_date, labels),
+                        crate::views::local_date(week.end_date, labels),
+                    ));
+                }
+            }
             for event in &mut data.chronology {
                 event.kind_label = Some(label(
                     labels,
@@ -651,6 +663,12 @@ pub fn render(
     let subject = label(&labels, kind.subject_key());
     let page_counter_css = page_counter_css(&labels)?;
     localize_report(&mut report, &labels);
+    let weekly_weight_chart = match &report {
+        Document::Gp(data) => {
+            weekly_weight::chart(data.weekly_weight.as_deref().unwrap_or_default(), &labels)?
+        }
+        _ => None,
+    };
     let font_directory = font_directory()?;
     let font = font_directory.join("NotoSans-Regular.ttf");
     let html = view
@@ -661,6 +679,7 @@ pub fn render(
                 "title": title,
                 "labels": labels,
                 "page_counter_css": page_counter_css,
+                "weekly_weight_chart": weekly_weight_chart,
                 "report": report,
             }),
         )
@@ -697,6 +716,76 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gp_html_includes_only_deliberately_supplied_weekly_weight_averages() {
+        use crate::models::care::measurements::trends::ReportWeek;
+        use chrono::NaiveDate;
+
+        let view = TeraView::build().unwrap();
+        let labels = translations("en").unwrap();
+        let render = |weeks: Option<Vec<ReportWeek>>| {
+            let chart =
+                weekly_weight::chart(weeks.as_deref().unwrap_or_default(), &labels).unwrap();
+            let mut data = locale_tests::gp_fixture();
+            data.include_medication_takes = Some(true);
+            data.weekly_weight = weeks;
+            let mut report = Document::Gp(data);
+            localize_report(&mut report, &labels);
+            view.render(
+                "reports/gp_history.html",
+                json!({
+                    "lang": "en", "title": "GP report", "labels": labels,
+                    "page_counter_css": page_counter_css(&labels).unwrap(), "report": report, "weekly_weight_chart": chart,
+                }),
+            )
+            .unwrap()
+        };
+        let ordinary = render(None);
+        assert!(ordinary.contains("Medication administrations appendix"));
+        assert!(!ordinary.contains("Weekly weight averages"));
+        assert!(!ordinary.contains("data:image/png;base64,"));
+        let date = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).unwrap();
+        let included = render(Some(vec![
+            ReportWeek {
+                start_date: date(2025, 12, 30),
+                end_date: date(2026, 1, 4),
+                period_label: None,
+                recorded_days: 2,
+                possible_days: 6,
+                average_kg: Some("80.31".into()),
+            },
+            ReportWeek {
+                start_date: date(2026, 1, 5),
+                end_date: date(2026, 1, 11),
+                period_label: None,
+                recorded_days: 0,
+                possible_days: 7,
+                average_kg: None,
+            },
+        ]));
+        for visible in [
+            "Weekly weight averages",
+            "30 December 2025 – 4 January 2026",
+            "80.31",
+            "No readings",
+            "Medication administrations appendix",
+            "data:image/png;base64,iVBORw0KGgo",
+            "class=\"pdf-appendix weekly-weight\"",
+        ] {
+            assert!(included.contains(visible), "{visible}");
+        }
+        let weekly = included.find("Weekly weight averages").unwrap();
+        assert!(included[weekly..].contains("kg"));
+        assert!(included[weekly..].contains("Example person"));
+        assert!(
+            included[weekly..].find("data:image/png").unwrap()
+                < included[weekly..].find("<table>").unwrap()
+        );
+        let empty = render(Some(Vec::new()));
+        assert!(empty.contains("No readings"));
+        assert!(!empty.contains("data:image/png;base64,"));
+    }
 
     #[test]
     fn gp_html_preserves_clinical_details_and_localizes_event_labels() {

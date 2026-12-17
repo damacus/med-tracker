@@ -1,6 +1,7 @@
 mod access;
 mod contracts;
 mod declarations;
+pub(crate) mod entries;
 mod identity;
 mod links;
 mod mapping;

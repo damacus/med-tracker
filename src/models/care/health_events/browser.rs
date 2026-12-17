@@ -238,13 +238,14 @@ pub async fn collection(
     tenant: &TenantTransaction,
     person_id: i64,
 ) -> Result<Vec<BrowserHealthEventSummary>, OperationError> {
-    collection_filtered(tenant, person_id, &BrowserEventFilter::default()).await
+    collection_filtered(tenant, person_id, &BrowserEventFilter::default(), None).await
 }
 
 pub async fn collection_filtered(
     tenant: &TenantTransaction,
     person_id: i64,
     filter: &BrowserEventFilter,
+    limit: Option<u64>,
 ) -> Result<Vec<BrowserHealthEventSummary>, OperationError> {
     access::recheck(tenant).await?;
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
@@ -281,6 +282,7 @@ pub async fn collection_filtered(
     let rows = query
         .order_by_desc(health_event::Column::StartedOn)
         .order_by_desc(health_event::Column::Id)
+        .limit(limit)
         .all(tenant.transaction())
         .await?;
     summarize_rows(tenant, &rows).await
@@ -298,10 +300,7 @@ pub async fn event(
     ),
     OperationError,
 > {
-    let row = super::selected(tenant, id).await?;
-    if row.person_id != person_id {
-        return Err(OperationError::NotFound);
-    }
+    let row = super::selected_for(tenant, id, Some(person_id), false).await?;
     let links = health_event_medication::Entity::find()
         .in_tenant(tenant.scope().household_id)
         .filter(health_event_medication::Column::HealthEventId.eq(row.id))
@@ -453,10 +452,10 @@ pub async fn show(
             portable_id: er.portable_id.clone(),
             entry_kind: HealthEventEntryKind::from_db(er.entry_kind).as_str(),
             occurred_on: er.occurred_on.format("%Y-%m-%d").to_string(),
-            occurred_time: er.occurred_time.map(|t| t.format("%H:%M").to_string()),
+            occurred_time: er.occurred_time.map(|t| t.format("%H:%M:%S").to_string()),
             time_zone: er.time_zone.clone(),
             title: er.title.clone(),
-            body: er.body.clone(),
+            body: (!er.body.is_empty()).then(|| er.body.clone()),
             severity: severity_str(er.severity),
             measurement_kind: er.measurement_kind.clone(),
             measurement_value: er.measurement_value.clone(),
@@ -715,6 +714,10 @@ pub async fn save(
     .await
 }
 
+pub(crate) async fn care_zone(tenant: &TenantTransaction) -> Result<chrono_tz::Tz, OperationError> {
+    crate::models::care::weekly_recap::household_zone(tenant).await
+}
+
 pub async fn close(
     tenant: &TenantTransaction,
     person_id: i64,
@@ -733,10 +736,23 @@ pub async fn close(
             details: json!({"error":"Record has changed since it was last read"}),
         });
     }
+    let today = Utc::now()
+        .with_timezone(&care_zone(tenant).await?)
+        .date_naive();
+    let latest_entry =
+        entries::ordered_for_events(tenant.transaction(), row.household_id, &[row.id])
+            .await?
+            .into_iter()
+            .map(|entry| entry.occurred_on)
+            .max();
+    let earliest_end = std::cmp::max(latest_entry.unwrap_or(row.started_on), row.started_on);
     let ended_on = match draft.get("ended_on").map(|s| s.trim()) {
         Some(raw) if !raw.is_empty() => entries::parse_date_text(raw, "ended_on")?,
-        _ => Utc::now().date_naive(),
+        _ => today,
     };
+    if row.ended_on.is_some() || !(earliest_end..=today).contains(&ended_on) {
+        return Err(invalid("ended_on"));
+    }
     let ended_time = match draft.get("ended_time").map(|s| s.trim()) {
         Some(raw) if !raw.is_empty() => Some(entries::parse_time_text(raw)?),
         _ => None,
@@ -805,7 +821,8 @@ fn entry_attrs_from_draft(
                     map.insert(key.to_owned(), Value::Null);
                 }
             } else {
-                map.insert(key.to_owned(), Value::String(trimmed.to_owned()));
+                let value = if key == "body" { raw.as_str() } else { trimmed };
+                map.insert(key.to_owned(), Value::String(value.to_owned()));
             }
         }
     }
@@ -820,6 +837,39 @@ fn entry_attrs_from_draft(
             map.insert("tags".to_owned(), Value::Array(tags));
         }
     }
+    if !create {
+        let selected_kind = draft.get("entry_kind").map(String::as_str);
+        for (kind, fields) in [
+            (
+                "observation",
+                &[
+                    "severity",
+                    "measurement_kind",
+                    "measurement_value",
+                    "measurement_unit",
+                    "measurement_source",
+                ][..],
+            ),
+            (
+                "care_contact",
+                &[
+                    "contact_kind",
+                    "clinician_name",
+                    "practice_name",
+                    "action_taken",
+                ][..],
+            ),
+        ] {
+            if selected_kind != Some(kind) {
+                for field in fields {
+                    map.entry((*field).to_owned()).or_insert(Value::Null);
+                }
+            }
+        }
+        if map.get("occurred_time").is_some_and(Value::is_null) {
+            map.entry("time_zone".to_owned()).or_insert(Value::Null);
+        }
+    }
     entries::parse_attributes(&map, create, false)
 }
 
@@ -831,7 +881,8 @@ pub async fn create_entry(
     provenance: &CredentialProvenance,
 ) -> Result<(), OperationError> {
     let attrs = entry_attrs_from_draft(draft, true)?;
-    entries::create(tenant, event_id, Some(person_id), attrs, provenance).await?;
+    let expected = draft.get("etag").map_or("", String::as_str);
+    entries::create_browser(tenant, event_id, person_id, expected, attrs, provenance).await?;
     Ok(())
 }
 
@@ -1042,19 +1093,12 @@ pub async fn refresh_ai_summary(
     event_id: &str,
     provenance: &CredentialProvenance,
 ) -> Result<BrowserAiSummaryView, OperationError> {
-    {
-        let tenant = access::begin(&ctx.db, scope, ctx.config.settings.as_ref()).await?;
-        let row = super::selected(&tenant, event_id).await?;
-        if row.person_id != person_id {
-            return Err(OperationError::NotFound);
-        }
-        tenant.rollback().await?;
-    }
     let res = ai_summary::generate(
         &ctx.db,
         scope,
         ctx.config.settings.as_ref(),
         event_id,
+        Some(person_id),
         provenance,
     )
     .await?;

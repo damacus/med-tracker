@@ -1,15 +1,7 @@
 # Technical Quick Start
 
-Run the root Rust/Loco application for local development. The Rails application
-is archived in git history and is no longer runnable from this checkout. Read
-the [0.6 release notes](releases/0.6.md) before setting up a new installation.
-
-There is no supported rollback from 0.6 to Rails. A full Rails export at the
-transition is an operator action, not an automatic import or a claim that an
-export has already happened. Any retained Rails deployment contains only its
-pre-cutover state. Preserve data written in 0.6 with a separate Rust-side export;
-returning to the old site would not carry those records back. These notes do
-not promise that Rails can import that export or provide a lossless switchback.
+Run MedTracker from source for local development. For an installation you plan
+to keep, follow the [self-hosting guide](self-hosting.md).
 
 ## Prerequisites
 
@@ -37,8 +29,8 @@ the restricted application login. Follow the role and extension requirements in
 Use `task db:migrate MIGRATION_DATABASE_URL=...` for schema installation, or
 `task db:prepare SEED_DATABASE_URL=...` to install the schema and synthetic
 development fixtures. Replace `...` with your private setup connection URL.
-Do not use either path to adopt an existing Rails database. Seeding rejects
-populated application databases and production environments.
+Use an empty database for either path. Seeding rejects populated application
+databases and production environments.
 
 Fixture passwords are `password`. Keep a seeded development instance private;
 do not use synthetic accounts for real medication records.
@@ -58,10 +50,10 @@ Set `DATABASE_URL` to your restricted runtime connection, then run:
 
 ```fish
 task build
-task dev
+task host:dev
 ```
 
-`task dev` prepares the frontend assets and starts Loco in development mode.
+`task host:dev` prepares the frontend assets and starts Loco in development mode.
 Use the address printed by the server. Development configuration is in
 `config/development.yaml`; production settings and secrets require the separate
 [deployment guide](deployment.md).

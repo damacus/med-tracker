@@ -38,13 +38,20 @@ pub(crate) struct Changes {
 pub(crate) struct Change {
     pub id: i64,
     pub record_type: String,
-    pub record_id: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record_id: Option<i64>,
     pub record_portable_id: String,
     pub action: String,
     pub occurred_at: String,
     pub metadata: serde_json::Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record: Option<serde_json::Value>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct MeasurementAccess {
+    pub person_id: String,
+    pub write: bool,
 }
 
 #[derive(Serialize)]

@@ -33,7 +33,6 @@
 .platform-status-neutral { background: var(--surface-container); color: var(--on-surface-variant); }
 .platform-user-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .platform-user-actions .btn { border-radius: .625rem; font-size: .6875rem; min-height: 2.25rem; height: auto; padding: .5rem .75rem; white-space: normal; }
-.platform-action-danger { color: var(--on-error-container); border-color: color-mix(in oklab, var(--error) 45%, var(--border-color)); }
 .platform-user-actions .btn:disabled { opacity: .5; }
 .platform-mobile-directory { padding: 0 1rem 1rem; display: grid; gap: 1rem; }
 .platform-user-card { min-width: 0; border: 1px solid var(--border-color); border-radius: 1.25rem; padding: 1.25rem; }

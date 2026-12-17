@@ -106,6 +106,11 @@ Personal edits cannot select household inventory; medicine selection uses an
 authorised household treatment operation. Second-household approval and binding
 are separate delivery work.
 
+[ADR 0028](0028-household-time-zone.md) supersedes the choice of the creating
+sharer’s zone below for new household schedules. Existing schedule provenance
+and the safeguards against implicit changes remain in force.
+
+
 New schedules capture the creating sharer's validated named timezone. Calendar,
 occurrence and dose-safety calculations use that stored zone; viewer zones only
 affect display. Existing schedules did not store timezone provenance and their

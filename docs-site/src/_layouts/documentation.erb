@@ -2,5 +2,11 @@
 layout: willamette/default
 ---
 <article>
+  <% if Documentation.archived?(data.source_path) %>
+    <aside class="callout">
+      <strong>Historical record.</strong> For current procedures, start with the
+      <a href="<%= relative_url '/' %>">documentation home</a>.
+    </aside>
+  <% end %>
   <%= Documentation.render(yield, data.source_path, site.base_path).html_safe %>
 </article>

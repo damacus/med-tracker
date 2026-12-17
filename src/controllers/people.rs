@@ -4,6 +4,7 @@ mod conditions;
 mod health_events;
 mod input;
 mod managed_avatar;
+mod measurements;
 mod page;
 mod rendering;
 
@@ -37,6 +38,26 @@ pub fn routes() -> Routes {
         .add("/{slug}/people/{id}", get(show).post(update))
         .add("/{slug}/people/{id}/edit", get(edit))
         .add(
+            "/{slug}/people/{id}/measurements",
+            get(measurements::index).post(measurements::submit),
+        )
+        .add(
+            "/{slug}/people/{id}/measurements/trend",
+            get(measurements::trend::index)
+                .post(measurements::trend::save)
+                .layer(axum::middleware::map_response(
+                    measurements::trend::no_store,
+                )),
+        )
+        .add(
+            "/{slug}/people/{id}/measurements/new",
+            get(measurements::entry::index)
+                .post(measurements::entry::submit)
+                .layer(axum::middleware::map_response(
+                    measurements::trend::no_store,
+                )),
+        )
+        .add(
             "/{slug}/people/{id}/avatar/choice",
             post(managed_avatar::save),
         )
@@ -57,8 +78,12 @@ pub fn routes() -> Routes {
             post(carer_relationships::restore),
         )
         .add(
+            "/{slug}/people/{id}/health",
+            get(health_events::index::<true>),
+        )
+        .add(
             "/{slug}/people/{id}/health_events",
-            get(health_events::index).post(health_events::create),
+            get(health_events::index::<false>).post(health_events::create),
         )
         .add(
             "/{slug}/people/{id}/health_events/new",
@@ -71,6 +96,10 @@ pub fn routes() -> Routes {
         .add(
             "/{slug}/people/{id}/health_events/{event_id}",
             get(health_events::show).post(health_events::update),
+        )
+        .add(
+            "/{slug}/people/{id}/health_events/{event_id}/end",
+            post(health_events::close),
         )
         .add(
             "/{slug}/people/{id}/health_events/{event_id}/delete",

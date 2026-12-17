@@ -5,6 +5,7 @@ import io.damacus.medtracker.data.model.SessionPayload
 import io.damacus.medtracker.data.model.UserDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,6 +22,25 @@ class SessionManagerTest {
         override fun clear() {
             stored = null
         }
+    }
+
+    @Test
+    fun houseSelectionAndRestartRetainTheQueueSessionUntilLogout() {
+        val store = InMemoryCredentialStore()
+        val manager = SessionManager(store)
+        val payload = SessionPayload(accessToken = "token", refreshToken = "refresh")
+        manager.saveSession(payload)
+        val login = manager.sessionState.value
+
+        assertNotNull(login.offlineQueueSessionId)
+        assertTrue(manager.selectHousehold(login.revision, HouseholdDto(7L, "Home")))
+        val selected = SessionManager(store).sessionState.value
+        assertEquals(login.offlineQueueSessionId, selected.offlineQueueSessionId)
+        assertNotEquals(login.revision, manager.sessionState.value.revision)
+
+        manager.clearSession()
+        manager.saveSession(payload)
+        assertNotEquals(login.offlineQueueSessionId, manager.sessionState.value.offlineQueueSessionId)
     }
 
     @Test

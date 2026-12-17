@@ -3,15 +3,12 @@ use crate::models::{
     care::{
         administration::persistence::record_version_as,
         ai_suggestions::{
-            Outbound, authorize_section, call_provider_with_instructions, configured_provider,
+            authorize_section, call_provider_with_instructions, configured_provider,
             section_enabled,
         },
         sync,
     },
-    entities::{
-        health_event, health_event_condition, health_event_dose_link, health_event_entry,
-        health_event_summary, household,
-    },
+    entities::{health_event, health_event_summary, household, membership},
     errors::OperationError,
     identity::credentials::CredentialProvenance,
 };
@@ -93,7 +90,12 @@ pub(crate) async fn read_optional(
         .filter(health_event_summary::Column::HealthEventId.eq(event.id))
         .one(tenant.transaction())
         .await?;
-    Ok(row.map(to_view))
+    let Some(row) = row else { return Ok(None) };
+    let current = sources(tenant, event).await?;
+    Ok(
+        (row.person_id == event.person_id && row.content_etag == current.revision)
+            .then(|| to_view(row)),
+    )
 }
 
 pub async fn read(
@@ -103,13 +105,87 @@ pub async fn read(
 ) -> Result<HealthEventAiSummaryResponse, OperationError> {
     authorize_section(tenant, settings, "ai_health_summaries").await?;
     let event = super::selected(tenant, event_id).await?;
-    let row = health_event_summary::Entity::find()
-        .in_tenant(tenant.scope().household_id)
-        .filter(health_event_summary::Column::HealthEventId.eq(event.id))
-        .one(tenant.transaction())
+    let data = read_optional(tenant, settings, &event)
         .await?
         .ok_or(OperationError::NotFound)?;
-    Ok(HealthEventAiSummaryResponse { data: to_view(row) })
+    Ok(HealthEventAiSummaryResponse { data })
+}
+
+struct Sources {
+    prompt: String,
+    revision: String,
+    entries: HashSet<i64>,
+    doses: HashSet<i64>,
+}
+
+async fn sources(
+    tenant: &TenantTransaction,
+    event: &health_event::Model,
+) -> Result<Sources, OperationError> {
+    let (_, event_etag) = sync::health_events::representation(tenant.transaction(), event).await?;
+    let entries = super::entries::ordered_for_events(
+        tenant.transaction(),
+        tenant.scope().household_id,
+        &[event.id],
+    )
+    .await?;
+    let dose_links = super::links::dose_link_views_for_events(
+        tenant.transaction(),
+        tenant.scope().household_id,
+        &[event.id],
+    )
+    .await?
+    .remove(&event.id)
+    .unwrap_or_default();
+    let conditions = super::links::condition_link_views_for_events(
+        tenant.transaction(),
+        tenant.scope().household_id,
+        &[event.id],
+    )
+    .await?
+    .remove(&event.id)
+    .unwrap_or_default();
+    let allowed_entries = entries.iter().map(|e| e.id).collect::<HashSet<_>>();
+    let allowed_links = dose_links.iter().map(|d| d.id).collect::<HashSet<_>>();
+    let prompt = json!({
+            "episode": {
+                "title": event.title,
+                "event_kind": if event.event_kind == 0 { "illness" } else { "suspected_side_effect" },
+                "started_on": event.started_on,
+                "ended_on": event.ended_on,
+                "notes": event.notes,
+            },
+            "entries": entries.iter().map(|e| json!({
+                "id": e.id,
+                "entry_kind": HealthEventEntryKind::from_db(e.entry_kind).as_str(),
+                "occurred_on": e.occurred_on,
+                "occurred_time": e.occurred_time.map(|t| t.format("%H:%M:%S").to_string()),
+                "title": e.title,
+                "body": e.body,
+                "measurement_kind": e.measurement_kind,
+                "measurement_value": e.measurement_value,
+                "measurement_unit": e.measurement_unit,
+                "contact_kind": e.contact_kind,
+                "action_taken": e.action_taken,
+            })).collect::<Vec<_>>(),
+            "linked_doses": dose_links.iter().map(|dose| json!({"id":dose.id,"medication_name":dose.medication_name,"dose_amount":dose.dose_amount,"dose_unit":dose.dose_unit,"taken_at":dose.taken_at})).collect::<Vec<_>>(),
+            "linked_conditions": conditions.iter().map(|condition| json!({"title":condition.title,"activity_status":condition.activity_status,"certainty":condition.certainty})).collect::<Vec<_>>(),
+        })
+        .to_string();
+
+    let revision = hex::encode(
+        Sha256::new()
+            .chain_update(event.updated_at.and_utc().timestamp_micros().to_be_bytes())
+            .chain_update(event_etag.as_bytes())
+            .chain_update(prompt.as_bytes())
+            .finalize(),
+    );
+    Ok(Sources {
+        prompt,
+        revision,
+        entries: allowed_entries,
+        doses: allowed_links,
+    })
 }
 
 struct ParsedSummary {
@@ -165,98 +241,48 @@ pub(crate) async fn generate(
     scope: &HouseholdScope,
     settings: Option<&Value>,
     event_id: &str,
+    expected_person: Option<i64>,
     provenance: &CredentialProvenance,
 ) -> Result<HealthEventAiSummaryResponse, OperationError> {
-    let (event_pk, prompt, model_name, content_etag, allowed_entries, allowed_links) = {
+    let (event_pk, person_id, input, raw_content, model_name) = {
         let tenant = access::begin(db, scope, settings).await?;
+        household::Entity::find_by_id(scope.household_id)
+            .lock_shared()
+            .one(tenant.transaction())
+            .await?
+            .ok_or(OperationError::NotFound)?;
         authorize_section(&tenant, settings, "ai_health_summaries").await?;
-        let event = super::selected(&tenant, event_id).await?;
-        let (_, event_etag) =
-            sync::health_events::representation(tenant.transaction(), &event).await?;
-        let entries = super::entries::ordered_for_events(
-            tenant.transaction(),
-            scope.household_id,
-            &[event.id],
-        )
-        .await?;
-        let dose_links = super::links::dose_link_views_for_events(
-            tenant.transaction(),
-            scope.household_id,
-            &[event.id],
-        )
-        .await?
-        .remove(&event.id)
-        .unwrap_or_default();
-        let conditions = super::links::condition_link_views_for_events(
-            tenant.transaction(),
-            scope.household_id,
-            &[event.id],
-        )
-        .await?
-        .remove(&event.id)
-        .unwrap_or_default();
-        let allowed_entries = entries.iter().map(|e| e.id).collect::<HashSet<_>>();
-        let allowed_links = dose_links.iter().map(|d| d.id).collect::<HashSet<_>>();
-        if allowed_entries.is_empty() && allowed_links.is_empty() {
+        let event = super::selected_for(&tenant, event_id, expected_person, false).await?;
+        membership::Entity::find()
+            .in_tenant(scope.household_id)
+            .filter(
+                membership::Column::PersonId
+                    .is_in([event.person_id, tenant.membership().person_id]),
+            )
+            .filter(membership::Column::Status.eq("active"))
+            .filter(membership::Column::RevokedAt.is_null())
+            .order_by_asc(membership::Column::Id)
+            .lock_shared()
+            .all(tenant.transaction())
+            .await?;
+        let event = super::selected_for(&tenant, event_id, Some(event.person_id), true).await?;
+        let input = sources(&tenant, &event).await?;
+        if input.entries.is_empty() && input.doses.is_empty() {
             return Err(OperationError::Validation {
                 details: json!({"errors":{"ai_summary":["requires at least one entry or linked dose"]}}),
             });
         }
-        let prompt = json!({
-            "episode": {
-                "id": event.id,
-                "title": event.title,
-                "event_kind": if event.event_kind == 0 { "illness" } else { "suspected_side_effect" },
-                "started_on": event.started_on,
-                "ended_on": event.ended_on,
-                "notes": event.notes,
-            },
-            "entries": entries.iter().map(|e| json!({
-                "id": e.id,
-                "entry_kind": HealthEventEntryKind::from_db(e.entry_kind).as_str(),
-                "occurred_on": e.occurred_on,
-                "occurred_time": e.occurred_time.map(|t| t.format("%H:%M:%S").to_string()),
-                "title": e.title,
-                "body": e.body,
-                "measurement_kind": e.measurement_kind,
-                "measurement_value": e.measurement_value,
-                "measurement_unit": e.measurement_unit,
-                "contact_kind": e.contact_kind,
-                "clinician_name": e.clinician_name,
-                "practice_name": e.practice_name,
-                "action_taken": e.action_taken,
-            })).collect::<Vec<_>>(),
-            "linked_doses": dose_links,
-            "linked_conditions": conditions,
-        })
-        .to_string();
+        authorize_section(&tenant, settings, "ai_health_summaries").await?;
+        access::require_person_access(&tenant, event.person_id, PersonAccess::View).await?;
         let config = configured_provider(settings).map_err(|_| OperationError::Unavailable)?;
+        let raw_content =
+            call_provider_with_instructions(&config, SUMMARY_INSTRUCTIONS, &input.prompt)
+                .await
+                .map_err(|()| OperationError::Unavailable)?;
         tenant.rollback().await?;
-        (
-            event.id,
-            prompt,
-            config.model.clone(),
-            event_etag,
-            allowed_entries,
-            allowed_links,
-        )
+        (event.id, event.person_id, input, raw_content, config.model)
     };
-
-    let config = configured_provider(settings).map_err(|_| OperationError::Unavailable)?;
-    let outbound = Outbound {
-        db,
-        scope,
-        settings,
-    };
-    let raw_content = outbound
-        .run_for_section(
-            "ai_health_summaries",
-            call_provider_with_instructions(&config, SUMMARY_INSTRUCTIONS, &prompt),
-        )
-        .await?
-        .map_err(|()| OperationError::Unavailable)?;
-
-    let parsed = validate_model_output(&raw_content, &allowed_entries, &allowed_links)?;
+    let parsed = validate_model_output(&raw_content, &input.entries, &input.doses)?;
 
     // Persistence race protection: re-acquire shared household lock, re-check consent/plan,
     // lock the episode FOR UPDATE, and re-verify every cited ID before saving.
@@ -276,35 +302,12 @@ pub(crate) async fn generate(
         .ok_or(OperationError::NotFound)?;
     access::require_person_access(&tenant, event.person_id, PersonAccess::View).await?;
 
-    let live_entry_ids: HashSet<i64> = health_event_entry::Entity::find()
-        .in_tenant(scope.household_id)
-        .filter(health_event_entry::Column::HealthEventId.eq(event.id))
-        .all(tenant.transaction())
-        .await?
-        .into_iter()
-        .map(|e| e.id)
-        .collect();
-    let live_link_ids: HashSet<i64> = health_event_dose_link::Entity::find()
-        .in_tenant(scope.household_id)
-        .filter(health_event_dose_link::Column::HealthEventId.eq(event.id))
-        .all(tenant.transaction())
-        .await?
-        .into_iter()
-        .map(|l| l.id)
-        .collect();
-    let verified_entries: Vec<i64> = parsed
-        .source_entry_ids
-        .into_iter()
-        .filter(|id| live_entry_ids.contains(id))
-        .collect();
-    let verified_links: Vec<i64> = parsed
-        .source_dose_link_ids
-        .into_iter()
-        .filter(|id| live_link_ids.contains(id))
-        .collect();
-    if verified_entries.is_empty() && verified_links.is_empty() {
+    if event.person_id != person_id || sources(&tenant, &event).await?.revision != input.revision {
         return Err(OperationError::Unavailable);
     }
+    let content_etag = input.revision;
+    let verified_entries = parsed.source_entry_ids;
+    let verified_links = parsed.source_dose_link_ids;
 
     let now = Utc::now().naive_utc();
     let existing = health_event_summary::Entity::find()
@@ -343,12 +346,6 @@ pub(crate) async fn generate(
         .await?
     };
 
-    let _ = health_event_condition::Entity::find()
-        .in_tenant(scope.household_id)
-        .filter(health_event_condition::Column::HealthEventId.eq(event.id))
-        .order_by_asc(health_event_condition::Column::Id)
-        .all(tenant.transaction())
-        .await?;
     let event_hash = hex::encode(Sha256::digest(event.id.to_string().as_bytes()));
     let audit_obj = json!({
         "event_hash": event_hash,

@@ -1,11 +1,17 @@
+use super::measurements::RECORD_TYPE as MEASUREMENT;
 use super::*;
-use crate::views::sync::{Change, Changes, Tombstone};
+use crate::{
+    models::care::measurements::{Reading, store},
+    views::sync::{Change, Changes, MeasurementAccess, Tombstone},
+};
 use loco_rs::model::TenantQueryExt;
 use sea_orm::DatabaseTransaction;
 
 pub(crate) async fn changes(
     tenant: &TenantTransaction,
     cursor: &str,
+    include_measurements: bool,
+    include_details: bool,
 ) -> Result<DataResponse<Changes>, OperationError> {
     lock(tenant).await?;
     super::super::person_schedules::projection::refresh(tenant).await?;
@@ -23,6 +29,11 @@ pub(crate) async fn changes(
         .map(|person| person.portable_id.as_str())
         .collect();
     let manager = matches!(tenant.membership().role.as_str(), "owner" | "administrator");
+    let measurement_people = if include_measurements {
+        store::household_visible_people(tenant).await?
+    } else {
+        HashSet::new()
+    };
     let visible_medications = if manager {
         HashSet::new()
     } else {
@@ -41,16 +52,33 @@ pub(crate) async fn changes(
         )
         .await?
     };
-    let events = api_change_event::Entity::find()
+    let mut events = api_change_event::Entity::find()
         .in_tenant(household_id)
-        .filter(api_change_event::Column::OccurredAt.gte(since))
+        .filter(api_change_event::Column::OccurredAt.gte(since));
+    let mut tombstones = api_tombstone::Entity::find()
+        .in_tenant(household_id)
+        .filter(api_tombstone::Column::DeletedAt.gte(since));
+    if measurement_people.is_empty() {
+        events = events.filter(api_change_event::Column::RecordType.ne(MEASUREMENT));
+        tombstones = tombstones.filter(api_tombstone::Column::RecordType.ne(MEASUREMENT));
+    }
+    if !include_details {
+        let types = [
+            "Condition",
+            "HealthEventEntry",
+            "HealthEventCondition",
+            "HealthEventRelation",
+            "HealthEventDoseLink",
+        ];
+        events = events.filter(api_change_event::Column::RecordType.is_not_in(types));
+        tombstones = tombstones.filter(api_tombstone::Column::RecordType.is_not_in(types));
+    }
+    let events = events
         .order_by_asc(api_change_event::Column::OccurredAt)
         .order_by_asc(api_change_event::Column::Id)
         .all(db)
         .await?;
-    let tombstones = api_tombstone::Entity::find()
-        .in_tenant(household_id)
-        .filter(api_tombstone::Column::DeletedAt.gte(since))
+    let tombstones = tombstones
         .order_by_asc(api_tombstone::Column::DeletedAt)
         .order_by_asc(api_tombstone::Column::Id)
         .all(db)
@@ -194,6 +222,7 @@ pub(crate) async fn changes(
     let changes = events
         .iter()
         .filter_map(|event| {
+            let is_measurement = event.record_type == MEASUREMENT;
             if event.record_type == "MedicationDosageOption" {
                 let parent = dosage_parents
                     .get(&event.record_id)
@@ -223,7 +252,10 @@ pub(crate) async fn changes(
             }
             if !matches!(
                 event.record_type.as_str(),
-                "MedicationPausePeriod" | "MedicationDoseOccurrence" | "MedicationDosageOption"
+                "MedicationPausePeriod"
+                    | "MedicationDoseOccurrence"
+                    | "MedicationDosageOption"
+                    | MEASUREMENT
             ) && !visible(
                 &event.record_type,
                 Some(event.record_id),
@@ -237,6 +269,11 @@ pub(crate) async fn changes(
                 return None;
             }
             let portable_id = event.record_portable_id.as_deref()?;
+            let metadata = if is_measurement {
+                measurement_metadata(&event.metadata, &measurement_people)?
+            } else {
+                event.metadata.clone()
+            };
             let record = if event.record_type == "MedicationDoseOccurrence" {
                 let outcome = outcomes.get(&event.record_id)?;
                 let (source_type, source_id) = if let Some(id) = outcome.schedule_id {
@@ -265,14 +302,14 @@ pub(crate) async fn changes(
             Some(Change {
                 id: event.id,
                 record_type: event.record_type.clone(),
-                record_id: event.record_id,
+                record_id: (!is_measurement).then_some(event.record_id),
                 record_portable_id: portable_id.to_owned(),
                 action: event.action.clone(),
                 occurred_at: event
                     .occurred_at
                     .and_utc()
                     .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
-                metadata: event.metadata.clone(),
+                metadata,
                 record,
             })
         })
@@ -294,21 +331,26 @@ pub(crate) async fn changes(
             {
                 return None;
             }
-            if row.record_type != "MedicationDosageOption"
-                && !visible(
-                    &row.record_type,
-                    None,
-                    Some(&row.record_portable_id),
-                    &row.metadata,
-                    &visible_people,
-                    &visible_medications,
-                    manager,
-                    tenant.membership().id,
-                )
-            {
+            if !matches!(
+                row.record_type.as_str(),
+                "MedicationDosageOption" | MEASUREMENT
+            ) && !visible(
+                &row.record_type,
+                None,
+                Some(&row.record_portable_id),
+                &row.metadata,
+                &visible_people,
+                &visible_medications,
+                manager,
+                tenant.membership().id,
+            ) {
                 return None;
             }
-            let mut metadata = row.metadata.clone();
+            let mut metadata = if row.record_type == MEASUREMENT {
+                measurement_metadata(&row.metadata, &measurement_people)?
+            } else {
+                row.metadata.clone()
+            };
             if let Some(metadata) = metadata.as_object_mut() {
                 metadata.remove("sync_person_portable_ids");
                 metadata.remove("sync_creator_membership_id");
@@ -337,13 +379,49 @@ pub(crate) async fn changes(
     })
 }
 
+fn measurement_metadata(metadata: &Value, visible: &HashSet<String>) -> Option<Value> {
+    let person = metadata["person_portable_id"].as_str()?;
+    visible
+        .contains(person)
+        .then(|| json!({"person_portable_id": person}))
+}
+
 pub(crate) async fn snapshot(
     tenant: &TenantTransaction,
     zone: chrono_tz::Tz,
+    measurement_write: Option<bool>,
+    include_details: bool,
 ) -> Result<AppliedBatch<DataResponse<Value>>, OperationError> {
     lock(tenant).await?;
     super::super::person_schedules::projection::refresh(tenant).await?;
-    let mut payload = super::portable::payload(tenant, zone).await?;
+    let mut payload = super::portable::payload(tenant, zone, include_details).await?;
+    if let Some(credential_write) = measurement_write {
+        let mut people: Vec<_> = store::household_visible_people(tenant)
+            .await?
+            .into_iter()
+            .collect();
+        people.sort_unstable();
+        let mut capabilities = Vec::with_capacity(people.len());
+        for person_id in people {
+            let write = if credential_write {
+                match store::authorize_write(tenant, &person_id).await {
+                    Ok(()) => true,
+                    Err(OperationError::Forbidden | OperationError::NotFound) => false,
+                    Err(error) => return Err(error),
+                }
+            } else {
+                false
+            };
+            capabilities.push(MeasurementAccess { person_id, write });
+        }
+        let readings: Vec<_> = store::household_snapshot(tenant)
+            .await?
+            .into_iter()
+            .map(Reading::from)
+            .collect();
+        payload.body["capabilities"]["measurements"] = json!(capabilities);
+        payload.body["records"]["measurements"] = json!(readings);
+    }
     payload.body["cursor"] = json!(Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true));
     Ok(AppliedBatch {
         body: DataResponse { data: payload.body },

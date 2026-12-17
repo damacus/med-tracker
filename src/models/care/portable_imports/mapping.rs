@@ -387,7 +387,6 @@ pub(super) fn mapped_row(
                     "occurred_time",
                     "time_zone",
                     "title",
-                    "body",
                     "measurement_kind",
                     "measurement_value",
                     "measurement_unit",
@@ -398,6 +397,10 @@ pub(super) fn mapped_row(
                     "action_taken",
                     "source",
                 ],
+            );
+            fields.insert(
+                "body".to_owned(),
+                json!(row["body"].as_str().unwrap_or_default()),
             );
             if row.get("tags").is_some_and(|v| !v.is_null()) {
                 fields.insert("tags".to_owned(), row["tags"].clone());

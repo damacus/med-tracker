@@ -290,11 +290,22 @@ pub(crate) async fn write_records(
                 )
                 .await?;
             }
+            let mut entries_added = false;
             if kind == "health_events" {
-                write_health_links(db, tenant, row, index, id).await?;
+                if row.get("medication_portable_ids").is_some() {
+                    write_health_links(db, tenant, row, index, id).await?;
+                }
+                if let Some(incoming) = plan.entries.get(&portable_id) {
+                    let person_id = fields
+                        .get("person_id")
+                        .and_then(Value::as_i64)
+                        .ok_or_else(|| import_invalid("Episode owner unavailable"))?;
+                    entries_added =
+                        entries::restore(tenant, id, person_id, incoming, provenance).await?;
+                }
             }
             let after = snapshot(db, kind, tenant.scope().household_id, &portable_id).await?;
-            if before == after {
+            if before == after && !entries_added {
                 continue;
             }
             let record_type = match kind {

@@ -1,5 +1,6 @@
 use super::*;
 use crate::models::care::health_events::{
+    browser::care_zone,
     entries::{
         ordered_for_events, parse_date_text as parse_entry_date_text, parse_tags, parse_time_text,
         tags_from_json, values as entry_values,
@@ -1085,6 +1086,35 @@ async fn record_reassignment(
     Ok(())
 }
 
+async fn episode_zone(
+    tenant: &TenantTransaction,
+    existing: Option<String>,
+    has_recorded_time: bool,
+) -> Result<Option<String>, OperationError> {
+    if existing.is_none() && has_recorded_time {
+        return Ok(Some(care_zone(tenant).await?.name().to_owned()));
+    }
+    Ok(existing)
+}
+
+fn validate_journal_dates(
+    entries: &[crate::views::health_events::HealthEventEntry],
+    started_on: NaiveDate,
+    ended_on: Option<NaiveDate>,
+) -> Result<(), OperationError> {
+    let first_day = started_on.to_string();
+    let last_day = ended_on.map(|date| date.to_string());
+    if entries.iter().any(|entry| {
+        entry.occurred_on < first_day
+            || last_day
+                .as_ref()
+                .is_some_and(|date| &entry.occurred_on > date)
+    }) {
+        return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
+    }
+    Ok(())
+}
+
 async fn set_medications(
     db: &DatabaseTransaction,
     context: &AuthContext<'_>,
@@ -1192,6 +1222,13 @@ async fn apply_sync_operation(
         let ended_time = attrs.ended_time.flatten();
         validate_dates_and_times(started_on, ended_on, started_time, ended_time)?;
 
+        let time_zone = episode_zone(
+            context.tenant,
+            attrs.time_zone.flatten(),
+            started_time.is_some() || ended_time.is_some(),
+        )
+        .await?;
+
         let mut verified_takes = Vec::new();
         for take_id in attrs.medication_take_ids.as_deref().unwrap_or(&[]) {
             let res = match verify_prn_take_eligibility(db, household_id, person.id, take_id).await
@@ -1233,7 +1270,7 @@ async fn apply_sync_operation(
             ended_on: Set(ended_on),
             started_time: Set(started_time),
             ended_time: Set(ended_time),
-            time_zone: Set(attrs.time_zone.flatten()),
+            time_zone: Set(time_zone),
             tags: Set(json!(attrs.tags.unwrap_or_default())),
             clinician_name: Set(attrs.clinician_name.flatten()),
             practice_name: Set(attrs.practice_name.flatten()),
@@ -1416,7 +1453,7 @@ async fn apply_sync_operation(
     {
         return Err(OperationError::NotFound);
     }
-    let (_, current_etag) = representation(db, &record).await?;
+    let (current, current_etag) = representation(db, &record).await?;
     let expected = input
         .if_match
         .as_deref()
@@ -1497,7 +1534,13 @@ async fn apply_sync_operation(
                     .unwrap_or(record.medical_help_sought),
                 |input| input.medical_help_sought,
             );
-            let time_zone = attrs.time_zone.unwrap_or_else(|| record.time_zone.clone());
+            let time_zone = episode_zone(
+                context.tenant,
+                attrs.time_zone.unwrap_or_else(|| record.time_zone.clone()),
+                (record.started_time.is_none() && started_time.is_some())
+                    || (record.ended_time.is_none() && ended_time.is_some()),
+            )
+            .await?;
             let tags_json = attrs
                 .tags
                 .map(|t| json!(t))
@@ -1513,6 +1556,7 @@ async fn apply_sync_operation(
             let notes = attrs.notes.unwrap_or_else(|| record.notes.clone());
             let event_kind_val = attrs.event_kind.unwrap_or(record.event_kind);
 
+            validate_journal_dates(&current.data.entries, started_on, ended_on)?;
             let selected_ids = selected
                 .as_ref()
                 .map(|rows| rows.iter().map(|row| row.id).collect::<HashSet<_>>());
@@ -1612,10 +1656,12 @@ async fn apply_sync_operation(
                 .as_ref()
                 .map_err(|error| sync_error(*error))?
                 .clone();
-            let ended_on = attrs
-                .ended_on
-                .flatten()
-                .unwrap_or_else(|| Utc::now().date_naive());
+            let ended_on = match attrs.ended_on.flatten() {
+                Some(date) => date,
+                None => Utc::now()
+                    .with_timezone(&care_zone(context.tenant).await?)
+                    .date_naive(),
+            };
             let ended_time = attrs.ended_time.unwrap_or(record.ended_time);
             validate_dates_and_times(
                 record.started_on,
@@ -1623,12 +1669,20 @@ async fn apply_sync_operation(
                 record.started_time,
                 ended_time,
             )?;
+            validate_journal_dates(&current.data.entries, record.started_on, Some(ended_on))?;
+            let time_zone = episode_zone(
+                context.tenant,
+                attrs.time_zone.unwrap_or_else(|| record.time_zone.clone()),
+                ended_time.is_some() && record.ended_time.is_none(),
+            )
+            .await?;
             let notes = attrs.notes.unwrap_or_else(|| record.notes.clone());
             let action_taken = attrs
                 .action_taken
                 .unwrap_or_else(|| record.action_taken.clone());
             let before = audit_snapshot(db, &record).await?;
             let mut active = record.into_active_model();
+            active.time_zone = Set(time_zone);
             active.ended_on = Set(Some(ended_on));
             active.ended_time = Set(ended_time);
             active.notes = Set(notes);
@@ -1670,6 +1724,9 @@ async fn apply_sync_operation(
             })
         }
         HealthAction::Delete => {
+            if !current.data.entries.is_empty() {
+                return Err(sync_error(StatusCode::CONFLICT));
+            }
             if !input.empty_attributes {
                 return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
             }
@@ -1696,11 +1753,6 @@ async fn apply_sync_operation(
                         .add(health_event_relation::Column::HealthEventId.eq(record.id))
                         .add(health_event_relation::Column::RelatedHealthEventId.eq(record.id)),
                 )
-                .exec(db)
-                .await?;
-            health_event_entry::Entity::delete_many()
-                .in_tenant(household_id)
-                .filter(health_event_entry::Column::HealthEventId.eq(record.id))
                 .exec(db)
                 .await?;
             health_event_summary::Entity::delete_many()
