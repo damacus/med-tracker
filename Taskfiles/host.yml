@@ -175,6 +175,8 @@ tasks:
     cmds: [cargo fmt --all -- --check]
   fmt:apply:
     cmds: [cargo fmt --all]
+  test:artifacts:
+    cmds: [ruby scripts/host_artifacts.rb]
   build:tests:
     env:
       RUST_ICU_MAJOR_VERSION_NUMBER: *icu_major

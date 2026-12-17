@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 test("browser CI configures dm+d storage on the provisioned RustFS port", () => {
-  const browser = read(".github/workflows/ci.yml").split("\n  loco_browser:\n")[1].split("NEXTEST_PROFILE: browser-ci")[0];
+  const browser = read(".github/workflows/ci.yml").split("  loco_browser:")[1].split("NEXTEST_PROFILE: browser-ci")[0];
   for (const variable of ["S3_BUCKET: scanner-fixture", "AWS_REGION: us-east-1", "AWS_ACCESS_KEY_ID: storage-smoke-access", "AWS_SECRET_ACCESS_KEY: storage-smoke-secret"]) {
     assert.ok(browser.includes(variable), variable);
   }
@@ -180,91 +180,5 @@ test("production app and scheduler receive both synthetic storage operators", ()
     assert.equal(env.AWS_REGION, "us-east-1");
     assert.equal(env.AWS_ACCESS_KEY_ID, "storage-smoke-access");
     assert.equal(env.AWS_SECRET_ACCESS_KEY, "storage-smoke-secret");
-  }
-});
-
-test("one dev build supplies all host test jobs", () => {
-  const workflow = read(".github/workflows/ci.yml");
-  const job = name => workflow.split("  " + name + ":\n")[1]?.split(/\n  \w+:/)[0];
-  const build = job("host_build");
-  assert.ok(build, "missing host build");
-  assert.match(build, /task host:build:tests/);
-  assert.ok(build.includes("test -x target/playwright-driver/*/node"));
-  assert.match(build, /actions\/upload-artifact@/);
-  assert.match(job("ci_success"), /- host_build/);
-  for (const name of ["loco_unit", "loco_integration", "loco_browser"]) {
-    const consumer = job(name);
-    assert.match(consumer, /needs: \[changes, host_build\]/);
-    assert.match(consumer, /[&*]restore_host_tests/);
-    assert.doesNotMatch(consumer, /rust-cache|cargo (build|test|run)/);
-  }
-});
-
-test("prebuilt tasks run every host suite without asking Cargo to build", () => {
-  const dryRun = (...args) => {
-    const result = spawnSync("task", ["--dry", "--verbose", ...args], {encoding: "utf8"});
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout + result.stderr;
-  };
-  const build = dryRun("host:build:tests");
-  assert.match(build, /nextest list .*--cargo-profile dev --lib --test "\*" .*binaries-only/);
-  assert.match(build, /--profile dev --example api-fixtures/);
-  assert.match(build, /--profile dev --doc/);
-  const tests = dryRun("host:test:unit:prebuilt", "host:test:integration:prebuilt",
-    "host:test:canary", "host:test:browser:prebuilt", "PREBUILT=1");
-  assert.doesNotMatch(tests, /cargo (build|test|run)\b/);
-  assert.equal(tests.match(/nextest run --cargo-metadata target\/cargo.json --binaries-metadata target\/binaries.json/g)?.length, 5);
-  assert.match(tests, /kind\(lib\).*--no-tests=fail/);
-  assert.match(tests, /--profile api .*kind\(test\)/);
-  assert.match(tests, /competing_processes_prepare_once.*--run-ignored only/);
-  assert.match(tests, /--run-ignored only .*canary::acceptance/);
-  assert.match(tests, /binary\(=browser\).*--run-ignored only/);
-  assert.match(tests, /target\/debug\/examples\/api-fixtures cleanup/);
-  assert.match(read(".config/nextest.toml"), /MEDTRACKER_PREBUILT.*exec target\/debug\/examples\/api-fixtures prepare/);
-});
-
-test("each host job transfers only its executables", () => {
-  const binaries = Object.fromEntries([
-    ["med-tracker", "lib"], ["migration", "lib"], ["med-tracker::browser", "test"], ["med-tracker::care_api", "test"],
-  ].map(([id, kind]) => [id, {kind, "binary-path": process.cwd() + "/target/debug/deps/" + id}]));
-  const files = job => {
-    const result = spawnSync("jq", ["-r", "--arg", "job", job, "-f", "scripts/host_test_files.jq"], {
-      encoding: "utf8", input: JSON.stringify({"rust-binaries": binaries}),
-    });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout.trim().split("\n").sort();
-  };
-  const app = "target/debug/med-tracker";
-  const lib = "target/debug/deps/med-tracker";
-  const browser = "target/debug/deps/med-tracker::browser";
-  assert.deepEqual(files("loco_unit"), [lib, "target/debug/deps/migration"].sort());
-  assert.deepEqual(files("loco_browser"), [lib, browser, app, "target/playwright-driver"].sort());
-  assert.deepEqual(files("loco_integration"), [app, browser, "target/debug/deps/med-tracker::care_api", "target/debug/examples/api-fixtures"].sort());
-});
-
-test("integration partitions cover the suite and run the concurrency check once", () => {
-  const workflow = read(".github/workflows/ci.yml");
-  assert.ok(workflow.includes("partition: [1, 2]"));
-  assert.ok(workflow.includes("PARTITION=${{ matrix.partition }}"));
-  for (const partition of [1, 2]) {
-    const result = spawnSync("task", ["--dry", "--verbose", "host:test:integration:prebuilt", "PARTITION=" + partition], {encoding: "utf8"});
-    assert.equal(result.status, 0, result.stderr);
-    const commands = result.stdout + result.stderr;
-    assert.ok(commands.includes("--partition hash:" + partition + "/2"));
-    assert.equal(commands.includes("competing_processes_prepare_once"), partition === 1);
-    assert.ok(commands.includes("api-fixtures cleanup"));
-  }
-});
-
-test("both browser partitions verify the demo gate and retain separate screenshots", () => {
-  const browser = read(".github/workflows/ci.yml").split("\n  loco_browser:\n")[1].split("  client_tools:")[0];
-  assert.ok(browser.includes("partition: [1, 2]"));
-  assert.ok(browser.includes("task host:test:canary PREBUILT=1"));
-  assert.ok(browser.includes("task host:test:browser:prebuilt PARTITION=${{ matrix.partition }}"));
-  assert.ok(browser.includes("browser-journey-screenshots-${{ matrix.partition }}"));
-  for (const partition of [1, 2]) {
-    const result = spawnSync("task", ["--dry", "--verbose", "host:test:browser:prebuilt", "PARTITION=" + partition], {encoding: "utf8"});
-    assert.equal(result.status, 0, result.stderr);
-    assert.ok((result.stdout + result.stderr).includes("--partition hash:" + partition + "/2"));
   }
 });

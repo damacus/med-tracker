@@ -152,7 +152,7 @@ jobs:
       loco_unit_sha: ${{ steps.pack.outputs.loco_unit }}
       loco_integration: ${{ steps.loco_integration.outputs.artifact-id }}
       loco_integration_sha: ${{ steps.pack.outputs.loco_integration }}
-      loco_browser: ${{ steps.loco_browser.outputs.artifact-id }}
+      "loco_browser": ${{ steps.loco_browser.outputs.artifact-id }}
       loco_browser_sha: ${{ steps.pack.outputs.loco_browser }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -177,6 +177,10 @@ jobs:
         with:
           shared-key: loco-tests-v1
           cache-bin: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "4.0.10"
+      - run: task host:test:artifacts
       - run: task host:build:tests
       - name: Package executables by test job
         id: pack
