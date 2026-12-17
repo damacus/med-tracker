@@ -289,13 +289,15 @@ test("Docker builds select both native runners together and leave publication op
   const events = image.on ?? image.true;
   assert.equal(events.push, undefined);
   assert.equal(image.name, "Docker builds");
-  assert.ok(Object.hasOwn(events, "pull_request"));
-  assert.equal(events.pull_request?.paths, undefined);
-  const selector = image.jobs.tooling.steps.find(step => step.id === "select");
-  assert.equal(selector.if, "github.event_name == 'pull_request'");
-  assert.match(selector.run, /check_loco_image_tooling.mjs --select/);
-  assert.equal(image.jobs.tooling.steps[0].with["fetch-depth"], 2);
-  assert.equal(image.jobs.tooling.outputs.build, "${{ steps.select.outputs.build }}");
+  const paths = events.pull_request.paths;
+  for (const path of ["Dockerfile", ".dockerignore", "Cargo.lock", "migration/**", "config/production.yaml",
+    "src/**/scheduler.rs", "src/**/worker.rs", "assets/reports/fonts/**", ".github/workflows/loco-images.yml"]) {
+    assert.ok(paths.includes(path), path);
+  }
+  for (const path of ["src/**", "assets/**", ".github/workflows/ci.yml"]) {
+    assert.ok(!paths.includes(path), path);
+  }
+  assert.doesNotMatch(JSON.stringify(image), /--select|steps\.select\.outputs\.build/);
   assert.ok(events.workflow_call.inputs.tag_name.required);
   assert.equal(events.workflow_dispatch.inputs.publish.default, false);
   assert.equal(events.workflow_dispatch.inputs.beta.default, false);
@@ -308,7 +310,7 @@ test("the scheduler can start once AMD64 passes, while publication waits for all
     assert.match(job["runs-on"], runner);
     assert.equal(job.env.ARCH, arch);
     assert.equal(job.needs, "tooling");
-    assert.equal(job.if, "needs.tooling.outputs.build != 'false'");
+    assert.equal(job.if, undefined);
     assert.equal(job.name, "Docker build (" + arch + ")");
     assert.equal(job.steps.filter((step) => step.uses?.startsWith("docker/build-push-action@")).length, 1);
     assert.ok(job.steps.some((step) => step.run === "task image:test"));

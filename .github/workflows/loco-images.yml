@@ -2,6 +2,46 @@ name: Docker builds
 
 on:
   pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - ".cargo/**"
+      - "migration/**"
+      - "src/*.rs"
+      - "src/bin/**"
+      - "src/telemetry/**"
+      - "src/models/platform.rs"
+      - "src/models/platform/**"
+      - "src/models/settings.rs"
+      - "src/models/storage.rs"
+      - "src/**/scheduler.rs"
+      - "src/**/worker.rs"
+      - "src/models/nhs_dmd.rs"
+      - "src/models/profile/avatar.rs"
+      - "src/models/care/review_prompts/refresh.rs"
+      - "src/models/care/data_exports/jobs.rs"
+      - "src/models/canary.rs"
+      - "src/models/care/weekly_recap.rs"
+      - "assets/reports/fonts/**"
+      - "assets/static/css/app.css"
+      - "config/production.yaml"
+      - "deploy/helm/**"
+      - "compose.production.yaml"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/*loco_image*.mjs"
+      - "scripts/*upgrade_release*.mjs"
+      - "tests/care_api/scheduler_image.rs"
+      - "tests/scheduler_process.rs"
+      - "examples/api-fixtures.rs"
+      - "Taskfile.yml"
+      - "Taskfiles/host.yml"
+      - ".github/workflows/loco-images.yml"
+      - ".github/workflows/release-please.yml"
+      - "release-please-config.json"
   workflow_call:
     inputs:
       tag_name:
@@ -38,12 +78,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
-      build: ${{ steps.select.outputs.build }}
       release_version: ${{ steps.release.outputs.release_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
           ref: ${{ inputs.tag_name || github.sha }}
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
@@ -54,10 +92,6 @@ jobs:
         with:
           node-version: "26"
           check-latest: true
-      - name: Select native Docker builds
-        id: select
-        if: github.event_name == 'pull_request'
-        run: node scripts/check_loco_image_tooling.mjs --select >> "$GITHUB_OUTPUT"
       - name: Validate release source and version
         id: release
         env:
@@ -74,7 +108,6 @@ jobs:
 
   image_amd64:
     needs: tooling
-    if: needs.tooling.outputs.build != 'false'
     name: Docker build (amd64)
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -208,7 +241,6 @@ jobs:
 
   image_arm64:
     needs: tooling
-    if: needs.tooling.outputs.build != 'false'
     name: Docker build (arm64)
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 60

@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { check, needsDockerBuild, builderKey } from "./check_loco_image_tooling.mjs";
+import { check, builderKey } from "./check_loco_image_tooling.mjs";
 
 test("image jobs restore only compatible Cargo caches and populate them on misses", () => {
   const workflow = readFileSync(new URL("../.github/workflows/loco-images.yml", import.meta.url), "utf8");
@@ -139,21 +139,6 @@ test("Rust image must meet application MSRV", (t) => {
   const path = join(root, "Cargo.toml");
   writeFileSync(path, readFileSync(path, "utf8").replace(/rust-version = "[\d.]+"/, 'rust-version = "999.0"'));
   assert.throws(() => check(root, rust), /MSRV/);
-});
-
-test("only runtime and delivery changes select native Docker builds", () => {
-  const ordinary = ["src/controllers/people.rs", "src/models/care/health_events.rs", "assets/views/a.html",
-    "assets/static/js/a.js", "tests/care_api.rs", "docs/design.md", ".github/workflows/ci.yml"];
-  assert.equal(needsDockerBuild(ordinary), false);
-  for (const path of ["Dockerfile", ".dockerignore", "Cargo.lock", "build.rs", "migration/src/m.rs",
-    "config/production.yaml", "src/app.rs", "src/models/platform/expiry.rs", "src/models/care/foo/worker.rs",
-    "src/models/care/browser_push/scheduler.rs", "tests/care_api/scheduler_image.rs", "scripts/test_loco_image.mjs",
-    "src/models/nhs_dmd.rs", "src/models/profile/avatar.rs", "src/models/care/review_prompts/refresh.rs",
-    "src/models/care/data_exports/jobs.rs", "src/models/canary.rs", "src/models/care/weekly_recap.rs",
-    "assets/reports/fonts/NotoSans-Regular.ttf", "assets/static/css/app.css",
-    "deploy/helm/values.yaml", ".github/workflows/loco-images.yml", "Taskfiles/host.yml"]) {
-    assert.equal(needsDockerBuild([...ordinary, path]), true, path);
-  }
 });
 
 test("Rust builder cache survives frontend changes and invalidates on builder changes", () => {

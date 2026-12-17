@@ -41,15 +41,19 @@ expose completion markers from their validation jobs, so a skipped child job
 cannot appear as successful validation. Each run includes its path selections
 and gate result in the job summaries.
 
+## Workflow development
+
+Use native GitHub Actions triggers and path filters for workflow routing wherever
+they can express the rule. Keep Docker build paths in the Docker workflow's
+`pull_request.paths` list. Never use a Node script to select workflow paths.
+
 ## Docker builds
 
-Every PR checks the Docker tooling. Changes to the Rust toolchain, dependencies,
-migrations, server startup, workers, scheduler, production configuration or
-packaging select both native builds. The selector in
-[check_loco_image_tooling.mjs](../../scripts/check_loco_image_tooling.mjs)
-checks both sides of renames and includes deletions. Ordinary application and
-template changes skip these builds, so production container coverage for those
-changes runs at release time.
+GitHub starts the workflow for changes to the root Dockerfile, Rust toolchain,
+dependencies, migrations, server startup, workers, scheduler, production
+configuration or packaging. The `pull_request.paths` list in the workflow
+controls the trigger. Ordinary application and template changes are covered by
+production container tests at release time.
 
 Release and manual runs always build amd64 and arm64, boot each image and test
 the restricted upgrade from a published version. Scheduler acceptance uses the
