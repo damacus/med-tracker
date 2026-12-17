@@ -20,7 +20,7 @@ on:
       - config/production.yaml
       - package.json
       - package-lock.json
-      - scripts/image*.rs
+      - scripts/image*.rb
       - scripts/image.mql.yaml
       - tests/care_api/scheduler_image.rs
       - .github/workflows/loco-images.yml
@@ -68,8 +68,11 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.tag_name || github.sha }}
-      - &rust_toolchain
-        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+      - &ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "4.0.10"
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
           toolchain: stable
       - name: Validate release source and version
@@ -187,7 +190,7 @@ jobs:
             *) exit 1 ;;
           esac
           echo "$checksum  $(command -v task)" | sha256sum --check --strict
-      - *rust_toolchain
+      - *ruby
       - name: Install verified cnspec
         run: |
           case "$ARCH" in

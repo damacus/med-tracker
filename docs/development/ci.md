@@ -67,12 +67,11 @@ The Cargo cache key uses the runner OS, architecture and a hash of Cargo.lock.
 Cargo checks restored dependencies for compatibility. Each revision builds
 its own executable.
 
-Run `task image:check image:release:check` for standalone Rust tooling tests.
+Run `task image:check image:release:check` for Ruby Minitest checks.
 `task image:test` uses cnspec 14.17.0 with the OS provider 13.53.0 to scan
 the local image in incognito mode. Install the provider with
-`cnspec --auto-update=false providers install os@13.53.0`. Rust tests exercise
-the production executable and restricted database upgrade. They compile with
-rustc and need no application build.
+`cnspec --auto-update=false providers install os@13.53.0`. Ruby tests exercise
+the production executable and restricted database upgrade without compiling any test helpers.
 
 ## Local checks
 
