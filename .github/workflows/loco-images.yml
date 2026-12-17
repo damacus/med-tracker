@@ -25,6 +25,9 @@ on:
 permissions:
   contents: read
 
+env:
+  WRITE_BUILD_CACHE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
 concurrency:
   group: loco-images-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.beta) && 'beta-main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.beta) }}
@@ -118,23 +121,31 @@ jobs:
         run: node scripts/check_loco_image_tooling.mjs --builder-key >> "$GITHUB_OUTPUT"
       - name: Cache Cargo build mounts
         id: cargo_cache
+        if: env.WRITE_BUILD_CACHE == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         continue-on-error: true
-        with:
+        with: &cargo_cache_inputs
           path: ${{ runner.temp }}/loco-cargo-cache
           key: loco-cargo-v2-${{ runner.os }}-${{ env.ARCH }}-${{ steps.builder_key.outputs.key }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'migration/Cargo.toml') }}
           restore-keys: |
             loco-cargo-v2-${{ runner.os }}-${{ env.ARCH }}-${{ steps.builder_key.outputs.key }}-
             loco-cargo-v1-${{ runner.os }}-${{ env.ARCH }}-${{ hashFiles('Dockerfile') }}-
+      - name: Restore Cargo build mounts without saving
+        id: cargo_restore
+        if: env.WRITE_BUILD_CACHE != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        continue-on-error: true
+        with: *cargo_cache_inputs
       - name: Transfer Cargo build mounts
         id: cargo_mounts
+        if: env.WRITE_BUILD_CACHE == 'true' || steps.cargo_restore.outputs.cache-matched-key != ''
         uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
         continue-on-error: true
         with:
           builder: ${{ steps.buildx.outputs.name }}
           utility-image: ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
           scratch-dir: ${{ runner.temp }}/loco-cargo-scratch
-          skip-extraction: ${{ steps.cargo_cache.outputs.cache-hit }}
+          skip-extraction: ${{ env.WRITE_BUILD_CACHE != 'true' || steps.cargo_cache.outputs['cache-hit'] == 'true' }}
           cache-map: |
             {
               "${{ runner.temp }}/loco-cargo-cache/registry": {"id": "loco-registry-${{ env.ARCH }}", "target": "/usr/local/cargo/registry", "sharing": "locked"},
@@ -150,9 +161,9 @@ jobs:
           platforms: linux/${{ env.ARCH }}
           build-args: |
             MEDTRACKER_COMMIT=${{ github.sha }}
-            CARGO_CACHE_PRIME=${{ (steps.cargo_cache.outputs['cache-hit'] != 'true' || steps.cargo_mounts.outcome != 'success') && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
+            CARGO_CACHE_PRIME=${{ env.WRITE_BUILD_CACHE == 'true' && (steps.cargo_cache.outputs['cache-hit'] != 'true' || steps.cargo_mounts.outcome != 'success') && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
           cache-from: type=gha,scope=loco-checked-${{ env.ARCH }}
-          cache-to: type=gha,mode=max,scope=loco-checked-${{ env.ARCH }}
+          cache-to: ${{ env.WRITE_BUILD_CACHE == 'true' && format('type=gha,mode=max,scope=loco-checked-{0}', env.ARCH) || '' }}
       - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52
         with:
           version: 3.52.0

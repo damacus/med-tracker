@@ -55,6 +55,10 @@ Release and manual runs always build amd64 and arm64, boot each image and test
 the restricted upgrade from a published version. Scheduler acceptance uses the
 tested amd64 image. Publication verifies the saved images and reuses them.
 
+Only release and manual runs on main save Cargo mounts and BuildKit layers.
+PRs can restore them but skip export to avoid evicting shared caches with
+PR-specific copies. A cache miss falls back to a clean build.
+
 Cargo caches are specific to each architecture and Rust builder environment.
 A lockfile change can reuse compatible dependencies. Frontend image updates
 leave the Rust builder key intact. Each new revision compiles its own application.

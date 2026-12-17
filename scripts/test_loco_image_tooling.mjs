@@ -27,7 +27,14 @@ test("image jobs restore only compatible Cargo caches and populate them on misse
   const transfer = steps.match(/      - name: Transfer Cargo build mounts\n([\s\S]+?)(?=\n      - )/)?.[1];
   assert.ok(transfer, "image jobs transfer Cargo mounts through the archive");
   assert.match(transfer, /^        continue-on-error: true$/m);
-  assert.match(transfer, /^          skip-extraction: \$\{\{ steps\.cargo_cache\.outputs\.cache-hit \}\}$/m);
+  assert.ok(transfer.includes("skip-extraction: ${{ env.WRITE_BUILD_CACHE != 'true' || steps.cargo_cache.outputs['cache-hit'] == 'true' }}"));
+  assert.ok(transfer.includes("if: env.WRITE_BUILD_CACHE == 'true' || steps.cargo_restore.outputs.cache-matched-key != ''"));
+  assert.ok(cache.includes("if: env.WRITE_BUILD_CACHE == 'true'"));
+  assert.ok(cache.includes("with: &cargo_cache_inputs"));
+  assert.match(steps, /id: cargo_restore\n +if: env.WRITE_BUILD_CACHE != 'true'\n +uses: actions\/cache\/restore@\w+\n +continue-on-error: true\n +with: \*cargo_cache_inputs/);
+  assert.ok(workflow.includes("WRITE_BUILD_CACHE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}"));
+  assert.ok(steps.includes("cache-to: ${{ env.WRITE_BUILD_CACHE == 'true' && format('type=gha,mode=max,scope=loco-checked-{0}', env.ARCH) || '' }}"));
+  assert.ok(steps.includes("cache-from: type=gha,scope=loco-checked-${{ env.ARCH }}"));
   assert.ok(steps.indexOf("docker/setup-buildx-action@") < steps.indexOf(cache));
   assert.ok(steps.indexOf(cache) < steps.indexOf(transfer));
   assert.ok(steps.indexOf(transfer) < steps.indexOf("docker/build-push-action@"));
@@ -41,11 +48,14 @@ test("image jobs restore only compatible Cargo caches and populate them on misse
   assert.deepEqual(Object.values(cacheMap), expectedMounts);
 
   const prime = steps.match(/^            CARGO_CACHE_PRIME=\$\{\{ (.+) \}\}$/m)[1];
-  const value = (cacheHit, outcome) => runInNewContext(prime, {
+  const value = (cacheHit, outcome, write = "true") => runInNewContext(prime, {
+    env: { WRITE_BUILD_CACHE: write },
     steps: { cargo_cache: { outputs: { "cache-hit": cacheHit } }, cargo_mounts: { outcome } },
     github: { run_id: 42, run_attempt: 2 },
     format: (_, runId, attempt) => `${runId}-${attempt}`,
   });
+  assert.equal(value("", "skipped", "false"), "");
+  assert.equal(value("false", "success", "false"), "");
   assert.equal(value("true", "success"), "");
   assert.equal(value("false", "success"), "42-2");
   assert.equal(value("", "success"), "42-2");
