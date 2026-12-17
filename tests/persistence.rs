@@ -1796,3 +1796,139 @@ async fn development_seed_provisions_android_mobile_oauth_client_and_pkce_flow()
     })
     .await;
 }
+
+#[tokio::test]
+async fn episode_upgrade_preserves_dated_and_timed_journals() {
+    schema_case(async {
+        use med_tracker::models::_entities::{
+            health_event_entries as entries, health_events as events,
+        };
+        use sea_orm::{
+            ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+            sea_query::{Expr, Query},
+        };
+
+        let db = restored_database().await;
+        let position = migration::Migrator::migrations()
+            .iter()
+            .position(|m| m.name().contains("_000052_"))
+            .unwrap();
+        migration::Migrator::up(&db, Some(u32::try_from(position).unwrap()))
+            .await
+            .unwrap();
+        let existing = scenario::Scenario::new().await;
+        let household = existing.household.id;
+        let person = existing.account.person_id;
+        let now = chrono::Utc::now();
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 10, 25).unwrap();
+        let time = chrono::NaiveTime::from_hms_opt(1, 30, 0).unwrap();
+        let backend = db.get_database_backend();
+        db.execute_raw(
+            backend.build(
+                &Query::insert()
+                    .into_table("health_events")
+                    .columns([
+                        "household_id",
+                        "person_id",
+                        "event_kind",
+                        "title",
+                        "started_on",
+                        "created_at",
+                        "updated_at",
+                    ])
+                    .values_panic([
+                        Expr::val(household),
+                        Expr::val(person),
+                        Expr::val(0),
+                        Expr::val("Journal"),
+                        Expr::val(day),
+                        Expr::val(now.naive_utc()),
+                        Expr::val(now.naive_utc()),
+                    ])
+                    .to_owned(),
+            ),
+        )
+        .await
+        .unwrap();
+        let event = events::Entity::find()
+            .select_only()
+            .column(events::Column::Id)
+            .filter(events::Column::HouseholdId.eq(household))
+            .filter(events::Column::Title.eq("Journal"))
+            .into_tuple::<i64>()
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        for (body, clock, zone) in [
+            ("Date only", None, None),
+            ("Timed", Some(time), Some("Europe/London")),
+        ] {
+            db.execute_raw(
+                backend.build(
+                    &Query::insert()
+                        .into_table("health_event_entries")
+                        .columns([
+                            "portable_id",
+                            "household_id",
+                            "person_id",
+                            "health_event_id",
+                            "occurred_on",
+                            "occurred_time",
+                            "time_zone",
+                            "body",
+                            "created_at",
+                        ])
+                        .values_panic([
+                            Expr::val(uuid::Uuid::new_v4().to_string()),
+                            Expr::val(household),
+                            Expr::val(person),
+                            Expr::val(event),
+                            Expr::val(day),
+                            Expr::val(clock),
+                            Expr::val(zone),
+                            Expr::val(body),
+                            Expr::val(now),
+                        ])
+                        .to_owned(),
+                ),
+            )
+            .await
+            .unwrap();
+        }
+        migration::Migrator::up(&db, None).await.unwrap();
+        let rows = entries::Entity::find()
+            .filter(entries::Column::HouseholdId.eq(household))
+            .filter(entries::Column::HealthEventId.eq(event))
+            .order_by_asc(entries::Column::Id)
+            .all(&db)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(
+            rows.iter().all(|row| row.occurred_on == day
+                && row.entry_kind == 0
+                && row.person_id == person)
+        );
+        assert_eq!(
+            (
+                rows[0].body.as_str(),
+                rows[0].occurred_time,
+                rows[0].time_zone.as_deref()
+            ),
+            ("Date only", None, None)
+        );
+        assert_eq!(
+            (
+                rows[1].body.as_str(),
+                rows[1].occurred_time,
+                rows[1].time_zone.as_deref()
+            ),
+            ("Timed", Some(time), Some("Europe/London"))
+        );
+
+        existing.close().await;
+        db.close().await.unwrap();
+    })
+    .await;
+}

@@ -4,6 +4,7 @@ mod assignments;
 mod audit;
 pub(in crate::controllers) use audit::record_browser_measurement_trends;
 pub(super) mod avatar;
+mod conditions;
 mod data_exports;
 mod dosages;
 mod dose_history;
@@ -182,7 +183,59 @@ pub fn routes() -> Routes {
             "/{household_id}/health_events/{id}",
             get(health_events::show)
                 .patch(health_events::update)
-                .put(health_events::update),
+                .put(health_events::update)
+                .delete(health_events::delete),
+        )
+        .add(
+            "/{household_id}/health_events/{id}/close",
+            post(health_events::close),
+        )
+        .add(
+            "/{household_id}/health_events/{id}/entries",
+            get(health_events::entries_index).post(health_events::entries_create),
+        )
+        .add(
+            "/{household_id}/health_events/{id}/entries/{entry_id}",
+            patch(health_events::entries_update).delete(health_events::entries_delete),
+        )
+        .add(
+            "/{household_id}/health_events/{id}/dose_links",
+            post(health_events::dose_links_create),
+        )
+        .add(
+            "/{household_id}/health_events/{id}/dose_links/{link_id}",
+            delete(health_events::dose_links_delete),
+        )
+        .add(
+            "/{household_id}/health_events/{id}/conditions",
+            post(health_events::conditions_create),
+        )
+        .add(
+            "/{household_id}/health_events/{id}/conditions/{condition_id}",
+            delete(health_events::conditions_delete),
+        )
+        .add(
+            "/{household_id}/health_events/{id}/relations",
+            post(health_events::relations_create),
+        )
+        .add(
+            "/{household_id}/health_events/{id}/relations/{related_id}",
+            delete(health_events::relations_delete),
+        )
+        .add(
+            "/{household_id}/health_events/{id}/ai_summary",
+            get(health_events::ai_summary_show).post(health_events::ai_summary_create),
+        )
+        .add(
+            "/{household_id}/conditions",
+            get(conditions::index).post(conditions::create),
+        )
+        .add(
+            "/{household_id}/conditions/{id}",
+            get(conditions::show)
+                .patch(conditions::update)
+                .put(conditions::update)
+                .delete(conditions::delete),
         )
         .add(
             "/{household_id}/medication_review_prompts",

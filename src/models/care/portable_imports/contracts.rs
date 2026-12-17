@@ -19,6 +19,14 @@ pub(super) const V2_TYPES: &[&str] = &[
     "health_events",
 ];
 
+pub(super) const V3_TYPES: &[&str] = &[
+    "conditions",
+    "health_event_entries",
+    "health_event_conditions",
+    "health_event_relations",
+    "health_event_dose_links",
+];
+
 pub(crate) struct ImportPlan {
     records: Map<String, Value>,
     record_indexes: HashMap<String, HashMap<String, usize>>,
@@ -59,6 +67,7 @@ impl ImportPlan {
         for (kind, rows) in records {
             if !BASE_TYPES.contains(&kind.as_str())
                 && !(format.includes_extended_records() && V2_TYPES.contains(&kind.as_str()))
+                && !(matches!(format, PortableFormat::V3) && V3_TYPES.contains(&kind.as_str()))
             {
                 return Err(format!("Unsupported portable record type: {kind}"));
             }
@@ -106,7 +115,7 @@ impl ImportPlan {
                             .map_err(|_| format!("health_events[{index}].entries is invalid"))?,
                     );
                 }
-                let allowed = allowed_fields(kind);
+                let allowed = allowed_fields(kind, format);
                 let forbidden: Vec<&str> = object
                     .keys()
                     .filter(|key| {
@@ -130,7 +139,7 @@ impl ImportPlan {
                 }) {
                     return Err(format!("{kind}[{index}] has unsupported fields"));
                 }
-                for link in links.iter().filter(|link| link.required()) {
+                for link in links.iter().filter(|link| link.required_for(kind)) {
                     if matches!(link, RecordLink::Source) {
                         require_field(row, kind, index, SOURCE_TYPE)?;
                     }
@@ -169,7 +178,7 @@ impl ImportPlan {
     }
 }
 
-fn allowed_fields(kind: &str) -> &'static [&'static str] {
+fn allowed_fields(kind: &str, format: PortableFormat) -> &'static [&'static str] {
     match kind {
         "people" => &[
             "dose_slot_times",
@@ -302,18 +311,85 @@ fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "note",
             "resolved_at",
         ],
-        "health_events" => &[
-            "entries",
+        "health_events" => {
+            if matches!(format, PortableFormat::V3) {
+                &[
+                    "portable_id",
+                    "updated_at",
+                    "etag",
+                    "event_kind",
+                    "severity",
+                    "title",
+                    "notes",
+                    "started_on",
+                    "ended_on",
+                    "started_time",
+                    "ended_time",
+                    "time_zone",
+                    "ongoing",
+                    "tags",
+                    "clinician_name",
+                    "practice_name",
+                    "source",
+                    "action_taken",
+                    "medical_help_sought",
+                    "entries",
+                ]
+            } else {
+                &[
+                    "portable_id",
+                    "updated_at",
+                    "etag",
+                    "event_kind",
+                    "severity",
+                    "title",
+                    "notes",
+                    "started_on",
+                    "ended_on",
+                    "entries",
+                ]
+            }
+        }
+        "conditions" => &[
             "portable_id",
             "updated_at",
             "etag",
-            "event_kind",
-            "severity",
             "title",
-            "notes",
+            "activity_status",
+            "certainty",
+            "provenance",
             "started_on",
             "ended_on",
+            "clinician_name",
+            "practice_name",
+            "notes",
         ],
+        "health_event_entries" => &[
+            "portable_id",
+            "updated_at",
+            "etag",
+            "entry_kind",
+            "occurred_on",
+            "occurred_time",
+            "time_zone",
+            "title",
+            "body",
+            "severity",
+            "measurement_kind",
+            "measurement_value",
+            "measurement_unit",
+            "measurement_source",
+            "contact_kind",
+            "clinician_name",
+            "practice_name",
+            "action_taken",
+            "source",
+            "tags",
+            "created_at",
+        ],
+        "health_event_conditions" => &["portable_id", "updated_at", "etag", "notes"],
+        "health_event_relations" => &["portable_id", "updated_at", "etag", "relation_kind"],
+        "health_event_dose_links" => &["portable_id", "updated_at", "etag", "reason"],
         _ => &[],
     }
 }
@@ -334,6 +410,9 @@ fn required_fields(kind: &str) -> &'static [&'static str] {
         "medication_pause_periods" => &["reason"],
         "dose_occurrences" => &["window_starts_on", "position", "outcome"],
         "health_events" => &["event_kind", "title", "started_on"],
+        "conditions" => &["title"],
+        "health_event_entries" => &["entry_kind", "occurred_on"],
+        "health_event_relations" => &["relation_kind"],
         _ => &[],
     }
 }

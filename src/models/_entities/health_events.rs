@@ -23,6 +23,18 @@ pub struct Model {
     pub portable_id: String,
     pub severity: Option<i32>,
     pub started_on: Date,
+    pub started_time: Option<Time>,
+    pub ended_time: Option<Time>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub time_zone: Option<String>,
+    #[sea_orm(column_type = "JsonBinary")]
+    pub tags: Json,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub clinician_name: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub practice_name: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub source: Option<String>,
     pub title: String,
     pub updated_at: DateTime,
 }

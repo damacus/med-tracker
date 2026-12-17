@@ -5,19 +5,24 @@ use crate::models::{
         doses, review_prompts,
     },
     entities::{
-        health_event, health_event_medication, location, medication, medication_take, person,
-        person_medication, review_prompt, schedule, security_audit_event,
+        condition, health_event, health_event_condition, health_event_dose_link,
+        health_event_entry, health_event_medication, health_event_relation, location, medication,
+        medication_take, person, person_medication, review_prompt, schedule, security_audit_event,
     },
     errors::OperationError,
+};
+use crate::views::{
+    conditions::{ConditionActivityStatus, ConditionCertainty, ConditionProvenance},
+    health_events::{HealthEventEntryKind, HealthEventRelationKind},
 };
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Timelike, Utc};
 use chrono_tz::Tz;
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
-    QueryTrait, Set,
+    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, Order, QueryFilter, QueryOrder,
+    QuerySelect, QueryTrait, Set,
     prelude::Decimal,
-    sea_query::{Expr, Func},
+    sea_query::{Expr, Func, NullOrdering},
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -162,7 +167,7 @@ pub async fn gp_history(
     } else {
         health_event_medication::Entity::find()
             .in_tenant(household_id)
-            .filter(health_event_medication::Column::HealthEventId.is_in(event_ids))
+            .filter(health_event_medication::Column::HealthEventId.is_in(event_ids.clone()))
             .order_by_asc(health_event_medication::Column::Id)
             .all(db)
             .await?
@@ -174,6 +179,34 @@ pub async fn gp_history(
             .or_default()
             .push(row.medication_name);
     }
+    let active_condition_rows = condition::Entity::find()
+        .in_tenant(household_id)
+        .filter(condition::Column::PersonId.eq(person.id))
+        .filter(condition::Column::ActivityStatus.eq(0))
+        .order_by_with_nulls(
+            condition::Column::StartedOn,
+            Order::Desc,
+            NullOrdering::Last,
+        )
+        .order_by_desc(condition::Column::Id)
+        .all(db)
+        .await?;
+    let active_conditions: Vec<GpCondition> = active_condition_rows
+        .into_iter()
+        .map(|c| GpCondition {
+            id: c.id,
+            title: c.title,
+            activity_status: ConditionActivityStatus::from_db(c.activity_status).as_str(),
+            certainty: ConditionCertainty::from_db(c.certainty).as_str(),
+            provenance: ConditionProvenance::from_db(c.provenance).as_str(),
+            started_on: c.started_on,
+            ended_on: c.ended_on,
+        })
+        .collect();
+
+    let (mut entries_by_event, mut conditions_by_event, mut doses_by_event, mut relations_by_event) =
+        gp_event_details(db, household_id, &event_ids).await?;
+
     let chronology = events
         .into_iter()
         .map(|row| GpEvent {
@@ -186,6 +219,9 @@ pub async fn gp_history(
             title: row.title.trim_matches(' ').to_owned(),
             started_on: row.started_on,
             ended_on: row.ended_on,
+            started_time: row.started_time,
+            ended_time: row.ended_time,
+            time_zone: row.time_zone.clone(),
             ongoing: row.ended_on.is_none(),
             duration_days: row
                 .ended_on
@@ -199,7 +235,15 @@ pub async fn gp_history(
             notes: row.notes,
             action_taken: row.action_taken,
             medical_help_sought: row.medical_help_sought,
+            clinician_name: row.clinician_name,
+            practice_name: row.practice_name,
+            source: row.source,
+            tags: super::health_events::entries::tags_from_json(&row.tags),
             medication_names: names_by_event.remove(&row.id).unwrap_or_default(),
+            linked_conditions: conditions_by_event.remove(&row.id).unwrap_or_default(),
+            entries: entries_by_event.remove(&row.id).unwrap_or_default(),
+            linked_doses: doses_by_event.remove(&row.id).unwrap_or_default(),
+            related_episodes: relations_by_event.remove(&row.id).unwrap_or_default(),
             kind_label: None,
             severity_label: None,
             date_range_label: None,
@@ -217,6 +261,7 @@ pub async fn gp_history(
         end_date: end,
         generated_at: ReportUtc(generated_at),
         current_medicines,
+        active_conditions,
         chronology,
         medication_takes,
         weekly_weight: None,
@@ -235,6 +280,283 @@ pub fn gp_history_pdf(mut data: GpHistoryReport, zone: Tz, include_takes: bool) 
     data.time_zone = Some(zone.name().to_owned());
     data.include_medication_takes = Some(include_takes);
     data
+}
+
+#[allow(clippy::type_complexity)]
+async fn gp_event_details(
+    db: &sea_orm::DatabaseTransaction,
+    household_id: i64,
+    event_ids: &[i64],
+) -> Result<
+    (
+        HashMap<i64, Vec<GpEntry>>,
+        HashMap<i64, Vec<String>>,
+        HashMap<i64, Vec<GpLinkedDose>>,
+        HashMap<i64, Vec<GpRelatedEpisode>>,
+    ),
+    OperationError,
+> {
+    let mut entries_by_event: HashMap<i64, Vec<GpEntry>> = HashMap::new();
+    let mut conditions_by_event: HashMap<i64, Vec<String>> = HashMap::new();
+    let mut doses_by_event: HashMap<i64, Vec<GpLinkedDose>> = HashMap::new();
+    let mut relations_by_event: HashMap<i64, Vec<GpRelatedEpisode>> = HashMap::new();
+    if event_ids.is_empty() {
+        return Ok((
+            entries_by_event,
+            conditions_by_event,
+            doses_by_event,
+            relations_by_event,
+        ));
+    }
+
+    let entry_rows = health_event_entry::Entity::find()
+        .in_tenant(household_id)
+        .filter(health_event_entry::Column::HealthEventId.is_in(event_ids.iter().copied()))
+        .order_by_asc(health_event_entry::Column::OccurredOn)
+        .order_by_with_nulls(
+            health_event_entry::Column::OccurredTime,
+            Order::Asc,
+            NullOrdering::First,
+        )
+        .order_by_asc(health_event_entry::Column::CreatedAt)
+        .order_by_asc(health_event_entry::Column::Id)
+        .all(db)
+        .await?;
+    for row in entry_rows {
+        entries_by_event
+            .entry(row.health_event_id)
+            .or_default()
+            .push(GpEntry {
+                id: row.id,
+                entry_kind: HealthEventEntryKind::from_db(row.entry_kind).as_str(),
+                occurred_on: row.occurred_on,
+                occurred_time: row.occurred_time,
+                title: row.title,
+                body: (!row.body.is_empty()).then_some(row.body),
+                severity: match row.severity {
+                    Some(0) => Some("mild"),
+                    Some(1) => Some("moderate"),
+                    Some(2) => Some("severe"),
+                    _ => None,
+                },
+                measurement_kind: row.measurement_kind,
+                measurement_value: row.measurement_value,
+                measurement_unit: row.measurement_unit,
+                contact_kind: row.contact_kind,
+                clinician_name: row.clinician_name,
+                practice_name: row.practice_name,
+                action_taken: row.action_taken,
+            });
+    }
+
+    let cond_links = health_event_condition::Entity::find()
+        .in_tenant(household_id)
+        .filter(health_event_condition::Column::HealthEventId.is_in(event_ids.iter().copied()))
+        .order_by_asc(health_event_condition::Column::Id)
+        .all(db)
+        .await?;
+    if !cond_links.is_empty() {
+        let cond_ids: Vec<i64> = cond_links
+            .iter()
+            .map(|l| l.condition_id)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let cond_titles: HashMap<i64, String> = condition::Entity::find()
+            .in_tenant(household_id)
+            .filter(condition::Column::Id.is_in(cond_ids))
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|c| (c.id, c.title))
+            .collect();
+        for link in cond_links {
+            if let Some(title) = cond_titles.get(&link.condition_id) {
+                conditions_by_event
+                    .entry(link.health_event_id)
+                    .or_default()
+                    .push(title.clone());
+            }
+        }
+    }
+
+    let dose_links = health_event_dose_link::Entity::find()
+        .in_tenant(household_id)
+        .filter(health_event_dose_link::Column::HealthEventId.is_in(event_ids.iter().copied()))
+        .order_by_asc(health_event_dose_link::Column::Id)
+        .all(db)
+        .await?;
+    if !dose_links.is_empty() {
+        let take_ids: Vec<i64> = dose_links
+            .iter()
+            .map(|l| l.medication_take_id)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let takes_by_id: HashMap<i64, medication_take::Model> = medication_take::Entity::find()
+            .in_tenant(household_id)
+            .filter(medication_take::Column::Id.is_in(take_ids))
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|t| (t.id, t))
+            .collect();
+        let sched_ids: Vec<i64> = takes_by_id.values().filter_map(|t| t.schedule_id).collect();
+        let pm_ids: Vec<i64> = takes_by_id
+            .values()
+            .filter_map(|t| t.person_medication_id)
+            .collect();
+        let sched_meds: HashMap<i64, i64> = if sched_ids.is_empty() {
+            HashMap::new()
+        } else {
+            schedule::Entity::find()
+                .in_tenant(household_id)
+                .filter(schedule::Column::Id.is_in(sched_ids))
+                .all(db)
+                .await?
+                .into_iter()
+                .map(|s| (s.id, s.medication_id))
+                .collect()
+        };
+        let pm_meds: HashMap<i64, i64> = if pm_ids.is_empty() {
+            HashMap::new()
+        } else {
+            person_medication::Entity::find()
+                .in_tenant(household_id)
+                .filter(person_medication::Column::Id.is_in(pm_ids))
+                .all(db)
+                .await?
+                .into_iter()
+                .map(|pm| (pm.id, pm.medication_id))
+                .collect()
+        };
+        let med_ids: Vec<i64> = takes_by_id
+            .values()
+            .filter_map(|t| {
+                t.taken_from_medication_id
+                    .or_else(|| t.schedule_id.and_then(|sid| sched_meds.get(&sid).copied()))
+                    .or_else(|| {
+                        t.person_medication_id
+                            .and_then(|pmid| pm_meds.get(&pmid).copied())
+                    })
+            })
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let med_names: HashMap<i64, String> = if med_ids.is_empty() {
+            HashMap::new()
+        } else {
+            medication::Entity::find()
+                .in_tenant(household_id)
+                .filter(medication::Column::Id.is_in(med_ids))
+                .all(db)
+                .await?
+                .into_iter()
+                .map(|m| {
+                    let display = m
+                        .friendly_name
+                        .filter(|s| !s.is_empty())
+                        .or(m.name)
+                        .unwrap_or_default();
+                    (m.id, display)
+                })
+                .collect()
+        };
+        for link in dose_links {
+            if let Some(take) = takes_by_id.get(&link.medication_take_id) {
+                let med_id = take
+                    .taken_from_medication_id
+                    .or_else(|| {
+                        take.schedule_id
+                            .and_then(|sid| sched_meds.get(&sid).copied())
+                    })
+                    .or_else(|| {
+                        take.person_medication_id
+                            .and_then(|pmid| pm_meds.get(&pmid).copied())
+                    });
+                doses_by_event
+                    .entry(link.health_event_id)
+                    .or_default()
+                    .push(GpLinkedDose {
+                        medication_name: med_id.and_then(|id| med_names.get(&id).cloned()),
+                        dose_amount: take.dose_amount,
+                        dose_unit: take.dose_unit.clone(),
+                        taken_at: take.taken_at.map(|dt| ReportUtc(dt.and_utc())),
+                        reason: link.reason,
+                    });
+            }
+        }
+    }
+
+    let rel_rows = health_event_relation::Entity::find()
+        .in_tenant(household_id)
+        .filter(
+            Condition::any()
+                .add(health_event_relation::Column::HealthEventId.is_in(event_ids.iter().copied()))
+                .add(
+                    health_event_relation::Column::RelatedHealthEventId
+                        .is_in(event_ids.iter().copied()),
+                ),
+        )
+        .order_by_asc(health_event_relation::Column::Id)
+        .all(db)
+        .await?;
+    if !rel_rows.is_empty() {
+        let other_ids: Vec<i64> = rel_rows
+            .iter()
+            .flat_map(|r| [r.health_event_id, r.related_health_event_id])
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let events_by_id: HashMap<i64, health_event::Model> = health_event::Entity::find()
+            .in_tenant(household_id)
+            .filter(health_event::Column::Id.is_in(other_ids))
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|e| (e.id, e))
+            .collect();
+        let event_set: HashSet<i64> = event_ids.iter().copied().collect();
+        for rel in rel_rows {
+            let kind = HealthEventRelationKind::from_db(rel.relation_kind).as_str();
+            if event_set.contains(&rel.health_event_id)
+                && let Some(other) = events_by_id.get(&rel.related_health_event_id)
+            {
+                relations_by_event
+                    .entry(rel.health_event_id)
+                    .or_default()
+                    .push(GpRelatedEpisode {
+                        id: other.id,
+                        title: other.title.clone(),
+                        relation_kind: kind,
+                        started_on: other.started_on,
+                        ended_on: other.ended_on,
+                    });
+            }
+            if rel.health_event_id != rel.related_health_event_id
+                && event_set.contains(&rel.related_health_event_id)
+                && let Some(other) = events_by_id.get(&rel.health_event_id)
+            {
+                relations_by_event
+                    .entry(rel.related_health_event_id)
+                    .or_default()
+                    .push(GpRelatedEpisode {
+                        id: other.id,
+                        title: other.title.clone(),
+                        relation_kind: kind,
+                        started_on: other.started_on,
+                        ended_on: other.ended_on,
+                    });
+            }
+        }
+    }
+
+    Ok((
+        entries_by_event,
+        conditions_by_event,
+        doses_by_event,
+        relations_by_event,
+    ))
 }
 
 async fn gp_takes(
@@ -1129,7 +1451,7 @@ pub async fn ordinary_history(
     } else {
         health_event_medication::Entity::find()
             .in_tenant(household_id)
-            .filter(health_event_medication::Column::HealthEventId.is_in(event_ids))
+            .filter(health_event_medication::Column::HealthEventId.is_in(event_ids.clone()))
             .all(db)
             .await?
     };
@@ -1291,6 +1613,7 @@ mod typed_report_tests {
             end_date: day,
             generated_at: ReportUtc(at),
             current_medicines: vec![GpMedicine { id: 80, name: None }],
+            active_conditions: Vec::new(),
             chronology: Vec::new(),
             medication_takes: vec![GpTake {
                 taken_at: GpTakeTime {

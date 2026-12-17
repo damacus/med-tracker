@@ -138,9 +138,36 @@ impl RequestAudit {
             query: match action {
                 "create" => "create?",
                 "update" => "update?",
+                "destroy" => "destroy?",
                 "show" => "show?",
                 _ => "index?",
             },
+        }
+    }
+
+    pub fn condition(method: &'static str, action: &'static str) -> Self {
+        Self {
+            method,
+            controller: "api/v1/conditions",
+            action,
+            policy: "ConditionPolicy",
+            query: match action {
+                "create" => "create?",
+                "update" => "update?",
+                "destroy" => "destroy?",
+                "show" => "show?",
+                _ => "index?",
+            },
+        }
+    }
+
+    pub fn ai_health_summary(method: &'static str, action: &'static str) -> Self {
+        Self {
+            method,
+            controller: "api/v1/health_event_ai_summaries",
+            action,
+            policy: "HealthEventPolicy",
+            query: if action == "show" { "show?" } else { "create?" },
         }
     }
 

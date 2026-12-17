@@ -1,0 +1,99 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="max-w-3xl mx-auto space-y-6">
+  <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}">{{ health_labels.actions.back_to_episode }}</a>
+  <h1 class="text-3xl font-semibold">{{ title }}</h1>
+  <p>{{ person.name }} · {{ event.title }}</p>
+  {% if error %}
+  <div id="entry-form-error" class="alert alert-error" role="alert"><div><p>{{ error }}</p><a class="link" href="{{ latest_url }}">{{ health_labels.browser.latest }}</a></div></div>
+  {% endif %}
+  <form method="post" action="{{ action }}" class="card bg-base-100 border border-base-300" data-entry-form {% if error %}aria-describedby="entry-form-error"{% endif %}>
+    <div class="card-body gap-5">
+      <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+      <input type="hidden" name="etag" value="{{ draft.etag }}">
+      <input type="hidden" name="locale" value="{{ lang }}">
+      <div class="grid gap-1">
+        <label for="edit-entry-kind" class="font-semibold">{{ health_labels.entries.form.entry_kind }}</label>
+        <select id="edit-entry-kind" name="entry_kind" class="select w-full" data-entry-kind-select>
+          <option value="note" {% if draft.entry_kind == "note" %}selected{% endif %}>{{ health_labels.entries.kinds.note }}</option>
+          <option value="observation" {% if draft.entry_kind == "observation" %}selected{% endif %}>{{ health_labels.entries.kinds.observation }}</option>
+          <option value="care_contact" {% if draft.entry_kind == "care_contact" %}selected{% endif %}>{{ health_labels.entries.kinds.care_contact }}</option>
+        </select>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div class="grid gap-1">
+          <label for="edit-entry-occurred-on" class="font-semibold">{{ health_labels.entries.form.occurred_on }}</label>
+          <input id="edit-entry-occurred-on" name="occurred_on" type="date" value="{{ draft.occurred_on }}" class="input w-full" required>
+        </div>
+        <div class="grid gap-1">
+          <label for="edit-entry-occurred-time" class="font-semibold">{{ health_labels.entries.form.occurred_time }}</label>
+          <input id="edit-entry-occurred-time" name="occurred_time" type="time" step="1" value="{{ draft.occurred_time | default(value='') }}" class="input w-full">
+        </div>
+      </div>
+      <div class="grid gap-1">
+        <label for="edit-entry-title" class="font-semibold">{{ health_labels.entries.form.title }}</label>
+        <input id="edit-entry-title" name="title" type="text" value="{{ draft.title | default(value='') }}" class="input w-full">
+      </div>
+      <fieldset class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="observation" {% if draft.entry_kind | default(value="note") != "observation" %}disabled hidden{% endif %}>
+        <div class="grid sm:grid-cols-3 gap-3">
+          <div class="grid gap-1">
+            <label for="edit-entry-measurement-kind" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_kind }}</label>
+            <input id="edit-entry-measurement-kind" name="measurement_kind" type="text" value="{{ draft.measurement_kind | default(value='') }}" class="input w-full">
+          </div>
+          <div class="grid gap-1">
+            <label for="edit-entry-measurement-value" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_value }}</label>
+            <input id="edit-entry-measurement-value" name="measurement_value" type="text" value="{{ draft.measurement_value | default(value='') }}" class="input w-full">
+          </div>
+          <div class="grid gap-1">
+            <label for="edit-entry-measurement-unit" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_unit }}</label>
+            <input id="edit-entry-measurement-unit" name="measurement_unit" type="text" value="{{ draft.measurement_unit | default(value='') }}" class="input w-full">
+          </div>
+        </div>
+        <div class="grid gap-1">
+          <label for="edit-entry-measurement-source" class="text-sm font-semibold">{{ health_labels.entries.form.measurement_source }}</label>
+          <select id="edit-entry-measurement-source" name="measurement_source" class="select w-full">
+              <option value="">{{ health_labels.form.sources.not_specified }}</option>
+            <option value="manual" {% if draft.measurement_source | default(value="") == "manual" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.manual }}</option>
+            <option value="device" {% if draft.measurement_source | default(value="") == "device" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.device }}</option>
+            <option value="clinician" {% if draft.measurement_source | default(value="") == "clinician" %}selected{% endif %}>{{ health_labels.entries.measurement_sources.clinician }}</option>
+          </select>
+        </div>
+      </fieldset>
+      <fieldset class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="care_contact" {% if draft.entry_kind | default(value="note") != "care_contact" %}disabled hidden{% endif %}>
+        <div class="grid gap-1">
+          <label for="edit-entry-contact-kind" class="text-sm font-semibold">{{ health_labels.entries.form.contact_kind }}</label>
+          <select id="edit-entry-contact-kind" name="contact_kind" class="select w-full">
+              <option value="">{{ health_labels.form.sources.not_specified }}</option>
+            {% for kind_key in ["gp_visit","clinic_visit","phone_call","urgent_care","hospital","pharmacy","other"] %}
+            <option value="{{ kind_key }}" {% if draft.contact_kind | default(value="") == kind_key %}selected{% endif %}>{{ health_labels.entries.contact_kinds[kind_key] }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div class="grid gap-1">
+            <label for="edit-entry-clinician-name" class="text-sm font-semibold">{{ health_labels.entries.form.clinician_name }}</label>
+            <input id="edit-entry-clinician-name" name="clinician_name" type="text" value="{{ draft.clinician_name | default(value='') }}" class="input w-full">
+          </div>
+          <div class="grid gap-1">
+            <label for="edit-entry-practice-name" class="text-sm font-semibold">{{ health_labels.entries.form.practice_name }}</label>
+            <input id="edit-entry-practice-name" name="practice_name" type="text" value="{{ draft.practice_name | default(value='') }}" class="input w-full">
+          </div>
+        </div>
+        <div class="grid gap-1">
+          <label for="edit-entry-action-taken" class="text-sm font-semibold">{{ health_labels.entries.form.action_taken }}</label>
+          <input id="edit-entry-action-taken" name="action_taken" type="text" value="{{ draft.action_taken | default(value='') }}" class="input w-full">
+        </div>
+      </fieldset>
+      <div class="grid gap-1">
+        <label for="edit-entry-body" class="font-semibold">{{ health_labels.entries.form.body }}</label>
+        <textarea id="edit-entry-body" name="body" class="textarea w-full" rows="4">{{ draft.body | default(value='') }}</textarea>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <button type="submit" class="btn btn-neutral">{{ health_labels.actions.save }}</button>
+        <a class="btn btn-ghost" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}">{{ health_labels.actions.cancel }}</a>
+      </div>
+    </div>
+  </form>
+  <script src="/static/js/health-episodes.js?v={{ asset_version }}" defer></script>
+</section>
+{% endblock content %}

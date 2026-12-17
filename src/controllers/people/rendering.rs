@@ -15,6 +15,7 @@ fn context(slug: &str) -> Value {
     let labels = crate::models::care::report_pdf::translations("en").unwrap_or(Value::Null);
     data["care_warning_labels"] = labels["care_warning"].clone();
     data["health_events_label"] = labels["people"]["show"]["health_events"].clone();
+    data["conditions_label"] = labels["people"]["show"]["conditions"].clone();
     data["manage_carers_label"] =
         labels["people"]["carer_relationships"]["browser"]["relationships"].clone();
     data["capacity_hint"] = labels["people"]["form"]["capacity_hint"].clone();
@@ -43,6 +44,32 @@ pub(super) fn index(
     data
 }
 
+pub(super) fn initials(name: &str) -> String {
+    name.split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .map(|letter| letter.to_uppercase().to_string())
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+pub(super) async fn attach_person_avatar(
+    tenant: &TenantTransaction,
+    person: &Person,
+    avatar_key: Option<&'static str>,
+    data: &mut Value,
+) -> Result<(), OperationError> {
+    data["avatar_initials"] = json!(initials(&person.name));
+    data["avatar_key"] = json!(avatar_key);
+    let attached = crate::models::profile::avatar::person_attachment(tenant, person.id)
+        .await?
+        .is_some();
+    data["avatar_attached"] = json!(attached);
+    data["gravatar_url"] =
+        json!(crate::models::profile::gravatar::for_person(tenant, person.id, attached).await?);
+    Ok(())
+}
+
 pub(super) fn detail(
     slug: &str,
     person: &Person,
@@ -52,16 +79,7 @@ pub(super) fn detail(
 ) -> Value {
     let mut data = context(slug);
     data["title"] = json!(person.name);
-    data["avatar_initials"] = json!(
-        person
-            .name
-            .split_whitespace()
-            .filter_map(|word| word.chars().next())
-            .take(2)
-            .map(|letter| letter.to_uppercase().to_string())
-            .collect::<Vec<_>>()
-            .join("")
-    );
+    data["avatar_initials"] = json!(initials(&person.name));
     data["type_label"] = json!(type_label(person.person_type));
     data["person"] = json!(person);
     data["age_present"] = json!(person.age.is_some());
