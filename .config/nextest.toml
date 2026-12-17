@@ -1,7 +1,7 @@
 experimental = ["setup-scripts"]
 
 [scripts.setup.api-fixtures]
-command = ["cargo", "run", "--locked", "--example", "api-fixtures", "--", "prepare"]
+command = ["sh", "-ec", 'if [ "$MEDTRACKER_PREBUILT" = 1 ]; then exec target/debug/examples/api-fixtures prepare; fi; exec cargo run --locked --example api-fixtures -- prepare']
 
 [test-groups.api-global]
 max-threads = 1

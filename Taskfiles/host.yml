@@ -1,4 +1,6 @@
 version: "3"
+vars:
+  PREBUILT_TESTS: cargo nextest run --cargo-metadata target/cargo.json --binaries-metadata target/binaries.json
 tasks:
   docker:
     desc: Check host Docker, Compose and command prerequisites
@@ -173,6 +175,35 @@ tasks:
     cmds: [cargo fmt --all -- --check]
   fmt:apply:
     cmds: [cargo fmt --all]
+  test:artifacts:
+    cmds: [ruby scripts/host_artifacts.rb]
+  build:tests:
+    env:
+      RUST_ICU_MAJOR_VERSION_NUMBER: *icu_major
+      RUST_ICU_LINK_SEARCH_DIR: *icu_lib
+    cmds:
+      - mkdir -p target
+      - cargo nextest list --locked --workspace --cargo-profile dev --lib --test "*" --list-type binaries-only --message-format json > target/binaries.json
+      - cargo metadata --locked --format-version 1 > target/cargo.json
+      - cargo build --locked --profile dev --example api-fixtures
+      - cargo test --locked --workspace --profile dev --doc
+  test:unit:prebuilt:
+    cmds:
+      - task: :frontend:test
+      - '{{.PREBUILT_TESTS}} -E "kind(lib)" --no-tests=fail'
+  test:integration:prebuilt:
+    env:
+      MEDTRACKER_PREBUILT: "1"
+      MEDTRACKER_TEST_RUN_ID:
+        sh: uuidgen
+    cmds:
+      - defer: target/debug/examples/api-fixtures cleanup
+      - '{{.PREBUILT_TESTS}} --profile api -E "kind(test)" --no-tests=fail{{if .PARTITION}} --partition hash:{{.PARTITION}}/2{{end}}'
+      - '{{if ne (.PARTITION | default "1") "2"}}{{.PREBUILT_TESTS}} -E "binary(=template_concurrency) & test(=competing_processes_prepare_once)" --run-ignored only --no-tests=fail{{else}}true{{end}}'
+  test:browser:prebuilt:
+    deps: [":frontend:prepare"]
+    cmds:
+      - '{{.PREBUILT_TESTS}} -E "binary(=browser)" --run-ignored only --no-tests=fail{{if .PARTITION}} --partition hash:{{.PARTITION}}/2{{end}}'
   test:canary:
     desc: Verify synthetic canary seed and full application gate with disposable PostgreSQL
     deps: [":frontend:prepare"]
@@ -196,7 +227,7 @@ tasks:
         db_endpoint=$(task foundation:db-port FOUNDATION_PROJECT="$1");
         export DATABASE_URL="postgres://medtracker:medtracker_password@${db_endpoint}/medtracker_loco";
         export MEDTRACKER_OWNED_DATABASE=1;
-        cargo nextest run --locked --lib --run-ignored only --no-tests=fail --test-threads 1 canary::acceptance;
+        {{if eq (.PREBUILT | default "") "1"}}{{.PREBUILT_TESTS}} -E "kind(lib) & package(=med-tracker)"{{else}}cargo nextest run --locked --lib{{end}} --run-ignored only --no-tests=fail --test-threads 1 canary::acceptance;
         ' sh {{.FOUNDATION_PROJECT | shellQuote}}
   test:unit:
     env:

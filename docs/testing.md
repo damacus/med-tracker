@@ -31,8 +31,10 @@ The Rust browser lane is deliberately smaller than the retired JavaScript suite;
 it does not claim test-for-test parity. Each journey chooses its viewport rather
 than inheriting an automatic desktop/mobile matrix. Retained journeys now include
 native passkeys and account forms, OAuth consent, care/scanner flows,
-administration and location-deletion protection. CI uploads captures under
-`docs/screenshots/browser-journeys/` as the `browser-journey-screenshots` artifact.
+administration and location-deletion protection. CI splits browser journeys across two runners. Each runner checks
+the demo seed and reset gate on its own database before running its share of the
+journeys. Captures from `docs/screenshots/browser-journeys/` are available in
+`browser-journey-screenshots-1` and `browser-journey-screenshots-2`.
 
 At [main `957e57390`](https://github.com/damacus/med-tracker/actions/runs/39883785308)
 on 23 October 2026, CI executed 34 browser journeys successfully, with one
