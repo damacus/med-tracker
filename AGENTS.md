@@ -147,6 +147,12 @@ Verify visible UI through the browser at desktop/mobile sizes with screenshots
 under `docs/screenshots/`. Keep keyboard access, labels, errors, focus, contrast
 and dialog handling accessible. Never put queries in template loops.
 
+## GitHub Actions
+
+Follow the [workflow development rules](docs/development/ci.md#workflow-development).
+Use native GitHub Actions path filters where possible. Never use a Node script
+to select workflow paths.
+
 ## Delivery
 
 Use Conventional Commits. Before every commit verify author, committer and signing

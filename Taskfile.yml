@@ -58,16 +58,13 @@ tasks:
       - 'fish --no-config scripts/check_whitespace.fish {{.BASE | default "HEAD" | shellQuote}}'
   test:whitespace:
     desc: Test the local whitespace check with disposable Git repositories
-    cmds: [node --test scripts/test_whitespace.mjs]
+    cmds: [ruby scripts/tooling.rb -n /whitespace/]
   image:check:
     desc: Detect release-image tool drift from application CI
-    cmds:
-      - node --test scripts/test_loco_image_tooling.mjs
-      - node --test scripts/test_loco_image_publication.mjs
-      - node scripts/check_loco_image_tooling.mjs
+    cmds: [ruby scripts/image_checks.rb]
   image:release:check:
     desc: Check release versions, exact source selection and publication wiring
-    cmds: [node --test scripts/test_loco_image_release.mjs scripts/test_upgrade_release.mjs]
+    cmds: [ruby scripts/image_publication.rb]
   image:build:
     desc: Build the root Loco release image for the local architecture
     cmds:
@@ -78,7 +75,12 @@ tasks:
     env:
       LOCO_IMAGE: '{{.LOCO_IMAGE | default "medtracker-loco:local"}}'
       LOCO_IMAGE_SUBNET: '{{.LOCO_IMAGE_SUBNET | default ""}}'
-    cmds: [node --test scripts/test_loco_image.mjs]
+    cmds:
+      - |
+        set -o pipefail
+        cnspec --auto-update=false --config /dev/null scan docker "$LOCO_IMAGE" --incognito -f scripts/image.mql.yaml --risk-threshold 1 -o json |
+          jq -e '(.errors | length) == 0 and ([.scores[].values | to_entries[] | select(.key | contains("/queries/")) | .value.status] == ["pass", "pass"])'
+      - ruby scripts/image_runtime.rb
   image:test:upgrade:
     desc: Upgrade a published release using restricted migration and runtime identities
     requires:
@@ -87,7 +89,9 @@ tasks:
       LOCO_IMAGE: '{{.LOCO_IMAGE | default "medtracker-loco:local"}}'
       LOCO_PREVIOUS_IMAGE: '{{.PREVIOUS_IMAGE}}'
       LOCO_IMAGE_SUBNET: '{{.LOCO_IMAGE_SUBNET | default ""}}'
-    cmds: [node --test scripts/test_loco_image.mjs]
+    cmds:
+      - test -n "$LOCO_PREVIOUS_IMAGE"
+      - ruby scripts/image_runtime.rb
   deps:
     desc: Resolve the root Loco lockfile
     cmds: [cargo generate-lockfile]
@@ -145,4 +149,4 @@ tasks:
   test:canary:
     cmds: [{task: "host:test:canary"}]
   test:tooling:
-    cmds: [node --test scripts/test_compose_tasks.mjs scripts/test_invitation_mail.mjs]
+    cmds: [ruby scripts/tooling.rb -e /whitespace/]

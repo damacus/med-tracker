@@ -41,6 +41,38 @@ expose completion markers from their validation jobs, so a skipped child job
 cannot appear as successful validation. Each run includes its path selections
 and gate result in the job summaries.
 
+## Workflow development
+
+Use native GitHub Actions triggers and path filters for workflow routing wherever
+they can express the rule. Keep Docker build paths in the Docker workflow's
+`pull_request.paths` list. Never use a Node script to select workflow paths.
+
+## Docker builds
+
+The workflow runs on PRs that change Docker packaging, dependencies, migrations,
+production configuration, startup, database setup, worker or scheduler entry
+points, or image acceptance and release checks. Taskfile, Helm and Compose edits
+alone skip both builds. Ordinary application changes receive production
+container testing at release time.
+
+Release and manual runs always build amd64 and arm64, boot each image and test
+the restricted upgrade from a published version. Scheduler acceptance uses the
+tested amd64 image. Publication verifies the saved images and reuses them.
+
+Only release and manual runs on main save Cargo mounts and BuildKit layers.
+PRs can restore them but skip export to avoid evicting shared caches with
+PR-specific copies. A cache miss falls back to a clean build.
+
+The Cargo cache key uses the runner OS, architecture and a hash of Cargo.lock.
+Cargo checks restored dependencies for compatibility. Each revision builds
+its own executable.
+
+Run `task image:check image:release:check` for Ruby Minitest checks.
+`task image:test` uses cnspec 14.17.0 with the OS provider 13.53.0 to scan
+the local image in incognito mode. Install the provider with
+`cnspec --auto-update=false providers install os@13.53.0`. Ruby tests exercise
+the production executable and restricted database upgrade without compiling any test helpers.
+
 ## Local checks
 
 Lefthook runs `task whitespace` before every commit. It checks staged, unstaged
