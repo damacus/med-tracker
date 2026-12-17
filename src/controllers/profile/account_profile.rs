@@ -26,6 +26,22 @@ pub fn routes() -> Routes {
         .add("/history", get(history::index))
         .add("/care-history/{person_id}", get(history::care_history))
         .add(
+            "/care-history/{person_id}/timeline",
+            get(history::timeline::index),
+        )
+        .add(
+            "/care-history/{person_id}/timeline/source/{kind}/{id}",
+            get(history::timeline::source),
+        )
+        .add(
+            "/care-history/{person_id}/timeline/weights",
+            post(history::timeline::weights),
+        )
+        .add(
+            "/care-history/{person_id}/timeline/authority",
+            get(history::timeline::authority),
+        )
+        .add(
             "/care-history/{person_id}/measurements",
             get(history::measurements::index),
         )

@@ -1,0 +1,53 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set words = labels.profiles.personal.timeline %}
+{% set history = labels.profiles.personal.care_history %}
+{% set row = detail.row %}
+{% set record = detail.record %}
+<script src="/static/js/care-history-restore.js?v={{ asset_version }}" defer></script>
+<div data-private-care-history data-timeline-check="{{ timeline_check }}" data-timeline-state="{{ timeline_state }}"></div>
+<p id="timeline-unavailable" role="alert" hidden>{{ words.unavailable }}</p>
+<noscript><p>{{ words.unavailable }}</p></noscript>
+<template data-private-care-template>
+<article class="grid max-w-3xl gap-5">
+  <a class="link justify-self-start" href="{{ back_url }}">{{ words.back }}</a>
+  <header class="grid gap-1">
+    <h1 class="text-3xl font-semibold wrap-anywhere">{{ record.title | default(value=words[row.kind]) }}</h1>
+    <p class="font-semibold wrap-anywhere">{{ person_name }}</p>
+    <p><time datetime="{{ row.day }}">{{ row.day }}</time> · {% include "profile/timeline-timing.html" %}{% if not row.clock %}{{ words.untimed }}{% endif %}</p>
+  </header>
+  {% if row.kind == "outcome" and record.title %}<p class="font-semibold">{{ words.outcome }}</p>{% endif %}
+  {% if row.kind == "outcome" and row.scheduled %}
+    <p>{{ labels.dose_records.recorded }} <time datetime="{{ record.occurred_at }}Z">{{ record.occurred_at | replace(from="T", to=" ") }} UTC</time></p>
+  {% endif %}
+  {% if row.kind == "note" %}
+    {% set began = record.occurred_at | split(pat="T") | first %}
+    <p>{{ words.episode_began }} <time datetime="{{ began }}">{{ began }}</time>{% if record.ended_on %} · {{ words.episode_ended }} <time datetime="{{ record.ended_on }}">{{ record.ended_on }}</time>{% endif %}</p>
+  {% endif %}
+  {% if record.reason %}<p>{{ labels.dashboard.outcomes.reasons[record.reason] }}</p>{% endif %}
+  {% if record.dose_amount %}<p>{{ record.dose_amount }} {{ record.dose_unit | default(value='') }}</p>{% endif %}
+  {% if record.notes %}<p class="whitespace-pre-wrap break-words">{{ record.notes }}</p>{% endif %}
+  {% if record.kind == "health_event" and record.detail %}<p class="whitespace-pre-wrap break-words">{{ record.detail }}</p>{% endif %}
+  {% if record.recorded_by %}<p>{{ history.recorded_by }} {{ record.recorded_by }}</p>{% endif %}
+  {% if not record.recorded_by and record.recorder_membership_id %}<p>{{ history.recorded_by_membership }} {{ record.recorder_membership_id }}</p>{% endif %}
+  {% if row.kind == "weight" %}
+    {% if row.weight %}<p class="text-xl font-semibold">{{ row.weight }}</p>{% endif %}
+    {% if detail.weight_recorder %}<p>{{ history.recorded_by }} {{ detail.weight_recorder }}</p>{% endif %}
+  {% endif %}
+  {% if detail.journal %}
+    <section class="grid gap-3" aria-labelledby="source-journal-heading">
+      <h2 id="source-journal-heading" class="text-xl font-semibold">{{ words.notes }}</h2>
+      <ol class="grid gap-3">
+        {% for entry in detail.journal %}
+          <li id="entry-{{ entry.id }}" class="grid scroll-mt-24 scroll-mb-20 gap-1 rounded-box border {% if entry.id == detail.entry_id %}border-primary bg-base-200{% else %}border-base-300{% endif %} p-4" data-timeline-row tabindex="-1">
+            <p class="font-semibold"><time datetime="{{ entry.occurred_on }}">{{ entry.occurred_on }}</time> · {% if entry.occurred_time %}<time datetime="{{ entry.occurred_time }}">{{ entry.occurred_time | truncate(length=5, end="") }}</time> {{ entry.time_zone }}{% else %}{{ words.untimed }}{% endif %}</p>
+            <p class="whitespace-pre-wrap break-words">{{ entry.body }}</p>
+            {% if entry.recorded_by_membership_id %}<p class="text-sm">{{ history.recorded_by_membership }} {{ entry.recorded_by_membership_id }}</p>{% endif %}
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+  {% endif %}
+</article>
+</template>
+{% endblock content %}

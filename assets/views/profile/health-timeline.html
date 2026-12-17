@@ -1,0 +1,69 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set words = labels.profiles.personal.timeline %}
+<script src="/static/js/care-history-restore.js?v={{ asset_version }}" defer></script>
+<div data-private-care-history data-timeline-check="{{ timeline_check }}" data-timeline-state="{{ timeline_state }}" data-timeline-url="{{ current_url }}"></div>
+<p id="timeline-unavailable" role="alert" hidden>{{ words.unavailable }}</p>
+<noscript><p>{{ words.unavailable }}</p></noscript>
+<template data-private-care-template>
+<div class="grid max-w-3xl gap-5">
+  <a class="link justify-self-start" href="{{ care_history_url }}">{{ labels.profiles.personal.care_history.title }}</a>
+  <header class="sticky top-[var(--timeline-shell-height,0px)] z-10 grid gap-1 border-b border-base-300 bg-base-100 py-3" data-timeline-header>
+    <h1 id="timeline-heading" class="text-3xl font-semibold" tabindex="-1">{{ title }}</h1>
+    <p class="font-semibold wrap-anywhere">{{ person_name }}</p>
+    <p><time datetime="{{ from }}">{{ from_label }}</time>{% if from != to %} – <time datetime="{{ to }}">{{ to_label }}</time>{% endif %} · {{ calendar_zone }}</p>
+  </header>
+  <nav class="flex flex-wrap items-center gap-2" aria-label="{{ words.date_navigation }}">
+    {% if timeline.previous_week %}<a class="btn btn-soft" href="{{ timeline.previous_week }}">{{ words.previous_week }}</a>{% endif %}
+    {% if timeline.next_week %}<a class="btn btn-soft" href="{{ timeline.next_week }}">{{ words.next_week }}</a>{% else %}<button class="btn btn-soft" type="button" disabled>{{ words.next_week }}</button>{% endif %}
+    <a class="link px-1" href="{{ timeline_url }}">{{ words.reset }}</a>
+  </nav>
+  <form class="grid grid-cols-2 items-end gap-3 lg:grid-cols-4" action="{{ timeline_url }}" method="get">
+    <label class="grid min-w-0 gap-1 font-medium">{{ words.from }}
+      <input class="input w-full" type="date" name="from" value="{{ from }}" data-timeline-from required>
+    </label>
+    <label class="grid min-w-0 gap-1 font-medium">{{ words.to }}
+      <input class="input w-full" type="date" name="to" value="{{ to }}" min="{{ from }}" data-timeline-to required>
+    </label>
+    <div class="col-span-2 grid gap-1 sm:col-span-1">
+      <label class="font-medium" for="timeline-record-type">{{ words.record_type }}</label>
+      <select class="select w-full" id="timeline-record-type" name="kind">
+        {% for key in ["all", "episodes", "notes", "doses", "measurements"] %}
+          <option value="{{ key }}"{% if filter == key %} selected{% endif %}>{{ words[key] }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary col-span-2 sm:col-span-1" type="submit">{{ words.apply }}</button>
+  </form>
+  <form method="post" action="{{ weights_url }}">
+    <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+    <input type="hidden" name="viewer" value="{{ viewer_id }}">
+    <input type="hidden" name="subject" value="{{ subject_id }}">
+    <input type="hidden" name="revision" value="{{ weight_preference.revision | default(value='') }}">
+    <input type="hidden" name="visible" value="{% if weight_preference.visible %}false{% else %}true{% endif %}">
+    <button class="btn btn-soft" type="submit">{% if weight_preference.visible %}{{ words.hide_weights }}{% else %}{{ words.show_weights }}{% endif %}</button>
+  </form>
+  <div class="grid gap-5" data-timeline-results>
+  {% for day in timeline.days %}
+    <section class="grid gap-3" aria-labelledby="day-{{ day.date }}">
+      <h2 id="day-{{ day.date }}" class="text-xl font-semibold"><time datetime="{{ day.date }}">{{ day.label }}</time></h2>
+      {% if day.timed %}
+        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+          {% for item in day.timed %}{% include "profile/timeline-row.html" %}{% endfor %}
+        </ul>
+      {% endif %}
+      {% if day.untimed %}
+        <h3 class="text-sm font-medium">{{ words.untimed }}</h3>
+        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+          {% for item in day.untimed %}{% include "profile/timeline-row.html" %}{% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+  {% else %}
+    <p class="rounded-box border border-base-300 p-4">{{ words.empty }} <strong>{{ words[filter] }}</strong> · {{ from_label }}{% if from != to %} – {{ to_label }}{% endif %}</p>
+  {% endfor %}
+  </div>
+  {% if timeline.next_page %}<a class="btn btn-soft justify-self-start" href="{{ timeline.next_page }}">{{ labels.profiles.personal.history_next }}</a>{% endif %}
+</div>
+</template>
+{% endblock content %}

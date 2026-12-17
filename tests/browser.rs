@@ -90,6 +90,8 @@ mod security_entry;
 
 #[path = "browser/care_sharing.rs"]
 mod care_sharing;
+#[path = "browser/health_timeline.rs"]
+mod health_timeline;
 #[path = "browser/person_owned_schedules.rs"]
 mod person_owned_schedules;
 #[path = "browser/personal_profile.rs"]

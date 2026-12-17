@@ -17,6 +17,8 @@ const ENDPOINT: &str = "/api/v1/auth/profile/history";
 mod measurements;
 #[path = "personal_history/refusals.rs"]
 mod refusals;
+#[path = "personal_history/timeline.rs"]
+mod timeline;
 
 async fn audits(fixture: &RequestFixture, request_id: &str) -> Vec<versions::Model> {
     versions::Entity::find()

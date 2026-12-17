@@ -52,4 +52,14 @@ entry, a reading with an explicit observation zone and a household move.
 Where older records lack the original zone, document the missing evidence
 before choosing any conversion rule.
 
+Administrations and dose outcomes saved before the timeline migration may
+contain a UTC instant without its original local zone. The timeline uses and
+labels the stored UTC instant in that case. It groups single-day outcomes
+under their recorded intended date and shows the UTC date alongside the
+scheduled clock when the two dates differ.
+
+The timeline uses the person's most recently joined active household to
+determine today. When there is no active household, it uses UTC. Each past
+record keeps its own date regardless of the calendar used for today.
+
 [Health timeline decision record](https://linear.app/damacus/issue/MED-6)

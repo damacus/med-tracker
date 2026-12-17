@@ -1,0 +1,10 @@
+{% if row.clock %}
+  {% if row.kind == "outcome" %}
+    {% if row.scheduled %}{{ words.scheduled }}{% else %}{{ words.recorded }}{% endif %}
+  {% endif %}
+  {% if row.clock_day %}<time datetime="{{ row.clock_day }}">{{ row.clock_day }}</time>{% endif %}
+  <time datetime="{{ row.clock }}">{{ row.clock }}</time>{% if row.offset %} {{ row.offset }}{% endif %}{% if row.zone %} {{ row.zone }}{% endif %}
+{% endif %}
+{% if row.window_start and (not row.scheduled or row.window_start != row.day) %}
+  <span>{{ words.scheduled }} <time datetime="{{ row.window_start }}">{{ row.window_start }}</time>{% if row.window_end and row.window_end != row.window_start %} – <time datetime="{{ row.window_end }}">{{ row.window_end }}</time>{% endif %}</span>
+{% endif %}
