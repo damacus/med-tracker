@@ -261,7 +261,27 @@ const SYNC_OPERATIONS: &[SyncOperation] = &[
     },
     SyncOperation {
         resource_type: "health_event",
+        actions: &["create", "update", "close", "delete"],
+    },
+    SyncOperation {
+        resource_type: "health_event_entry",
         actions: &["create", "update", "delete"],
+    },
+    SyncOperation {
+        resource_type: "condition",
+        actions: &["create", "update", "delete"],
+    },
+    SyncOperation {
+        resource_type: "health_event_dose_link",
+        actions: &["create", "delete"],
+    },
+    SyncOperation {
+        resource_type: "health_event_condition",
+        actions: &["create", "delete"],
+    },
+    SyncOperation {
+        resource_type: "health_event_relation",
+        actions: &["create", "delete"],
     },
     SyncOperation {
         resource_type: "location",

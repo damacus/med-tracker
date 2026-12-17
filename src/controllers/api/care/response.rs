@@ -192,6 +192,12 @@ pub(super) fn operation(error: OperationError) -> Failure {
             authenticate: None,
         },
         OperationError::Unavailable => unavailable(),
+        OperationError::Validation { details } if details["status"] == 400 => Failure::bad_request(
+            details
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Invalid request body"),
+        ),
         OperationError::Validation { details } => Failure {
             status: StatusCode::UNPROCESSABLE_ENTITY,
             code: "unprocessable_content".into(),
@@ -203,6 +209,15 @@ pub(super) fn operation(error: OperationError) -> Failure {
             details: None,
             authenticate: None,
         },
+        OperationError::Conflict { code, details } if code == "precondition_required" => {
+            Failure::precondition_required(
+                details
+                    .get("error")
+                    .or_else(|| details.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("If-Match header is required"),
+            )
+        }
         OperationError::Conflict { code, details } => Failure {
             status: StatusCode::CONFLICT,
             code,

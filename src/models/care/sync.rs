@@ -4,7 +4,7 @@ mod medicines;
 mod occurrences;
 mod operations;
 mod pauses;
-mod persistence;
+pub(crate) mod persistence;
 mod portable;
 pub(super) use portable::export_people;
 pub(crate) use portable::{

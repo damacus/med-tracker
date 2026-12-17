@@ -1,19 +1,35 @@
 use super::*;
-use crate::models::entities::version;
+use crate::models::care::health_events::{
+    entries::{
+        ordered_for_events, parse_date_text as parse_entry_date_text, parse_tags, parse_time_text,
+        tags_from_json, values as entry_values,
+    },
+    links::{
+        condition_link_snapshot, condition_link_views_for_events, dose_link_snapshot,
+        dose_link_views_for_events, relation_link_snapshot, relation_link_views_for_events,
+        resolve_condition_for_event, verify_prn_take_eligibility,
+    },
+};
+use crate::models::entities::{
+    health_event_condition, health_event_dose_link, health_event_entry, health_event_relation,
+    health_event_summary, version,
+};
 use crate::views::health_events::{
-    HealthEvent, HealthEventKind, HealthEventResponse, HealthEventSeverity,
+    HealthEvent, HealthEventKind, HealthEventResponse, HealthEventSeverity, HealthEventSource,
 };
 use axum::http::StatusCode;
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 use loco_rs::model::TenantQueryExt;
-use sea_orm::DatabaseTransaction;
+use sea_orm::{Condition, DatabaseTransaction, PaginatorTrait, QuerySelect};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+
 struct AuthContext<'a> {
     tenant: &'a TenantTransaction,
     provenance: &'a CredentialProvenance,
     browser: Option<&'a BrowserInput>,
 }
+
 pub(crate) struct BrowserInput {
     pub person_id: i64,
     pub medications: Vec<medication::Model>,
@@ -48,19 +64,24 @@ pub(crate) fn browser_etag(
     record: &health_event::Model,
     links: &[health_event_medication::Model],
 ) -> String {
-    let links = links.iter().map(|link| json!({
-        "id":link.id,"medication_id":link.medication_id,"medication_name":link.medication_name,
-        "updated_at":link.updated_at
-    })).collect::<Vec<_>>();
-    representation_etag(json!({"event":snapshot(record),"links":links}))
+    let links = links
+        .iter()
+        .map(|link| {
+            json!({
+                "id": link.id,
+                "medication_id": link.medication_id,
+                "medication_name": link.medication_name,
+                "updated_at": link.updated_at
+            })
+        })
+        .collect::<Vec<_>>();
+    representation_etag(json!({"event": snapshot(record), "links": links}))
 }
 
-fn database_error(_: sea_orm::DbErr) -> OperationError {
-    OperationError::Unavailable
-}
 fn valid_identifier(value: &str) -> bool {
     doses::valid_identifier(value)
 }
+
 fn representation_etag(mut value: Value) -> String {
     value.sort_all_objects();
     format!(
@@ -68,6 +89,7 @@ fn representation_etag(mut value: Value) -> String {
         hex::encode(Sha256::digest(value.to_string().as_bytes()))
     )
 }
+
 pub(crate) async fn apply(
     tenant: &TenantTransaction,
     operation: &Operation,
@@ -108,6 +130,7 @@ pub(crate) async fn apply_typed(
     .await?
     .record)
 }
+
 pub(super) async fn authorize_replay(
     tenant: &TenantTransaction,
     operation: &Operation,
@@ -122,6 +145,7 @@ pub(super) async fn authorize_replay(
     };
     authorize_sync_replay(tenant.transaction(), &context, operation, saved, request_id).await
 }
+
 async fn access(
     _: &DatabaseTransaction,
     context: &AuthContext<'_>,
@@ -130,6 +154,7 @@ async fn access(
 ) -> Result<bool, OperationError> {
     access::can_access_person(context.tenant, id, level).await
 }
+
 async fn visible_medication(
     _: &DatabaseTransaction,
     context: &AuthContext<'_>,
@@ -141,6 +166,7 @@ async fn visible_medication(
         Err(error) => Err(error),
     }
 }
+
 async fn medications(
     db: &DatabaseTransaction,
     context: &AuthContext<'_>,
@@ -159,6 +185,7 @@ async fn medications(
     }
     Ok(Some(records))
 }
+
 async fn record_version(
     context: &AuthContext<'_>,
     kind: &str,
@@ -178,6 +205,7 @@ async fn record_version(
     )
     .await
 }
+
 struct SyncRecord<'a> {
     record_type: &'a str,
     record_id: i64,
@@ -185,6 +213,7 @@ struct SyncRecord<'a> {
     action: &'a str,
     person_portable_id: Option<&'a str>,
 }
+
 async fn record_change(
     _: &DatabaseTransaction,
     context: &AuthContext<'_>,
@@ -201,33 +230,50 @@ async fn record_change(
     )
     .await
 }
+
 fn sync_error(status: StatusCode) -> OperationError {
     match status {
-        StatusCode::NOT_FOUND => OperationError::NotFound,
+        StatusCode::BAD_REQUEST => OperationError::Validation {
+            details: json!({"status": 400, "error": "Invalid request body"}),
+        },
         StatusCode::FORBIDDEN => OperationError::Forbidden,
+        StatusCode::NOT_FOUND => OperationError::NotFound,
         StatusCode::PRECONDITION_REQUIRED => OperationError::Conflict {
-            code: "precondition_required".into(),
-            details: json!({"error":"A current resource version is required"}),
+            code: "precondition_required".to_owned(),
+            details: json!({"error": "If-Match header is required"}),
         },
         StatusCode::CONFLICT => OperationError::Conflict {
-            code: "sync_conflict".into(),
-            details: json!({"error":"Record has changed since it was last read"}),
+            code: "sync_conflict".to_owned(),
+            details: json!({"error": "Record has changed since it was last read"}),
         },
         _ => OperationError::Validation {
-            details: json!({"status":status.as_u16(),"code":if status==StatusCode::BAD_REQUEST{"bad_request"}else{"unprocessable_content"},"message":if status==StatusCode::BAD_REQUEST{"Invalid request body"}else{"Health event is invalid"}}),
+            details: json!({"errors": {"health_event": ["is invalid"]}}),
         },
     }
 }
-#[derive(Clone)]
+
+#[derive(Clone, Default)]
 pub(crate) struct Attributes {
     person_id: Option<String>,
     event_kind: Option<i32>,
-    severity: Option<i32>,
+    severity: Option<Option<i32>>,
     title: Option<String>,
-    notes: Option<String>,
+    notes: Option<Option<String>>,
     started_on: Option<NaiveDate>,
-    ended_on: Option<NaiveDate>,
+    ended_on: Option<Option<NaiveDate>>,
+    started_time: Option<Option<NaiveTime>>,
+    ended_time: Option<Option<NaiveTime>>,
+    time_zone: Option<Option<String>>,
+    tags: Option<Vec<String>>,
+    clinician_name: Option<Option<String>>,
+    practice_name: Option<Option<String>>,
+    source: Option<Option<String>>,
+    action_taken: Option<Option<String>>,
+    medical_help_sought: Option<bool>,
     medication_ids: Option<Vec<String>>,
+    condition_ids: Option<Vec<String>>,
+    related_health_event_ids: Option<Vec<String>>,
+    medication_take_ids: Option<Vec<String>>,
 }
 
 fn parse_date(value: &Value) -> Result<NaiveDate, StatusCode> {
@@ -236,15 +282,60 @@ fn parse_date(value: &Value) -> Result<NaiveDate, StatusCode> {
 }
 
 fn parse_date_text(text: &str) -> Result<NaiveDate, StatusCode> {
-    let bytes = text.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
-        return Err(StatusCode::UNPROCESSABLE_ENTITY);
-    }
-    NaiveDate::parse_from_str(text, "%Y-%m-%d").map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)
+    parse_entry_date_text(text, "date").map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)
 }
 
-fn parse_attributes(inner: &Map<String, Value>, create: bool) -> Result<Attributes, StatusCode> {
-    if inner.is_empty()
+fn parse_optional_date(value: &Value) -> Result<Option<NaiveDate>, StatusCode> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(text) if text.trim().is_empty() => Ok(None),
+        Value::String(text) => parse_date_text(text).map(Some),
+        _ => Err(StatusCode::UNPROCESSABLE_ENTITY),
+    }
+}
+
+fn parse_optional_time(value: &Value) -> Result<Option<NaiveTime>, StatusCode> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(text) if text.trim().is_empty() => Ok(None),
+        Value::String(text) => parse_time_text(text)
+            .map(Some)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY),
+        _ => Err(StatusCode::UNPROCESSABLE_ENTITY),
+    }
+}
+
+fn parse_optional_text(value: &Value) -> Result<Option<String>, StatusCode> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(text) => {
+            let trimmed = text.trim();
+            Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
+        }
+        _ => Err(StatusCode::UNPROCESSABLE_ENTITY),
+    }
+}
+
+fn parse_identifier_list(value: &Value) -> Result<Vec<String>, StatusCode> {
+    let values = value.as_array().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    let mut ids = Vec::with_capacity(values.len());
+    let mut unique = HashSet::new();
+    for item in values {
+        let text = item.as_str().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+        if !valid_identifier(text) || !unique.insert(text) {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        ids.push(text.to_owned());
+    }
+    Ok(ids)
+}
+
+fn parse_attributes(
+    inner: &Map<String, Value>,
+    create: bool,
+    allow_empty: bool,
+) -> Result<Attributes, StatusCode> {
+    if (!allow_empty && inner.is_empty())
         || inner.keys().any(|key| {
             !matches!(
                 key.as_str(),
@@ -255,7 +346,19 @@ fn parse_attributes(inner: &Map<String, Value>, create: bool) -> Result<Attribut
                     | "notes"
                     | "started_on"
                     | "ended_on"
+                    | "started_time"
+                    | "ended_time"
+                    | "time_zone"
+                    | "tags"
+                    | "clinician_name"
+                    | "practice_name"
+                    | "source"
+                    | "action_taken"
+                    | "medical_help_sought"
                     | "medication_ids"
+                    | "condition_ids"
+                    | "related_health_event_ids"
+                    | "medication_take_ids"
             )
         })
     {
@@ -279,9 +382,10 @@ fn parse_attributes(inner: &Map<String, Value>, create: bool) -> Result<Attribut
         None => None,
     };
     let severity = match inner.get("severity") {
-        Some(Value::String(value)) if value == "mild" => Some(0),
-        Some(Value::String(value)) if value == "moderate" => Some(1),
-        Some(Value::String(value)) if value == "severe" => Some(2),
+        Some(Value::Null) => Some(None),
+        Some(Value::String(value)) if value == "mild" => Some(Some(0)),
+        Some(Value::String(value)) if value == "moderate" => Some(Some(1)),
+        Some(Value::String(value)) if value == "severe" => Some(Some(2)),
         Some(_) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
         None => None,
     };
@@ -290,29 +394,75 @@ fn parse_attributes(inner: &Map<String, Value>, create: bool) -> Result<Attribut
         Some(_) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
         None => None,
     };
-    let notes = match inner.get("notes") {
-        Some(Value::String(value)) => Some(value.to_owned()),
-        Some(_) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
-        None => None,
-    };
+    let notes = inner
+        .get("notes")
+        .map(|v| match v {
+            Value::Null => Ok(None),
+            Value::String(text) => Ok(Some(text.to_owned())),
+            _ => Err(StatusCode::UNPROCESSABLE_ENTITY),
+        })
+        .transpose()?;
     let started_on = inner.get("started_on").map(parse_date).transpose()?;
-    let ended_on = inner.get("ended_on").map(parse_date).transpose()?;
-    let medication_ids = match inner.get("medication_ids") {
-        Some(Value::Array(values)) => {
-            let mut ids = Vec::with_capacity(values.len());
-            let mut unique = HashSet::new();
-            for value in values {
-                let text = value.as_str().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
-                if !valid_identifier(text) || !unique.insert(text) {
-                    return Err(StatusCode::UNPROCESSABLE_ENTITY);
-                }
-                ids.push(text.to_owned());
-            }
-            Some(ids)
-        }
+    let ended_on = inner.get("ended_on").map(parse_optional_date).transpose()?;
+    let started_time = inner
+        .get("started_time")
+        .map(parse_optional_time)
+        .transpose()?;
+    let ended_time = inner
+        .get("ended_time")
+        .map(parse_optional_time)
+        .transpose()?;
+    let time_zone = inner
+        .get("time_zone")
+        .map(parse_optional_text)
+        .transpose()?;
+    let tags = inner
+        .get("tags")
+        .map(|v| parse_tags(v).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY))
+        .transpose()?;
+    let clinician_name = inner
+        .get("clinician_name")
+        .map(parse_optional_text)
+        .transpose()?;
+    let practice_name = inner
+        .get("practice_name")
+        .map(parse_optional_text)
+        .transpose()?;
+    let source = inner
+        .get("source")
+        .map(|v| match parse_optional_text(v)? {
+            None => Ok(None),
+            Some(text) => HealthEventSource::parse(&text)
+                .map(|s| Some(s.as_str().to_owned()))
+                .ok_or(StatusCode::UNPROCESSABLE_ENTITY),
+        })
+        .transpose()?;
+    let action_taken = inner
+        .get("action_taken")
+        .map(parse_optional_text)
+        .transpose()?;
+    let medical_help_sought = match inner.get("medical_help_sought") {
+        Some(Value::Bool(b)) => Some(*b),
         Some(_) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
         None => None,
     };
+    let medication_ids = inner
+        .get("medication_ids")
+        .map(parse_identifier_list)
+        .transpose()?;
+    let condition_ids = inner
+        .get("condition_ids")
+        .map(parse_identifier_list)
+        .transpose()?;
+    let related_health_event_ids = inner
+        .get("related_health_event_ids")
+        .map(parse_identifier_list)
+        .transpose()?;
+    let medication_take_ids = inner
+        .get("medication_take_ids")
+        .map(parse_identifier_list)
+        .transpose()?;
+
     if create
         && (person_id.is_none() || event_kind.is_none() || title.is_none() || started_on.is_none())
     {
@@ -326,7 +476,19 @@ fn parse_attributes(inner: &Map<String, Value>, create: bool) -> Result<Attribut
         notes,
         started_on,
         ended_on,
+        started_time,
+        ended_time,
+        time_zone,
+        tags,
+        clinician_name,
+        practice_name,
+        source,
+        action_taken,
+        medical_help_sought,
         medication_ids,
+        condition_ids,
+        related_health_event_ids,
+        medication_take_ids,
     })
 }
 
@@ -342,6 +504,7 @@ pub(crate) struct HealthInput {
 enum HealthAction {
     Create,
     Update,
+    Close,
     Delete,
     Other,
 }
@@ -351,6 +514,7 @@ impl HealthAction {
         match action {
             "create" => Self::Create,
             "update" => Self::Update,
+            "close" => Self::Close,
             "delete" => Self::Delete,
             _ => Self::Other,
         }
@@ -359,11 +523,16 @@ impl HealthAction {
 
 impl HealthInput {
     pub(crate) fn from_operation(operation: &Operation) -> Self {
+        let action = HealthAction::from_str(&operation.action);
         Self {
-            action: HealthAction::from_str(&operation.action),
+            action,
             id: operation.id.clone(),
             if_match: operation.if_match.clone(),
-            attributes: parse_attributes(&operation.attributes, operation.action == "create"),
+            attributes: parse_attributes(
+                &operation.attributes,
+                matches!(action, HealthAction::Create),
+                matches!(action, HealthAction::Close),
+            ),
             empty_attributes: operation.attributes.is_empty(),
         }
     }
@@ -387,8 +556,35 @@ impl HealthInput {
             },
             id: id.map(str::to_owned),
             if_match: if_match.map(str::to_owned),
-            attributes: parse_attributes(fields, id.is_none()),
+            attributes: parse_attributes(fields, id.is_none(), false),
             empty_attributes: fields.is_empty(),
+        })
+    }
+
+    pub(crate) fn close_from_api(
+        body: Option<&Value>,
+        id: &str,
+        if_match: Option<&str>,
+    ) -> Result<Self, OperationError> {
+        let attrs = match body {
+            None | Some(Value::Null) => Ok(Attributes::default()),
+            Some(Value::Object(map)) if map.is_empty() => Ok(Attributes::default()),
+            Some(value) => {
+                let fields = value
+                    .as_object()
+                    .filter(|outer| outer.len() == 1)
+                    .and_then(|outer| outer.get("health_event"))
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| sync_error(StatusCode::BAD_REQUEST))?;
+                parse_attributes(fields, false, true)
+            }
+        };
+        Ok(Self {
+            action: HealthAction::Close,
+            id: Some(id.to_owned()),
+            if_match: if_match.map(str::to_owned),
+            attributes: attrs,
+            empty_attributes: false,
         })
     }
 
@@ -400,6 +596,10 @@ impl HealthInput {
         ongoing: bool,
     ) -> Self {
         let field = |key: &str| draft.get(key).map_or("", String::as_str);
+        let opt_trimmed = |key: &str| -> Option<String> {
+            let s = field(key).trim();
+            (!s.is_empty()).then(|| s.to_owned())
+        };
         let attributes = (|| {
             let event_kind = match field("event_kind") {
                 "illness" => Some(0),
@@ -407,10 +607,10 @@ impl HealthInput {
                 _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
             };
             let severity = match field("severity") {
-                "" => None,
-                "mild" => Some(0),
-                "moderate" => Some(1),
-                "severe" => Some(2),
+                "" => Some(None),
+                "mild" => Some(Some(0)),
+                "moderate" => Some(Some(1)),
+                "severe" => Some(Some(2)),
                 _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
             };
             let title = (!field("title").trim().is_empty())
@@ -418,19 +618,70 @@ impl HealthInput {
                 .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
             let started_on = parse_date_text(field("started_on"))?;
             let ended_on = if ongoing {
-                None
+                Some(None)
             } else {
-                Some(parse_date_text(field("ended_on"))?)
+                Some(Some(parse_date_text(field("ended_on"))?))
+            };
+            let started_time = if field("started_time").trim().is_empty() {
+                draft.contains_key("started_time").then_some(None)
+            } else {
+                Some(Some(
+                    parse_time_text(field("started_time"))
+                        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
+                ))
+            };
+            let ended_time = if ongoing || field("ended_time").trim().is_empty() {
+                (ongoing || draft.contains_key("ended_time")).then_some(None)
+            } else {
+                Some(Some(
+                    parse_time_text(field("ended_time"))
+                        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
+                ))
+            };
+            let tags = draft.get("tags").map(|raw| {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            });
+            let source = match draft.get("source") {
+                None => None,
+                Some(raw) if raw.trim().is_empty() => Some(None),
+                Some(raw) => Some(Some(
+                    HealthEventSource::parse(raw.trim())
+                        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?
+                        .as_str()
+                        .to_owned(),
+                )),
             };
             Ok(Attributes {
                 person_id: Some(person_id.to_string()),
                 event_kind,
                 severity,
                 title: Some(title),
-                notes: Some(field("notes").to_owned()),
+                notes: Some(Some(field("notes").to_owned())),
                 started_on: Some(started_on),
                 ended_on,
+                started_time,
+                ended_time,
+                time_zone: draft
+                    .contains_key("time_zone")
+                    .then(|| opt_trimmed("time_zone")),
+                tags,
+                clinician_name: draft
+                    .contains_key("clinician_name")
+                    .then(|| opt_trimmed("clinician_name")),
+                practice_name: draft
+                    .contains_key("practice_name")
+                    .then(|| opt_trimmed("practice_name")),
+                source,
+                action_taken: None,
+                medical_help_sought: None,
                 medication_ids: None,
+                condition_ids: None,
+                related_health_event_ids: None,
+                medication_take_ids: None,
             })
         })();
         Self {
@@ -446,25 +697,44 @@ impl HealthInput {
         }
     }
 
-    pub(crate) fn delete(id: &str, if_match: String) -> Self {
+    pub(crate) fn close_browser(
+        id: &str,
+        if_match: String,
+        ended_on: NaiveDate,
+        ended_time: Option<NaiveTime>,
+    ) -> Self {
+        Self {
+            action: HealthAction::Close,
+            id: Some(id.to_owned()),
+            if_match: Some(if_match),
+            attributes: Ok(Attributes {
+                ended_on: Some(Some(ended_on)),
+                ended_time: Some(ended_time),
+                ..Default::default()
+            }),
+            empty_attributes: false,
+        }
+    }
+
+    pub(crate) fn delete(id: &str, if_match: Option<String>) -> Self {
         Self {
             action: HealthAction::Delete,
             id: Some(id.to_owned()),
-            if_match: Some(if_match),
+            if_match,
             attributes: Err(StatusCode::UNPROCESSABLE_ENTITY),
             empty_attributes: true,
         }
     }
 }
 
-fn event_kind(value: i32) -> HealthEventKind {
+pub(crate) fn event_kind(value: i32) -> HealthEventKind {
     match value {
         1 => HealthEventKind::SuspectedSideEffect,
         _ => HealthEventKind::Illness,
     }
 }
 
-fn severity(value: Option<i32>) -> Option<HealthEventSeverity> {
+pub(crate) fn severity(value: Option<i32>) -> Option<HealthEventSeverity> {
     value.map(|value| match value {
         2 => HealthEventSeverity::Severe,
         1 => HealthEventSeverity::Moderate,
@@ -472,7 +742,7 @@ fn severity(value: Option<i32>) -> Option<HealthEventSeverity> {
     })
 }
 
-fn snapshot(record: &health_event::Model) -> Value {
+pub(crate) fn snapshot(record: &health_event::Model) -> Value {
     json!({
         "id": record.id,
         "household_id": record.household_id,
@@ -484,8 +754,15 @@ fn snapshot(record: &health_event::Model) -> Value {
         "notes": record.notes,
         "started_on": record.started_on,
         "ended_on": record.ended_on,
-        "action_taken":record.action_taken,
-        "medical_help_sought":record.medical_help_sought,
+        "started_time": record.started_time.map(|t| t.format("%H:%M:%S").to_string()),
+        "ended_time": record.ended_time.map(|t| t.format("%H:%M:%S").to_string()),
+        "time_zone": record.time_zone,
+        "tags": record.tags,
+        "clinician_name": record.clinician_name,
+        "practice_name": record.practice_name,
+        "source": record.source,
+        "action_taken": record.action_taken,
+        "medical_help_sought": record.medical_help_sought,
         "updated_at": record.updated_at
     })
 }
@@ -499,8 +776,7 @@ async fn audit_snapshot(
         .filter(health_event_medication::Column::HealthEventId.eq(record.id))
         .order_by_asc(health_event_medication::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let mut value = snapshot(record);
     value["medication_links"] = json!(
         links
@@ -522,6 +798,7 @@ pub(crate) async fn values(
     if records.is_empty() {
         return Ok(Vec::new());
     }
+    let household_id = records[0].household_id;
     let event_ids = records.iter().map(|record| record.id).collect::<Vec<_>>();
     let person_ids = records
         .iter()
@@ -530,29 +807,31 @@ pub(crate) async fn values(
     let people = person::Entity::find()
         .filter(person::Column::Id.is_in(person_ids))
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .map(|person| (person.id, person.portable_id))
         .collect::<HashMap<_, _>>();
     let links = health_event_medication::Entity::find()
-        .filter(health_event_medication::Column::HealthEventId.is_in(event_ids))
+        .in_tenant(household_id)
+        .filter(health_event_medication::Column::HealthEventId.is_in(event_ids.clone()))
         .order_by_asc(health_event_medication::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let medication_ids = links
         .iter()
         .filter_map(|link| link.medication_id)
         .collect::<Vec<_>>();
-    let medications = medication::Entity::find()
-        .filter(medication::Column::Id.is_in(medication_ids))
-        .all(db)
-        .await
-        .map_err(database_error)?
-        .into_iter()
-        .map(|medication| (medication.id, medication.portable_id))
-        .collect::<HashMap<_, _>>();
+    let medications = if medication_ids.is_empty() {
+        HashMap::new()
+    } else {
+        medication::Entity::find()
+            .filter(medication::Column::Id.is_in(medication_ids))
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|medication| (medication.id, medication.portable_id))
+            .collect::<HashMap<_, _>>()
+    };
     let mut linked = HashMap::<i64, Vec<(i64, String)>>::new();
     for link in links {
         if let Some(id) = link.medication_id
@@ -564,6 +843,22 @@ pub(crate) async fn values(
                 .push((id, portable_id.clone()));
         }
     }
+
+    let entry_rows = ordered_for_events(db, household_id, &event_ids).await?;
+    let entry_views = entry_values(db, &entry_rows).await?;
+    let mut entries_by_event: HashMap<i64, Vec<_>> = HashMap::new();
+    for entry in entry_views {
+        entries_by_event
+            .entry(entry.health_event_id)
+            .or_default()
+            .push(entry);
+    }
+    let mut conditions_by_event =
+        condition_link_views_for_events(db, household_id, &event_ids).await?;
+    let mut relations_by_event =
+        relation_link_views_for_events(db, household_id, &event_ids).await?;
+    let mut dose_links_by_event = dose_link_views_for_events(db, household_id, &event_ids).await?;
+
     Ok(records
         .iter()
         .map(|record| {
@@ -573,6 +868,8 @@ pub(crate) async fn values(
                 .into_iter()
                 .map(|(_, portable_id)| portable_id)
                 .collect::<Vec<_>>();
+            let event_entries = entries_by_event.remove(&record.id).unwrap_or_default();
+            let entry_count = event_entries.len();
             HealthEvent {
                 id: record.id,
                 portable_id: record.portable_id.clone(),
@@ -589,6 +886,25 @@ pub(crate) async fn values(
                 updated_at: record.updated_at.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
                 medication_ids,
                 medication_portable_ids,
+                started_time: record
+                    .started_time
+                    .map(|time| time.format("%H:%M:%S").to_string()),
+                ended_time: record
+                    .ended_time
+                    .map(|time| time.format("%H:%M:%S").to_string()),
+                time_zone: record.time_zone.clone(),
+                ongoing: record.ended_on.is_none(),
+                tags: tags_from_json(&record.tags),
+                clinician_name: record.clinician_name.clone(),
+                practice_name: record.practice_name.clone(),
+                source: record.source.as_deref().and_then(HealthEventSource::parse),
+                action_taken: record.action_taken.clone(),
+                medical_help_sought: record.medical_help_sought,
+                entry_count,
+                entries: event_entries,
+                conditions: conditions_by_event.remove(&record.id).unwrap_or_default(),
+                related_episodes: relations_by_event.remove(&record.id).unwrap_or_default(),
+                dose_links: dose_links_by_event.remove(&record.id).unwrap_or_default(),
             }
         })
         .collect())
@@ -608,7 +924,7 @@ pub(crate) async fn representation(
     Ok((body, etag))
 }
 
-pub(super) fn response_etag(response: &HealthEventResponse) -> Result<String, OperationError> {
+pub(crate) fn response_etag(response: &HealthEventResponse) -> Result<String, OperationError> {
     let value = serde_json::to_value(response).map_err(|_| OperationError::Unavailable)?;
     Ok(representation_etag(value))
 }
@@ -621,13 +937,13 @@ async fn visible_person(
     if !valid_identifier(id) {
         return Ok(None);
     }
-    let mut query = crate::models::access::person_queries::household_people(context.tenant.scope());
-    query = if let Ok(id) = id.parse::<i64>() {
+    let query = access::person_queries::household_participants(context.tenant.scope().household_id);
+    let query = if let Ok(id) = id.parse::<i64>() {
         query.filter(person::Column::Id.eq(id))
     } else {
         query.filter(person::Column::PortableId.eq(id))
     };
-    let found = query.one(db).await.map_err(database_error)?;
+    let found = query.one(db).await?;
     let Some(found) = found else {
         return Ok(None);
     };
@@ -642,17 +958,21 @@ async fn visible_event(
     db: &DatabaseTransaction,
     context: &AuthContext<'_>,
     id: &str,
+    lock: bool,
 ) -> Result<Option<health_event::Model>, OperationError> {
     if !valid_identifier(id) {
         return Ok(None);
     }
     let mut query = health_event::Entity::find().in_tenant(context.tenant.scope().household_id);
+    if lock {
+        query = query.lock_exclusive();
+    }
     query = if let Ok(id) = id.parse::<i64>() {
         query.filter(health_event::Column::Id.eq(id))
     } else {
         query.filter(health_event::Column::PortableId.eq(id))
     };
-    let found = query.one(db).await.map_err(database_error)?;
+    let found = query.one(db).await?;
     let Some(found) = found else {
         return Ok(None);
     };
@@ -661,6 +981,77 @@ async fn visible_event(
     } else {
         Ok(None)
     }
+}
+
+async fn has_child_records(
+    db: &DatabaseTransaction,
+    household_id: i64,
+    event_id: i64,
+) -> Result<bool, OperationError> {
+    if health_event_entry::Entity::find()
+        .in_tenant(household_id)
+        .filter(health_event_entry::Column::HealthEventId.eq(event_id))
+        .count(db)
+        .await?
+        > 0
+    {
+        return Ok(true);
+    }
+    if health_event_condition::Entity::find()
+        .in_tenant(household_id)
+        .filter(health_event_condition::Column::HealthEventId.eq(event_id))
+        .count(db)
+        .await?
+        > 0
+    {
+        return Ok(true);
+    }
+    if health_event_dose_link::Entity::find()
+        .in_tenant(household_id)
+        .filter(health_event_dose_link::Column::HealthEventId.eq(event_id))
+        .count(db)
+        .await?
+        > 0
+    {
+        return Ok(true);
+    }
+    if health_event_relation::Entity::find()
+        .in_tenant(household_id)
+        .filter(
+            Condition::any()
+                .add(health_event_relation::Column::HealthEventId.eq(event_id))
+                .add(health_event_relation::Column::RelatedHealthEventId.eq(event_id)),
+        )
+        .count(db)
+        .await?
+        > 0
+    {
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn validate_dates_and_times(
+    started_on: NaiveDate,
+    ended_on: Option<NaiveDate>,
+    started_time: Option<NaiveTime>,
+    ended_time: Option<NaiveTime>,
+) -> Result<(), OperationError> {
+    if ended_time.is_some() && ended_on.is_none() {
+        return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
+    }
+    if let Some(end) = ended_on {
+        if end < started_on {
+            return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
+        }
+        if end == started_on
+            && let (Some(st), Some(et)) = (started_time, ended_time)
+            && et < st
+        {
+            return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
+        }
+    }
+    Ok(())
 }
 
 async fn record_reassignment(
@@ -690,8 +1081,7 @@ async fn record_reassignment(
         ..Default::default()
     }
     .insert(db)
-    .await
-    .map_err(database_error)?;
+    .await?;
     Ok(())
 }
 
@@ -704,8 +1094,7 @@ async fn set_medications(
     let existing = health_event_medication::Entity::find()
         .filter(health_event_medication::Column::HealthEventId.eq(event_id))
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let selected_ids = records
         .iter()
         .map(|record| record.id)
@@ -731,8 +1120,7 @@ async fn set_medications(
         health_event_medication::Entity::delete_many()
             .filter(health_event_medication::Column::Id.is_in(removed))
             .exec(db)
-            .await
-            .map_err(database_error)?;
+            .await?;
     }
     let now = Utc::now().naive_utc();
     let additions = records
@@ -756,8 +1144,7 @@ async fn set_medications(
     if !additions.is_empty() {
         health_event_medication::Entity::insert_many(additions)
             .exec(db)
-            .await
-            .map_err(database_error)?;
+            .await?;
     }
     Ok(())
 }
@@ -800,32 +1187,184 @@ async fn apply_sync_operation(
                 .ok_or_else(|| sync_error(StatusCode::NOT_FOUND))?
         };
         let started_on = attrs.started_on.unwrap();
-        if attrs.ended_on.is_some_and(|date| date < started_on) {
-            return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
+        let ended_on = attrs.ended_on.flatten();
+        let started_time = attrs.started_time.flatten();
+        let ended_time = attrs.ended_time.flatten();
+        validate_dates_and_times(started_on, ended_on, started_time, ended_time)?;
+
+        let mut verified_takes = Vec::new();
+        for take_id in attrs.medication_take_ids.as_deref().unwrap_or(&[]) {
+            let res = match verify_prn_take_eligibility(db, household_id, person.id, take_id).await
+            {
+                Ok(v) => v,
+                Err(OperationError::NotFound) => {
+                    return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
+                }
+                Err(e) => return Err(e),
+            };
+            verified_takes.push(res.0);
         }
+        let mut verified_conditions = Vec::new();
+        for cond_id in attrs.condition_ids.as_deref().unwrap_or(&[]) {
+            let cond = resolve_condition_for_event(db, household_id, person.id, cond_id).await?;
+            verified_conditions.push(cond);
+        }
+        let mut verified_related = Vec::new();
+        for rel_id in attrs.related_health_event_ids.as_deref().unwrap_or(&[]) {
+            let rel = visible_event(db, context, rel_id, false)
+                .await?
+                .ok_or_else(|| sync_error(StatusCode::NOT_FOUND))?;
+            if rel.person_id != person.id {
+                return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
+            }
+            verified_related.push(rel);
+        }
+
         let now = Utc::now().naive_utc();
         let record = health_event::ActiveModel {
             household_id: Set(household_id),
             person_id: Set(person.id),
             portable_id: Set(Uuid::new_v4().to_string()),
             event_kind: Set(attrs.event_kind.unwrap()),
-            severity: Set(attrs.severity),
+            severity: Set(attrs.severity.flatten()),
             title: Set(attrs.title.unwrap()),
-            notes: Set(attrs.notes),
+            notes: Set(attrs.notes.flatten()),
             started_on: Set(started_on),
-            ended_on: Set(attrs.ended_on),
-            action_taken: Set(context.browser.and_then(|input| input.action_taken.clone())),
+            ended_on: Set(ended_on),
+            started_time: Set(started_time),
+            ended_time: Set(ended_time),
+            time_zone: Set(attrs.time_zone.flatten()),
+            tags: Set(json!(attrs.tags.unwrap_or_default())),
+            clinician_name: Set(attrs.clinician_name.flatten()),
+            practice_name: Set(attrs.practice_name.flatten()),
+            source: Set(attrs.source.flatten()),
+            action_taken: Set(context
+                .browser
+                .and_then(|input| input.action_taken.clone())
+                .or_else(|| attrs.action_taken.flatten())),
             medical_help_sought: Set(context
                 .browser
-                .is_some_and(|input| input.medical_help_sought)),
+                .map_or(attrs.medical_help_sought.unwrap_or(false), |input| {
+                    input.medical_help_sought
+                })),
             created_at: Set(now),
             updated_at: Set(now),
             ..Default::default()
         }
         .insert(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
         set_medications(db, context, record.id, &selected).await?;
+
+        for take in verified_takes {
+            let link = health_event_dose_link::ActiveModel {
+                household_id: Set(household_id),
+                person_id: Set(person.id),
+                health_event_id: Set(record.id),
+                medication_take_id: Set(take.id),
+                entry_id: Set(None),
+                reason: Set(None),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(db)
+            .await?;
+            record_version(
+                context,
+                "HealthEventDoseLink",
+                link.id,
+                "create",
+                None,
+                Some(dose_link_snapshot(&link)),
+            )
+            .await?;
+            record_change(
+                db,
+                context,
+                request_id,
+                SyncRecord {
+                    record_type: "HealthEventDoseLink",
+                    record_id: link.id,
+                    portable_id: &link.id.to_string(),
+                    action: "create",
+                    person_portable_id: Some(&person.portable_id),
+                },
+            )
+            .await?;
+        }
+        for cond in verified_conditions {
+            let link = health_event_condition::ActiveModel {
+                household_id: Set(household_id),
+                person_id: Set(person.id),
+                health_event_id: Set(record.id),
+                condition_id: Set(cond.id),
+                notes: Set(None),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(db)
+            .await?;
+            record_version(
+                context,
+                "HealthEventCondition",
+                link.id,
+                "create",
+                None,
+                Some(condition_link_snapshot(&link)),
+            )
+            .await?;
+            record_change(
+                db,
+                context,
+                request_id,
+                SyncRecord {
+                    record_type: "HealthEventCondition",
+                    record_id: link.id,
+                    portable_id: &link.id.to_string(),
+                    action: "create",
+                    person_portable_id: Some(&person.portable_id),
+                },
+            )
+            .await?;
+        }
+        for rel in verified_related {
+            let link = health_event_relation::ActiveModel {
+                household_id: Set(household_id),
+                person_id: Set(person.id),
+                health_event_id: Set(record.id),
+                related_health_event_id: Set(rel.id),
+                relation_kind: Set(2),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(db)
+            .await?;
+            record_version(
+                context,
+                "HealthEventRelation",
+                link.id,
+                "create",
+                None,
+                Some(relation_link_snapshot(&link)),
+            )
+            .await?;
+            record_change(
+                db,
+                context,
+                request_id,
+                SyncRecord {
+                    record_type: "HealthEventRelation",
+                    record_id: link.id,
+                    portable_id: &link.id.to_string(),
+                    action: "create",
+                    person_portable_id: Some(&person.portable_id),
+                },
+            )
+            .await?;
+        }
+
         record_version(
             context,
             "HealthEvent",
@@ -860,11 +1399,12 @@ async fn apply_sync_operation(
             },
         });
     }
+
     let id = input
         .id
         .as_deref()
         .ok_or_else(|| sync_error(StatusCode::NOT_FOUND))?;
-    let record = visible_event(db, context, id)
+    let record = visible_event(db, context, id, true)
         .await?
         .ok_or_else(|| sync_error(StatusCode::NOT_FOUND))?;
     if !access(db, context, record.person_id, PersonAccess::Manage).await? {
@@ -887,9 +1427,9 @@ async fn apply_sync_operation(
     }
     let person = person::Entity::find_by_id(record.person_id)
         .one(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .ok_or(OperationError::NotFound)?;
+
     match input.action {
         HealthAction::Update => {
             let attrs = input
@@ -903,6 +1443,11 @@ async fn apply_sync_operation(
                     .ok_or_else(|| sync_error(StatusCode::NOT_FOUND))?;
                 if !access(db, context, requested.id, PersonAccess::Manage).await? {
                     return Err(sync_error(StatusCode::FORBIDDEN));
+                }
+                if requested.id != record.person_id
+                    && has_child_records(db, household_id, record.id).await?
+                {
+                    return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
                 }
                 requested
             } else {
@@ -927,31 +1472,54 @@ async fn apply_sync_operation(
             let ended_on = if context.browser.is_some_and(|input| input.ongoing) {
                 None
             } else {
-                attrs.ended_on.or(record.ended_on)
+                attrs.ended_on.unwrap_or(record.ended_on)
             };
-            let severity = if context.browser.is_some() {
-                attrs.severity
+            let started_time = attrs.started_time.unwrap_or(record.started_time);
+            let ended_time = if ended_on.is_none() {
+                None
             } else {
-                attrs.severity.or(record.severity)
+                attrs.ended_time.unwrap_or(record.ended_time)
             };
+            validate_dates_and_times(started_on, ended_on, started_time, ended_time)?;
+
+            let severity = attrs.severity.unwrap_or(record.severity);
             let action_taken = context.browser.map_or_else(
-                || record.action_taken.clone(),
+                || {
+                    attrs
+                        .action_taken
+                        .unwrap_or_else(|| record.action_taken.clone())
+                },
                 |input| input.action_taken.clone(),
             );
-            let medical_help_sought = context.browser.map_or(record.medical_help_sought, |input| {
-                input.medical_help_sought
-            });
-            if ended_on.is_some_and(|date| date < started_on) {
-                return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
-            }
+            let medical_help_sought = context.browser.map_or(
+                attrs
+                    .medical_help_sought
+                    .unwrap_or(record.medical_help_sought),
+                |input| input.medical_help_sought,
+            );
+            let time_zone = attrs.time_zone.unwrap_or_else(|| record.time_zone.clone());
+            let tags_json = attrs
+                .tags
+                .map(|t| json!(t))
+                .unwrap_or_else(|| record.tags.clone());
+            let clinician_name = attrs
+                .clinician_name
+                .unwrap_or_else(|| record.clinician_name.clone());
+            let practice_name = attrs
+                .practice_name
+                .unwrap_or_else(|| record.practice_name.clone());
+            let source = attrs.source.unwrap_or_else(|| record.source.clone());
+            let title = attrs.title.unwrap_or_else(|| record.title.clone());
+            let notes = attrs.notes.unwrap_or_else(|| record.notes.clone());
+            let event_kind_val = attrs.event_kind.unwrap_or(record.event_kind);
+
             let selected_ids = selected
                 .as_ref()
                 .map(|rows| rows.iter().map(|row| row.id).collect::<HashSet<_>>());
             let mut previous_ids = health_event_medication::Entity::find()
                 .filter(health_event_medication::Column::HealthEventId.eq(record.id))
                 .all(db)
-                .await
-                .map_err(database_error)?
+                .await?
                 .into_iter()
                 .filter_map(|link| link.medication_id)
                 .collect::<HashSet<_>>();
@@ -959,14 +1527,21 @@ async fn apply_sync_operation(
                 previous_ids.retain(|id| input.editable_medication_ids.contains(id));
             }
             let unchanged = target_person.id == record.person_id
-                && attrs.event_kind.unwrap_or(record.event_kind) == record.event_kind
+                && event_kind_val == record.event_kind
                 && severity == record.severity
                 && action_taken == record.action_taken
                 && medical_help_sought == record.medical_help_sought
-                && attrs.title.as_deref().unwrap_or(&record.title) == record.title
-                && attrs.notes.as_deref().or(record.notes.as_deref()) == record.notes.as_deref()
+                && title == record.title
+                && notes == record.notes
                 && started_on == record.started_on
                 && ended_on == record.ended_on
+                && started_time == record.started_time
+                && ended_time == record.ended_time
+                && time_zone == record.time_zone
+                && tags_json == record.tags
+                && clinician_name == record.clinician_name
+                && practice_name == record.practice_name
+                && source == record.source
                 && selected_ids.as_ref().is_none_or(|ids| ids == &previous_ids);
             let updated = if unchanged {
                 record
@@ -974,16 +1549,23 @@ async fn apply_sync_operation(
                 let before = audit_snapshot(db, &record).await?;
                 let mut active = record.clone().into_active_model();
                 active.person_id = Set(target_person.id);
-                active.event_kind = Set(attrs.event_kind.unwrap_or(record.event_kind));
+                active.event_kind = Set(event_kind_val);
                 active.severity = Set(severity);
-                active.title = Set(attrs.title.unwrap_or(record.title.clone()));
-                active.notes = Set(attrs.notes.or(record.notes.clone()));
+                active.title = Set(title);
+                active.notes = Set(notes);
                 active.started_on = Set(started_on);
                 active.ended_on = Set(ended_on);
+                active.started_time = Set(started_time);
+                active.ended_time = Set(ended_time);
+                active.time_zone = Set(time_zone);
+                active.tags = Set(tags_json);
+                active.clinician_name = Set(clinician_name);
+                active.practice_name = Set(practice_name);
+                active.source = Set(source);
                 active.action_taken = Set(action_taken);
                 active.medical_help_sought = Set(medical_help_sought);
                 active.updated_at = Set(Utc::now().naive_utc());
-                let updated = active.update(db).await.map_err(database_error)?;
+                let updated = active.update(db).await?;
                 if let Some(selected) = selected {
                     set_medications(db, context, updated.id, &selected).await?;
                 }
@@ -1024,20 +1606,111 @@ async fn apply_sync_operation(
                 },
             })
         }
+        HealthAction::Close => {
+            let attrs = input
+                .attributes
+                .as_ref()
+                .map_err(|error| sync_error(*error))?
+                .clone();
+            let ended_on = attrs
+                .ended_on
+                .flatten()
+                .unwrap_or_else(|| Utc::now().date_naive());
+            let ended_time = attrs.ended_time.unwrap_or(record.ended_time);
+            validate_dates_and_times(
+                record.started_on,
+                Some(ended_on),
+                record.started_time,
+                ended_time,
+            )?;
+            let notes = attrs.notes.unwrap_or_else(|| record.notes.clone());
+            let action_taken = attrs
+                .action_taken
+                .unwrap_or_else(|| record.action_taken.clone());
+            let before = audit_snapshot(db, &record).await?;
+            let mut active = record.into_active_model();
+            active.ended_on = Set(Some(ended_on));
+            active.ended_time = Set(ended_time);
+            active.notes = Set(notes);
+            active.action_taken = Set(action_taken);
+            active.updated_at = Set(Utc::now().naive_utc());
+            let updated = active.update(db).await?;
+            record_version(
+                context,
+                "HealthEvent",
+                updated.id,
+                "update",
+                Some(before),
+                Some(audit_snapshot(db, &updated).await?),
+            )
+            .await?;
+            record_change(
+                db,
+                context,
+                request_id,
+                SyncRecord {
+                    record_type: "HealthEvent",
+                    record_id: updated.id,
+                    portable_id: &updated.portable_id,
+                    action: "update",
+                    person_portable_id: Some(&person.portable_id),
+                },
+            )
+            .await?;
+            let (_, etag) = representation(db, &updated).await?;
+            Ok(HealthWritten {
+                record: updated.clone(),
+                result: SyncResult {
+                    record_type: "HealthEvent",
+                    record_id: Some(updated.id.to_string()),
+                    record_portable_id: Some(updated.portable_id),
+                    etag: Some(etag),
+                    replayed: Some(false),
+                },
+            })
+        }
         HealthAction::Delete => {
             if !input.empty_attributes {
                 return Err(sync_error(StatusCode::UNPROCESSABLE_ENTITY));
             }
             let before = audit_snapshot(db, &record).await?;
             health_event_medication::Entity::delete_many()
+                .in_tenant(household_id)
                 .filter(health_event_medication::Column::HealthEventId.eq(record.id))
                 .exec(db)
-                .await
-                .map_err(database_error)?;
+                .await?;
+            health_event_dose_link::Entity::delete_many()
+                .in_tenant(household_id)
+                .filter(health_event_dose_link::Column::HealthEventId.eq(record.id))
+                .exec(db)
+                .await?;
+            health_event_condition::Entity::delete_many()
+                .in_tenant(household_id)
+                .filter(health_event_condition::Column::HealthEventId.eq(record.id))
+                .exec(db)
+                .await?;
+            health_event_relation::Entity::delete_many()
+                .in_tenant(household_id)
+                .filter(
+                    Condition::any()
+                        .add(health_event_relation::Column::HealthEventId.eq(record.id))
+                        .add(health_event_relation::Column::RelatedHealthEventId.eq(record.id)),
+                )
+                .exec(db)
+                .await?;
+            health_event_entry::Entity::delete_many()
+                .in_tenant(household_id)
+                .filter(health_event_entry::Column::HealthEventId.eq(record.id))
+                .exec(db)
+                .await?;
+            health_event_summary::Entity::delete_many()
+                .in_tenant(household_id)
+                .filter(health_event_summary::Column::HealthEventId.eq(record.id))
+                .exec(db)
+                .await?;
             health_event::Entity::delete_by_id(record.id)
                 .exec(db)
-                .await
-                .map_err(database_error)?;
+                .await?;
             record_version(
                 context,
                 "HealthEvent",
@@ -1063,8 +1736,7 @@ async fn apply_sync_operation(
                 ..Default::default()
             }
             .insert(db)
-            .await
-            .map_err(database_error)?;
+            .await?;
             Ok(HealthWritten {
                 record: record.clone(),
                 result: SyncResult {
@@ -1112,8 +1784,7 @@ async fn authorize_sync_replay(
         .in_tenant(context.tenant.scope().household_id)
         .filter(health_event::Column::PortableId.eq(portable_id))
         .one(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let current_person_id = if let Some(record) = record.as_ref() {
         if record.id != record_id {
             return Err(OperationError::Forbidden);
@@ -1125,8 +1796,7 @@ async fn authorize_sync_replay(
             .filter(api_tombstone::Column::RecordType.eq("HealthEvent"))
             .filter(api_tombstone::Column::RecordPortableId.eq(portable_id))
             .all(db)
-            .await
-            .map_err(database_error)?
+            .await?
             .into_iter()
             .find(|row| {
                 row.metadata["reassigned_to_person_portable_id"].is_null()
@@ -1143,8 +1813,7 @@ async fn authorize_sync_replay(
         )
         .filter(person::Column::PortableId.eq(person_portable_id))
         .one(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .ok_or(OperationError::Forbidden)?
         .id
     } else {
@@ -1165,8 +1834,7 @@ async fn authorize_sync_replay(
         .filter(version::Column::ItemType.eq("HealthEvent"))
         .filter(version::Column::ItemId.eq(record_id))
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let mut historical_person_ids = HashSet::new();
     for version in &versions {
         if let Some(object) = version.object.as_deref() {

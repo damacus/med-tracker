@@ -47,6 +47,27 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
     {
         errors.push(format!("{label}.schedule_reminder_overrides is invalid"));
     }
+    if let Some(zone) = object.get("time_zone").filter(|value| !value.is_null())
+        && zone
+            .as_str()
+            .and_then(|s| s.parse::<chrono_tz::Tz>().ok())
+            .is_none()
+    {
+        errors.push(format!("{label}.time_zone must be a named timezone"));
+    }
+    if let Some(tags) = object.get("tags").filter(|value| !value.is_null()) {
+        let valid = tags.as_array().is_some_and(|items| {
+            items.len() <= 20
+                && items.iter().all(|item| {
+                    item.as_str()
+                        .map(str::trim)
+                        .is_some_and(|s| !s.is_empty() && s.chars().count() <= 64)
+                })
+        });
+        if !valid {
+            errors.push(format!("{label}.tags is invalid"));
+        }
+    }
     for field in [
         "name",
         "title",
@@ -57,6 +78,11 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         "person_type",
         "administration_kind",
         "event_kind",
+        "entry_kind",
+        "relation_kind",
+        "activity_status",
+        "certainty",
+        "provenance",
         "reason",
         "outcome",
     ] {
@@ -78,6 +104,8 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         "default_for_adults",
         "default_for_children",
         "legacy_context",
+        "ongoing",
+        "medical_help_sought",
     ] {
         if let Some(value) = object.get(field)
             && !value.is_boolean()
@@ -136,6 +164,7 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         "ended_on",
         "window_starts_on",
         "window_ends_on",
+        "occurred_on",
     ] {
         if let Some(value) = object.get(field).filter(|value| !value.is_null())
             && value
@@ -169,11 +198,18 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         "afternoon_time",
         "evening_time",
         "night_time",
+        "started_time",
+        "ended_time",
+        "occurred_time",
     ] {
         if let Some(value) = object.get(field).filter(|value| !value.is_null())
             && value
                 .as_str()
-                .and_then(|time| NaiveTime::parse_from_str(time, "%H:%M:%S").ok())
+                .and_then(|time| {
+                    NaiveTime::parse_from_str(time, "%H:%M:%S")
+                        .or_else(|_| NaiveTime::parse_from_str(time, "%H:%M"))
+                        .ok()
+                })
                 .is_none()
         {
             errors.push(format!("{label}.{field} must be a time"));
@@ -210,6 +246,36 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         ("administration_kind", &["routine", "as_needed"][..]),
         ("event_kind", &["illness", "suspected_side_effect"][..]),
         ("severity", &["mild", "moderate", "severe"][..]),
+        (
+            "activity_status",
+            &["active", "in_remission", "resolved", "ruled_out"][..],
+        ),
+        ("certainty", &["suspected", "reported", "confirmed"][..]),
+        (
+            "provenance",
+            &[
+                "patient_reported",
+                "carer_reported",
+                "clinician_documented",
+                "imported",
+            ][..],
+        ),
+        ("entry_kind", &["note", "observation", "care_contact"][..]),
+        (
+            "relation_kind",
+            &["previous_episode", "follow_up", "related"][..],
+        ),
+        (
+            "source",
+            &[
+                "patient",
+                "carer",
+                "clinician",
+                "pharmacy",
+                "device",
+                "imported",
+            ][..],
+        ),
     ] {
         if let Some(value) = object.get(field).filter(|value| !value.is_null())
             && value.as_str().is_none_or(|value| !choices.contains(&value))
@@ -332,6 +398,59 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
     {
         errors.push(format!("{label}.end_date must follow start_date"));
     }
+    if matches!(kind, "health_events" | "conditions")
+        && let (Some(start), Some(end)) = (
+            row["started_on"]
+                .as_str()
+                .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()),
+            row["ended_on"]
+                .as_str()
+                .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()),
+        )
+    {
+        if end < start {
+            errors.push(format!("{label}.ended_on must follow started_on"));
+        } else if kind == "health_events"
+            && start == end
+            && let (Some(st), Some(et)) = (
+                row["started_time"].as_str().and_then(|t| {
+                    NaiveTime::parse_from_str(t, "%H:%M:%S")
+                        .or_else(|_| NaiveTime::parse_from_str(t, "%H:%M"))
+                        .ok()
+                }),
+                row["ended_time"].as_str().and_then(|t| {
+                    NaiveTime::parse_from_str(t, "%H:%M:%S")
+                        .or_else(|_| NaiveTime::parse_from_str(t, "%H:%M"))
+                        .ok()
+                }),
+            )
+            && et < st
+        {
+            errors.push(format!("{label}.ended_time must follow started_time"));
+        }
+    }
+    if kind == "health_event_entries"
+        && let Some(val) = object.get("measurement_value").filter(|v| !v.is_null())
+    {
+        let valid = val
+            .as_str()
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .is_some_and(f64::is_finite);
+        if !valid {
+            errors.push(format!(
+                "{label}.measurement_value must be a finite numeric string"
+            ));
+        }
+    }
+    if kind == "health_event_relations"
+        && let (Some(left), Some(right)) = (
+            row[RecordLink::HealthEvent.field()].as_str(),
+            row[RecordLink::RelatedHealthEvent.field()].as_str(),
+        )
+        && left == right
+    {
+        errors.push(format!("{label} cannot relate an episode to itself"));
+    }
     if kind == "dose_occurrences" {
         let outcome = row["outcome"].as_str().unwrap_or_default();
         if !["open", "taken", "not_taken"].contains(&outcome) {
@@ -374,6 +493,59 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         if !legacy && row["started_at"].is_null() {
             errors.push(format!("{label}.started_at is required"));
         }
+    }
+    if matches!(kind, "health_events" | "conditions")
+        && let (Some(start), Some(end)) = (
+            row["started_on"]
+                .as_str()
+                .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()),
+            row["ended_on"]
+                .as_str()
+                .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()),
+        )
+    {
+        if end < start {
+            errors.push(format!("{label}.ended_on must follow started_on"));
+        } else if kind == "health_events"
+            && start == end
+            && let (Some(st), Some(et)) = (
+                row["started_time"].as_str().and_then(|t| {
+                    NaiveTime::parse_from_str(t, "%H:%M:%S")
+                        .or_else(|_| NaiveTime::parse_from_str(t, "%H:%M"))
+                        .ok()
+                }),
+                row["ended_time"].as_str().and_then(|t| {
+                    NaiveTime::parse_from_str(t, "%H:%M:%S")
+                        .or_else(|_| NaiveTime::parse_from_str(t, "%H:%M"))
+                        .ok()
+                }),
+            )
+            && et < st
+        {
+            errors.push(format!("{label}.ended_time must follow started_time"));
+        }
+    }
+    if kind == "health_event_entries"
+        && let Some(val) = object.get("measurement_value").filter(|v| !v.is_null())
+    {
+        let valid = val
+            .as_str()
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .is_some_and(f64::is_finite);
+        if !valid {
+            errors.push(format!(
+                "{label}.measurement_value must be a finite numeric string"
+            ));
+        }
+    }
+    if kind == "health_event_relations"
+        && let (Some(left), Some(right)) = (
+            row[RecordLink::HealthEvent.field()].as_str(),
+            row[RecordLink::RelatedHealthEvent.field()].as_str(),
+        )
+        && left == right
+    {
+        errors.push(format!("{label} cannot relate an episode to itself"));
     }
     if kind == "dose_occurrences" {
         if let Some(reason) = row["reason"].as_str()

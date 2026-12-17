@@ -1555,6 +1555,7 @@ en:
         no: "No"
       manage_parents: Manage parents
       health_events: Health events
+      conditions: Conditions
       back: Back
       born: 'Born:'
       age: 'Age:'
@@ -1990,11 +1991,27 @@ en:
       unavailable_error: "The health event could not be saved. Your entries are still here; try again."
       delete_confirm: "Delete this health event?"
       delete_body: "This removes the event and its medication links."
+      close_confirm: "End this episode?"
+      close_body: "This records the end date while keeping all entries, linked doses, and conditions."
+      entry_delete_confirm: "Delete this timeline entry?"
+      entry_delete_body: "This removes the entry from the episode timeline."
+      entry_created: "Episode update added."
+      entry_updated: "Episode update saved."
+      entry_deleted: "Episode update deleted."
+      dose_linked: "As-needed dose linked to episode."
+      dose_unlinked: "Dose link removed."
+      condition_linked: "Condition linked to episode."
+      condition_unlinked: "Condition unlinked."
+      relation_linked: "Related episode linked."
+      relation_unlinked: "Related episode unlinked."
+      invalid_dose_link: "Only completed as-needed doses for this person can be linked."
+      invalid_entry: "Check the update details."
       latest: "Review latest version"
       medications_empty: "No assigned medications are available."
     created: Health event recorded.
     updated: Health event updated.
     deleted: Health event deleted.
+    closed: Episode closed.
     invalid_medication_link: Select only medications assigned to this person.
     kinds:
       illness: Notable illness
@@ -2006,6 +2023,21 @@ en:
     actions:
       record_illness: Record notable illness
       record_suspected_side_effect: Record suspected side effect
+      view_episode: View timeline
+      end_episode: End episode
+      add_update: "+ Add update"
+      add_entry: Save update
+      edit_entry: Edit update
+      delete_entry: Delete update
+      link_dose: Link as-needed dose
+      unlink_dose: Unlink dose
+      link_condition: Link condition
+      unlink_condition: Unlink condition
+      link_episode: Link related episode
+      unlink_episode: Unlink related episode
+      manage_conditions: Conditions
+      back_to_episodes: Back to health events
+      back_to_episode: Back to episode
       edit: Edit
       delete: Delete
       cancel: Cancel
@@ -2016,13 +2048,25 @@ en:
       empty: No health events recorded yet.
       ongoing_from: "Ongoing since %{started_on}"
       date_range: "%{started_on} to %{ended_on}"
+      entry_count_one: "1 update"
+      entry_count_other: "%{count} updates"
+      linked_conditions: "Conditions"
+      clinician_label: "Clinician"
+      practice_label: "Practice"
+      tags_label: "Tags"
+      status_ongoing: "Ongoing"
+      status_ended: "Ended"
     filters:
       search: "Search health events"
-      hint: "Title, notes, action or medicine"
+      hint: "Title, notes, clinician, practice, tags or medicine"
       status: "Status"
       all: "All events"
       ongoing: "Ongoing"
       ended: "Ended"
+      kind: "Type"
+      all_kinds: "All types"
+      condition: "Condition"
+      all_conditions: "All conditions"
       clear: "Clear filters"
       empty: "No events match these filters."
       shown: "Events shown"
@@ -2032,14 +2076,163 @@ en:
       subtitle: Capture facts entered by the family or carer.
       title: Title
       started_on: Start date
+      started_time: "Start time (optional)"
       ended_on: End date
+      ended_time: "End time (optional)"
       ongoing: Ongoing
+      time_zone: "Time zone"
       severity: Severity
       no_severity: Not specified
+      tags: "Tags (comma-separated)"
+      clinician_name: "Clinician (optional)"
+      practice_name: "Practice or clinic (optional)"
+      source: "Recorded by"
+      sources:
+        not_specified: "Not specified"
+        patient: "Person"
+        carer: "Carer"
+        clinician: "Clinician"
+        pharmacy: "Pharmacy"
+        imported: "Imported"
       suspected_medications: Suspected medications
+      link_conditions: "Linked conditions"
+      link_related_episodes: "Related episodes"
+      link_as_needed_doses: "Eligible as-needed doses"
       notes: Notes
       action_taken: Action taken
       medical_help_sought: Medical help was sought
+    show:
+      timeline_heading: "Episode timeline"
+      timeline_empty: "No timeline updates recorded yet."
+      onset_label: "Episode started"
+      ended_label: "Episode ended"
+      related_episodes: "Related episodes"
+      related_empty: "No related episodes linked."
+      linked_conditions: "Linked conditions"
+      conditions_empty: "No conditions linked."
+      linked_doses: "Linked as-needed doses"
+      doses_empty: "No eligible completed as-needed doses available to link."
+      add_update_heading: "Add update"
+      edit_update_heading: "Edit update"
+      close_heading: "End episode"
+      close_ended_on: "End date"
+      close_ended_time: "End time (optional)"
+      select_condition: "Select condition"
+      select_episode: "Select related episode"
+      relation_kind: "Relationship"
+      select_dose: "Select as-needed dose"
+      dose_reason: "Reason (optional)"
+      linked_as_needed_dose: "Linked as-needed dose"
+      overview_details: "Episode details"
+    entries:
+      kinds:
+        note: "Note"
+        observation: "Symptom or measurement"
+        care_contact: "Care visit or contact"
+      contact_kinds:
+        gp_visit: "GP visit"
+        clinic_visit: "Clinic visit"
+        phone_call: "Phone call"
+        urgent_care: "Urgent care"
+        hospital: "Hospital"
+        pharmacy: "Pharmacy"
+        other: "Other"
+      measurement_sources:
+        manual: "Manual"
+        device: "Device"
+        clinician: "Clinician"
+      sources:
+        patient: "Person"
+        carer: "Carer"
+        clinician: "Clinician"
+        device: "Device"
+        imported: "Imported"
+      form:
+        entry_kind: "Update type"
+        occurred_on: "Date"
+        occurred_time: "Time (optional)"
+        title: "Summary or title"
+        body: "Notes"
+        severity: "Severity"
+        measurement_kind: "Measurement (e.g. Temperature)"
+        measurement_value: "Value"
+        measurement_unit: "Unit"
+        measurement_source: "Measurement source"
+        contact_kind: "Contact type"
+        clinician_name: "Clinician"
+        practice_name: "Practice or clinic"
+        action_taken: "Outcome or action taken"
+    relations:
+      previous_episode: "Previous episode"
+      follow_up: "Follow-up"
+      related: "Related"
+    ai_summary:
+      title: "AI summary"
+      badge: "AI summary"
+      view_entries: "View entries"
+      refresh: "Refresh summary"
+      generate: "Generate AI summary"
+      unavailable: "AI summary could not be generated right now."
+      sources_heading: "Sources cited"
+      note: "Factual summary of this episode's recorded entries and linked doses."
+  conditions:
+    created: "Condition recorded."
+    updated: "Condition updated."
+    deleted: "Condition deleted."
+    activity_statuses:
+      active: "Active"
+      in_remission: "In remission"
+      resolved: "Resolved"
+      ruled_out: "Ruled out"
+    certainties:
+      suspected: "Suspected"
+      reported: "Reported"
+      confirmed: "Confirmed"
+    provenances:
+      patient_reported: "Person-reported"
+      carer_reported: "Carer-reported"
+      clinician_documented: "Clinician-documented"
+      imported: "Imported"
+    actions:
+      add: "Record condition"
+      edit: "Edit"
+      delete: "Delete"
+      save: "Save"
+      cancel: "Cancel"
+      view: "View condition"
+      back_to_list: "Back to conditions"
+    index:
+      title: "%{person}'s conditions"
+      subtitle: "Track ongoing and historical conditions independently of individual illness episodes."
+      empty: "No conditions recorded yet."
+      ongoing_from: "Since %{started_on}"
+      date_range: "%{started_on} to %{ended_on}"
+      linked_episodes: "Linked episodes"
+    show:
+      details_heading: "Condition details"
+      linked_episodes: "Linked episodes"
+      no_linked_episodes: "No episodes linked to this condition yet."
+    form:
+      new_title: "Record condition"
+      edit_title: "Edit condition"
+      subtitle: "Record condition details without changing episode history."
+      title: "Condition name"
+      activity_status: "Status"
+      certainty: "Certainty"
+      provenance: "Source"
+      started_on: "Start date (optional)"
+      ended_on: "End date (optional)"
+      clinician_name: "Clinician (optional)"
+      practice_name: "Practice or clinic (optional)"
+      notes: "Notes"
+    browser:
+      form_error: "Check the condition details."
+      date_error: "End date must be on or after the start date."
+      stale_error: "This condition changed. Review the latest version before saving again."
+      unavailable_error: "The condition could not be saved. Your entries are still here; try again."
+      delete_confirm: "Delete this condition?"
+      delete_body: "This removes the condition and unlinks it from episodes without deleting episodes."
+      latest: "Review latest version"
   reports:
     browser:
       title: Reports
@@ -2174,6 +2367,8 @@ en:
           date_of_birth: "Date of birth: %{date}"
         current_medicines:
           title: Current medicines
+        conditions:
+          title: Conditions
         chronology:
           title: Chronology
           kind_heading: Type
@@ -2186,6 +2381,12 @@ en:
           action: "Action taken: %{action}"
           medical_help: "Medical help sought: %{medical_help}"
           medications: "Linked medicines: %{medications}"
+          conditions: "Linked conditions: %{conditions}"
+          entries: "Episode entries: %{entries}"
+          clinician: "Clinician: %{clinician}"
+          practice: "Practice: %{practice}"
+          linked_doses: "Linked as-needed doses: %{doses}"
+          related_episodes: "Related episodes: %{episodes}"
         not_recorded: Not recorded
         none: None
         'yes': 'Yes'
@@ -2388,6 +2589,16 @@ en:
         administration: "Administration"
         dose_outcome: "Dose outcome"
         health_event: "Health event"
+        health_event_entry: "Episode entry"
+        health_event_dose_link: "Linked as-needed dose"
+        clinician: "Clinician"
+        practice: "Practice"
+        conditions: "Conditions"
+        measurement: "Measurement"
+        entry_kinds:
+          note: "Note"
+          observation: "Observation"
+          care_contact: "Care contact"
         recorded_by: "Recorded by"
         recorded_by_membership: "Recorded by membership"
     security_flow:

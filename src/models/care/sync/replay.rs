@@ -57,6 +57,11 @@ pub async fn authorize_replay(
             "medication_pause_period" => "MedicationPausePeriod",
             "person" => "Person",
             "health_event" => "HealthEvent",
+            "condition" => "Condition",
+            "health_event_entry" => "HealthEventEntry",
+            "health_event_dose_link" => "HealthEventDoseLink",
+            "health_event_condition" => "HealthEventCondition",
+            "health_event_relation" => "HealthEventRelation",
             "location" => "Location",
             "medication_review_prompt" => "MedicationReviewPrompt",
             "schedule" => "Schedule",
@@ -158,6 +163,113 @@ async fn authorize(
                 provenance,
             )
             .await;
+        }
+        "condition" => {
+            let person_id = if operation.action == "delete" {
+                let meta = deleted(
+                    tenant,
+                    "Condition",
+                    id,
+                    portable.ok_or(OperationError::Forbidden)?,
+                )
+                .await?;
+                let pid = meta["person_portable_id"]
+                    .as_str()
+                    .ok_or(OperationError::Forbidden)?;
+                person_identifier(tenant, pid).await?.id
+            } else {
+                let row = crate::models::entities::condition::Entity::find_by_id(id)
+                    .in_tenant(tenant.scope().household_id)
+                    .one(tenant.transaction())
+                    .await?
+                    .ok_or(OperationError::Forbidden)?;
+                if Some(row.portable_id.as_str()) != portable {
+                    return Err(OperationError::Forbidden);
+                }
+                row.person_id
+            };
+            access::require_person_access(tenant, person_id, PersonAccess::Manage).await?;
+        }
+        "health_event_entry" => {
+            let level = if operation.action == "create" {
+                PersonAccess::Record
+            } else {
+                PersonAccess::Manage
+            };
+            let person_id = if operation.action == "delete" {
+                let row = api_tombstone::Entity::find()
+                    .in_tenant(tenant.scope().household_id)
+                    .filter(api_tombstone::Column::RecordType.eq("HealthEventEntry"))
+                    .all(tenant.transaction())
+                    .await?
+                    .into_iter()
+                    .find(|t| t.metadata["record_id"].as_i64() == Some(id))
+                    .ok_or(OperationError::Forbidden)?;
+                let pid = row.metadata["person_portable_id"]
+                    .as_str()
+                    .ok_or(OperationError::Forbidden)?;
+                person_identifier(tenant, pid).await?.id
+            } else {
+                let row = crate::models::entities::health_event_entry::Entity::find_by_id(id)
+                    .in_tenant(tenant.scope().household_id)
+                    .one(tenant.transaction())
+                    .await?
+                    .ok_or(OperationError::Forbidden)?;
+                if Some(row.portable_id.as_str()) != portable {
+                    return Err(OperationError::Forbidden);
+                }
+                row.person_id
+            };
+            access::require_person_access(tenant, person_id, level).await?;
+        }
+        "health_event_dose_link" | "health_event_condition" | "health_event_relation" => {
+            let record_type = match operation.resource_type.as_str() {
+                "health_event_dose_link" => "HealthEventDoseLink",
+                "health_event_condition" => "HealthEventCondition",
+                _ => "HealthEventRelation",
+            };
+            let level = if operation.resource_type == "health_event_dose_link"
+                && operation.action == "create"
+            {
+                PersonAccess::Record
+            } else {
+                PersonAccess::Manage
+            };
+            let person_id = if operation.action == "delete" {
+                let meta = deleted(tenant, record_type, id, &id.to_string()).await?;
+                let pid = meta["person_portable_id"]
+                    .as_str()
+                    .ok_or(OperationError::Forbidden)?;
+                person_identifier(tenant, pid).await?.id
+            } else {
+                match operation.resource_type.as_str() {
+                    "health_event_dose_link" => {
+                        crate::models::entities::health_event_dose_link::Entity::find_by_id(id)
+                            .in_tenant(tenant.scope().household_id)
+                            .one(tenant.transaction())
+                            .await?
+                            .ok_or(OperationError::Forbidden)?
+                            .person_id
+                    }
+                    "health_event_condition" => {
+                        crate::models::entities::health_event_condition::Entity::find_by_id(id)
+                            .in_tenant(tenant.scope().household_id)
+                            .one(tenant.transaction())
+                            .await?
+                            .ok_or(OperationError::Forbidden)?
+                            .person_id
+                    }
+                    _ => {
+                        crate::models::entities::health_event_relation::Entity::find_by_id(id)
+                            .in_tenant(tenant.scope().household_id)
+                            .one(tenant.transaction())
+                            .await?
+                            .ok_or(OperationError::Forbidden)?
+                            .person_id
+                    }
+                }
+            };
+            access::require_person_access(tenant, person_id, level).await?;
         }
         "medication_review_prompt" => {
             return review_prompts::authorize_replay(tenant, operation, saved).await;

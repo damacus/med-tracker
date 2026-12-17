@@ -130,6 +130,7 @@ mod locale_tests {
                     .and_utc(),
             ),
             current_medicines: Vec::new(),
+            active_conditions: Vec::new(),
             chronology: Vec::new(),
             medication_takes: Vec::new(),
             time_zone: Some("Europe/London".into()),
@@ -210,6 +211,10 @@ mod locale_tests {
             "smart_insights",
             "health_events.kinds",
             "health_events.severities",
+            "health_events.entries",
+            "health_events.relations",
+            "health_events.ai_summary",
+            "conditions",
         ];
         for group in groups {
             let mut required = BTreeSet::new();
@@ -527,6 +532,82 @@ fn localize_report(report: &mut Document, labels: &Value) {
                         &[("medications", &medications)],
                     ));
                 }
+                if let Some(clinician) = event
+                    .clinician_name
+                    .as_deref()
+                    .filter(|value| !value.is_empty())
+                {
+                    details.push(interpolate(
+                        labels,
+                        "reports.health_history.gp.chronology.clinician",
+                        &[("clinician", clinician)],
+                    ));
+                }
+                if let Some(practice) = event
+                    .practice_name
+                    .as_deref()
+                    .filter(|value| !value.is_empty())
+                {
+                    details.push(interpolate(
+                        labels,
+                        "reports.health_history.gp.chronology.practice",
+                        &[("practice", practice)],
+                    ));
+                }
+                if !event.linked_conditions.is_empty() {
+                    details.push(interpolate(
+                        labels,
+                        "reports.health_history.gp.chronology.conditions",
+                        &[("conditions", &event.linked_conditions.join(", "))],
+                    ));
+                }
+                if !event.entries.is_empty() {
+                    let summary = event
+                        .entries
+                        .iter()
+                        .map(|entry| {
+                            let base = entry
+                                .title
+                                .as_deref()
+                                .or(entry.body.as_deref())
+                                .or(entry.measurement_kind.as_deref())
+                                .unwrap_or(entry.entry_kind);
+                            format!("{} ({})", base, entry.occurred_on)
+                        })
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    details.push(interpolate(
+                        labels,
+                        "reports.health_history.gp.chronology.entries",
+                        &[("entries", &summary)],
+                    ));
+                }
+                if !event.linked_doses.is_empty() {
+                    let summary = event
+                        .linked_doses
+                        .iter()
+                        .map(|dose| dose.medication_name.as_deref().unwrap_or("Dose").to_owned())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    details.push(interpolate(
+                        labels,
+                        "reports.health_history.gp.chronology.linked_doses",
+                        &[("doses", &summary)],
+                    ));
+                }
+                if !event.related_episodes.is_empty() {
+                    let summary = event
+                        .related_episodes
+                        .iter()
+                        .map(|ep| ep.title.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    details.push(interpolate(
+                        labels,
+                        "reports.health_history.gp.chronology.related_episodes",
+                        &[("episodes", &summary)],
+                    ));
+                }
                 event.details = Some(details);
             }
         }
@@ -636,13 +717,24 @@ mod tests {
                     title: "Example symptom".into(),
                     started_on: chrono::NaiveDate::from_ymd_opt(2026, 1, 3).unwrap(),
                     ended_on: Some(chrono::NaiveDate::from_ymd_opt(2026, 1, 5).unwrap()),
+                    started_time: None,
+                    ended_time: None,
+                    time_zone: None,
                     ongoing: false,
                     duration_days: Some(3),
                     severity: Some("moderate"),
                     notes: Some("Observed after lunch".into()),
                     action_taken: Some("Recorded event".into()),
                     medical_help_sought: true,
+                    clinician_name: None,
+                    practice_name: None,
+                    source: None,
+                    tags: Vec::new(),
                     medication_names: vec!["Example medicine".into()],
+                    linked_conditions: Vec::new(),
+                    entries: Vec::new(),
+                    linked_doses: Vec::new(),
+                    related_episodes: Vec::new(),
                     kind_label: None,
                     severity_label: None,
                     date_range_label: None,

@@ -307,11 +307,48 @@ state.
 
 ### HealthEvent
 
-A recorded illness or suspected side effect for a person.
+A recorded illness or suspected side-effect episode for a person.
 
 - Event kinds are `illness` and `suspected_side_effect`.
-- An event may identify associated medications without becoming medication
+- An episode has a start date and optional end date (`ended_on`), and may carry
+  optional start/end times (`started_time`, `ended_time`, `time_zone`), tags,
+  severity, clinician and practice context, provenance source, notes, and action
+  taken. Date-only episodes keep absent times as `NULL` rather than inventing
+  `00:00`.
+- An episode may reference associated medications, chronological
+  `HealthEventEntry` updates, eligible completed as-needed `MedicationTake`
+  links, related episodes, and `Condition`s without becoming medication
   administration history.
+- Closing, unlinking, or deleting an episode never mutates `MedicationTake`
+  records, inventory **Supply**, or linked `Condition` lifecycles.
+
+### HealthEventEntry
+
+A chronological update recorded inside a `HealthEvent` episode.
+
+- Entry kinds are `note` (a person or carer note), `observation` (a symptom or
+  measurement reading with optional kind, value, unit, and `manual`, `device`,
+  or `clinician` source), and `care_contact` (a care visit or contact such as a
+  GP visit, clinic visit, phone call, urgent care, hospital, or pharmacy visit
+  with optional clinician, practice, and action taken).
+- Each entry has an `occurred_on` date and optional `occurred_time`; date-only
+  entries never receive an invented time.
+- Appending an entry requires `Record` access, whereas editing or removing an
+  existing entry requires `Manage` access.
+
+### Condition
+
+A long-term or tracked health condition recorded for a person independently of
+individual episodes.
+
+- Carries an independent `activity_status` (`active`, `in_remission`,
+  `resolved`, `ruled_out`), `certainty` (`suspected`, `reported`, `confirmed`),
+  and `provenance` (`patient_reported`, `carer_reported`,
+  `clinician_documented`, `imported`), along with optional dates, clinician and
+  practice context, and notes.
+- Episodes may link to one or more `Condition`s for context without making
+  automated diagnostic claims, and closing or deleting an episode never alters
+  a linked `Condition`.
 
 ### MedicationReviewPrompt
 

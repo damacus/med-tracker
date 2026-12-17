@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) async fn change(
+pub(crate) async fn change(
     tenant: &TenantTransaction,
     kind: &str,
     id: i64,
@@ -33,7 +33,7 @@ pub(super) async fn change(
     Ok(())
 }
 
-pub(super) async fn tombstone(
+pub(crate) async fn tombstone(
     tenant: &TenantTransaction,
     kind: &str,
     id: i64,

@@ -16,6 +16,10 @@ pub(super) enum RecordLink {
     Preference,
     RecordedBy,
     ResumedBy,
+    HealthEvent,
+    RelatedHealthEvent,
+    Condition,
+    HealthEventEntry,
 }
 
 pub(super) fn record_links(kind: &str) -> &'static [RecordLink] {
@@ -31,6 +35,11 @@ pub(super) fn record_links(kind: &str) -> &'static [RecordLink] {
         "medication_pause_periods" => &[Source, RecordedBy, ResumedBy],
         "dose_occurrences" => &[Source, Take],
         "health_events" => &[Person, HealthMedications],
+        "conditions" => &[Person],
+        "health_event_entries" => &[Person, HealthEvent],
+        "health_event_conditions" => &[Person, HealthEvent, Condition],
+        "health_event_relations" => &[Person, HealthEvent, RelatedHealthEvent],
+        "health_event_dose_links" => &[Person, HealthEvent, Take, HealthEventEntry],
         _ => &[],
     }
 }
@@ -51,6 +60,10 @@ impl RecordLink {
             Self::Preference => "notification_preference_portable_id",
             Self::RecordedBy => "recorded_by_person_portable_id",
             Self::ResumedBy => "resumed_by_person_portable_id",
+            Self::HealthEvent => "health_event_portable_id",
+            Self::RelatedHealthEvent => "related_health_event_portable_id",
+            Self::Condition => "condition_portable_id",
+            Self::HealthEventEntry => "entry_portable_id",
         }
     }
 
@@ -63,6 +76,10 @@ impl RecordLink {
             Self::StockMedication => Some(("medications", "taken_from_medication_id")),
             Self::StockLocation => Some(("locations", "taken_from_location_id")),
             Self::Take => Some(("medication_takes", "medication_take_id")),
+            Self::HealthEvent => Some(("health_events", "health_event_id")),
+            Self::RelatedHealthEvent => Some(("health_events", "related_health_event_id")),
+            Self::Condition => Some(("conditions", "condition_id")),
+            Self::HealthEventEntry => Some(("health_event_entries", "entry_id")),
             _ => None,
         }
     }
@@ -77,6 +94,15 @@ impl RecordLink {
 
     pub(super) fn required_for_occurrence(self, outcome: &str) -> bool {
         matches!(self, Self::Take) && outcome == "taken"
+    }
+
+    pub(super) fn required_for(self, kind: &str) -> bool {
+        self.required()
+            || matches!(
+                self,
+                Self::HealthEvent | Self::RelatedHealthEvent | Self::Condition
+            )
+            || (matches!(self, Self::Take) && kind == "health_event_dose_links")
     }
 
     pub(super) const fn required(self) -> bool {

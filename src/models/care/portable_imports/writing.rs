@@ -154,6 +154,11 @@ pub(crate) async fn write_records(
         "notification_preferences",
         "dose_occurrences",
         "health_events",
+        "conditions",
+        "health_event_entries",
+        "health_event_conditions",
+        "health_event_relations",
+        "health_event_dose_links",
     ] {
         let mut rows: Vec<&Value> = plan.rows(kind).iter().collect();
         if kind == "medication_pause_periods" {
@@ -161,6 +166,24 @@ pub(crate) async fn write_records(
         }
         for row in rows {
             let portable_id = text(row, "portable_id").map_err(import_invalid)?;
+            if matches!(
+                kind,
+                "health_event_conditions" | "health_event_relations" | "health_event_dose_links"
+            ) {
+                let fields = mapped_row(kind, row, index, tenant).map_err(import_invalid)?;
+                write_med2_join(
+                    db,
+                    tenant,
+                    provenance,
+                    kind,
+                    &fields,
+                    request_id,
+                    record_person(kind, row, plan, index),
+                    &portable_id,
+                )
+                .await?;
+                continue;
+            }
             let existed = index.get(kind, &portable_id).is_some();
             let before = if existed {
                 snapshot(db, kind, tenant.scope().household_id, &portable_id).await?
@@ -286,6 +309,8 @@ pub(crate) async fn write_records(
                 "notification_preferences" => "NotificationPreference",
                 "dose_occurrences" => "MedicationDoseOccurrence",
                 "health_events" => "HealthEvent",
+                "conditions" => "Condition",
+                "health_event_entries" => "HealthEventEntry",
                 _ => unreachable!(),
             };
             administration::persistence::record_version_as(
@@ -319,6 +344,213 @@ pub(crate) async fn write_records(
             reconcile_pauses(db, tenant, provenance, plan, index, request_id).await?;
         }
     }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn write_med2_join(
+    db: &DatabaseTransaction,
+    tenant: &TenantTransaction,
+    provenance: &CredentialProvenance,
+    kind: &str,
+    fields: &Map<String, Value>,
+    request_id: &str,
+    person_portable_id: Option<&str>,
+    portable_id: &str,
+) -> Result<(), OperationError> {
+    use crate::models::entities::{
+        health_event_condition, health_event_dose_link, health_event_relation,
+    };
+    use loco_rs::model::TenantQueryExt;
+    use sea_orm::{ColumnTrait, Condition, IntoActiveModel, QueryFilter};
+
+    let now = Utc::now().naive_utc();
+    let household_id = fields["household_id"]
+        .as_i64()
+        .ok_or_else(|| import_invalid("household_id is invalid"))?;
+    let person_id = fields["person_id"]
+        .as_i64()
+        .ok_or_else(|| import_invalid("person_id is invalid"))?;
+    let health_event_id = fields["health_event_id"]
+        .as_i64()
+        .ok_or_else(|| import_invalid("health_event_id is invalid"))?;
+
+    let (record_type, record_id, existed, before, after) = match kind {
+        "health_event_conditions" => {
+            let condition_id = fields["condition_id"]
+                .as_i64()
+                .ok_or_else(|| import_invalid("condition_id is invalid"))?;
+            let notes = fields
+                .get("notes")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let existing = health_event_condition::Entity::find()
+                .in_tenant(household_id)
+                .filter(health_event_condition::Column::HealthEventId.eq(health_event_id))
+                .filter(health_event_condition::Column::ConditionId.eq(condition_id))
+                .one(db)
+                .await?;
+            if let Some(existing) = existing {
+                if existing.notes == notes {
+                    return Ok(());
+                }
+                let before = serde_json::to_value(&existing)
+                    .map_err(|_| OperationError::unavailable("serialize"))?;
+                let mut active = existing.into_active_model();
+                active.notes = Set(notes);
+                active.updated_at = Set(now);
+                let updated = active.update(db).await?;
+                let after = serde_json::to_value(&updated)
+                    .map_err(|_| OperationError::unavailable("serialize"))?;
+                (
+                    "HealthEventCondition",
+                    updated.id,
+                    true,
+                    Some(before),
+                    after,
+                )
+            } else {
+                let inserted = health_event_condition::ActiveModel {
+                    household_id: Set(household_id),
+                    person_id: Set(person_id),
+                    health_event_id: Set(health_event_id),
+                    condition_id: Set(condition_id),
+                    notes: Set(notes),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(db)
+                .await?;
+                let after = serde_json::to_value(&inserted)
+                    .map_err(|_| OperationError::unavailable("serialize"))?;
+                ("HealthEventCondition", inserted.id, false, None, after)
+            }
+        }
+        "health_event_relations" => {
+            let related_health_event_id = fields["related_health_event_id"]
+                .as_i64()
+                .ok_or_else(|| import_invalid("related_health_event_id is invalid"))?;
+            let relation_kind = fields["relation_kind"]
+                .as_i64()
+                .and_then(|v| i32::try_from(v).ok())
+                .ok_or_else(|| import_invalid("relation_kind is invalid"))?;
+            let (left, right) = if health_event_id <= related_health_event_id {
+                (health_event_id, related_health_event_id)
+            } else {
+                (related_health_event_id, health_event_id)
+            };
+            let existing = health_event_relation::Entity::find()
+                .in_tenant(household_id)
+                .filter(health_event_relation::Column::RelationKind.eq(relation_kind))
+                .filter(
+                    Condition::any()
+                        .add(
+                            Condition::all()
+                                .add(health_event_relation::Column::HealthEventId.eq(left))
+                                .add(health_event_relation::Column::RelatedHealthEventId.eq(right)),
+                        )
+                        .add(
+                            Condition::all()
+                                .add(health_event_relation::Column::HealthEventId.eq(right))
+                                .add(health_event_relation::Column::RelatedHealthEventId.eq(left)),
+                        ),
+                )
+                .one(db)
+                .await?;
+            if existing.is_some() {
+                return Ok(());
+            }
+            let inserted = health_event_relation::ActiveModel {
+                household_id: Set(household_id),
+                person_id: Set(person_id),
+                health_event_id: Set(left),
+                related_health_event_id: Set(right),
+                relation_kind: Set(relation_kind),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(db)
+            .await?;
+            let after = serde_json::to_value(&inserted)
+                .map_err(|_| OperationError::unavailable("serialize"))?;
+            ("HealthEventRelation", inserted.id, false, None, after)
+        }
+        "health_event_dose_links" => {
+            let medication_take_id = fields["medication_take_id"]
+                .as_i64()
+                .ok_or_else(|| import_invalid("medication_take_id is invalid"))?;
+            let entry_id = fields.get("entry_id").and_then(Value::as_i64);
+            let reason = fields
+                .get("reason")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let existing = health_event_dose_link::Entity::find()
+                .in_tenant(household_id)
+                .filter(health_event_dose_link::Column::HealthEventId.eq(health_event_id))
+                .filter(health_event_dose_link::Column::MedicationTakeId.eq(medication_take_id))
+                .one(db)
+                .await?;
+            if let Some(existing) = existing {
+                if existing.entry_id == entry_id && existing.reason == reason {
+                    return Ok(());
+                }
+                let before = serde_json::to_value(&existing)
+                    .map_err(|_| OperationError::unavailable("serialize"))?;
+                let mut active = existing.into_active_model();
+                active.entry_id = Set(entry_id);
+                active.reason = Set(reason);
+                active.updated_at = Set(now);
+                let updated = active.update(db).await?;
+                let after = serde_json::to_value(&updated)
+                    .map_err(|_| OperationError::unavailable("serialize"))?;
+                ("HealthEventDoseLink", updated.id, true, Some(before), after)
+            } else {
+                let inserted = health_event_dose_link::ActiveModel {
+                    household_id: Set(household_id),
+                    person_id: Set(person_id),
+                    health_event_id: Set(health_event_id),
+                    medication_take_id: Set(medication_take_id),
+                    entry_id: Set(entry_id),
+                    reason: Set(reason),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(db)
+                .await?;
+                let after = serde_json::to_value(&inserted)
+                    .map_err(|_| OperationError::unavailable("serialize"))?;
+                ("HealthEventDoseLink", inserted.id, false, None, after)
+            }
+        }
+        _ => return Err(import_invalid("Unsupported portable join type")),
+    };
+
+    administration::persistence::record_version_as(
+        tenant,
+        record_type,
+        record_id,
+        if existed { "update" } else { "create" },
+        before,
+        after,
+        Some(provenance),
+    )
+    .await?;
+    record_change(
+        db,
+        tenant,
+        request_id,
+        SyncRecord {
+            record_type,
+            record_id,
+            portable_id,
+            action: if existed { "update" } else { "create" },
+            person_portable_id,
+        },
+    )
+    .await?;
     Ok(())
 }
 

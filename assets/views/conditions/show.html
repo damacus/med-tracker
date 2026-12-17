@@ -1,0 +1,82 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="max-w-4xl mx-auto space-y-6">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-4">
+      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}">{{ conditions_labels.actions.back_to_list }}</a>
+      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events?locale={{ lang }}">{{ health_events_label }}</a>
+    </div>
+    <div class="flex items-center gap-2 text-sm text-base-content/80">
+      {% set photo = "" %}{% if avatar_attached | default(value=false) %}{% set photo = "/households/" ~ slug ~ "/people/" ~ person.id ~ "/avatar" %}{% endif %}
+      <span class="[--avatar-size:2rem] shrink-0">{{ <PersonAvatar key={avatar_key | default(value="")} initials={avatar_initials | default(value="")} photo={photo} gravatar={gravatar_url | default(value="")} /> }}</span>
+      <span class="font-medium">{{ person.name }}</span>
+    </div>
+  </div>
+
+  <header class="shell-page-heading shell-panel p-6">
+    <div class="space-y-2 min-w-0">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="badge badge-outline">{{ conditions_labels.activity_statuses[condition.activity_status] }}</span>
+        <span class="badge badge-ghost">{{ conditions_labels.certainties[condition.certainty] }}</span>
+        <span class="badge badge-ghost">{{ conditions_labels.provenances[condition.provenance] }}</span>
+      </div>
+      <h1 class="text-3xl font-semibold break-words">{{ condition.title }}</h1>
+      {% if condition.started_on and condition.ended_on %}
+      <p class="text-base-content/70">{{ conditions_labels.index.date_range | replace(from="%{started_on}", to=condition.started_on) | replace(from="%{ended_on}", to=condition.ended_on) }}</p>
+      {% elif condition.started_on %}
+      <p class="text-base-content/70">{{ conditions_labels.index.ongoing_from | replace(from="%{started_on}", to=condition.started_on) }}</p>
+      {% endif %}
+    </div>
+    {% if can_manage %}
+    <div class="flex flex-wrap gap-2">
+      <a class="btn btn-outline" href="/households/{{ slug }}/people/{{ person.id }}/conditions/{{ condition.id }}/edit?locale={{ lang }}">{{ conditions_labels.actions.edit }}</a>
+      <button type="button" class="btn btn-outline btn-error" data-dialog-open="condition-delete-show">{{ conditions_labels.actions.delete }}</button>
+    </div>
+    {% endif %}
+  </header>
+
+  <section class="card bg-base-100 border border-base-300" aria-labelledby="condition-details-heading">
+    <div class="card-body gap-3">
+      <h2 id="condition-details-heading" class="card-title">{{ conditions_labels.show.details_heading }}</h2>
+      {% if condition.clinician_name %}<p>{{ conditions_labels.form.clinician_name }}: {{ condition.clinician_name }}</p>{% endif %}
+      {% if condition.practice_name %}<p>{{ conditions_labels.form.practice_name }}: {{ condition.practice_name }}</p>{% endif %}
+      {% if condition.notes %}<p class="whitespace-pre-wrap">{{ condition.notes }}</p>{% endif %}
+    </div>
+  </section>
+
+  <section class="card bg-base-100 border border-base-300" aria-labelledby="condition-episodes-heading">
+    <div class="card-body gap-3">
+      <h2 id="condition-episodes-heading" class="card-title">{{ conditions_labels.show.linked_episodes }}</h2>
+      {% if linked_episodes | default(value=[]) | length == 0 %}
+      <p class="text-base-content/70">{{ conditions_labels.show.no_linked_episodes }}</p>
+      {% else %}
+      <ul class="space-y-2">
+        {% for ep in linked_episodes %}
+        <li class="flex flex-wrap items-center justify-between gap-2 rounded-box border border-base-300 p-3">
+          <a class="link font-medium" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ ep.id }}?locale={{ lang }}">{{ ep.title }}</a>
+          <span class="text-sm text-base-content/70">{% if ep.ongoing %}{{ health_labels.index.ongoing_from | replace(from="%{started_on}", to=ep.started_on) }}{% else %}{{ health_labels.index.date_range | replace(from="%{started_on}", to=ep.started_on) | replace(from="%{ended_on}", to=ep.ended_on) }}{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+  </section>
+
+  {% if can_manage %}
+  <dialog id="condition-delete-show" class="modal" aria-labelledby="condition-delete-show-title">
+    <div class="modal-box space-y-4">
+      <h2 id="condition-delete-show-title" class="text-xl font-semibold">{{ conditions_labels.browser.delete_confirm }}</h2>
+      <p>{{ condition.title }}</p>
+      <p>{{ conditions_labels.browser.delete_body }}</p>
+      <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/conditions/{{ condition.id }}/delete" class="flex flex-wrap gap-3">
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="etag" value="{{ condition.etag }}">
+        <input type="hidden" name="locale" value="{{ lang }}">
+        <button type="button" class="btn btn-ghost" data-dialog-close>{{ conditions_labels.actions.cancel }}</button>
+        <button type="submit" class="btn btn-error">{{ conditions_labels.actions.delete }}</button>
+      </form>
+    </div>
+  </dialog>
+  {% endif %}
+</section>
+{% endblock content %}

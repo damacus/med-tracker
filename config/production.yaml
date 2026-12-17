@@ -123,6 +123,8 @@ settings:
     anthropic_api_key: <%= get_env(name="ANTHROPIC_API_KEY", default="") %>
     gemini_api_key: <%= get_env(name="GEMINI_API_KEY", default="") %>
     openrouter_api_key: <%= get_env(name="OPENROUTER_API_KEY", default="") %>
+  ai_health_summaries:
+    enabled: <%= get_env(name="MEDTRACKER_AI_HEALTH_SUMMARIES_ENABLED", default="false") %>
   browser_session:
     key: <%= get_env(name="MEDTRACKER_SESSION_KEY", default="") %>
     secure: <%= get_env(name="MEDTRACKER_COOKIE_SECURE", default="true") %>

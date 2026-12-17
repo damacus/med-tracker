@@ -236,15 +236,421 @@ pub async fn apply(
             ))
         }
         "schedule" | "person_medication" => {
-            super::sources::apply(tenant, operation, provenance).await
+            Box::pin(super::sources::apply(tenant, operation, provenance)).await
         }
-        "medication" => super::medicines::apply(tenant, operation, provenance).await,
-        "medication_pause_period" => super::pauses::apply(tenant, operation, provenance).await,
+        "medication" => Box::pin(super::medicines::apply(tenant, operation, provenance)).await,
+        "medication_pause_period" => {
+            Box::pin(super::pauses::apply(tenant, operation, provenance)).await
+        }
         "medication_dose_occurrence" => {
-            super::occurrences::apply(tenant, operation, secret, provenance).await
+            Box::pin(super::occurrences::apply(
+                tenant, operation, secret, provenance,
+            ))
+            .await
         }
-        "health_event" => health_events::apply(tenant, operation, provenance).await,
-        "medication_review_prompt" => review_prompts::apply(tenant, operation, provenance).await,
+        "health_event" => Box::pin(health_events::apply(tenant, operation, provenance)).await,
+        "condition" => Box::pin(apply_condition(tenant, operation, provenance)).await,
+        "health_event_entry" => {
+            Box::pin(apply_health_event_entry(tenant, operation, provenance)).await
+        }
+        "health_event_dose_link" => {
+            Box::pin(apply_health_event_dose_link(tenant, operation, provenance)).await
+        }
+        "health_event_condition" => {
+            Box::pin(apply_health_event_condition(tenant, operation, provenance)).await
+        }
+        "health_event_relation" => {
+            Box::pin(apply_health_event_relation(tenant, operation, provenance)).await
+        }
+        "medication_review_prompt" => {
+            Box::pin(review_prompts::apply(tenant, operation, provenance)).await
+        }
+        _ => Err(OperationError::Forbidden),
+    }
+}
+
+async fn apply_condition(
+    tenant: &TenantTransaction,
+    operation: &Operation,
+    provenance: &CredentialProvenance,
+) -> Result<SyncResult, OperationError> {
+    use crate::models::care::conditions;
+    match operation.action.as_str() {
+        "create" => {
+            let attrs = conditions::parse_attributes(&operation.attributes, true)?;
+            let (row, _, etag) = conditions::create(tenant, attrs, provenance).await?;
+            Ok(result(
+                "Condition",
+                row.id,
+                Some(&row.portable_id),
+                Some(etag),
+                Some(false),
+            ))
+        }
+        "update" => {
+            let cond_id = id(operation)?;
+            let attrs = conditions::parse_attributes(&operation.attributes, false)?;
+            let (row, _, etag, replayed) = conditions::update(
+                tenant,
+                cond_id,
+                operation.if_match.as_deref(),
+                attrs,
+                provenance,
+            )
+            .await?;
+            Ok(result(
+                "Condition",
+                row.id,
+                Some(&row.portable_id),
+                Some(etag),
+                Some(replayed),
+            ))
+        }
+        "delete" => {
+            if !operation.attributes.is_empty() {
+                return Err(OperationError::Validation {
+                    details: json!({"code":"unprocessable_content","message":"Condition attributes are invalid"}),
+                });
+            }
+            let cond_id = id(operation)?;
+            let (row, _) =
+                conditions::delete(tenant, cond_id, operation.if_match.as_deref(), provenance)
+                    .await?;
+            Ok(result(
+                "Condition",
+                row.id,
+                Some(&row.portable_id),
+                None,
+                None,
+            ))
+        }
+        _ => Err(OperationError::Forbidden),
+    }
+}
+
+async fn find_entry_parent_id(
+    tenant: &TenantTransaction,
+    entry_id: &str,
+) -> Result<(i64, String), OperationError> {
+    use crate::models::entities::health_event_entry;
+    use loco_rs::model::TenantQueryExt;
+    if !doses::valid_identifier(entry_id) {
+        return Err(OperationError::NotFound);
+    }
+    let query = health_event_entry::Entity::find().in_tenant(tenant.scope().household_id);
+    let query = if let Ok(num) = entry_id.parse::<i64>() {
+        query.filter(health_event_entry::Column::Id.eq(num))
+    } else {
+        query.filter(health_event_entry::Column::PortableId.eq(entry_id))
+    };
+    let row = query
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::NotFound)?;
+    Ok((row.id, row.health_event_id.to_string()))
+}
+
+async fn apply_health_event_entry(
+    tenant: &TenantTransaction,
+    operation: &Operation,
+    provenance: &CredentialProvenance,
+) -> Result<SyncResult, OperationError> {
+    use crate::models::care::health_events::entries;
+    match operation.action.as_str() {
+        "create" => {
+            let attrs = entries::parse_attributes(&operation.attributes, true, true)?;
+            let event_id = attrs.health_event_id.clone().unwrap();
+            let (entry, _, etag) =
+                entries::create(tenant, &event_id, None, attrs, provenance).await?;
+            Ok(result(
+                "HealthEventEntry",
+                entry.id,
+                Some(&entry.portable_id),
+                Some(etag),
+                Some(false),
+            ))
+        }
+        "update" => {
+            let entry_id = id(operation)?;
+            let attrs = entries::parse_attributes(&operation.attributes, false, false)?;
+            let (_, event_id) = find_entry_parent_id(tenant, entry_id).await?;
+            let (entry, _, etag, replayed) = entries::update(
+                tenant,
+                &event_id,
+                entry_id,
+                None,
+                operation.if_match.as_deref(),
+                attrs,
+                provenance,
+            )
+            .await?;
+            Ok(result(
+                "HealthEventEntry",
+                entry.id,
+                Some(&entry.portable_id),
+                Some(etag),
+                Some(replayed),
+            ))
+        }
+        "delete" => {
+            if !operation.attributes.is_empty() {
+                return Err(OperationError::Validation {
+                    details: json!({"code":"unprocessable_content","message":"Entry attributes are invalid"}),
+                });
+            }
+            let entry_id = id(operation)?;
+            let (pk, event_id) = find_entry_parent_id(tenant, entry_id).await?;
+            entries::delete(
+                tenant,
+                &event_id,
+                entry_id,
+                None,
+                operation.if_match.as_deref(),
+                provenance,
+            )
+            .await?;
+            Ok(result("HealthEventEntry", pk, None, None, None))
+        }
+        _ => Err(OperationError::Forbidden),
+    }
+}
+
+async fn apply_health_event_dose_link(
+    tenant: &TenantTransaction,
+    operation: &Operation,
+    provenance: &CredentialProvenance,
+) -> Result<SyncResult, OperationError> {
+    use crate::models::care::health_events::links;
+    use crate::models::entities::health_event_dose_link;
+    use loco_rs::model::TenantQueryExt;
+    match operation.action.as_str() {
+        "create" => {
+            if operation.attributes.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "health_event_id" | "medication_take_id" | "entry_id" | "reason"
+                )
+            }) {
+                return Err(OperationError::Validation {
+                    details: json!({"code":"unprocessable_content","message":"Dose link attributes are invalid"}),
+                });
+            }
+            let event_id = text(operation, "health_event_id")?;
+            let take_id = text(operation, "medication_take_id")?;
+            let entry_id = operation.attributes.get("entry_id").and_then(Value::as_str);
+            let reason = operation
+                .attributes
+                .get("reason")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let (link, _, etag) = links::create_dose_link(
+                tenant,
+                event_id,
+                None,
+                operation.if_match.as_deref(),
+                links::DoseLinkInput {
+                    medication_take_id: take_id,
+                    entry_id,
+                    reason,
+                },
+                provenance,
+            )
+            .await?;
+            Ok(result(
+                "HealthEventDoseLink",
+                link.id,
+                Some(&link.id.to_string()),
+                Some(etag),
+                Some(false),
+            ))
+        }
+        "delete" => {
+            let link_id = id(operation)?
+                .parse::<i64>()
+                .map_err(|_| OperationError::NotFound)?;
+            let link = health_event_dose_link::Entity::find()
+                .in_tenant(tenant.scope().household_id)
+                .filter(health_event_dose_link::Column::Id.eq(link_id))
+                .one(tenant.transaction())
+                .await?
+                .ok_or(OperationError::NotFound)?;
+            links::delete_dose_link(
+                tenant,
+                &link.health_event_id.to_string(),
+                &link.id.to_string(),
+                None,
+                operation.if_match.as_deref(),
+                provenance,
+            )
+            .await?;
+            Ok(result(
+                "HealthEventDoseLink",
+                link.id,
+                Some(&link.id.to_string()),
+                None,
+                None,
+            ))
+        }
+        _ => Err(OperationError::Forbidden),
+    }
+}
+
+async fn apply_health_event_condition(
+    tenant: &TenantTransaction,
+    operation: &Operation,
+    provenance: &CredentialProvenance,
+) -> Result<SyncResult, OperationError> {
+    use crate::models::care::health_events::links;
+    use crate::models::entities::health_event_condition;
+    use loco_rs::model::TenantQueryExt;
+    match operation.action.as_str() {
+        "create" => {
+            if operation
+                .attributes
+                .keys()
+                .any(|k| !matches!(k.as_str(), "health_event_id" | "condition_id" | "notes"))
+            {
+                return Err(OperationError::Validation {
+                    details: json!({"code":"unprocessable_content","message":"Condition link attributes are invalid"}),
+                });
+            }
+            let event_id = text(operation, "health_event_id")?;
+            let condition_id = text(operation, "condition_id")?;
+            let notes = operation
+                .attributes
+                .get("notes")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let (link, _, etag) = links::link_condition(
+                tenant,
+                event_id,
+                None,
+                operation.if_match.as_deref(),
+                condition_id,
+                notes,
+                provenance,
+            )
+            .await?;
+            Ok(result(
+                "HealthEventCondition",
+                link.id,
+                Some(&link.id.to_string()),
+                Some(etag),
+                Some(false),
+            ))
+        }
+        "delete" => {
+            let link_id = id(operation)?
+                .parse::<i64>()
+                .map_err(|_| OperationError::NotFound)?;
+            let link = health_event_condition::Entity::find()
+                .in_tenant(tenant.scope().household_id)
+                .filter(health_event_condition::Column::Id.eq(link_id))
+                .one(tenant.transaction())
+                .await?
+                .ok_or(OperationError::NotFound)?;
+            links::unlink_condition(
+                tenant,
+                &link.health_event_id.to_string(),
+                &link.condition_id.to_string(),
+                None,
+                operation.if_match.as_deref(),
+                provenance,
+            )
+            .await?;
+            Ok(result(
+                "HealthEventCondition",
+                link.id,
+                Some(&link.id.to_string()),
+                None,
+                None,
+            ))
+        }
+        _ => Err(OperationError::Forbidden),
+    }
+}
+
+async fn apply_health_event_relation(
+    tenant: &TenantTransaction,
+    operation: &Operation,
+    provenance: &CredentialProvenance,
+) -> Result<SyncResult, OperationError> {
+    use crate::models::care::health_events::links;
+    use crate::models::entities::health_event_relation;
+    use crate::views::health_events::HealthEventRelationKind;
+    use loco_rs::model::TenantQueryExt;
+    match operation.action.as_str() {
+        "create" => {
+            if operation.attributes.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "health_event_id" | "related_health_event_id" | "relation_kind"
+                )
+            }) {
+                return Err(OperationError::Validation {
+                    details: json!({"code":"unprocessable_content","message":"Relation attributes are invalid"}),
+                });
+            }
+            let event_id = text(operation, "health_event_id")?;
+            let related_id = text(operation, "related_health_event_id")?;
+            let kind = match operation.attributes.get("relation_kind") {
+                None => HealthEventRelationKind::Related,
+                Some(Value::String(s)) => {
+                    HealthEventRelationKind::parse(s).ok_or_else(|| OperationError::Validation {
+                        details: json!({"code":"unprocessable_content","message":"Invalid relation_kind"}),
+                    })?
+                }
+                Some(_) => {
+                    return Err(OperationError::Validation {
+                        details: json!({"code":"unprocessable_content","message":"Invalid relation_kind"}),
+                    });
+                }
+            };
+            let (link, _, etag) = links::link_relation(
+                tenant,
+                event_id,
+                None,
+                operation.if_match.as_deref(),
+                related_id,
+                kind,
+                provenance,
+            )
+            .await?;
+            Ok(result(
+                "HealthEventRelation",
+                link.id,
+                Some(&link.id.to_string()),
+                Some(etag),
+                Some(false),
+            ))
+        }
+        "delete" => {
+            let link_id = id(operation)?
+                .parse::<i64>()
+                .map_err(|_| OperationError::NotFound)?;
+            let link = health_event_relation::Entity::find()
+                .in_tenant(tenant.scope().household_id)
+                .filter(health_event_relation::Column::Id.eq(link_id))
+                .one(tenant.transaction())
+                .await?
+                .ok_or(OperationError::NotFound)?;
+            links::unlink_relation(
+                tenant,
+                &link.health_event_id.to_string(),
+                &link.related_health_event_id.to_string(),
+                None,
+                operation.if_match.as_deref(),
+                provenance,
+            )
+            .await?;
+            Ok(result(
+                "HealthEventRelation",
+                link.id,
+                Some(&link.id.to_string()),
+                None,
+                None,
+            ))
+        }
         _ => Err(OperationError::Forbidden),
     }
 }

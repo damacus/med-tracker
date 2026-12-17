@@ -1,10 +1,16 @@
 use loco_rs::model::TenantQueryExt;
+pub mod ai_summary;
 pub mod browser;
+pub mod entries;
+pub mod links;
 
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
     care::{people::Pagination, sync},
-    entities::health_event,
+    entities::{
+        condition, health_event, health_event_condition, health_event_entry,
+        health_event_medication, person,
+    },
     errors::OperationError,
     identity::credentials::CredentialProvenance,
 };
@@ -12,9 +18,22 @@ use crate::views::{
     PaginationMeta,
     health_events::{HealthEventCollectionResponse, HealthEventResponse},
 };
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
+use sea_orm::{
+    ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
+    QueryTrait,
+    sea_query::{Expr, ExprTrait, Func},
+};
 use serde_json::json;
 pub(crate) use sync::health_events::HealthInput;
+
+#[derive(Clone, Default)]
+pub struct HealthEventListFilter {
+    pub person_id: Option<String>,
+    pub status: Option<String>,
+    pub event_kind: Option<String>,
+    pub condition_id: Option<String>,
+    pub q: Option<String>,
+}
 
 fn scope(tenant: &TenantTransaction) -> sea_orm::Select<health_event::Entity> {
     health_event::Entity::find()
@@ -55,11 +74,68 @@ pub async fn read(
     sync::health_events::representation(tenant.transaction(), &row).await
 }
 
+pub(crate) fn search_condition(household_id: i64, query_text: &str) -> Condition {
+    let pattern = format!("%{}%", query_text.trim().to_ascii_lowercase());
+    let pat_ref = pattern.as_str();
+    let matches_col = |col: health_event::Column| Func::lower(Expr::col(col)).like(pat_ref);
+    let entry_subquery = health_event_entry::Entity::find()
+        .select_only()
+        .column(health_event_entry::Column::HealthEventId)
+        .in_tenant(household_id)
+        .filter(
+            Condition::any()
+                .add(Func::lower(Expr::col(health_event_entry::Column::Title)).like(pat_ref))
+                .add(Func::lower(Expr::col(health_event_entry::Column::Body)).like(pat_ref))
+                .add(
+                    Func::lower(Expr::col(health_event_entry::Column::ClinicianName)).like(pat_ref),
+                )
+                .add(Func::lower(Expr::col(health_event_entry::Column::PracticeName)).like(pat_ref))
+                .add(Func::lower(Expr::col(health_event_entry::Column::ActionTaken)).like(pat_ref)),
+        )
+        .into_query();
+    let med_subquery = health_event_medication::Entity::find()
+        .select_only()
+        .column(health_event_medication::Column::HealthEventId)
+        .in_tenant(household_id)
+        .filter(
+            Func::lower(Expr::col(health_event_medication::Column::MedicationName)).like(pat_ref),
+        )
+        .into_query();
+    let cond_subquery = health_event_condition::Entity::find()
+        .select_only()
+        .column(health_event_condition::Column::HealthEventId)
+        .in_tenant(household_id)
+        .filter(
+            health_event_condition::Column::ConditionId.in_subquery(
+                condition::Entity::find()
+                    .select_only()
+                    .column(condition::Column::Id)
+                    .in_tenant(household_id)
+                    .filter(Func::lower(Expr::col(condition::Column::Title)).like(pat_ref))
+                    .into_query(),
+            ),
+        )
+        .into_query();
+
+    Condition::any()
+        .add(matches_col(health_event::Column::Title))
+        .add(matches_col(health_event::Column::Notes))
+        .add(matches_col(health_event::Column::ClinicianName))
+        .add(matches_col(health_event::Column::PracticeName))
+        .add(matches_col(health_event::Column::ActionTaken))
+        .add(Func::lower(Expr::col(health_event::Column::Tags).cast_as("text")).like(pat_ref))
+        .add(health_event::Column::Id.in_subquery(entry_subquery))
+        .add(health_event::Column::Id.in_subquery(med_subquery))
+        .add(health_event::Column::Id.in_subquery(cond_subquery))
+}
+
 pub async fn list(
     tenant: &TenantTransaction,
+    filter: HealthEventListFilter,
     page: Pagination,
 ) -> Result<HealthEventCollectionResponse, OperationError> {
     access::recheck(tenant).await?;
+    let household_id = tenant.scope().household_id;
     let number = page.page.unwrap_or(1);
     let size = page.per_page.unwrap_or(20);
     if number < 1 || !(1..=100).contains(&size) {
@@ -68,6 +144,81 @@ pub async fn list(
         });
     }
     let mut query = scope(tenant);
+    if let Some(person_identifier) = filter.person_id.as_deref() {
+        if !super::doses::valid_identifier(person_identifier) {
+            return Err(OperationError::NotFound);
+        }
+        let p_query = access::person_queries::household_participants(household_id);
+        let p_query = if let Ok(id) = person_identifier.parse::<i64>() {
+            p_query.filter(person::Column::Id.eq(id))
+        } else {
+            p_query.filter(person::Column::PortableId.eq(person_identifier))
+        };
+        let p = p_query
+            .one(tenant.transaction())
+            .await?
+            .ok_or(OperationError::NotFound)?;
+        access::require_person_access(tenant, p.id, PersonAccess::View).await?;
+        query = query.filter(health_event::Column::PersonId.eq(p.id));
+    }
+    if let Some(status) = filter.status.as_deref() {
+        match status {
+            "all" | "" => {}
+            "ongoing" => query = query.filter(health_event::Column::EndedOn.is_null()),
+            "ended" => query = query.filter(health_event::Column::EndedOn.is_not_null()),
+            _ => {
+                return Err(OperationError::Validation {
+                    details: json!({"errors":{"status":["is invalid"]}}),
+                });
+            }
+        }
+    }
+    if let Some(kind) = filter.event_kind.as_deref() {
+        match kind {
+            "all" | "" => {}
+            "illness" => query = query.filter(health_event::Column::EventKind.eq(0)),
+            "suspected_side_effect" => query = query.filter(health_event::Column::EventKind.eq(1)),
+            _ => {
+                return Err(OperationError::Validation {
+                    details: json!({"errors":{"event_kind":["is invalid"]}}),
+                });
+            }
+        }
+    }
+    if let Some(cond_id) = filter.condition_id.as_deref() {
+        if !super::doses::valid_identifier(cond_id) {
+            return Err(OperationError::Validation {
+                details: json!({"errors":{"condition_id":["is invalid"]}}),
+            });
+        }
+        let c_query = condition::Entity::find().in_tenant(household_id);
+        let c_query = if let Ok(id) = cond_id.parse::<i64>() {
+            c_query.filter(condition::Column::Id.eq(id))
+        } else {
+            c_query.filter(condition::Column::PortableId.eq(cond_id))
+        };
+        if let Some(cond) = c_query.one(tenant.transaction()).await? {
+            let link_sub = health_event_condition::Entity::find()
+                .select_only()
+                .column(health_event_condition::Column::HealthEventId)
+                .in_tenant(household_id)
+                .filter(health_event_condition::Column::ConditionId.eq(cond.id))
+                .into_query();
+            query = query.filter(health_event::Column::Id.in_subquery(link_sub));
+        } else {
+            return Ok(HealthEventCollectionResponse {
+                data: Vec::new(),
+                meta: PaginationMeta {
+                    page: number,
+                    per_page: size,
+                    total_count: 0,
+                },
+            });
+        }
+    }
+    if let Some(q) = filter.q.as_deref().filter(|s| !s.trim().is_empty()) {
+        query = query.filter(search_condition(household_id, q));
+    }
     if let Some(value) = page.updated_since {
         let date = chrono::DateTime::parse_from_rfc3339(&value)
             .map_err(|_| OperationError::Validation {

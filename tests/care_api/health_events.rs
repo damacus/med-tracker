@@ -1,4 +1,5 @@
 use super::*;
+use med_tracker::models::_entities::medications;
 use sea_orm::sea_query::{Expr as QueryExpr, ExprTrait as _, Func as QueryFunc, Query};
 
 #[tokio::test]
@@ -438,7 +439,7 @@ async fn health_events_record_grant_creates_but_cannot_manage_or_public_delete()
     let versions: i64 = state.try_get("", "versions").unwrap();
     let changes: i64 = state.try_get("", "changes").unwrap();
     app.close().await;
-    assert_eq!((status, update_status, delete_status), (201, 403, 405));
+    assert_eq!((status, update_status, delete_status), (201, 403, 403));
     assert_eq!(title, "Synthetic recorded illness");
     assert_eq!((versions, changes), (1, 1));
 }
@@ -986,11 +987,8 @@ async fn health_events_browser_role_matrix_preserves_view_record_manage_boundari
             .unwrap();
         let events = browser::collection(&tenant, person_id).await.unwrap();
         assert_eq!(events.len(), 1, "{label}: view");
-        let id = events[0]["id"].as_i64().unwrap().to_string();
-        draft.insert(
-            "etag".to_owned(),
-            events[0]["etag"].as_str().unwrap().into(),
-        );
+        let id = events[0].id.to_string();
+        draft.insert("etag".to_owned(), events[0].etag.clone());
         draft.insert("title".to_owned(), format!("Synthetic {label} updated"));
         assert_eq!(
             browser::save(&tenant, person_id, Some(&id), &draft, &provenance)
@@ -1004,15 +1002,9 @@ async fn health_events_browser_role_matrix_preserves_view_record_manage_boundari
             .await
             .unwrap();
         assert_eq!(
-            browser::delete(
-                &tenant,
-                person_id,
-                &id,
-                events[0]["etag"].as_str().unwrap(),
-                &provenance
-            )
-            .await
-            .is_ok(),
+            browser::delete(&tenant, person_id, &id, &events[0].etag, &provenance)
+                .await
+                .is_ok(),
             can_manage,
             "{label}: delete"
         );
@@ -1502,5 +1494,2331 @@ async fn health_events_browser_unchanged_medication_set_keeps_revision_and_snaps
         .unwrap();
     assert_eq!(row.try_get::<i64>("", "audits").unwrap(), 1);
     assert_eq!(row.try_get::<i64>("", "changes").unwrap(), 1);
+    app.close().await;
+}
+
+#[path = "../support/request_trace_capture.rs"]
+mod med2_trace_capture;
+
+#[tokio::test]
+async fn med2_cross_person_cross_household_and_non_prn_take_link_rejected() {
+    use med_tracker::models::_entities::{
+        medication_dose_occurrences, person_medications, schedules,
+    };
+    let app = Application::new().await;
+    let household_id = app.fixture.household.id;
+    let adult_id = app.fixture.adult.id;
+    let minor_id = app.fixture.minor.id;
+    let medication_id = app.fixture.medication.id;
+    let token = app.token().await;
+    let now = chrono::Utc::now().naive_utc();
+
+    // 1. Routine assignment + completed take for adult
+    let routine_assign_med = app
+        .fixture
+        .scenario
+        .medication(
+            "Adult Routine Assignment",
+            sea_orm::prelude::Decimal::new(20, 0),
+        )
+        .await;
+    let routine_assignment = person_medications::ActiveModel {
+        household_id: Set(household_id),
+        person_id: Set(adult_id),
+        medication_id: Set(routine_assign_med.id),
+        administration_kind: Set(0),
+        position: Set(1),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let routine_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        person_medication_id: Set(Some(routine_assignment.id)),
+        taken_from_medication_id: Set(Some(routine_assign_med.id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    // 2. Routine schedule + completed take + unresolved dose occurrence for adult
+    let routine_schedule = schedules::ActiveModel {
+        household_id: Set(household_id),
+        person_id: Set(adult_id),
+        medication_id: Set(medication_id),
+        schedule_type: Set(0),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let routine_schedule_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        schedule_id: Set(Some(routine_schedule.id)),
+        taken_from_medication_id: Set(Some(medication_id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let unresolved_occurrence = medication_dose_occurrences::ActiveModel {
+        household_id: Set(household_id),
+        schedule_id: Set(Some(routine_schedule.id)),
+        window_starts_on: Set(now.date()),
+        window_ends_on: Set(Some(now.date())),
+        position: Set(1),
+        outcome: Set("open".into()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    // 3. As-needed assignment + completed take for MINOR
+    let minor_prn = person_medications::ActiveModel {
+        household_id: Set(household_id),
+        person_id: Set(minor_id),
+        medication_id: Set(medication_id),
+        administration_kind: Set(1),
+        position: Set(1),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let minor_prn_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        person_medication_id: Set(Some(minor_prn.id)),
+        taken_from_medication_id: Set(Some(medication_id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    // 4. Foreign household PRN take
+    let foreign = app.fixture.foreign_household().await;
+    let foreign_med = foreign
+        .medication("Foreign PRN", sea_orm::prelude::Decimal::new(10, 0))
+        .await;
+    let foreign_prn = foreign.personal_assignment(foreign_med.id, 1).await;
+    let foreign_prn_take = medication_takes::ActiveModel {
+        household_id: Set(foreign.household.id),
+        person_medication_id: Set(Some(foreign_prn.id)),
+        taken_from_medication_id: Set(Some(foreign_med.id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    // 5. Uncompleted PRN take for adult (taken_at = None)
+    let prn_med = app
+        .fixture
+        .scenario
+        .medication("Adult PRN Cross", sea_orm::prelude::Decimal::new(20, 0))
+        .await;
+    let adult_prn = app
+        .fixture
+        .scenario
+        .personal_assignment(prn_med.id, 1)
+        .await;
+    let uncompleted_prn_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        person_medication_id: Set(Some(adult_prn.id)),
+        taken_from_medication_id: Set(Some(prn_med.id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(None),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    let events_url = format!(
+        "{}/api/v1/households/{household_id}/health_events",
+        app.origin
+    );
+    let created = app
+        .client
+        .post(&events_url)
+        .bearer_auth(&token)
+        .json(&json!({
+            "health_event": {
+                "person_id": adult_id.to_string(),
+                "event_kind": "illness",
+                "title": "Synthetic fever episode",
+                "started_on": "2026-10-01"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status().as_u16(), 201);
+    let created_body: Value = created.json().await.unwrap();
+    let event_id = created_body["data"]["id"].as_i64().unwrap();
+
+    let dose_links_url = format!("{events_url}/{event_id}/dose_links");
+    for (label, take_id, expected_statuses) in [
+        ("cross_person_prn_take", minor_prn_take.id, vec![404, 422]),
+        (
+            "foreign_household_prn_take",
+            foreign_prn_take.id,
+            vec![404, 422],
+        ),
+        ("routine_assignment_take", routine_take.id, vec![422]),
+        ("routine_schedule_take", routine_schedule_take.id, vec![422]),
+        ("uncompleted_prn_take", uncompleted_prn_take.id, vec![422]),
+        (
+            "unresolved_occurrence_id",
+            unresolved_occurrence.id + 900_000,
+            vec![404, 422],
+        ),
+    ] {
+        let resp = app
+            .client
+            .post(&dose_links_url)
+            .bearer_auth(&token)
+            .json(&json!({"health_event_dose_link": {"medication_take_id": take_id.to_string()}}))
+            .send()
+            .await
+            .unwrap();
+        let status = resp.status().as_u16();
+        assert!(
+            expected_statuses.contains(&status),
+            "{label} returned {status}, expected one of {expected_statuses:?}"
+        );
+    }
+
+    // Also reject creating an episode directly with ineligible medication_take_ids
+    let bad_create = app
+        .client
+        .post(&events_url)
+        .bearer_auth(&token)
+        .json(&json!({
+            "health_event": {
+                "person_id": adult_id.to_string(),
+                "event_kind": "illness",
+                "title": "Synthetic episode with routine take",
+                "started_on": "2026-10-01",
+                "medication_take_ids": [routine_take.id.to_string()]
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_create.status().as_u16(), 422);
+
+    let link_count: i64 = app
+        .fixture
+        .admin
+        .query_one_raw(
+            app.fixture.admin.get_database_backend().build(
+                &Query::select()
+                    .expr_as(QueryExpr::col("id").count(), "count")
+                    .from("health_event_dose_links")
+                    .and_where(QueryExpr::col("household_id").eq(household_id))
+                    .to_owned(),
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "count")
+        .unwrap();
+    assert_eq!(link_count, 0);
+
+    foreign.close().await;
+    app.close().await;
+}
+
+#[tokio::test]
+async fn med2_person_switch_race_and_stale_etag_rejected() {
+    let app = Application::new().await;
+    let household_id = app.fixture.household.id;
+    let adult_id = app.fixture.adult.id;
+    let token = app.token().await;
+    let now = chrono::Utc::now().naive_utc();
+    let base = format!("{}/api/v1/households/{household_id}", app.origin);
+
+    // Create a minor ward via POST /people with initial_guardian_declaration so adult has Manage authority on minor_id
+    let ward_resp = app
+        .client
+        .post(format!("{base}/people"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "person": {
+                "name": "Synthetic switch ward",
+                "date_of_birth": "2020-01-01",
+                "person_type": "minor",
+                "has_capacity": false,
+                "initial_guardian_declaration": true
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ward_resp.status().as_u16(), 201);
+    let minor_id = ward_resp.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let prn_med = app
+        .fixture
+        .scenario
+        .medication("Adult PRN Switch", sea_orm::prelude::Decimal::new(20, 0))
+        .await;
+    let adult_prn = app
+        .fixture
+        .scenario
+        .personal_assignment(prn_med.id, 1)
+        .await;
+    let prn_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        person_medication_id: Set(Some(adult_prn.id)),
+        taken_from_medication_id: Set(Some(prn_med.id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    let base = format!("{}/api/v1/households/{household_id}", app.origin);
+    let cond_resp = app
+        .client
+        .post(format!("{base}/conditions"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "condition": {
+                "person_id": adult_id.to_string(),
+                "title": "Seasonal asthma",
+                "activity_status": "active",
+                "certainty": "confirmed",
+                "provenance": "clinician_documented"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cond_resp.status().as_u16(), 201);
+    let condition_id = cond_resp.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let prev_resp = app
+        .client
+        .post(format!("{base}/health_events"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "health_event": {
+                "person_id": adult_id.to_string(),
+                "event_kind": "illness",
+                "title": "Earlier episode",
+                "started_on": "2026-09-01"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(prev_resp.status().as_u16(), 201);
+    let prev_id = prev_resp.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let ev_resp = app
+        .client
+        .post(format!("{base}/health_events"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "health_event": {
+                "person_id": adult_id.to_string(),
+                "event_kind": "illness",
+                "title": "Current episode",
+                "started_on": "2026-10-01"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ev_resp.status().as_u16(), 201);
+    let initial_etag = ev_resp.headers()["etag"].to_str().unwrap().to_owned();
+    let event_id = ev_resp.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    // Adding an entry rotates the parent episode ETag
+    let entry_resp = app
+        .client
+        .post(format!("{base}/health_events/{event_id}/entries"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "health_event_entry": {
+                "entry_kind": "note",
+                "occurred_on": "2026-10-02",
+                "body": "Morning check-in"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(entry_resp.status().as_u16(), 201);
+    let entry_etag = entry_resp.headers()["etag"].to_str().unwrap().to_owned();
+    let entry_id = entry_resp.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let rotated_read = app
+        .client
+        .get(format!("{base}/health_events/{event_id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rotated_read.status().as_u16(), 200);
+    let rotated_etag = rotated_read.headers()["etag"].to_str().unwrap().to_owned();
+    assert_ne!(rotated_etag, initial_etag);
+
+    // Link condition, relation, dose
+    let cond_link = app
+        .client
+        .post(format!("{base}/health_events/{event_id}/conditions"))
+        .bearer_auth(&token)
+        .json(&json!({"health_event_condition": {"condition_id": condition_id.to_string()}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cond_link.status().as_u16(), 201);
+
+    let rel_link = app
+        .client
+        .post(format!("{base}/health_events/{event_id}/relations"))
+        .bearer_auth(&token)
+        .json(&json!({"health_event_relation": {"related_health_event_id": prev_id.to_string(), "relation_kind": "previous_episode"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rel_link.status().as_u16(), 201);
+
+    let dose_link = app
+        .client
+        .post(format!("{base}/health_events/{event_id}/dose_links"))
+        .bearer_auth(&token)
+        .json(&json!({"health_event_dose_link": {"medication_take_id": prn_take.id.to_string()}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dose_link.status().as_u16(), 201);
+    let dose_link_id = dose_link.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let current_read = app
+        .client
+        .get(format!("{base}/health_events/{event_id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    let current_etag = current_read.headers()["etag"].to_str().unwrap().to_owned();
+
+    // PATCH person_id rejected (422) when child rows exist
+    let person_switch = app
+        .client
+        .patch(format!("{base}/health_events/{event_id}"))
+        .bearer_auth(&token)
+        .header("if-match", &current_etag)
+        .json(&json!({"health_event": {"person_id": minor_id.to_string()}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(person_switch.status().as_u16(), 422);
+
+    // Missing If-Match (428) and stale If-Match (409 sync_conflict) across child & close endpoints
+    let stale_etag = "\"stale-etag\"";
+    let checks = vec![
+        (
+            "POST",
+            format!("{base}/health_events/{event_id}/close"),
+            Some(json!({"health_event": {"ended_on": "2026-10-03"}})),
+        ),
+        (
+            "PATCH",
+            format!("{base}/health_events/{event_id}/entries/{entry_id}"),
+            Some(json!({"health_event_entry": {"body": "Edited"}})),
+        ),
+        (
+            "DELETE",
+            format!("{base}/health_events/{event_id}/entries/{entry_id}"),
+            None,
+        ),
+        (
+            "DELETE",
+            format!("{base}/health_events/{event_id}/dose_links/{dose_link_id}"),
+            None,
+        ),
+        (
+            "DELETE",
+            format!("{base}/health_events/{event_id}/conditions/{condition_id}"),
+            None,
+        ),
+        (
+            "DELETE",
+            format!("{base}/health_events/{event_id}/relations/{prev_id}"),
+            None,
+        ),
+    ];
+    for (method, url, body) in checks {
+        for (hdr, expected) in [(None, 428), (Some(stale_etag), 409)] {
+            let mut req = match method {
+                "POST" => app.client.post(&url),
+                "PATCH" => app.client.patch(&url),
+                "DELETE" => app.client.delete(&url),
+                _ => unreachable!(),
+            }
+            .bearer_auth(&token);
+            if let Some(val) = hdr {
+                req = req.header("if-match", val);
+            }
+            if let Some(ref b) = body {
+                req = req.json(b);
+            }
+            let resp = req.send().await.unwrap();
+            assert_eq!(resp.status().as_u16(), expected, "{method} {url} {hdr:?}");
+            if expected == 409 {
+                let err: Value = resp.json().await.unwrap();
+                assert_eq!(err["error"]["code"], "sync_conflict");
+            }
+        }
+    }
+    let _ = entry_etag;
+    app.close().await;
+}
+
+#[tokio::test]
+async fn med2_record_vs_manage_authority_matrix_and_audit_versions() {
+    use med_tracker::models::_entities::{audit_ledger_entries, person_medications, versions};
+    let app = Application::new().await;
+    let household_id = app.fixture.household.id;
+    let adult_id = app.fixture.adult.id;
+    let minor_id = app.fixture.minor.id;
+    let medication_id = app.fixture.medication.id;
+    let now = chrono::Utc::now().naive_utc();
+
+    // Household owner WITHOUT guardian declaration has only View + Record for Minor, NOT Manage!
+    let mut membership = app.fixture.membership.clone().into_active_model();
+    membership.role = Set("owner".into());
+    membership.update(&app.fixture.admin).await.unwrap();
+    let owner_token = app.token().await;
+
+    // Seed PRN take for minor and an existing condition + prior episode for minor (via adult/admin)
+    let minor_prn = person_medications::ActiveModel {
+        household_id: Set(household_id),
+        person_id: Set(minor_id),
+        medication_id: Set(medication_id),
+        administration_kind: Set(1),
+        position: Set(1),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let minor_prn_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        person_medication_id: Set(Some(minor_prn.id)),
+        taken_from_medication_id: Set(Some(medication_id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    let base = format!("{}/api/v1/households/{household_id}", app.origin);
+
+    // Record user (owner without guardian declaration) CAN create Minor episode, append entry, link PRN take
+    let create_ev = app
+        .client
+        .post(format!("{base}/health_events"))
+        .bearer_auth(&owner_token)
+        .json(&json!({
+            "health_event": {
+                "person_id": minor_id.to_string(),
+                "event_kind": "illness",
+                "title": "Minor earache",
+                "started_on": "2026-10-01"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(create_ev.status().as_u16(), 201);
+    let ev_etag = create_ev.headers()["etag"].to_str().unwrap().to_owned();
+    let event_id = create_ev.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let create_entry = app
+        .client
+        .post(format!("{base}/health_events/{event_id}/entries"))
+        .bearer_auth(&owner_token)
+        .json(&json!({
+            "health_event_entry": {
+                "entry_kind": "observation",
+                "occurred_on": "2026-10-01",
+                "occurred_time": "09:15",
+                "measurement_kind": "temperature",
+                "measurement_value": "38.2",
+                "measurement_unit": "C",
+                "measurement_source": "manual"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(create_entry.status().as_u16(), 201);
+    let entry_etag = create_entry.headers()["etag"].to_str().unwrap().to_owned();
+    let entry_id = create_entry.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let link_dose = app
+        .client
+        .post(format!("{base}/health_events/{event_id}/dose_links"))
+        .bearer_auth(&owner_token)
+        .json(&json!({"health_event_dose_link": {"medication_take_id": minor_prn_take.id.to_string()}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(link_dose.status().as_u16(), 201);
+    let dose_link_id = link_dose.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    // Record user MUST get 403 on Manage-only actions for Minor
+    for (method, url, etag, body) in [
+        (
+            "PATCH",
+            format!("{base}/health_events/{event_id}"),
+            Some(ev_etag.as_str()),
+            Some(json!({"health_event": {"title": "Edited"}})),
+        ),
+        (
+            "POST",
+            format!("{base}/health_events/{event_id}/close"),
+            Some(ev_etag.as_str()),
+            Some(json!({"health_event": {"ended_on": "2026-10-02"}})),
+        ),
+        (
+            "PATCH",
+            format!("{base}/health_events/{event_id}/entries/{entry_id}"),
+            Some(entry_etag.as_str()),
+            Some(json!({"health_event_entry": {"body": "Edited"}})),
+        ),
+        (
+            "DELETE",
+            format!("{base}/health_events/{event_id}/entries/{entry_id}"),
+            Some(entry_etag.as_str()),
+            None,
+        ),
+        (
+            "DELETE",
+            format!("{base}/health_events/{event_id}/dose_links/{dose_link_id}"),
+            Some(ev_etag.as_str()),
+            None,
+        ),
+        (
+            "POST",
+            format!("{base}/conditions"),
+            None,
+            Some(
+                json!({"condition": {"person_id": minor_id.to_string(), "title": "Asthma", "activity_status": "active", "certainty": "suspected", "provenance": "carer_reported"}}),
+            ),
+        ),
+    ] {
+        let mut req = match method {
+            "PATCH" => app.client.patch(&url),
+            "POST" => app.client.post(&url),
+            "DELETE" => app.client.delete(&url),
+            _ => unreachable!(),
+        }
+        .bearer_auth(&owner_token);
+        if let Some(tag) = etag {
+            req = req.header("if-match", tag);
+        }
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let resp = req.send().await.unwrap();
+        assert_eq!(resp.status().as_u16(), 403, "{method} {url}");
+    }
+
+    // Adult self-manage succeeds for Condition CRUD + episode PATCH/close/entry edit + produces versions & audit_ledger_entries
+    let cond = app
+        .client
+        .post(format!("{base}/conditions"))
+        .bearer_auth(&owner_token)
+        .json(&json!({
+            "condition": {
+                "person_id": adult_id.to_string(),
+                "title": "Migraine",
+                "activity_status": "active",
+                "certainty": "confirmed",
+                "provenance": "patient_reported"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cond.status().as_u16(), 201);
+    let cond_etag = cond.headers()["etag"].to_str().unwrap().to_owned();
+    let cond_id = cond.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let cond_patch = app
+        .client
+        .patch(format!("{base}/conditions/{cond_id}"))
+        .bearer_auth(&owner_token)
+        .header("if-match", &cond_etag)
+        .json(&json!({"condition": {"activity_status": "in_remission"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cond_patch.status().as_u16(), 200);
+
+    let version_rows = versions::Entity::find()
+        .filter(versions::Column::HouseholdId.eq(household_id))
+        .filter(versions::Column::ItemType.eq("Condition"))
+        .filter(versions::Column::ItemId.eq(cond_id))
+        .all(&app.fixture.admin)
+        .await
+        .unwrap();
+    assert_eq!(version_rows.len(), 2);
+    let version_ids: Vec<i64> = version_rows.iter().map(|v| v.id).collect();
+    let ledger_count = audit_ledger_entries::Entity::find()
+        .filter(audit_ledger_entries::Column::SourceTable.eq("versions"))
+        .filter(audit_ledger_entries::Column::SourceId.is_in(version_ids))
+        .count(&app.fixture.admin)
+        .await
+        .unwrap();
+    assert_eq!(ledger_count, 2);
+
+    app.close().await;
+}
+
+#[tokio::test]
+async fn med2_close_episode_preserves_linked_takes_stock_and_conditions() {
+    let app = Application::new().await;
+    let household_id = app.fixture.household.id;
+    let adult_id = app.fixture.adult.id;
+    let token = app.token().await;
+    let now = chrono::Utc::now().naive_utc();
+
+    let prn_med = app
+        .fixture
+        .scenario
+        .medication("Adult PRN Close", sea_orm::prelude::Decimal::new(20, 0))
+        .await;
+    let medication_id = prn_med.id;
+    let adult_prn = app
+        .fixture
+        .scenario
+        .personal_assignment(medication_id, 1)
+        .await;
+    let prn_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        person_medication_id: Set(Some(adult_prn.id)),
+        taken_from_medication_id: Set(Some(medication_id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(2, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let supply_before = medications::Entity::find_by_id(medication_id)
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap()
+        .current_supply;
+
+    let base = format!("{}/api/v1/households/{household_id}", app.origin);
+    let cond = app
+        .client
+        .post(format!("{base}/conditions"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "condition": {
+                "person_id": adult_id.to_string(),
+                "title": "Asthma",
+                "activity_status": "active",
+                "certainty": "confirmed",
+                "provenance": "clinician_documented"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cond.status().as_u16(), 201);
+    let condition_id = cond.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let ev = app
+        .client
+        .post(format!("{base}/health_events"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "health_event": {
+                "person_id": adult_id.to_string(),
+                "event_kind": "illness",
+                "title": "Wheeze flare",
+                "started_on": "2026-10-01",
+                "condition_ids": [condition_id.to_string()],
+                "medication_take_ids": [prn_take.id.to_string()]
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ev.status().as_u16(), 201);
+    let ev_etag = ev.headers()["etag"].to_str().unwrap().to_owned();
+    let ev_body: Value = ev.json().await.unwrap();
+    let event_id = ev_body["data"]["id"].as_i64().unwrap();
+    let dose_link_id = ev_body["data"]["dose_links"][0]["id"].as_i64().unwrap();
+
+    let closed = app
+        .client
+        .post(format!("{base}/health_events/{event_id}/close"))
+        .bearer_auth(&token)
+        .header("if-match", &ev_etag)
+        .json(&json!({"health_event": {"ended_on": "2026-10-05", "ended_time": "18:30"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(closed.status().as_u16(), 200);
+    let closed_etag = closed.headers()["etag"].to_str().unwrap().to_owned();
+    let closed_body: Value = closed.json().await.unwrap();
+    assert_eq!(closed_body["data"]["ended_on"], "2026-10-05");
+    assert_eq!(closed_body["data"]["ended_time"], "18:30:00");
+    assert_eq!(closed_body["data"]["ongoing"], false);
+    assert_eq!(
+        closed_body["data"]["conditions"].as_array().unwrap().len(),
+        1
+    );
+
+    let cond_after = app
+        .client
+        .get(format!("{base}/conditions/{condition_id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(cond_after["data"]["activity_status"], "active");
+    assert_eq!(cond_after["data"]["ended_on"], Value::Null);
+
+    // Unlink dose -> take & stock remain untouched
+    let unlinked = app
+        .client
+        .delete(format!(
+            "{base}/health_events/{event_id}/dose_links/{dose_link_id}"
+        ))
+        .bearer_auth(&token)
+        .header("if-match", &closed_etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unlinked.status().as_u16(), 200);
+
+    assert_eq!(
+        medication_takes::Entity::find_by_id(prn_take.id)
+            .one(&app.fixture.admin)
+            .await
+            .unwrap()
+            .as_ref()
+            .map(|t| t.taken_at),
+        Some(prn_take.taken_at)
+    );
+    assert_eq!(
+        medications::Entity::find_by_id(medication_id)
+            .one(&app.fixture.admin)
+            .await
+            .unwrap()
+            .unwrap()
+            .current_supply,
+        supply_before
+    );
+    app.close().await;
+}
+
+#[tokio::test]
+async fn med2_legacy_date_only_no_invented_times_and_same_day_ordering() {
+    let app = Application::new().await;
+    let household_id = app.fixture.household.id;
+    let adult_id = app.fixture.adult.id;
+    let token = app.token().await;
+    let base = format!("{}/api/v1/households/{household_id}", app.origin);
+
+    // Date-only event
+    let ev = app
+        .client
+        .post(format!("{base}/health_events"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "health_event": {
+                "person_id": adult_id.to_string(),
+                "event_kind": "illness",
+                "title": "Date-only episode",
+                "started_on": "2026-10-02"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ev.status().as_u16(), 201);
+    let ev_body: Value = ev.json().await.unwrap();
+    assert_eq!(ev_body["data"]["started_time"], Value::Null);
+    assert_eq!(ev_body["data"]["ended_time"], Value::Null);
+    let event_id = ev_body["data"]["id"].as_i64().unwrap();
+
+    // Mixed same-day entries: 09:15 observation, untimed note, 19:30 care_contact, 00:00 observation
+    for payload in [
+        json!({"health_event_entry": {"entry_kind": "observation", "occurred_on": "2026-10-02", "occurred_time": "09:15", "measurement_kind": "temperature", "measurement_value": "38.1", "measurement_unit": "C", "measurement_source": "manual"}}),
+        json!({"health_event_entry": {"entry_kind": "note", "occurred_on": "2026-10-02", "body": "Untimed note"}}),
+        json!({"health_event_entry": {"entry_kind": "care_contact", "occurred_on": "2026-10-02", "occurred_time": "19:30", "contact_kind": "gp_visit", "clinician_name": "Dr Khan", "practice_name": "Bay Medical Centre"}}),
+        json!({"health_event_entry": {"entry_kind": "observation", "occurred_on": "2026-10-02", "occurred_time": "00:00", "measurement_kind": "temperature", "measurement_value": "37.4", "measurement_unit": "C", "measurement_source": "manual"}}),
+    ] {
+        let resp = app
+            .client
+            .post(format!("{base}/health_events/{event_id}/entries"))
+            .bearer_auth(&token)
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status().as_u16(), 201);
+    }
+
+    let entries = app
+        .client
+        .get(format!("{base}/health_events/{event_id}/entries"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let times: Vec<Value> = entries["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["occurred_time"].clone())
+        .collect();
+    assert_eq!(
+        times,
+        vec![
+            Value::Null,
+            json!("19:30:00"),
+            json!("09:15:00"),
+            json!("00:00:00")
+        ]
+    );
+
+    let report = app
+        .client
+        .get(format!(
+            "{base}/reports/health_history?person_id={adult_id}&start_date=2026-10-01&end_date=2026-10-05"
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let gp_event = &report["data"]["chronology"][0];
+    assert_eq!(gp_event["started_time"], Value::Null);
+    assert_eq!(gp_event["ended_time"], Value::Null);
+    let gp_times: Vec<Value> = gp_event["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["occurred_time"].clone())
+        .collect();
+    assert_eq!(
+        gp_times,
+        vec![
+            Value::Null,
+            json!("00:00:00"),
+            json!("09:15:00"),
+            json!("19:30:00")
+        ]
+    );
+
+    app.close().await;
+}
+
+fn med2_ai_gated_server(
+    gate: Option<(
+        tokio::sync::oneshot::Sender<()>,
+        std::sync::mpsc::Receiver<()>,
+    )>,
+    entry_id: i64,
+    dose_link_id: i64,
+) -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = count.clone();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let mut gate = gate;
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buffer = [0_u8; 8192];
+            let Ok(_) = std::io::Read::read(&mut stream, &mut buffer) else {
+                continue;
+            };
+            observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some((entered, release)) = gate.take() {
+                let _ = entered.send(());
+                let _ = release.recv_timeout(std::time::Duration::from_secs(4));
+            }
+            let summary_json = json!({
+                "summary_text": "Factual timeline summary: fever logged on 2026-10-01 with one linked as-needed dose.",
+                "source_entry_ids": [entry_id, 999_999],
+                "source_dose_link_ids": [dose_link_id, 999_998]
+            });
+            let body =
+                json!({"choices":[{"message":{"content": summary_json.to_string()}}]}).to_string();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = std::io::Write::write_all(&mut stream, response.as_bytes());
+        }
+    });
+    (port, count)
+}
+
+#[tokio::test]
+async fn med2_ai_summary_adr0021_zero_send_and_withdrawal_lock() {
+    // Part A: feature disabled -> 404, 0 outbound calls
+    let (off_port, off_count) = med2_ai_gated_server(None, 1, 1);
+    let app_off = Application::new_configured(
+        Some("synthetic-dose-occurrence-signing-key"),
+        move |settings| {
+            settings["ai_health_summaries"] = json!({"enabled": false});
+            settings["ai_medication_help"] = json!({
+                "enabled": false,
+                "provider": "openai",
+                "api_key": "synthetic-ai-key",
+                "model": "gpt-4o",
+                "api_base_url": format!("http://127.0.0.1:{off_port}/v1/")
+            });
+        },
+    )
+    .await;
+    let mut hh = app_off.fixture.household.clone().into_active_model();
+    hh.subscription_plan = Set("family_plus".into());
+    hh.ai_suggestions_enabled = Set(true);
+    hh.update(&app_off.fixture.admin).await.unwrap();
+    let off_token = app_off.token().await;
+    let off_ev = app_off
+        .client
+        .post(format!("{}/api/v1/households/{}/health_events", app_off.origin, app_off.fixture.household.id))
+        .bearer_auth(&off_token)
+        .json(&json!({"health_event": {"person_id": app_off.fixture.adult.id.to_string(), "event_kind": "illness", "title": "Cold", "started_on": "2026-10-01"}}))
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let off_id = off_ev["data"]["id"].as_i64().unwrap();
+    assert_eq!(
+        app_off
+            .client
+            .post(format!(
+                "{}/api/v1/households/{}/health_events/{off_id}/ai_summary",
+                app_off.origin, app_off.fixture.household.id
+            ))
+            .bearer_auth(&off_token)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        404
+    );
+    assert_eq!(
+        app_off
+            .client
+            .get(format!(
+                "{}/api/v1/households/{}/health_events/{off_id}/ai_summary",
+                app_off.origin, app_off.fixture.household.id
+            ))
+            .bearer_auth(&off_token)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        404
+    );
+    assert_eq!(off_count.load(std::sync::atomic::Ordering::SeqCst), 0);
+    app_off.close().await;
+
+    // Part B: enabled + family_plus + consent, plus hallucinated ID stripping & mid-flight withdrawal race
+
+    let app = Application::new_configured(
+        Some("synthetic-dose-occurrence-signing-key"),
+        move |settings| {
+            settings["ai_health_summaries"] = json!({"enabled": true});
+            settings["ai_medication_help"] = json!({
+                "enabled": false,
+                "provider": "openai",
+                "api_key": "synthetic-ai-key",
+                "model": "gpt-4o",
+                "api_base_url": "http://127.0.0.1:9/v1/"
+            });
+        },
+    )
+    .await;
+    let household_id = app.fixture.household.id;
+    let adult_id = app.fixture.adult.id;
+    let token = app.token().await;
+    let now = chrono::Utc::now().naive_utc();
+
+    let prn_med = app
+        .fixture
+        .scenario
+        .medication("Adult PRN AI", sea_orm::prelude::Decimal::new(20, 0))
+        .await;
+    let adult_prn = app
+        .fixture
+        .scenario
+        .personal_assignment(prn_med.id, 1)
+        .await;
+    let prn_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        person_medication_id: Set(Some(adult_prn.id)),
+        taken_from_medication_id: Set(Some(prn_med.id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    let base = format!("{}/api/v1/households/{household_id}", app.origin);
+    let ev = app
+        .client
+        .post(format!("{base}/health_events"))
+        .bearer_auth(&token)
+        .json(&json!({"health_event": {"person_id": adult_id.to_string(), "event_kind": "illness", "title": "Fever", "started_on": "2026-10-01", "medication_take_ids": [prn_take.id.to_string()]}}))
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let event_id = ev["data"]["id"].as_i64().unwrap();
+    let dose_link_id = ev["data"]["dose_links"][0]["id"].as_i64().unwrap();
+    let entry = app
+        .client
+        .post(format!("{base}/health_events/{event_id}/entries"))
+        .bearer_auth(&token)
+        .json(&json!({"health_event_entry": {"entry_kind": "note", "occurred_on": "2026-10-01", "body": "Fever started"}}))
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let entry_id = entry["data"]["id"].as_i64().unwrap();
+
+    // Unpaid plan -> 404
+    assert_eq!(
+        app.client
+            .post(format!("{base}/health_events/{event_id}/ai_summary"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        404
+    );
+
+    // Upgrade to family_plus, consent still false -> 404
+    let mut hh = app.fixture.household.clone().into_active_model();
+    hh.subscription_plan = Set("family_plus".into());
+    hh.ai_suggestions_enabled = Set(false);
+    hh.update(&app.fixture.admin).await.unwrap();
+    assert_eq!(
+        app.client
+            .post(format!("{base}/health_events/{event_id}/ai_summary"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        404
+    );
+
+    // Enable consent and start mock server on a fresh port configured in app_settings
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (live_port, live_count) =
+        med2_ai_gated_server(Some((entered_tx, release_rx)), entry_id, dose_link_id);
+    let mut hh = app.fixture.household.clone().into_active_model();
+    hh.subscription_plan = Set("family_plus".into());
+    hh.ai_suggestions_enabled = Set(true);
+    hh.update(&app.fixture.admin).await.unwrap();
+
+    // Also test a non-gated run first with a second server
+    let (ok_port, ok_count) = med2_ai_gated_server(None, entry_id, dose_link_id);
+    let ok_app = Application::new_configured(
+        Some("synthetic-dose-occurrence-signing-key"),
+        move |settings| {
+            settings["ai_health_summaries"] = json!({"enabled": true});
+            settings["ai_medication_help"] = json!({
+                "enabled": false,
+                "provider": "openai",
+                "api_key": "synthetic-ai-key",
+                "model": "gpt-4o",
+                "api_base_url": format!("http://127.0.0.1:{ok_port}/v1/")
+            });
+        },
+    )
+    .await;
+    let mut ok_hh = ok_app.fixture.household.clone().into_active_model();
+    ok_hh.subscription_plan = Set("family_plus".into());
+    ok_hh.ai_suggestions_enabled = Set(true);
+    ok_hh.update(&ok_app.fixture.admin).await.unwrap();
+    let ok_token = ok_app.token().await;
+    let ok_base = format!(
+        "{}/api/v1/households/{}",
+        ok_app.origin, ok_app.fixture.household.id
+    );
+    let ok_med = ok_app
+        .fixture
+        .scenario
+        .medication("OK PRN AI", sea_orm::prelude::Decimal::new(20, 0))
+        .await;
+    let ok_prn = ok_app
+        .fixture
+        .scenario
+        .personal_assignment(ok_med.id, 1)
+        .await;
+    let ok_take = medication_takes::ActiveModel {
+        household_id: Set(ok_app.fixture.household.id),
+        person_medication_id: Set(Some(ok_prn.id)),
+        taken_from_medication_id: Set(Some(ok_med.id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&ok_app.fixture.admin)
+    .await
+    .unwrap();
+    let ok_ev = ok_app
+        .client
+        .post(format!("{ok_base}/health_events"))
+        .bearer_auth(&ok_token)
+        .json(&json!({"health_event": {"person_id": ok_app.fixture.adult.id.to_string(), "event_kind": "illness", "title": "Fever", "started_on": "2026-10-01", "medication_take_ids": [ok_take.id.to_string()]}}))
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let ok_event_id = ok_ev["data"]["id"].as_i64().unwrap();
+    let ok_dose_link_id = ok_ev["data"]["dose_links"][0]["id"].as_i64().unwrap();
+    let ok_entry_id = ok_app
+        .client
+        .post(format!("{ok_base}/health_events/{ok_event_id}/entries"))
+        .bearer_auth(&ok_token)
+        .json(&json!({"health_event_entry": {"entry_kind": "note", "occurred_on": "2026-10-01", "body": "Fever started"}}))
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    // Ensure the mock server returns ok_entry_id and ok_dose_link_id -> use a dedicated server for ok_app
+    let (ok2_port, ok2_count) = med2_ai_gated_server(None, ok_entry_id, ok_dose_link_id);
+    let mut ok2_cfg = ok_app.context.config.clone();
+    ok2_cfg.settings.as_mut().unwrap()["ai_medication_help"]["api_base_url"] =
+        json!(format!("http://127.0.0.1:{ok2_port}/v1/"));
+    let ok2_boot = med_tracker::app::App::boot(
+        loco_rs::boot::StartMode::ServerOnly,
+        &loco_rs::environment::Environment::Test,
+        ok2_cfg,
+    )
+    .await
+    .unwrap();
+    let ok2_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ok2_origin = format!("http://{}", ok2_listener.local_addr().unwrap());
+    let ok2_server = tokio::spawn(async move {
+        axum::serve(
+            ok2_listener,
+            ok2_boot
+                .router
+                .unwrap()
+                .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    let summary_resp = ok_app
+        .client
+        .post(format!(
+            "{ok2_origin}/api/v1/households/{}/health_events/{ok_event_id}/ai_summary",
+            ok_app.fixture.household.id
+        ))
+        .bearer_auth(&ok_token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(summary_resp.status().as_u16(), 200);
+    let summary_body: Value = summary_resp.json().await.unwrap();
+    assert_eq!(summary_body["data"]["is_ai_generated"], true);
+    assert_eq!(summary_body["data"]["label"], "AI summary");
+    assert_eq!(
+        summary_body["data"]["source_entry_ids"],
+        json!([ok_entry_id])
+    );
+    assert_eq!(
+        summary_body["data"]["source_dose_link_ids"],
+        json!([ok_dose_link_id])
+    );
+    assert_eq!(ok2_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    // Mid-flight consent withdrawal lock test
+    let mut race_cfg = app.context.config.clone();
+    race_cfg.settings.as_mut().unwrap()["ai_medication_help"]["api_base_url"] =
+        json!(format!("http://127.0.0.1:{live_port}/v1/"));
+    let race_boot = med_tracker::app::App::boot(
+        loco_rs::boot::StartMode::ServerOnly,
+        &loco_rs::environment::Environment::Test,
+        race_cfg,
+    )
+    .await
+    .unwrap();
+    let race_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let race_origin = format!("http://{}", race_listener.local_addr().unwrap());
+    let race_server = tokio::spawn(async move {
+        axum::serve(
+            race_listener,
+            race_boot
+                .router
+                .unwrap()
+                .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    let client_a = app.client.clone();
+    let req_url = format!(
+        "{race_origin}/api/v1/households/{household_id}/health_events/{event_id}/ai_summary"
+    );
+    let tok_a = token.clone();
+    let gen_handle = tokio::spawn(async move {
+        client_a
+            .post(req_url)
+            .bearer_auth(&tok_a)
+            .send()
+            .await
+            .unwrap()
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(3), entered_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    let client_b = app.client.clone();
+    let withdraw_url = format!("{race_origin}/api/v1/households/{household_id}/admin/settings");
+    let tok_b = token.clone();
+    let withdraw_handle = tokio::spawn(async move {
+        client_b
+            .patch(withdraw_url)
+            .bearer_auth(&tok_b)
+            .json(&json!({"household": {"ai_suggestions_enabled": false}}))
+            .send()
+            .await
+            .unwrap()
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert!(
+        !withdraw_handle.is_finished(),
+        "settings update must block behind shared lock during outbound call"
+    );
+    release_tx.send(()).unwrap();
+    let gen_res = gen_handle.await.unwrap();
+    let withdraw_res = withdraw_handle.await.unwrap();
+    assert_eq!(withdraw_res.status().as_u16(), 200);
+    // Outbound returned during shared lock; persistence re-check saw consent withdrawn -> 404 or no persisted row!
+    let get_after = app
+        .client
+        .get(format!(
+            "{race_origin}/api/v1/households/{household_id}/health_events/{event_id}/ai_summary"
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(get_after.status().as_u16(), 404);
+    assert_eq!(live_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let _ = (gen_res.status(), ok_count);
+
+    race_server.abort();
+    ok2_server.abort();
+    ok_app.close().await;
+    app.close().await;
+}
+
+#[tokio::test]
+async fn med2_sync_batches_replay_downgrade_and_snapshot_etag_parity() {
+    let app = Application::new().await;
+    let household_id = app.fixture.household.id;
+    let adult_id = app.fixture.adult.id;
+    let token = app.token().await;
+    let now = chrono::Utc::now().naive_utc();
+
+    // Create minor ward with real guardian declaration + carer relationship via POST /people
+    let ward_resp = app
+        .client
+        .post(format!(
+            "{}/api/v1/households/{household_id}/people",
+            app.origin
+        ))
+        .bearer_auth(&token)
+        .json(&json!({
+            "person": {
+                "name": "Synthetic sync ward",
+                "date_of_birth": "2020-01-01",
+                "person_type": "minor",
+                "has_capacity": false,
+                "initial_guardian_declaration": true
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ward_resp.status().as_u16(), 201);
+    let minor_id = ward_resp.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+    use sea_orm::sea_query::{Expr as QueryExpr, Query};
+    let decl_id: i64 = app
+        .fixture
+        .admin
+        .query_one_raw(
+            app.fixture.admin.get_database_backend().build(
+                &Query::select()
+                    .column("id")
+                    .from("guardian_declarations")
+                    .and_where(QueryExpr::col("subject_person_id").eq(minor_id))
+                    .to_owned(),
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "id")
+        .unwrap();
+
+    let prn_med = app
+        .fixture
+        .scenario
+        .medication("Adult PRN Sync", sea_orm::prelude::Decimal::new(20, 0))
+        .await;
+    let adult_prn = app
+        .fixture
+        .scenario
+        .personal_assignment(prn_med.id, 1)
+        .await;
+    let prn_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        person_medication_id: Set(Some(adult_prn.id)),
+        taken_from_medication_id: Set(Some(prn_med.id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    let sync_url = format!(
+        "{}/api/v1/households/{household_id}/sync/batches",
+        app.origin
+    );
+    let cond_batch = json!({
+        "batch": {
+            "operations": [{
+                "resource_type": "condition",
+                "action": "create",
+                "attributes": {
+                    "person_id": minor_id.to_string(),
+                    "title": "Eczema",
+                    "activity_status": "active",
+                    "certainty": "confirmed",
+                    "provenance": "clinician_documented"
+                }
+            }]
+        }
+    });
+
+    let cond_res = app
+        .client
+        .post(&sync_url)
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "med2-sync-cond-manage")
+        .json(&cond_batch)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cond_res.status().as_u16(), 201);
+    let cond_pid =
+        cond_res.json::<Value>().await.unwrap()["data"]["results"][0]["record_portable_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+    // Create health_event + entry + condition link + dose link via sync/batches for adult
+    let ev_batch = json!({
+        "batch": {
+            "operations": [{
+                "resource_type": "health_event",
+                "action": "create",
+                "attributes": {
+                    "person_id": adult_id.to_string(),
+                    "event_kind": "illness",
+                    "title": "Sync episode",
+                    "started_on": "2026-10-01",
+                    "started_time": "08:00"
+                }
+            }]
+        }
+    });
+    let ev_res = app
+        .client
+        .post(&sync_url)
+        .bearer_auth(&token)
+        .json(&ev_batch)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ev_res.status().as_u16(), 201);
+    let ev_pid = ev_res.json::<Value>().await.unwrap()["data"]["results"][0]["record_portable_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let child_batch = json!({
+        "batch": {
+            "operations": [
+                {
+                    "resource_type": "health_event_entry",
+                    "action": "create",
+                    "attributes": {
+                        "health_event_id": ev_pid,
+                        "entry_kind": "note",
+                        "occurred_on": "2026-10-01",
+                        "body": "Synced note"
+                    }
+                },
+                {
+                    "resource_type": "health_event_dose_link",
+                    "action": "create",
+                    "attributes": {
+                        "health_event_id": ev_pid,
+                        "medication_take_id": prn_take.portable_id
+                    }
+                }
+            ]
+        }
+    });
+    let child_res = app
+        .client
+        .post(&sync_url)
+        .bearer_auth(&token)
+        .json(&child_batch)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(child_res.status().as_u16(), 201);
+
+    // Verify /sync/snapshot ETag parity with GET /health_events/{id}
+    let show = app
+        .client
+        .get(format!(
+            "{}/api/v1/households/{household_id}/health_events/{ev_pid}",
+            app.origin
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(show.status().as_u16(), 200);
+    let show_etag = show.headers()["etag"].to_str().unwrap().to_owned();
+
+    let snapshot = app
+        .client
+        .get(format!(
+            "{}/api/v1/households/{household_id}/sync/snapshot",
+            app.origin
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let snap_ev = snapshot["data"]["records"]["health_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["portable_id"] == ev_pid)
+        .unwrap();
+    assert_eq!(snap_ev["etag"], show_etag);
+    assert!(
+        snapshot["data"]["records"]["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["portable_id"] == cond_pid)
+    );
+    assert_eq!(
+        snapshot["data"]["records"]["health_event_entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        snapshot["data"]["records"]["health_event_dose_links"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Downgrade guardian authority (withdraw declaration) -> replay of Manage sync batch MUST return 403
+    app.fixture
+        .admin
+        .execute_raw(
+            app.fixture.admin.get_database_backend().build(
+                &Query::update()
+                    .table("guardian_declarations")
+                    .value("withdrawn_at", now)
+                    .value("revision", 2)
+                    .and_where(QueryExpr::col("id").eq(decl_id))
+                    .to_owned(),
+            ),
+        )
+        .await
+        .unwrap();
+    let replay_after_downgrade = app
+        .client
+        .post(&sync_url)
+        .bearer_auth(&token)
+        .header("Idempotency-Key", "med2-sync-cond-manage")
+        .json(&cond_batch)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay_after_downgrade.status().as_u16(), 403);
+
+    app.close().await;
+}
+
+#[tokio::test]
+async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
+    use med_tracker::models::care::portable_crypto;
+    let app = Application::new().await;
+    let household_id = app.fixture.household.id;
+    let adult_id = app.fixture.adult.id;
+    let token = app.token().await;
+    let now = chrono::Utc::now().naive_utc();
+    let passphrase = "synthetic portable secret";
+
+    let prn_med = app
+        .fixture
+        .scenario
+        .medication("Adult PRN Portable", sea_orm::prelude::Decimal::new(20, 0))
+        .await;
+    let adult_prn = app
+        .fixture
+        .scenario
+        .personal_assignment(prn_med.id, 1)
+        .await;
+    let prn_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        person_medication_id: Set(Some(adult_prn.id)),
+        taken_from_medication_id: Set(Some(prn_med.id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let routine_assign_med = app
+        .fixture
+        .scenario
+        .medication(
+            "Adult Routine Portable",
+            sea_orm::prelude::Decimal::new(20, 0),
+        )
+        .await;
+    let routine_assign = med_tracker::models::_entities::person_medications::ActiveModel {
+        household_id: Set(household_id),
+        person_id: Set(adult_id),
+        medication_id: Set(routine_assign_med.id),
+        administration_kind: Set(0),
+        position: Set(2),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let routine_take = medication_takes::ActiveModel {
+        household_id: Set(household_id),
+        person_medication_id: Set(Some(routine_assign.id)),
+        taken_from_medication_id: Set(Some(routine_assign_med.id)),
+        dose_amount: Set(Some(sea_orm::prelude::Decimal::new(1, 0))),
+        dose_unit: Set(Some("tablet".into())),
+        taken_at: Set(Some(now)),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    let base = format!("{}/api/v1/households/{household_id}", app.origin);
+    let cond_id = app
+        .client
+        .post(format!("{base}/conditions"))
+        .bearer_auth(&token)
+        .json(&json!({"condition": {"person_id": adult_id.to_string(), "title": "Migraine", "activity_status": "active", "certainty": "confirmed", "provenance": "clinician_documented"}}))
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let ev_id = app
+        .client
+        .post(format!("{base}/health_events"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "health_event": {
+                "person_id": adult_id.to_string(),
+                "event_kind": "illness",
+                "title": "Migraine aura",
+                "started_on": "2026-10-01",
+                "started_time": "08:45",
+                "time_zone": "Europe/London",
+                "tags": ["aura", "photophobia"],
+                "clinician_name": "Dr Patel",
+                "practice_name": "Oak Clinic",
+                "source": "patient",
+                "condition_ids": [cond_id.to_string()],
+                "medication_take_ids": [prn_take.id.to_string()]
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+
+    let entry_resp = app
+        .client
+        .post(format!("{base}/health_events/{ev_id}/entries"))
+        .bearer_auth(&token)
+        .json(&json!({"health_event_entry": {"entry_kind": "care_contact", "occurred_on": "2026-10-01", "occurred_time": "14:20", "contact_kind": "gp_visit", "clinician_name": "Dr Patel", "practice_name": "Oak Clinic", "body": "Advised hydration"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(entry_resp.status().as_u16(), 201);
+
+    // Verify V2 health_data_json preserves exact V2 health_events keys
+    let v2_export = app
+        .client
+        .get(format!("{base}/data_exports/health_data_json"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let v2_ev = &v2_export["data"]["records"]["health_events"][0];
+    assert!(
+        v2_ev.get("started_time").is_none(),
+        "V2 health_events must remain unchanged: {v2_ev}"
+    );
+
+    // Export V3 encrypted bundle scoped to manageable people (role = "member" during export, just like portable_export.rs)
+    med_tracker::models::_entities::household_memberships::ActiveModel {
+        id: Set(app.fixture.membership.id),
+        role: Set("member".into()),
+        ..Default::default()
+    }
+    .update(&app.fixture.admin)
+    .await
+    .unwrap();
+    let submitted = app
+        .client
+        .post(format!("{base}/portable_export?version=3"))
+        .bearer_auth(&token)
+        .header("x-medtracker-portable-passphrase", passphrase)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(submitted.status().as_u16(), 202);
+    let status_url = format!(
+        "{}{}",
+        app.origin,
+        submitted.headers()["location"].to_str().unwrap()
+    );
+    let export_id = submitted.json::<Value>().await.unwrap()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
+    use loco_rs::bgworker::BackgroundWorker;
+    med_tracker::models::care::data_exports::jobs::ExportWorker::build(&app.context)
+        .perform(serde_json::from_value(json!({"id": export_id, "household_id": household_id, "account_id": app.fixture.account.id})).unwrap())
+        .await
+        .unwrap();
+    let downloaded = app
+        .client
+        .get(format!("{status_url}/download"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let v3_payload = portable_crypto::decrypt(&downloaded["data"], passphrase).unwrap();
+    assert_eq!(v3_payload["format"], "medtracker.portable.v3");
+    assert_eq!(
+        v3_payload["records"]["health_events"][0]["started_time"],
+        "08:45:00"
+    );
+    assert_eq!(
+        v3_payload["records"]["conditions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        v3_payload["records"]["health_event_entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        v3_payload["records"]["health_event_conditions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        v3_payload["records"]["health_event_dose_links"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Promote membership to administrator for household-level portable_imports (dry_run + round-trip)
+    med_tracker::models::_entities::household_memberships::ActiveModel {
+        id: Set(app.fixture.membership.id),
+        role: Set("administrator".into()),
+        ..Default::default()
+    }
+    .update(&app.fixture.admin)
+    .await
+    .unwrap();
+
+    // Tampered V3 payload pointing dose link to routine take -> rejected 422
+    let mut bad_v3 = v3_payload.clone();
+    bad_v3["records"]["health_event_dose_links"][0]["medication_take_portable_id"] =
+        json!(routine_take.portable_id);
+    let bad_bundle = portable_crypto::encrypt(&bad_v3, passphrase).unwrap();
+    let bad_resp = app
+        .client
+        .post(format!("{base}/portable_imports/dry_run"))
+        .bearer_auth(&token)
+        .header("x-medtracker-portable-passphrase", passphrase)
+        .json(&json!({"bundle": bad_bundle}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_resp.status().as_u16(), 200);
+    let bad_body: Value = bad_resp.json().await.unwrap();
+    assert!(!bad_body["data"]["errors"].as_array().unwrap().is_empty());
+
+    // Round-trip V3 into fresh household -> preserves times/provenance, zero stock/reminder/AI side effects
+    let target = Application::new().await;
+    med_tracker::models::_entities::household_memberships::ActiveModel {
+        id: Set(target.fixture.membership.id),
+        role: Set("administrator".into()),
+        ..Default::default()
+    }
+    .update(&target.fixture.admin)
+    .await
+    .unwrap();
+    let target_token = target.token().await;
+    let target_base = format!(
+        "{}/api/v1/households/{}",
+        target.origin, target.fixture.household.id
+    );
+    let supply_before = target.fixture.medication.current_supply;
+    let remapped = v3_payload.to_string().replace(
+        &app.fixture.adult.portable_id,
+        &target.fixture.adult.portable_id,
+    );
+    let mut target_v3: Value = serde_json::from_str(&remapped).unwrap();
+    target_v3["records"]["people"][0]["email"] = json!(target.fixture.adult.email);
+    if let Some(meds) = target_v3["records"]["medications"].as_array_mut() {
+        for med in meds {
+            if med["name"] == "Synthetic tablets" {
+                med["name"] = json!("Imported Synthetic tablets");
+            }
+        }
+    }
+    let good_bundle = portable_crypto::encrypt(&target_v3, passphrase).unwrap();
+    let imported = target
+        .client
+        .post(format!("{target_base}/portable_imports"))
+        .bearer_auth(&target_token)
+        .header("x-medtracker-portable-passphrase", passphrase)
+        .json(&json!({"bundle": good_bundle}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        imported.status().as_u16(),
+        201,
+        "{}",
+        imported.text().await.unwrap()
+    );
+    assert_eq!(
+        medications::Entity::find_by_id(target.fixture.medication.id)
+            .one(&target.fixture.admin)
+            .await
+            .unwrap()
+            .unwrap()
+            .current_supply,
+        supply_before
+    );
+    let target_events = target
+        .client
+        .get(format!("{target_base}/health_events"))
+        .bearer_auth(&target_token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(target_events["data"][0]["started_time"], "08:45:00");
+    assert_eq!(
+        target_events["data"][0]["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        target_events["data"][0]["conditions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        target_events["data"][0]["dose_links"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    target.close().await;
+    app.close().await;
+}
+
+#[tokio::test]
+async fn med2_rls_restricted_role_and_upgrade_grants_enforced() {
+    use sea_orm::TransactionTrait;
+    let app = Application::new().await;
+    let household_id = app.fixture.household.id;
+    let foreign = app.fixture.foreign_household().await;
+    let backend = app.fixture.admin.get_database_backend();
+
+    for table in [
+        "health_event_entries",
+        "conditions",
+        "health_event_conditions",
+        "health_event_relations",
+        "health_event_dose_links",
+        "health_event_summaries",
+    ] {
+        let row = app
+            .fixture
+            .admin
+            .query_one_raw(sea_orm::Statement::from_sql_and_values(
+                backend,
+                "SELECT c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls,
+                    has_table_privilege('med_tracker_app', c.oid, 'SELECT') AS sel,
+                    has_table_privilege('med_tracker_app', c.oid, 'INSERT') AS ins,
+                    has_table_privilege('med_tracker_app', c.oid, 'UPDATE') AS upd,
+                    has_table_privilege('med_tracker_app', c.oid, 'DELETE') AS del,
+                    has_sequence_privilege('med_tracker_app', pg_get_serial_sequence('public.' || $1, 'id'), 'USAGE') AS seq_usage
+                 FROM pg_class c WHERE c.oid = ('public.' || $1)::regclass",
+                [table.into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            row.try_get::<bool>("", "rls").unwrap(),
+            "{table} missing RLS"
+        );
+        assert!(
+            row.try_get::<bool>("", "force_rls").unwrap(),
+            "{table} missing FORCE RLS"
+        );
+        assert!(
+            row.try_get::<bool>("", "sel").unwrap(),
+            "{table} missing SELECT"
+        );
+        assert!(
+            row.try_get::<bool>("", "ins").unwrap(),
+            "{table} missing INSERT"
+        );
+        assert!(
+            row.try_get::<bool>("", "upd").unwrap(),
+            "{table} missing UPDATE"
+        );
+        assert!(
+            row.try_get::<bool>("", "del").unwrap(),
+            "{table} missing DELETE"
+        );
+        assert!(
+            row.try_get::<bool>("", "seq_usage").unwrap(),
+            "{table} missing sequence USAGE"
+        );
+    }
+
+    // Seed condition in foreign household via admin, then verify restricted med_tracker_app role in household A sees 0 rows and cannot insert for foreign
+    let now = chrono::Utc::now().naive_utc();
+    app.fixture
+        .admin
+        .execute_raw(
+            backend.build(
+                &Query::insert()
+                    .into_table("conditions")
+                    .columns([
+                        "household_id",
+                        "person_id",
+                        "title",
+                        "activity_status",
+                        "certainty",
+                        "provenance",
+                        "created_at",
+                        "updated_at",
+                    ])
+                    .values_panic([
+                        QueryExpr::val(foreign.household.id),
+                        QueryExpr::val(foreign.account.person_id),
+                        QueryExpr::val("Foreign secret condition"),
+                        QueryExpr::val(0),
+                        QueryExpr::val(2),
+                        QueryExpr::val(2),
+                        QueryExpr::val(now),
+                        QueryExpr::val(now),
+                    ])
+                    .to_owned(),
+            ),
+        )
+        .await
+        .unwrap();
+
+    let tx = app.fixture.runtime.begin().await.unwrap();
+    tx.execute_unprepared("SET LOCAL ROLE med_tracker_app")
+        .await
+        .unwrap();
+    tx.execute_raw(
+        backend.build(
+            &Query::select()
+                .expr(QueryFunc::cust("pg_catalog.set_config").args([
+                    QueryExpr::val("med_tracker.current_household_id"),
+                    QueryExpr::val(household_id.to_string()),
+                    QueryExpr::val(true),
+                ]))
+                .to_owned(),
+        ),
+    )
+    .await
+    .unwrap();
+    let visible_foreign: i64 = tx
+        .query_one_raw(
+            backend.build(
+                &Query::select()
+                    .expr_as(QueryExpr::col("id").count(), "count")
+                    .from("conditions")
+                    .to_owned(),
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "count")
+        .unwrap();
+    assert_eq!(visible_foreign, 0);
+
+    let cross_insert = tx
+        .execute_raw(
+            backend.build(
+                &Query::insert()
+                    .into_table("conditions")
+                    .columns([
+                        "household_id",
+                        "person_id",
+                        "title",
+                        "activity_status",
+                        "certainty",
+                        "provenance",
+                        "created_at",
+                        "updated_at",
+                    ])
+                    .values_panic([
+                        QueryExpr::val(foreign.household.id),
+                        QueryExpr::val(foreign.account.person_id),
+                        QueryExpr::val("Blocked cross insert"),
+                        QueryExpr::val(0),
+                        QueryExpr::val(2),
+                        QueryExpr::val(2),
+                        QueryExpr::val(now),
+                        QueryExpr::val(now),
+                    ])
+                    .to_owned(),
+            ),
+        )
+        .await;
+    assert!(
+        cross_insert.is_err(),
+        "RLS must block cross-household insert"
+    );
+    tx.rollback().await.unwrap();
+
+    foreign.close().await;
+    app.close().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn med2_no_clinical_pii_in_error_logs_or_audit_metadata() {
+    use tracing::instrument::WithSubscriber;
+    let app = Application::new().await;
+    let household_id = app.fixture.household.id;
+    let adult_id = app.fixture.adult.id;
+    let token = app.token().await;
+
+    let captured = med2_trace_capture::Captured::default();
+    let subscriber = captured.clone();
+    let router = app.context.clone();
+    let _ = router;
+
+    let sentinels = [
+        "MED2_SENTINEL_TITLE_9911",
+        "MED2_SENTINEL_NOTES_9922",
+        "MED2_SENTINEL_BODY_9933",
+        "MED2_SENTINEL_CLINICIAN_9944",
+        "MED2_SENTINEL_PRACTICE_9955",
+        "MED2_SENTINEL_MEASUREMENT_9966",
+    ];
+    let base = format!("{}/api/v1/households/{household_id}", app.origin);
+
+    // 1. Validation error (422) with sentinels
+    let bad_ev = app
+        .client
+        .post(format!("{base}/health_events"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "health_event": {
+                "person_id": adult_id.to_string(),
+                "event_kind": "illness",
+                "title": sentinels[0],
+                "notes": sentinels[1],
+                "clinician_name": sentinels[3],
+                "practice_name": sentinels[4],
+                "started_on": "2026-10-05",
+                "ended_on": "2026-10-01"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_ev.status().as_u16(), 422);
+    let bad_ev_text = bad_ev.text().await.unwrap();
+    for s in sentinels {
+        assert!(!bad_ev_text.contains(s), "HTTP error leaked sentinel {s}");
+    }
+
+    let bad_cond = app
+        .client
+        .post(format!("{base}/conditions"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "condition": {
+                "person_id": adult_id.to_string(),
+                "title": sentinels[0],
+                "notes": sentinels[1],
+                "clinician_name": sentinels[3],
+                "practice_name": sentinels[4],
+                "activity_status": "active",
+                "certainty": "confirmed",
+                "provenance": "clinician_documented",
+                "started_on": "2026-10-05",
+                "ended_on": "2026-10-01"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_cond.status().as_u16(), 422);
+    let bad_cond_text = bad_cond.text().await.unwrap();
+    for s in sentinels {
+        assert!(!bad_cond_text.contains(s), "HTTP error leaked sentinel {s}");
+    }
+
+    // 2. DB error captured via tracing subscriber using OperationError::from
+    let err = async {
+        med_tracker::models::errors::OperationError::from(sea_orm::DbErr::Exec(
+            sea_orm::RuntimeErr::Internal(format!(
+                "{} {} {}",
+                sentinels[2], sentinels[5], sentinels[0]
+            )),
+        ))
+    }
+    .with_subscriber(subscriber)
+    .await;
+    assert_eq!(
+        err,
+        med_tracker::models::errors::OperationError::Unavailable
+    );
+    let log_dump = format!("{:?}", captured.events());
+    for s in sentinels {
+        assert!(!log_dump.contains(s), "Tracing log leaked sentinel {s}");
+    }
+
+    // 3. Audit metadata contains zero clinical sentinels
+    let audits = security_audit_events::Entity::find()
+        .filter(security_audit_events::Column::HouseholdId.eq(household_id))
+        .all(&app.fixture.admin)
+        .await
+        .unwrap();
+    let audit_dump = serde_json::to_string(&audits).unwrap();
+    for s in sentinels {
+        assert!(
+            !audit_dump.contains(s),
+            "Audit metadata leaked sentinel {s}"
+        );
+    }
+
     app.close().await;
 }

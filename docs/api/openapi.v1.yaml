@@ -2880,6 +2880,33 @@ paths:
         - $ref: "#/components/parameters/page"
         - $ref: "#/components/parameters/per_page"
         - $ref: "#/components/parameters/updated_since"
+        - name: person_id
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ResourceIdentifier"
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ongoing, ended]
+        - name: event_kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [illness, suspected_side_effect]
+        - name: condition_id
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ResourceIdentifier"
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
       responses:
         "200":
           description: Health event collection.
@@ -3045,6 +3072,693 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: deleteHealthEvent
+      tags:
+        - Household
+        - Health events
+      summary: Delete a health event episode.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+        - $ref: "#/components/parameters/if_match"
+      responses:
+        "204":
+          description: Health event deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/health_events/{id}/close:
+    post:
+      operationId: closeHealthEvent
+      tags:
+        - Household
+        - Health events
+      summary: End an ongoing health event episode without modifying linked doses or conditions.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+        - $ref: "#/components/parameters/if_match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HealthEventCloseRequest"
+      responses:
+        "200":
+          description: Health event closed.
+          headers:
+            ETag:
+              $ref: "#/components/headers/etag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEventResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/health_events/{id}/entries:
+    get:
+      operationId: listHealthEventEntries
+      tags:
+        - Household
+        - Health events
+      summary: List timeline entries for a health event episode.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+      responses:
+        "200":
+          description: Episode entry list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEventEntryCollectionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createHealthEventEntry
+      tags:
+        - Household
+        - Health events
+      summary: Add a dated/timed entry to a health event episode.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HealthEventEntryCreateRequest"
+      responses:
+        "201":
+          description: Episode entry created.
+          headers:
+            ETag:
+              $ref: "#/components/headers/etag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEventEntryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/health_events/{id}/entries/{entry_id}:
+    patch:
+      operationId: updateHealthEventEntry
+      tags:
+        - Household
+        - Health events
+      summary: Update an episode timeline entry.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceIdentifier"
+        - $ref: "#/components/parameters/if_match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HealthEventEntryUpdateRequest"
+      responses:
+        "200":
+          description: Episode entry updated.
+          headers:
+            ETag:
+              $ref: "#/components/headers/etag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEventEntryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: deleteHealthEventEntry
+      tags:
+        - Household
+        - Health events
+      summary: Delete an episode timeline entry.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceIdentifier"
+        - $ref: "#/components/parameters/if_match"
+      responses:
+        "204":
+          description: Episode entry deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/health_events/{id}/dose_links:
+    post:
+      operationId: linkHealthEventDose
+      tags:
+        - Household
+        - Health events
+      summary: Link an eligible completed as-needed medication take to an episode.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HealthEventDoseLinkRequest"
+      responses:
+        "201":
+          description: Dose link created.
+          headers:
+            ETag:
+              $ref: "#/components/headers/etag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEventDoseLinkResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/health_events/{id}/dose_links/{link_id}:
+    delete:
+      operationId: unlinkHealthEventDose
+      tags:
+        - Household
+        - Health events
+      summary: Remove a dose link from an episode without modifying the underlying medication take or stock.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+        - name: link_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceIdentifier"
+        - $ref: "#/components/parameters/if_match"
+      responses:
+        "204":
+          description: Dose link removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/health_events/{id}/conditions:
+    post:
+      operationId: linkHealthEventCondition
+      tags:
+        - Household
+        - Health events
+      summary: Link a condition to a health event episode.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HealthEventConditionLinkRequest"
+      responses:
+        "201":
+          description: Condition linked.
+          headers:
+            ETag:
+              $ref: "#/components/headers/etag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEventConditionLinkResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/health_events/{id}/conditions/{condition_id}:
+    delete:
+      operationId: unlinkHealthEventCondition
+      tags:
+        - Household
+        - Health events
+      summary: Unlink a condition from a health event episode without deleting the condition.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+        - name: condition_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceIdentifier"
+        - $ref: "#/components/parameters/if_match"
+      responses:
+        "204":
+          description: Condition unlinked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/health_events/{id}/relations:
+    post:
+      operationId: linkHealthEventRelation
+      tags:
+        - Household
+        - Health events
+      summary: Link a related health event episode for the same person.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HealthEventRelationLinkRequest"
+      responses:
+        "201":
+          description: Episode relation created.
+          headers:
+            ETag:
+              $ref: "#/components/headers/etag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEventRelationLinkResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/health_events/{id}/relations/{related_id}:
+    delete:
+      operationId: unlinkHealthEventRelation
+      tags:
+        - Household
+        - Health events
+      summary: Remove a relation between two health event episodes.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+        - name: related_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceIdentifier"
+        - $ref: "#/components/parameters/if_match"
+      responses:
+        "204":
+          description: Episode relation removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/health_events/{id}/ai_summary:
+    get:
+      operationId: getHealthEventAiSummary
+      tags:
+        - Household
+        - Health events
+      summary: Read a cached AI summary for a health event episode.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+      responses:
+        "200":
+          description: Cached AI summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEventAiSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: generateHealthEventAiSummary
+      tags:
+        - Household
+        - Health events
+      summary: Generate or refresh an explicit-opt-in AI summary for a health event episode.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+      responses:
+        "200":
+          description: AI summary generated or returned from cache.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthEventAiSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /households/{household_id}/conditions:
+    get:
+      operationId: listConditions
+      tags:
+        - Household
+        - Conditions
+      summary: List visible conditions.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/per_page"
+        - $ref: "#/components/parameters/updated_since"
+        - name: person_id
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ResourceIdentifier"
+        - name: activity_status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [active, in_remission, resolved, ruled_out]
+      responses:
+        "200":
+          description: Condition collection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConditionCollectionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createCondition
+      tags:
+        - Household
+        - Conditions
+      summary: Record a condition.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConditionCreateRequest"
+      responses:
+        "201":
+          description: Condition created.
+          headers:
+            ETag:
+              $ref: "#/components/headers/etag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConditionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /households/{household_id}/conditions/{id}:
+    get:
+      operationId: getCondition
+      tags:
+        - Household
+        - Conditions
+      summary: Read a condition.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+      responses:
+        "200":
+          description: Condition resource.
+          headers:
+            ETag:
+              $ref: "#/components/headers/etag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConditionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    patch:
+      operationId: updateCondition
+      tags:
+        - Household
+        - Conditions
+      summary: Update a condition.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+        - $ref: "#/components/parameters/if_match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConditionUpdateRequest"
+      responses:
+        "200":
+          description: Condition updated.
+          headers:
+            ETag:
+              $ref: "#/components/headers/etag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConditionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    put:
+      operationId: replaceCondition
+      tags:
+        - Household
+        - Conditions
+      summary: Replace a condition.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+        - $ref: "#/components/parameters/if_match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConditionUpdateRequest"
+      responses:
+        "200":
+          description: Condition updated.
+          headers:
+            ETag:
+              $ref: "#/components/headers/etag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConditionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: deleteCondition
+      tags:
+        - Household
+        - Conditions
+      summary: Delete a condition.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/resource_id"
+        - $ref: "#/components/parameters/if_match"
+      responses:
+        "204":
+          description: Condition deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
         "429":
           $ref: "#/components/responses/RateLimited"
   /households/{household_id}/medication_pause_periods:
@@ -7419,6 +8133,154 @@ components:
           type: array
           items:
             type: string
+        started_time:
+          type: string
+          nullable: true
+        ended_time:
+          type: string
+          nullable: true
+        time_zone:
+          type: string
+          nullable: true
+        clinician_name:
+          type: string
+          nullable: true
+        practice_name:
+          type: string
+          nullable: true
+        source:
+          type: string
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+        linked_conditions:
+          type: array
+          items:
+            type: string
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportHealthEventEntry"
+        linked_doses:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportHealthEventLinkedDose"
+        related_episodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportHealthEventRelatedEpisode"
+    ReportCondition:
+      type: object
+      additionalProperties: false
+      required:
+        [id, title, activity_status, certainty, provenance, started_on, ended_on]
+      properties:
+        id:
+          $ref: "#/components/schemas/NumericIdText"
+        title:
+          type: string
+        activity_status:
+          type: string
+          enum: [active, in_remission, resolved, ruled_out]
+        certainty:
+          type: string
+          enum: [suspected, reported, confirmed]
+        provenance:
+          type: string
+          enum: [patient_reported, carer_reported, clinician_documented, imported]
+        started_on:
+          type: string
+          format: date
+          nullable: true
+        ended_on:
+          type: string
+          format: date
+          nullable: true
+    ReportHealthEventEntry:
+      type: object
+      additionalProperties: false
+      required: [id, entry_kind, occurred_on, occurred_time, title, body, severity, measurement_kind, measurement_value, measurement_unit, contact_kind, clinician_name, practice_name, action_taken]
+      properties:
+        id:
+          $ref: "#/components/schemas/NumericIdText"
+        entry_kind:
+          type: string
+          enum: [note, observation, care_contact]
+        occurred_on:
+          $ref: "#/components/schemas/Date"
+        occurred_time:
+          type: string
+          nullable: true
+        title:
+          type: string
+          nullable: true
+        body:
+          type: string
+          nullable: true
+        severity:
+          type: string
+          nullable: true
+          enum: [mild, moderate, severe]
+        measurement_kind:
+          type: string
+          nullable: true
+        measurement_value:
+          type: string
+          nullable: true
+        measurement_unit:
+          type: string
+          nullable: true
+        contact_kind:
+          type: string
+          nullable: true
+        clinician_name:
+          type: string
+          nullable: true
+        practice_name:
+          type: string
+          nullable: true
+        action_taken:
+          type: string
+          nullable: true
+    ReportHealthEventLinkedDose:
+      type: object
+      additionalProperties: false
+      required: [medication_name, dose_amount, dose_unit, taken_at, reason]
+      properties:
+        medication_name:
+          type: string
+          nullable: true
+        dose_amount:
+          $ref: "#/components/schemas/NullableDecimalValue"
+        dose_unit:
+          type: string
+          nullable: true
+        taken_at:
+          $ref: "#/components/schemas/Timestamp"
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+    ReportHealthEventRelatedEpisode:
+      type: object
+      additionalProperties: false
+      required: [id, title, relation_kind, started_on, ended_on]
+      properties:
+        id:
+          $ref: "#/components/schemas/NumericIdText"
+        title:
+          type: string
+        relation_kind:
+          type: string
+          enum: [previous_episode, follow_up, related]
+        started_on:
+          $ref: "#/components/schemas/Date"
+        ended_on:
+          type: string
+          format: date
+          nullable: true
     ReportMedicationTake:
       type: object
       additionalProperties: false
@@ -7474,6 +8336,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ReportMedicine"
+        active_conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportCondition"
         chronology:
           type: array
           items:
@@ -8606,6 +9472,21 @@ components:
         - updated_at
         - medication_ids
         - medication_portable_ids
+        - started_time
+        - ended_time
+        - time_zone
+        - ongoing
+        - tags
+        - clinician_name
+        - practice_name
+        - source
+        - action_taken
+        - medical_help_sought
+        - entry_count
+        - entries
+        - conditions
+        - related_episodes
+        - dose_links
       properties:
         id:
           $ref: "#/components/schemas/NumericId"
@@ -8615,6 +9496,7 @@ components:
           $ref: "#/components/schemas/NumericId"
         person_portable_id:
           $ref: "#/components/schemas/PortableId"
+          nullable: true
         event_kind:
           type: string
           enum:
@@ -8649,6 +9531,55 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PortableId"
+        started_time:
+          type: string
+          nullable: true
+        ended_time:
+          type: string
+          nullable: true
+        time_zone:
+          type: string
+          nullable: true
+        ongoing:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+        clinician_name:
+          type: string
+          nullable: true
+        practice_name:
+          type: string
+          nullable: true
+        source:
+          type: string
+          nullable: true
+          enum: [patient, carer, clinician, pharmacy, imported]
+        action_taken:
+          type: string
+          nullable: true
+        medical_help_sought:
+          type: boolean
+        entry_count:
+          type: integer
+          minimum: 0
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/HealthEventEntry"
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/HealthEventConditionLink"
+        related_episodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/HealthEventRelationLink"
+        dose_links:
+          type: array
+          items:
+            $ref: "#/components/schemas/HealthEventDoseLink"
     HealthEventResponse:
       type: object
       additionalProperties: false
@@ -8694,6 +9625,7 @@ components:
                 - suspected_side_effect
             severity:
               type: string
+              nullable: true
               enum:
                 - mild
                 - moderate
@@ -8703,11 +9635,56 @@ components:
               minLength: 1
             notes:
               type: string
+              nullable: true
             started_on:
               $ref: "#/components/schemas/Date"
             ended_on:
               $ref: "#/components/schemas/Date"
+              nullable: true
+            started_time:
+              type: string
+              nullable: true
+            ended_time:
+              type: string
+              nullable: true
+            time_zone:
+              type: string
+              nullable: true
+            tags:
+              type: array
+              items:
+                type: string
+            clinician_name:
+              type: string
+              nullable: true
+            practice_name:
+              type: string
+              nullable: true
+            source:
+              type: string
+              nullable: true
+              enum: [patient, carer, clinician, pharmacy, imported]
+            action_taken:
+              type: string
+              nullable: true
+            medical_help_sought:
+              type: boolean
             medication_ids:
+              type: array
+              uniqueItems: true
+              items:
+                $ref: "#/components/schemas/ResourceIdentifier"
+            condition_ids:
+              type: array
+              uniqueItems: true
+              items:
+                $ref: "#/components/schemas/ResourceIdentifier"
+            related_health_event_ids:
+              type: array
+              uniqueItems: true
+              items:
+                $ref: "#/components/schemas/ResourceIdentifier"
+            medication_take_ids:
               type: array
               uniqueItems: true
               items:
@@ -8734,6 +9711,7 @@ components:
             - suspected_side_effect
         severity:
           type: string
+          nullable: true
           enum:
             - mild
             - moderate
@@ -8743,15 +9721,519 @@ components:
           minLength: 1
         notes:
           type: string
+          nullable: true
         started_on:
           $ref: "#/components/schemas/Date"
         ended_on:
           $ref: "#/components/schemas/Date"
+          nullable: true
+        started_time:
+          type: string
+          nullable: true
+        ended_time:
+          type: string
+          nullable: true
+        time_zone:
+          type: string
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+        clinician_name:
+          type: string
+          nullable: true
+        practice_name:
+          type: string
+          nullable: true
+        source:
+          type: string
+          nullable: true
+          enum: [patient, carer, clinician, pharmacy, imported]
+        action_taken:
+          type: string
+          nullable: true
+        medical_help_sought:
+          type: boolean
         medication_ids:
           type: array
           uniqueItems: true
           items:
             $ref: "#/components/schemas/ResourceIdentifier"
+        condition_ids:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ResourceIdentifier"
+        related_health_event_ids:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ResourceIdentifier"
+        medication_take_ids:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ResourceIdentifier"
+    HealthEventCloseRequest:
+      type: object
+      additionalProperties: false
+      required: [health_event]
+      properties:
+        health_event:
+          type: object
+          additionalProperties: false
+          required: [ended_on]
+          properties:
+            ended_on:
+              $ref: "#/components/schemas/Date"
+            ended_time:
+              type: string
+              nullable: true
+            time_zone:
+              type: string
+              nullable: true
+    HealthEventEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - portable_id
+        - health_event_id
+        - health_event_portable_id
+        - person_id
+        - person_portable_id
+        - entry_kind
+        - occurred_on
+        - occurred_time
+        - time_zone
+        - title
+        - body
+        - severity
+        - measurement_kind
+        - measurement_value
+        - measurement_unit
+        - measurement_source
+        - contact_kind
+        - clinician_name
+        - practice_name
+        - action_taken
+        - source
+        - tags
+        - recorded_by_membership_id
+        - created_at
+        - updated_at
+      properties:
+        id:
+          $ref: "#/components/schemas/NumericId"
+        portable_id:
+          $ref: "#/components/schemas/PortableId"
+        health_event_id:
+          $ref: "#/components/schemas/NumericId"
+        health_event_portable_id:
+          $ref: "#/components/schemas/PortableId"
+        person_id:
+          $ref: "#/components/schemas/NumericId"
+        person_portable_id:
+          $ref: "#/components/schemas/PortableId"
+          nullable: true
+        entry_kind:
+          type: string
+          enum: [note, observation, care_contact]
+        occurred_on:
+          $ref: "#/components/schemas/Date"
+        occurred_time:
+          type: string
+          nullable: true
+        time_zone:
+          type: string
+          nullable: true
+        title:
+          type: string
+          nullable: true
+        body:
+          type: string
+          nullable: true
+        severity:
+          type: string
+          nullable: true
+          enum: [mild, moderate, severe]
+        measurement_kind:
+          type: string
+          nullable: true
+        measurement_value:
+          type: string
+          nullable: true
+        measurement_unit:
+          type: string
+          nullable: true
+        measurement_source:
+          type: string
+          nullable: true
+        contact_kind:
+          type: string
+          nullable: true
+        clinician_name:
+          type: string
+          nullable: true
+        practice_name:
+          type: string
+          nullable: true
+        action_taken:
+          type: string
+          nullable: true
+        source:
+          type: string
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+        recorded_by_membership_id:
+          $ref: "#/components/schemas/NumericId"
+          nullable: true
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    HealthEventEntryResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/HealthEventEntry"
+    HealthEventEntryCollectionResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/HealthEventEntry"
+    HealthEventEntryCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [health_event_entry]
+      properties:
+        health_event_entry:
+          $ref: "#/components/schemas/HealthEventEntryAttributes"
+    HealthEventEntryUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [health_event_entry]
+      properties:
+        health_event_entry:
+          $ref: "#/components/schemas/HealthEventEntryAttributes"
+    HealthEventEntryAttributes:
+      type: object
+      additionalProperties: true
+    HealthEventConditionLink:
+      type: object
+      additionalProperties: false
+      required: [id, condition_id, condition_portable_id, title, activity_status, certainty, provenance, notes]
+      properties:
+        id:
+          $ref: "#/components/schemas/NumericId"
+        condition_id:
+          $ref: "#/components/schemas/NumericId"
+        condition_portable_id:
+          $ref: "#/components/schemas/PortableId"
+        title:
+          type: string
+        activity_status:
+          type: string
+          enum: [active, in_remission, resolved, ruled_out]
+        certainty:
+          type: string
+          enum: [suspected, reported, confirmed]
+        provenance:
+          type: string
+          enum: [patient_reported, carer_reported, clinician_documented, imported]
+        notes:
+          type: string
+          nullable: true
+    HealthEventConditionLinkResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/HealthEventConditionLink"
+    HealthEventConditionLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [condition_id]
+      properties:
+        condition_id:
+          $ref: "#/components/schemas/ResourceIdentifier"
+        notes:
+          type: string
+          nullable: true
+    HealthEventDoseLink:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - health_event_id
+        - medication_take_id
+        - medication_take_portable_id
+        - medication_id
+        - medication_name
+        - dose_amount
+        - dose_unit
+        - taken_at
+        - entry_id
+        - reason
+      properties:
+        id:
+          $ref: "#/components/schemas/NumericId"
+        health_event_id:
+          $ref: "#/components/schemas/NumericId"
+        medication_take_id:
+          $ref: "#/components/schemas/NumericId"
+        medication_take_portable_id:
+          $ref: "#/components/schemas/PortableId"
+        medication_id:
+          $ref: "#/components/schemas/NumericId"
+          nullable: true
+        medication_name:
+          type: string
+          nullable: true
+        dose_amount:
+          type: string
+          nullable: true
+        dose_unit:
+          type: string
+          nullable: true
+        taken_at:
+          type: string
+        entry_id:
+          $ref: "#/components/schemas/NumericId"
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+    HealthEventDoseLinkResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/HealthEventDoseLink"
+    HealthEventDoseLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [medication_take_id]
+      properties:
+        medication_take_id:
+          $ref: "#/components/schemas/ResourceIdentifier"
+        entry_id:
+          $ref: "#/components/schemas/ResourceIdentifier"
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+    HealthEventRelationLink:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - related_health_event_id
+        - related_health_event_portable_id
+        - title
+        - event_kind
+        - started_on
+        - ended_on
+        - relation_kind
+      properties:
+        id:
+          $ref: "#/components/schemas/NumericId"
+        related_health_event_id:
+          $ref: "#/components/schemas/NumericId"
+        related_health_event_portable_id:
+          $ref: "#/components/schemas/PortableId"
+        title:
+          type: string
+        event_kind:
+          type: string
+          enum: [illness, suspected_side_effect]
+        started_on:
+          $ref: "#/components/schemas/Date"
+        ended_on:
+          type: string
+          format: date
+          nullable: true
+        relation_kind:
+          type: string
+          enum: [previous_episode, follow_up, related]
+    HealthEventRelationLinkResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/HealthEventRelationLink"
+    HealthEventRelationLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [related_health_event_id]
+      properties:
+        related_health_event_id:
+          $ref: "#/components/schemas/ResourceIdentifier"
+        relation_kind:
+          type: string
+          enum: [previous_episode, follow_up, related]
+    HealthEventAiSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - health_event_id
+        - is_ai_generated
+        - label
+        - summary_text
+        - source_entry_ids
+        - source_dose_link_ids
+        - model_name
+        - content_etag
+        - generated_at
+      properties:
+        id:
+          $ref: "#/components/schemas/NumericId"
+        health_event_id:
+          $ref: "#/components/schemas/NumericId"
+        is_ai_generated:
+          type: boolean
+        label:
+          type: string
+        summary_text:
+          type: string
+        source_entry_ids:
+          type: array
+          items:
+            $ref: "#/components/schemas/NumericId"
+        source_dose_link_ids:
+          type: array
+          items:
+            $ref: "#/components/schemas/NumericId"
+        model_name:
+          type: string
+        content_etag:
+          type: string
+        generated_at:
+          $ref: "#/components/schemas/Timestamp"
+    HealthEventAiSummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/HealthEventAiSummary"
+    Condition:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - portable_id
+        - person_id
+        - person_portable_id
+        - title
+        - activity_status
+        - certainty
+        - provenance
+        - started_on
+        - ended_on
+        - clinician_name
+        - practice_name
+        - notes
+        - linked_event_ids
+        - linked_event_portable_ids
+        - updated_at
+      properties:
+        id:
+          $ref: "#/components/schemas/NumericId"
+        portable_id:
+          $ref: "#/components/schemas/PortableId"
+        person_id:
+          $ref: "#/components/schemas/NumericId"
+        person_portable_id:
+          $ref: "#/components/schemas/PortableId"
+          nullable: true
+        title:
+          type: string
+        activity_status:
+          type: string
+          enum: [active, in_remission, resolved, ruled_out]
+        certainty:
+          type: string
+          enum: [suspected, reported, confirmed]
+        provenance:
+          type: string
+          enum: [patient_reported, carer_reported, clinician_documented, imported]
+        started_on:
+          type: string
+          format: date
+          nullable: true
+        ended_on:
+          type: string
+          format: date
+          nullable: true
+        clinician_name:
+          type: string
+          nullable: true
+        practice_name:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        linked_event_ids:
+          type: array
+          items:
+            $ref: "#/components/schemas/NumericId"
+        linked_event_portable_ids:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortableId"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    ConditionResponse:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/Condition"
+    ConditionCollectionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+        meta:
+          $ref: "#/components/schemas/PaginationMeta"
+    ConditionCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [condition]
+      properties:
+        condition:
+          $ref: "#/components/schemas/ConditionAttributes"
+    ConditionUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [condition]
+      properties:
+        condition:
+          $ref: "#/components/schemas/ConditionAttributes"
+    ConditionAttributes:
+      type: object
+      additionalProperties: true
     MedicationPausePeriod:
       type: object
       additionalProperties: false
@@ -10604,6 +12086,11 @@ components:
               medication_dosage_option,
               person,
               health_event,
+              health_event_entry,
+              condition,
+              health_event_dose_link,
+              health_event_condition,
+              health_event_relation,
               location,
               medication_review_prompt,
               schedule,
@@ -11072,6 +12559,25 @@ components:
           $ref: "#/components/schemas/PortableRecordCollection"
         health_events:
           $ref: "#/components/schemas/PortableRecordCollection"
+        conditions:
+          $ref: "#/components/schemas/PortableRecordCollection"
+        health_event_entries:
+          $ref: "#/components/schemas/PortableRecordCollection"
+        health_event_conditions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        health_event_relations:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        health_event_dose_links:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
     PortableDoseOccurrence:
       type: object
       additionalProperties: false
@@ -11163,6 +12669,7 @@ components:
           enum:
             - medtracker.portable.v1
             - medtracker.portable.v2
+            - medtracker.portable.v3
         scope:
           type: string
           enum:
@@ -11198,6 +12705,7 @@ components:
           type: string
           enum:
             - medtracker.portable.v2
+            - medtracker.portable.v3
         scope:
           type: string
           enum:
@@ -11291,6 +12799,7 @@ components:
               enum:
                 - medtracker.portable.v1
                 - medtracker.portable.v2
+                - medtracker.portable.v3
                 - medtracker.health_data.v1
                 - medtracker.portable.encrypted.v1
             scope:
@@ -11582,6 +13091,11 @@ components:
           enum:
             - medication
             - health_event
+            - health_event_entry
+            - condition
+            - health_event_dose_link
+            - health_event_condition
+            - health_event_relation
             - medication_take
             - medication_dose_occurrence
             - schedule
@@ -11669,6 +13183,11 @@ components:
           enum:
             - Medication
             - HealthEvent
+            - HealthEventEntry
+            - Condition
+            - HealthEventDoseLink
+            - HealthEventCondition
+            - HealthEventRelation
             - MedicationTake
             - MedicationDoseOccurrence
             - Schedule

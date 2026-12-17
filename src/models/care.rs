@@ -40,6 +40,7 @@ pub mod treatments;
 pub mod ui_capabilities;
 
 pub mod care_warning;
+pub mod conditions;
 
 pub mod person_carers;
 

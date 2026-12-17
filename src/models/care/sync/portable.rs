@@ -1,5 +1,10 @@
 use super::*;
-use crate::models::entities::{location, membership, notification_preference};
+use crate::models::care::conditions as condition_domain;
+use crate::models::care::health_events::entries as entry_domain;
+use crate::models::entities::{
+    condition, health_event_condition, health_event_dose_link, health_event_entry,
+    health_event_relation, location, membership, notification_preference,
+};
 use chrono::NaiveDateTime;
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{Condition, QueryTrait};
@@ -39,9 +44,6 @@ impl PortableFormat {
     }
 }
 
-fn database_error(_: sea_orm::DbErr) -> OperationError {
-    OperationError::Unavailable
-}
 fn representation_etag(value: &Value) -> String {
     let mut value = value.clone();
     value.sort_all_objects();
@@ -195,7 +197,7 @@ pub(crate) async fn bundle_payload(
     zone: chrono_tz::Tz,
     format: PortableFormat,
 ) -> Result<AppliedBatch, OperationError> {
-    api_export_payload(tenant, zone, format, false).await
+    api_export_payload(tenant, zone, format, matches!(format, PortableFormat::V3)).await
 }
 
 pub(crate) async fn ensure_bundle_stock_exportable(
@@ -256,15 +258,13 @@ async fn scoped_payload(
         .filter(schedule::Column::PersonId.is_in(person_ids.clone()))
         .order_by_asc(schedule::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let assignments = person_medication::Entity::find()
         .in_tenant(household_id)
         .filter(person_medication::Column::PersonId.is_in(person_ids.clone()))
         .order_by_asc(person_medication::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let schedule_ids: HashSet<i64> = schedules.iter().map(|row| row.id).collect();
     let assignment_ids: HashSet<i64> = assignments.iter().map(|row| row.id).collect();
     let sources = Condition::any()
@@ -281,16 +281,67 @@ async fn scoped_payload(
         .filter(sources)
         .order_by_asc(medication_take::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let health = if include_health_events {
         health_event::Entity::find()
             .in_tenant(household_id)
             .filter(health_event::Column::PersonId.is_in(person_ids.clone()))
             .order_by_asc(health_event::Column::Id)
             .all(db)
-            .await
-            .map_err(database_error)?
+            .await?
+    } else {
+        Vec::new()
+    };
+    let include_med2 = matches!(format, PortableFormat::V3) || !exporting;
+    let conditions_rows = if include_med2 {
+        condition::Entity::find()
+            .in_tenant(household_id)
+            .filter(condition::Column::PersonId.is_in(person_ids.clone()))
+            .order_by_asc(condition::Column::Id)
+            .all(db)
+            .await?
+    } else {
+        Vec::new()
+    };
+    let health_ids: Vec<i64> = health.iter().map(|h| h.id).collect();
+    let entry_rows = if include_med2 && !health_ids.is_empty() {
+        health_event_entry::Entity::find()
+            .in_tenant(household_id)
+            .filter(health_event_entry::Column::HealthEventId.is_in(health_ids.clone()))
+            .order_by_asc(health_event_entry::Column::Id)
+            .all(db)
+            .await?
+    } else {
+        Vec::new()
+    };
+    let event_cond_rows = if include_med2 && !health_ids.is_empty() {
+        health_event_condition::Entity::find()
+            .in_tenant(household_id)
+            .filter(health_event_condition::Column::HealthEventId.is_in(health_ids.clone()))
+            .order_by_asc(health_event_condition::Column::Id)
+            .all(db)
+            .await?
+    } else {
+        Vec::new()
+    };
+    let event_rel_rows = if include_med2 && !health_ids.is_empty() {
+        health_event_relation::Entity::find()
+            .in_tenant(household_id)
+            .filter(health_event_relation::Column::HealthEventId.is_in(health_ids.clone()))
+            .filter(health_event_relation::Column::RelatedHealthEventId.is_in(health_ids.clone()))
+            .order_by_asc(health_event_relation::Column::Id)
+            .all(db)
+            .await?
+    } else {
+        Vec::new()
+    };
+    let event_dose_link_rows = if include_med2 && !health_ids.is_empty() {
+        health_event_dose_link::Entity::find()
+            .in_tenant(household_id)
+            .filter(health_event_dose_link::Column::HealthEventId.is_in(health_ids))
+            .order_by_asc(health_event_dose_link::Column::Id)
+            .all(db)
+            .await?
     } else {
         Vec::new()
     };
@@ -323,8 +374,7 @@ async fn scoped_payload(
         .filter(medication::Column::Id.is_in(medication_ids.iter().copied().collect::<Vec<_>>()))
         .order_by_asc(medication::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let dosages = dosage::Entity::find()
         .in_tenant(household_id)
         .filter(
@@ -332,8 +382,7 @@ async fn scoped_payload(
         )
         .order_by_asc(dosage::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let mut location_ids: HashSet<i64> = medications
         .iter()
         .map(|row| row.location_id)
@@ -350,15 +399,13 @@ async fn scoped_payload(
     let locations = locations_query
         .order_by_asc(location::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let preferences = notification_preference::Entity::find()
         .in_tenant(household_id)
         .filter(notification_preference::Column::PersonId.is_in(person_ids.iter().copied()))
         .order_by_asc(notification_preference::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let v2 = format.includes_extended_records();
     let periods = if v2 {
         pause_period::Entity::find()
@@ -376,8 +423,7 @@ async fn scoped_payload(
             )
             .order_by_asc(pause_period::Column::Id)
             .all(db)
-            .await
-            .map_err(database_error)?
+            .await?
     } else {
         Vec::new()
     };
@@ -397,8 +443,7 @@ async fn scoped_payload(
             )
             .order_by_asc(dose_occurrence::Column::Id)
             .all(db)
-            .await
-            .map_err(database_error)?
+            .await?
     } else {
         Vec::new()
     };
@@ -411,15 +456,13 @@ async fn scoped_payload(
         .in_tenant(household_id)
         .filter(membership::Column::Id.is_in(actor_membership_ids.into_iter().collect::<Vec<_>>()))
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let actor_person_ids: HashSet<i64> =
         actor_memberships.iter().map(|row| row.person_id).collect();
     let actor_people = crate::models::access::person_queries::household_participants(household_id)
         .filter(person::Column::Id.is_in(actor_person_ids.into_iter().collect::<Vec<_>>()))
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let actor_person_ids_by_id: HashMap<i64, &str> = actor_people
         .iter()
         .map(|row| (row.id, row.portable_id.as_str()))
@@ -602,12 +645,147 @@ async fn scoped_payload(
         "notification_preferences": preference_values,
     });
     if include_health_events {
-        records["health_events"] = json!(health.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
-            "person_portable_id": person_ids_by_id.get(&row.person_id), "event_kind": event_kind(row.event_kind),
-            "severity": severity(row.severity), "title": row.title, "notes": row.notes,
-            "started_on": row.started_on.to_string(), "ended_on": row.ended_on.map(|date| date.to_string()),
-            "medication_portable_ids": health_medications.get(&row.id).copied().unwrap_or_default(),
+        if include_med2 {
+            records["health_events"] = json!(health.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
+                "person_portable_id": person_ids_by_id.get(&row.person_id),
+                "event_kind": event_kind(row.event_kind),
+                "severity": severity(row.severity),
+                "title": row.title,
+                "notes": row.notes,
+                "started_on": row.started_on.to_string(),
+                "ended_on": row.ended_on.map(|date| date.to_string()),
+                "started_time": row.started_time.map(|t| t.format("%H:%M:%S").to_string()),
+                "ended_time": row.ended_time.map(|t| t.format("%H:%M:%S").to_string()),
+                "time_zone": row.time_zone,
+                "ongoing": row.ended_on.is_none(),
+                "tags": entry_domain::tags_from_json(&row.tags),
+                "clinician_name": row.clinician_name,
+                "practice_name": row.practice_name,
+                "source": row.source,
+                "action_taken": row.action_taken,
+                "medical_help_sought": row.medical_help_sought,
+                "medication_portable_ids": health_medications.get(&row.id).copied().unwrap_or_default(),
+            }))).collect::<Vec<_>>());
+        } else {
+            records["health_events"] = json!(health.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
+                "person_portable_id": person_ids_by_id.get(&row.person_id), "event_kind": event_kind(row.event_kind),
+                "severity": severity(row.severity), "title": row.title, "notes": row.notes,
+                "started_on": row.started_on.to_string(), "ended_on": row.ended_on.map(|date| date.to_string()),
+                "medication_portable_ids": health_medications.get(&row.id).copied().unwrap_or_default(),
+            }))).collect::<Vec<_>>());
+        }
+    }
+    let condition_views = if include_med2 {
+        condition_domain::values(db, &conditions_rows).await?
+    } else {
+        Vec::new()
+    };
+    let entry_views = if include_med2 {
+        entry_domain::values(db, &entry_rows).await?
+    } else {
+        Vec::new()
+    };
+    if include_med2 {
+        let health_pid_by_id: HashMap<i64, &str> = health
+            .iter()
+            .map(|h| (h.id, h.portable_id.as_str()))
+            .collect();
+        let cond_pid_by_id: HashMap<i64, &str> = conditions_rows
+            .iter()
+            .map(|c| (c.id, c.portable_id.as_str()))
+            .collect();
+        let entry_pid_by_id: HashMap<i64, &str> = entry_rows
+            .iter()
+            .map(|e| (e.id, e.portable_id.as_str()))
+            .collect();
+
+        records["conditions"] = json!(conditions_rows.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
+            "person_portable_id": person_ids_by_id.get(&row.person_id),
+            "title": row.title,
+            "activity_status": crate::views::conditions::ConditionActivityStatus::from_db(row.activity_status).as_str(),
+            "certainty": crate::views::conditions::ConditionCertainty::from_db(row.certainty).as_str(),
+            "provenance": crate::views::conditions::ConditionProvenance::from_db(row.provenance).as_str(),
+            "started_on": row.started_on.map(|d| d.to_string()),
+            "ended_on": row.ended_on.map(|d| d.to_string()),
+            "clinician_name": row.clinician_name,
+            "practice_name": row.practice_name,
+            "notes": row.notes,
         }))).collect::<Vec<_>>());
+
+        records["health_event_entries"] = json!(entry_rows.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
+            "health_event_portable_id": health_pid_by_id.get(&row.health_event_id),
+            "person_portable_id": person_ids_by_id.get(&row.person_id),
+            "entry_kind": crate::views::health_events::HealthEventEntryKind::from_db(row.entry_kind).as_str(),
+            "occurred_on": row.occurred_on.to_string(),
+            "occurred_time": row.occurred_time.map(|t| t.format("%H:%M:%S").to_string()),
+            "time_zone": row.time_zone,
+            "title": row.title,
+            "body": row.body,
+            "severity": severity(row.severity),
+            "measurement_kind": row.measurement_kind,
+            "measurement_value": row.measurement_value,
+            "measurement_unit": row.measurement_unit,
+            "measurement_source": row.measurement_source,
+            "contact_kind": row.contact_kind,
+            "clinician_name": row.clinician_name,
+            "practice_name": row.practice_name,
+            "action_taken": row.action_taken,
+            "source": row.source,
+            "tags": entry_domain::tags_from_json(&row.tags),
+            "created_at": timestamp(row.created_at),
+        }))).collect::<Vec<_>>());
+
+        records["health_event_conditions"] = json!(
+            event_cond_rows
+                .iter()
+                .map(|row| {
+                    let health_pid = health_pid_by_id
+                        .get(&row.health_event_id)
+                        .copied()
+                        .unwrap_or_default();
+                    let cond_pid = cond_pid_by_id
+                        .get(&row.condition_id)
+                        .copied()
+                        .unwrap_or_default();
+                    json!({
+                        "portable_id": format!("hec:{health_pid}:{cond_pid}"),
+                        "health_event_portable_id": health_pid_by_id.get(&row.health_event_id),
+                        "condition_portable_id": cond_pid_by_id.get(&row.condition_id),
+                        "person_portable_id": person_ids_by_id.get(&row.person_id),
+                        "notes": row.notes,
+                        "updated_at": timestamp(row.updated_at),
+                    })
+                })
+                .collect::<Vec<_>>()
+        );
+
+        records["health_event_relations"] = json!(event_rel_rows.iter().map(|row| {
+            let health_pid = health_pid_by_id.get(&row.health_event_id).copied().unwrap_or_default();
+            let rel_pid = health_pid_by_id.get(&row.related_health_event_id).copied().unwrap_or_default();
+            let kind_str = crate::views::health_events::HealthEventRelationKind::from_db(row.relation_kind).as_str();
+            json!({
+                "portable_id": format!("her:{health_pid}:{rel_pid}:{kind_str}"),
+                "health_event_portable_id": health_pid_by_id.get(&row.health_event_id),
+                "related_health_event_portable_id": health_pid_by_id.get(&row.related_health_event_id),
+                "person_portable_id": person_ids_by_id.get(&row.person_id),
+                "relation_kind": kind_str,
+                "updated_at": timestamp(row.updated_at),
+            })
+        }).collect::<Vec<_>>());
+
+        records["health_event_dose_links"] = json!(event_dose_link_rows.iter().map(|row| {
+            let health_pid = health_pid_by_id.get(&row.health_event_id).copied().unwrap_or_default();
+            let take_pid = take_ids_by_id.get(&row.medication_take_id).copied().unwrap_or_default();
+            json!({
+                "portable_id": format!("hedl:{health_pid}:{take_pid}"),
+                "health_event_portable_id": health_pid_by_id.get(&row.health_event_id),
+                "medication_take_portable_id": take_ids_by_id.get(&row.medication_take_id),
+                "person_portable_id": person_ids_by_id.get(&row.person_id),
+                "entry_portable_id": row.entry_id.and_then(|eid| entry_pid_by_id.get(&eid).copied()),
+                "reason": row.reason,
+                "updated_at": timestamp(row.updated_at),
+            })
+        }).collect::<Vec<_>>());
     }
     if v2 {
         records["medication_pause_periods"] = json!(periods.iter().map(|row| {
@@ -697,6 +875,16 @@ async fn scoped_payload(
     for event in canonical_health {
         let response = crate::views::health_events::HealthEventResponse { data: event };
         let etag = health_events::response_etag(&response)?;
+        etags.insert(response.data.portable_id, etag);
+    }
+    for cond in condition_views {
+        let response = crate::views::conditions::ConditionResponse { data: cond };
+        let etag = condition_domain::response_etag(&response)?;
+        etags.insert(response.data.portable_id, etag);
+    }
+    for entry in entry_views {
+        let response = crate::views::health_events::HealthEventEntryResponse { data: entry };
+        let etag = entry_domain::response_etag(&response)?;
         etags.insert(response.data.portable_id, etag);
     }
     let schedules_by_id = schedules.iter().cloned().map(|row| (row.id, row)).collect();

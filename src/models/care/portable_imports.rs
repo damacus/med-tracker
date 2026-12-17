@@ -70,7 +70,7 @@ pub(super) async fn record_change(
     Ok(())
 }
 
-use contracts::{BASE_TYPES, V2_TYPES};
+use contracts::{BASE_TYPES, V2_TYPES, V3_TYPES};
 use identity::table;
 use links::write_health_links;
 use mapping::{mapped_row, record_person, text};

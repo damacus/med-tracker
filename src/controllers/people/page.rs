@@ -160,6 +160,7 @@ impl<'a> Page<'a> {
             data["lang"] = json!(locale);
             data["care_warning_labels"] = labels["care_warning"].clone();
             data["health_events_label"] = labels["people"]["show"]["health_events"].clone();
+            data["conditions_label"] = labels["people"]["show"]["conditions"].clone();
             data["manage_carers_label"] =
                 labels["people"]["carer_relationships"]["browser"]["relationships"].clone();
             data["can_read_carers"] =

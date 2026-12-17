@@ -2,14 +2,294 @@ use super::*;
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 use crate::models::{
     access::{self, PersonAccess},
-    care::{health_events::browser, report_pdf},
+    care::{
+        conditions::browser as conditions_browser,
+        health_events::{
+            browser::{self, BrowserEntryView, BrowserEventFilter, BrowserHealthEventDetail},
+            entries,
+        },
+        report_pdf,
+    },
 };
-use serde::Deserialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 
 #[derive(Default, Deserialize)]
 pub(super) struct Filters {
     locale: Option<String>,
     event_kind: Option<String>,
+    q: Option<String>,
+    status: Option<String>,
+    condition_id: Option<i64>,
+}
+
+fn trim_seconds(value: Option<&str>) -> Option<String> {
+    value.map(|raw| {
+        if raw.len() >= 5 {
+            raw[..5].to_owned()
+        } else {
+            raw.to_owned()
+        }
+    })
+}
+
+fn locale_from_draft(draft: &HashMap<String, String>) -> &'static str {
+    report_pdf::locale(forms::field(draft, "locale"))
+}
+
+fn episode_url(slug: &str, person_id: i64, event_id: &str, language: &str) -> String {
+    format!("/households/{slug}/people/{person_id}/health_events/{event_id}?locale={language}")
+}
+
+fn redirect_see_other(location: String) -> Response {
+    (
+        StatusCode::SEE_OTHER,
+        [
+            (header::LOCATION, location),
+            (header::CACHE_CONTROL, "no-store".into()),
+        ],
+    )
+        .into_response()
+}
+
+#[derive(Serialize)]
+struct TimelineItem {
+    item_type: &'static str,
+    id: i64,
+    anchor_id: String,
+    occurred_on: String,
+    occurred_time: Option<String>,
+    kind_label: String,
+    title: Option<String>,
+    subtitle: Option<String>,
+    body: Option<String>,
+    action_taken: Option<String>,
+    etag: String,
+    #[serde(skip)]
+    is_onset: bool,
+}
+
+fn event_zone(time_zone: Option<&str>, fallback: chrono_tz::Tz) -> chrono_tz::Tz {
+    time_zone
+        .and_then(|name| name.parse::<chrono_tz::Tz>().ok())
+        .unwrap_or(fallback)
+}
+
+fn format_dose_taken(taken_at_utc: &str, zone: chrono_tz::Tz) -> (String, Option<String>) {
+    if let Ok(parsed) = DateTime::parse_from_rfc3339(taken_at_utc) {
+        let local = parsed.with_timezone(&zone);
+        return (
+            local.format("%Y-%m-%d").to_string(),
+            Some(local.format("%H:%M").to_string()),
+        );
+    }
+    let date = taken_at_utc.get(..10).unwrap_or(taken_at_utc).to_owned();
+    (date, None)
+}
+
+fn build_timeline(
+    detail: &BrowserHealthEventDetail,
+    labels: &Value,
+    viewer_zone: chrono_tz::Tz,
+) -> Vec<TimelineItem> {
+    let entries_labels = &labels["entries"];
+    let show_labels = &labels["show"];
+    let zone = event_zone(detail.event.time_zone.as_deref(), viewer_zone);
+    let mut items = Vec::with_capacity(detail.entries.len() + detail.dose_links.len() + 1);
+
+    for entry in &detail.entries {
+        let kind_label = entries_labels["kinds"][entry.entry_kind]
+            .as_str()
+            .unwrap_or(entry.entry_kind)
+            .to_owned();
+        let mut title = entry.title.clone();
+        let mut subtitle = None;
+
+        if entry.entry_kind == "observation" {
+            if let (Some(mk), Some(mv)) = (&entry.measurement_kind, &entry.measurement_value) {
+                let unit = entry.measurement_unit.as_deref().unwrap_or("");
+                let reading = if unit.is_empty() {
+                    format!("{mk} · {mv}")
+                } else {
+                    format!("{mk} · {mv} {unit}")
+                };
+                if title.as_deref().is_none_or(str::is_empty) {
+                    title = Some(reading);
+                } else if let Some(existing) = title.take() {
+                    title = Some(format!("{existing} · {reading}"));
+                }
+            }
+            if let Some(src) = &entry.measurement_source {
+                subtitle = Some(
+                    entries_labels["measurement_sources"][src]
+                        .as_str()
+                        .unwrap_or(src)
+                        .to_owned(),
+                );
+            }
+        } else if entry.entry_kind == "care_contact" {
+            if title.as_deref().is_none_or(str::is_empty)
+                && let Some(ck) = &entry.contact_kind
+            {
+                title = Some(
+                    entries_labels["contact_kinds"][ck]
+                        .as_str()
+                        .unwrap_or(ck)
+                        .to_owned(),
+                );
+            }
+            let parts: Vec<&str> = [
+                entry.clinician_name.as_deref(),
+                entry.practice_name.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect();
+            if !parts.is_empty() {
+                subtitle = Some(parts.join(" · "));
+            }
+        } else if let Some(src) = &entry.source {
+            subtitle = Some(
+                entries_labels["sources"][src]
+                    .as_str()
+                    .unwrap_or(src)
+                    .to_owned(),
+            );
+        }
+
+        items.push(TimelineItem {
+            item_type: "entry",
+            id: entry.id,
+            anchor_id: format!("entry-{}", entry.id),
+            occurred_on: entry.occurred_on.clone(),
+            occurred_time: entry.occurred_time.clone(),
+            kind_label,
+            title,
+            subtitle,
+            body: entry.body.clone(),
+            action_taken: entry.action_taken.clone(),
+            etag: entry.etag.clone(),
+            is_onset: false,
+        });
+    }
+
+    let dose_label = show_labels["linked_as_needed_dose"]
+        .as_str()
+        .unwrap_or("Linked as-needed dose")
+        .to_owned();
+    for link in &detail.dose_links {
+        let (occurred_on, occurred_time) = format_dose_taken(&link.taken_at, zone);
+        let med_name = link
+            .medication_name
+            .clone()
+            .unwrap_or_else(|| dose_label.clone());
+        let dose_part = match (&link.dose_amount, &link.dose_unit) {
+            (Some(amt), Some(unit)) if !unit.is_empty() => format!(" · {amt} {unit}"),
+            (Some(amt), _) => format!(" · {amt}"),
+            _ => String::new(),
+        };
+        items.push(TimelineItem {
+            item_type: "dose_link",
+            id: link.id,
+            anchor_id: format!("dose-link-{}", link.id),
+            occurred_on,
+            occurred_time,
+            kind_label: dose_label.clone(),
+            title: Some(format!("{med_name}{dose_part}")),
+            subtitle: Some(dose_label.clone()),
+            body: link.reason.clone(),
+            action_taken: None,
+            etag: detail.event.api_etag.clone(),
+            is_onset: false,
+        });
+    }
+
+    items.push(TimelineItem {
+        item_type: "onset",
+        id: detail.event.id,
+        anchor_id: "episode-onset".to_owned(),
+        occurred_on: detail.event.started_on.clone(),
+        occurred_time: trim_seconds(detail.event.started_time.as_deref()),
+        kind_label: show_labels["onset_label"]
+            .as_str()
+            .unwrap_or("Episode started")
+            .to_owned(),
+        title: Some(detail.event.title.clone()),
+        subtitle: None,
+        body: None,
+        action_taken: None,
+        etag: String::new(),
+        is_onset: true,
+    });
+
+    items.sort_by(|a, b| {
+        b.occurred_on
+            .cmp(&a.occurred_on)
+            .then_with(|| a.is_onset.cmp(&b.is_onset))
+            .then_with(|| match (&a.occurred_time, &b.occurred_time) {
+                (None, None) => Ordering::Equal,
+                (None, Some(_)) => Ordering::Less,
+                (Some(_), None) => Ordering::Greater,
+                (Some(at), Some(bt)) => bt.cmp(at),
+            })
+            .then_with(|| b.id.cmp(&a.id))
+    });
+
+    items
+}
+
+fn entry_draft_from_view(entry: &BrowserEntryView) -> HashMap<String, String> {
+    HashMap::from([
+        ("etag".into(), entry.etag.clone()),
+        ("entry_kind".into(), entry.entry_kind.into()),
+        ("occurred_on".into(), entry.occurred_on.clone()),
+        (
+            "occurred_time".into(),
+            entry.occurred_time.clone().unwrap_or_default(),
+        ),
+        ("title".into(), entry.title.clone().unwrap_or_default()),
+        ("body".into(), entry.body.clone().unwrap_or_default()),
+        (
+            "measurement_kind".into(),
+            entry.measurement_kind.clone().unwrap_or_default(),
+        ),
+        (
+            "measurement_value".into(),
+            entry.measurement_value.clone().unwrap_or_default(),
+        ),
+        (
+            "measurement_unit".into(),
+            entry.measurement_unit.clone().unwrap_or_default(),
+        ),
+        (
+            "measurement_source".into(),
+            entry
+                .measurement_source
+                .clone()
+                .unwrap_or_else(|| "manual".into()),
+        ),
+        (
+            "contact_kind".into(),
+            entry
+                .contact_kind
+                .clone()
+                .unwrap_or_else(|| "gp_visit".into()),
+        ),
+        (
+            "clinician_name".into(),
+            entry.clinician_name.clone().unwrap_or_default(),
+        ),
+        (
+            "practice_name".into(),
+            entry.practice_name.clone().unwrap_or_default(),
+        ),
+        (
+            "action_taken".into(),
+            entry.action_taken.clone().unwrap_or_default(),
+        ),
+    ])
 }
 
 pub(super) async fn index(
@@ -27,24 +307,130 @@ pub(super) async fn index(
         Err(error) => return authentication_error(error),
     };
     let result = async {
-        let (person, _) = people::read(&tenant, &id, principal.time_zone()).await?;
-        let person_id = person.data.id;
-        let events = browser::collection(&tenant, person_id).await?;
+        let (person, avatar_key) =
+            people::browser::detail(&tenant, &id, principal.time_zone()).await?;
+        let person_id = person.id;
+        let query_filter = BrowserEventFilter {
+            q: filters.q.clone(),
+            status: filters.status.clone(),
+            kind: filters.event_kind.clone(),
+            condition_id: filters.condition_id,
+        };
+        let server_filtered = query_filter
+            .q
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+            || query_filter
+                .status
+                .as_deref()
+                .is_some_and(|s| !s.is_empty() && s != "all")
+            || query_filter
+                .kind
+                .as_deref()
+                .is_some_and(|s| !s.is_empty() && s != "all")
+            || query_filter.condition_id.is_some();
+
+        let events = browser::collection_filtered(&tenant, person_id, &query_filter).await?;
+        let person_conditions = conditions_browser::collection(&tenant, person_id).await?;
+        let mut condition_ids_by_event: HashMap<i64, Vec<i64>> = HashMap::new();
+        for cond in &person_conditions {
+            for ep in &cond.linked_episodes {
+                condition_ids_by_event
+                    .entry(ep.id)
+                    .or_default()
+                    .push(cond.id);
+            }
+        }
+        let event_ids: Vec<i64> = events.iter().map(|e| e.id).collect();
+        let entry_rows = entries::ordered_for_events(
+            tenant.transaction(),
+            tenant.scope().household_id,
+            &event_ids,
+        )
+        .await?;
+        let mut search_text_by_event: HashMap<i64, Vec<String>> = HashMap::new();
+        for er in entry_rows {
+            let buf = search_text_by_event.entry(er.health_event_id).or_default();
+            for text in [
+                er.title,
+                er.body,
+                er.clinician_name,
+                er.practice_name,
+                er.action_taken,
+                er.measurement_kind,
+                er.measurement_value,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if !text.trim().is_empty() {
+                    buf.push(text);
+                }
+            }
+        }
+
+        let event_cards: Vec<Value> = events
+            .into_iter()
+            .map(|ev| {
+                let cond_ids = condition_ids_by_event.remove(&ev.id).unwrap_or_default();
+                let entry_search = search_text_by_event
+                    .remove(&ev.id)
+                    .map(|parts| parts.join(" "))
+                    .unwrap_or_default();
+                json!({
+                    "id": ev.id,
+                    "portable_id": ev.portable_id,
+                    "title": ev.title,
+                    "event_kind": ev.event_kind,
+                    "severity": ev.severity,
+                    "started_on": ev.started_on,
+                    "ended_on": ev.ended_on,
+                    "started_time": trim_seconds(ev.started_time.as_deref()),
+                    "ended_time": trim_seconds(ev.ended_time.as_deref()),
+                    "ongoing": ev.ongoing,
+                    "tags": ev.tags,
+                    "clinician_name": ev.clinician_name,
+                    "practice_name": ev.practice_name,
+                    "notes": ev.notes,
+                    "action_taken": ev.action_taken,
+                    "medical_help_sought": ev.medical_help_sought,
+                    "medication_names": ev.medication_names,
+                    "entry_count": ev.entry_count,
+                    "condition_titles": ev.condition_titles,
+                    "condition_ids": cond_ids,
+                    "entry_search_text": entry_search,
+                    "etag": ev.etag,
+                })
+            })
+            .collect();
+
         let language = report_pdf::locale(filters.locale.as_deref().unwrap_or("en"));
         let labels = report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
         let title = labels["health_events"]["index"]["title"]
             .as_str()
             .ok_or(OperationError::Unavailable)?
-            .replace("%{person}", &person.data.name);
+            .replace("%{person}", &person.name);
         let mut data = super::super::medications::rendering::appearance_context();
         data["slug"] = json!(slug);
-        data["person"] = json!(person.data);
+        data["person"] = json!(person);
+        rendering::attach_person_avatar(&tenant, &person, avatar_key, &mut data).await?;
         data["title"] = json!(title);
         data["lang"] = json!(language);
         data["health_labels"] = labels["health_events"].clone();
         data["labels"] = labels.clone();
         data["back_label"] = labels["people"]["show"]["back"].clone();
-        data["events"] = json!(events);
+        data["events"] = json!(event_cards);
+        data["person_conditions"] = json!(person_conditions);
+        data["server_filtered"] = json!(server_filtered);
+        data["filter_q"] = json!(filters.q.unwrap_or_default());
+        data["filter_status"] = json!(filters.status.unwrap_or_else(|| "all".into()));
+        data["filter_kind"] = json!(filters.event_kind.unwrap_or_else(|| "all".into()));
+        data["filter_condition_id"] = json!(
+            filters
+                .condition_id
+                .map(|cid| cid.to_string())
+                .unwrap_or_else(|| "all".into())
+        );
         data["can_record"] =
             json!(access::can_access_person(&tenant, person_id, PersonAccess::Record).await?);
         data["can_manage"] =
@@ -61,6 +447,216 @@ pub(super) async fn index(
         return unavailable();
     }
     response
+}
+
+struct ShowContext<'a> {
+    ctx: &'a AppContext,
+    session: &'a Session<SessionPgPool>,
+    token: &'a CsrfToken,
+    view: &'a TeraView,
+    slug: &'a str,
+    person_id: &'a str,
+    event_id: &'a str,
+    request_id: String,
+}
+
+impl ShowContext<'_> {
+    async fn render(
+        &self,
+        locale: &str,
+        error_message: Option<Value>,
+        error_for_status: Option<&OperationError>,
+        entry_draft: Option<&HashMap<String, String>>,
+        entry_error_message: Option<Value>,
+    ) -> Response {
+        let (principal, tenant) =
+            match begin(self.ctx, self.session, self.slug, &self.request_id).await {
+                Ok(value) => value,
+                Err(error) => return authentication_error(error),
+            };
+        let result = async {
+            let (person, avatar_key) =
+                people::browser::detail(&tenant, self.person_id, principal.time_zone()).await?;
+            let pid = person.id;
+            let detail = browser::show(self.ctx, &tenant, pid, self.event_id).await?;
+            let language = report_pdf::locale(locale);
+            let labels =
+                report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+            let health_labels = &labels["health_events"];
+            let timeline = build_timeline(&detail, health_labels, principal.time_zone());
+
+            let related_episodes: Vec<Value> = detail
+                .related_episodes
+                .iter()
+                .map(|rel| {
+                    let date_summary = match &rel.ended_on {
+                        Some(ended) => health_labels["index"]["date_range"]
+                            .as_str()
+                            .unwrap_or("%{started_on} to %{ended_on}")
+                            .replace("%{started_on}", &rel.started_on)
+                            .replace("%{ended_on}", ended),
+                        None => health_labels["index"]["ongoing_from"]
+                            .as_str()
+                            .unwrap_or("Ongoing since %{started_on}")
+                            .replace("%{started_on}", &rel.started_on),
+                    };
+                    json!({
+                        "id": rel.id,
+                        "related_health_event_id": rel.related_health_event_id,
+                        "related_health_event_portable_id": rel.related_health_event_portable_id,
+                        "title": rel.title,
+                        "event_kind": rel.event_kind,
+                        "relation_kind": rel.relation_kind,
+                        "date_summary": date_summary,
+                    })
+                })
+                .collect();
+
+            let available_doses: Vec<Value> = detail
+                .prn_take_options
+                .iter()
+                .map(|take| {
+                    let dose_label = match (&take.dose_amount, &take.dose_unit) {
+                        (Some(amt), Some(unit)) if !unit.is_empty() => format!("{amt} {unit}"),
+                        (Some(amt), _) => amt.clone(),
+                        _ => String::new(),
+                    };
+                    json!({
+                        "id": take.id,
+                        "medication_name": take.medication_name,
+                        "dose_label": dose_label,
+                        "taken_at_display": take.taken_at,
+                    })
+                })
+                .collect();
+
+            let ai_summary = detail.ai_summary.as_ref().map(|summary| {
+                let mut source_links = Vec::new();
+                for entry_id in &summary.source_entry_ids {
+                    let label = detail
+                        .entries
+                        .iter()
+                        .find(|e| e.id == *entry_id)
+                        .and_then(|e| {
+                            e.title
+                                .clone()
+                                .filter(|s| !s.is_empty())
+                                .or_else(|| Some(e.occurred_on.clone()))
+                        })
+                        .unwrap_or_else(|| format!("Entry {entry_id}"));
+                    source_links.push(json!({
+                        "href": format!("#entry-{entry_id}"),
+                        "label": label,
+                    }));
+                }
+                for link_id in &summary.source_dose_link_ids {
+                    let label = detail
+                        .dose_links
+                        .iter()
+                        .find(|d| d.id == *link_id)
+                        .and_then(|d| d.medication_name.clone())
+                        .unwrap_or_else(|| format!("Dose {link_id}"));
+                    source_links.push(json!({
+                        "href": format!("#dose-link-{link_id}"),
+                        "label": label,
+                    }));
+                }
+                json!({
+                    "id": summary.id,
+                    "is_ai_generated": summary.is_ai_generated,
+                    "label": summary.label,
+                    "summary_text": summary.summary_text,
+                    "model_name": summary.model_name,
+                    "generated_at": summary.generated_at,
+                    "source_links": source_links,
+                })
+            });
+
+            let mut event_json = json!(detail.event);
+            event_json["started_time"] = json!(trim_seconds(detail.event.started_time.as_deref()));
+            event_json["ended_time"] = json!(trim_seconds(detail.event.ended_time.as_deref()));
+
+            let today = Utc::now()
+                .with_timezone(&principal.time_zone())
+                .format("%Y-%m-%d")
+                .to_string();
+
+            let mut data = super::super::medications::rendering::appearance_context();
+            data["slug"] = json!(self.slug);
+            data["person"] = json!(person);
+            rendering::attach_person_avatar(&tenant, &person, avatar_key, &mut data).await?;
+            data["title"] = json!(detail.event.title);
+            data["lang"] = json!(language);
+            data["health_labels"] = health_labels.clone();
+            data["conditions_labels"] = labels["conditions"].clone();
+            data["labels"] = labels.clone();
+            data["event"] = event_json;
+            data["timeline"] = json!(timeline);
+            data["related_episodes"] = json!(related_episodes);
+            data["available_related_episodes"] = json!(detail.related_episode_options);
+            data["linked_conditions"] = json!(detail.conditions);
+            data["available_conditions"] = json!(detail.condition_options);
+            data["available_doses"] = json!(available_doses);
+            data["ai_summary_enabled"] = json!(detail.ai_summary_enabled);
+            data["ai_summary"] = ai_summary.unwrap_or(Value::Null);
+            data["today"] = json!(today);
+            data["notice"] = Value::Null;
+            data["error"] = error_message.unwrap_or(Value::Null);
+            data["entry_error"] = json!(entry_error_message.is_some());
+            data["entry_error_message"] = entry_error_message.unwrap_or(Value::Null);
+            data["entry_draft"] = json!(entry_draft.cloned().unwrap_or_default());
+            data["can_record"] =
+                json!(access::can_access_person(&tenant, pid, PersonAccess::Record).await?);
+            data["can_manage"] =
+                json!(access::can_access_person(&tenant, pid, PersonAccess::Manage).await?);
+            Ok::<_, OperationError>(data)
+        }
+        .await;
+        let data = match result {
+            Ok(data) => data,
+            Err(error) => return operation_error(error),
+        };
+        let response = rendering::render(
+            self.view,
+            self.token,
+            "health_events/show.html",
+            data,
+            error_for_status,
+        );
+        if tenant.commit().await.is_err() {
+            return unavailable();
+        }
+        response
+    }
+}
+
+pub(super) async fn show(
+    State(ctx): State<AppContext>,
+    Path((slug, person_id, event_id)): Path<(String, String, String)>,
+    session: Session<SessionPgPool>,
+    request: Option<Extension<LocoRequestId>>,
+    token: CsrfToken,
+    ViewEngine(view): ViewEngine<TeraView>,
+    Query(filters): Query<Filters>,
+) -> Response {
+    ShowContext {
+        ctx: &ctx,
+        session: &session,
+        token: &token,
+        view: &view,
+        slug: &slug,
+        person_id: &person_id,
+        event_id: &event_id,
+        request_id: request_id(request),
+    }
+    .render(
+        filters.locale.as_deref().unwrap_or("en"),
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
 }
 
 struct FormPage<'a> {
@@ -86,80 +682,245 @@ impl FormPage<'_> {
                 Ok(value) => value,
                 Err(error) => return authentication_error(error),
             };
-        let result=async {
-            let (person,_) = people::read(&tenant,self.person_id,principal.time_zone()).await?;
-            let person_id=person.data.id;
-            access::require_person_access(&tenant,person_id,if id.is_some(){PersonAccess::Manage}else{PersonAccess::Record}).await?;
-            let language=report_pdf::locale(submitted.and_then(|draft|draft.get("locale").map(String::as_str)).or(filters.locale.as_deref()).unwrap_or("en"));
-            let all_labels=report_pdf::translations(language).map_err(|_|OperationError::Unavailable)?;
-            let labels=&all_labels["health_events"];
-            let mut draft=HashMap::new();
-            if let Some(id)=id {
-                let (record,links,etag)=browser::event(&tenant,person_id,id).await?;
-                draft.insert("etag".into(),etag);
-                draft.insert("event_kind".into(),if record.event_kind==0{"illness"}else{"suspected_side_effect"}.into());
-                draft.insert("title".into(),record.title);
-                draft.insert("started_on".into(),record.started_on.to_string());
-                draft.insert("ended_on".into(),record.ended_on.map(|date|date.to_string()).unwrap_or_default());
-                draft.insert("ongoing".into(),if record.ended_on.is_none(){"1"}else{""}.into());
-                draft.insert("severity".into(),record.severity.map(|value|match value{0=>"mild",1=>"moderate",_=>"severe"}.to_owned()).unwrap_or_default());
-                draft.insert("notes".into(),record.notes.unwrap_or_default());
-                draft.insert("action_taken".into(),record.action_taken.unwrap_or_default());
-                draft.insert("medical_help_sought".into(),if record.medical_help_sought{"1"}else{""}.into());
+        let result = async {
+            let (person, _) = people::read(&tenant, self.person_id, principal.time_zone()).await?;
+            let person_id = person.data.id;
+            access::require_person_access(
+                &tenant,
+                person_id,
+                if id.is_some() {
+                    PersonAccess::Manage
+                } else {
+                    PersonAccess::Record
+                },
+            )
+            .await?;
+            let language = report_pdf::locale(
+                submitted
+                    .and_then(|draft| draft.get("locale").map(String::as_str))
+                    .or(filters.locale.as_deref())
+                    .unwrap_or("en"),
+            );
+            let all_labels =
+                report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+            let labels = &all_labels["health_events"];
+            let mut draft = HashMap::new();
+            if let Some(id) = id {
+                let (record, links, etag) = browser::event(&tenant, person_id, id).await?;
+                draft.insert("etag".into(), etag);
+                draft.insert(
+                    "event_kind".into(),
+                    if record.event_kind == 0 {
+                        "illness"
+                    } else {
+                        "suspected_side_effect"
+                    }
+                    .into(),
+                );
+                draft.insert("title".into(), record.title);
+                draft.insert("started_on".into(), record.started_on.to_string());
+                draft.insert(
+                    "started_time".into(),
+                    record
+                        .started_time
+                        .map(|t| t.format("%H:%M").to_string())
+                        .unwrap_or_default(),
+                );
+                draft.insert(
+                    "ended_on".into(),
+                    record.ended_on.map(|d| d.to_string()).unwrap_or_default(),
+                );
+                draft.insert(
+                    "ended_time".into(),
+                    record
+                        .ended_time
+                        .map(|t| t.format("%H:%M").to_string())
+                        .unwrap_or_default(),
+                );
+                draft.insert(
+                    "ongoing".into(),
+                    if record.ended_on.is_none() { "1" } else { "" }.into(),
+                );
+                draft.insert(
+                    "severity".into(),
+                    record
+                        .severity
+                        .map(|value| {
+                            match value {
+                                0 => "mild",
+                                1 => "moderate",
+                                _ => "severe",
+                            }
+                            .to_owned()
+                        })
+                        .unwrap_or_default(),
+                );
+                draft.insert(
+                    "clinician_name".into(),
+                    record.clinician_name.unwrap_or_default(),
+                );
+                draft.insert(
+                    "practice_name".into(),
+                    record.practice_name.unwrap_or_default(),
+                );
+                draft.insert("source".into(), record.source.unwrap_or_default());
+                draft.insert(
+                    "tags".into(),
+                    crate::models::care::health_events::entries::tags_from_json(&record.tags)
+                        .join(", "),
+                );
+                draft.insert("notes".into(), record.notes.unwrap_or_default());
+                draft.insert(
+                    "action_taken".into(),
+                    record.action_taken.unwrap_or_default(),
+                );
+                draft.insert(
+                    "medical_help_sought".into(),
+                    if record.medical_help_sought { "1" } else { "" }.into(),
+                );
                 for link in links {
-                    if let Some(id)=link.medication_id {draft.insert(format!("medication_{id}"),"1".into());}
+                    if let Some(id) = link.medication_id {
+                        draft.insert(format!("medication_{id}"), "1".into());
+                    }
                 }
             } else {
-                for field in ["etag","title","started_on","ended_on","severity","notes","action_taken","medical_help_sought"] {
-                    draft.insert(field.into(),String::new());
+                for field in [
+                    "etag",
+                    "title",
+                    "started_on",
+                    "started_time",
+                    "ended_on",
+                    "ended_time",
+                    "severity",
+                    "clinician_name",
+                    "practice_name",
+                    "source",
+                    "tags",
+                    "notes",
+                    "action_taken",
+                    "medical_help_sought",
+                ] {
+                    draft.insert(field.into(), String::new());
                 }
-                draft.insert("ongoing".into(),"1".into());
-                draft.insert("event_kind".into(),filters.event_kind.as_deref().filter(|kind|matches!(*kind,"illness"|"suspected_side_effect")).unwrap_or("illness").into());
+                draft.insert("ongoing".into(), "1".into());
+                draft.insert(
+                    "event_kind".into(),
+                    filters
+                        .event_kind
+                        .as_deref()
+                        .filter(|kind| matches!(*kind, "illness" | "suspected_side_effect"))
+                        .unwrap_or("illness")
+                        .into(),
+                );
             }
-            if let Some(submitted)=submitted {
-                draft=submitted.clone();
-                for field in ["etag","event_kind","title","started_on","ended_on","ongoing","severity","notes","action_taken","medical_help_sought"] {
+            if let Some(submitted) = submitted {
+                draft = submitted.clone();
+                for field in [
+                    "etag",
+                    "event_kind",
+                    "title",
+                    "started_on",
+                    "started_time",
+                    "ended_on",
+                    "ended_time",
+                    "ongoing",
+                    "severity",
+                    "clinician_name",
+                    "practice_name",
+                    "source",
+                    "tags",
+                    "notes",
+                    "action_taken",
+                    "medical_help_sought",
+                ] {
                     draft.entry(field.into()).or_default();
                 }
             }
-            let kind=draft.get("event_kind").map(String::as_str).unwrap_or("illness");
-            let title=if id.is_none() {
-                labels["actions"][if kind=="suspected_side_effect"{"record_suspected_side_effect"}else{"record_illness"}].as_str().unwrap_or_default().to_owned()
+            let kind = draft
+                .get("event_kind")
+                .map(String::as_str)
+                .unwrap_or("illness");
+            let title = if id.is_none() {
+                labels["actions"][if kind == "suspected_side_effect" {
+                    "record_suspected_side_effect"
+                } else {
+                    "record_illness"
+                }]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
             } else {
-                labels["form"]["edit_title"].as_str().unwrap_or_default().replace("%{kind}",&labels["kinds"][kind].as_str().unwrap_or_default().to_lowercase())
+                labels["form"]["edit_title"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .replace(
+                        "%{kind}",
+                        &labels["kinds"][kind]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_lowercase(),
+                    )
             };
-            let options=browser::medication_options(&tenant,person_id).await?.into_iter().map(|row| {
-                let key=format!("medication_{}",row.id);
-                json!({"id":row.id,"name":row.name.or(row.friendly_name).unwrap_or_default(),"selected":draft.get(&key).is_some_and(|value|value=="1")})
-            }).collect::<Vec<_>>();
-            let end_error=draft.get("ongoing").is_none_or(|value|value!="1")
-                && draft.get("started_on").and_then(|value|chrono::NaiveDate::parse_from_str(value,"%Y-%m-%d").ok())
-                .zip(draft.get("ended_on").and_then(|value|chrono::NaiveDate::parse_from_str(value,"%Y-%m-%d").ok()))
-                .is_some_and(|(start,end)|end<start);
-            let error_message=error.map(|error|match error {
-                OperationError::Conflict{..}=>labels["browser"]["stale_error"].clone(),
-                OperationError::Unavailable=>labels["browser"]["unavailable_error"].clone(),
-                OperationError::Validation{details} if details["errors"]["medication_ids"].is_array()=>labels["invalid_medication_link"].clone(),
-                _ if end_error=>labels["browser"]["date_error"].clone(),
-                _=>labels["browser"]["form_error"].clone(),
+            let options = browser::medication_options(&tenant, person_id)
+                .await?
+                .into_iter()
+                .map(|row| {
+                    let key = format!("medication_{}", row.id);
+                    json!({
+                        "id": row.id,
+                        "name": row.name.or(row.friendly_name).unwrap_or_default(),
+                        "selected": draft.get(&key).is_some_and(|value| value == "1"),
+                    })
+                })
+                .collect::<Vec<_>>();
+            let end_error = draft.get("ongoing").is_none_or(|value| value != "1")
+                && draft
+                    .get("started_on")
+                    .and_then(|value| chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").ok())
+                    .zip(draft.get("ended_on").and_then(|value| {
+                        chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()
+                    }))
+                    .is_some_and(|(start, end)| end < start);
+            let error_message = error.map(|error| match error {
+                OperationError::Conflict { .. } => labels["browser"]["stale_error"].clone(),
+                OperationError::Unavailable => labels["browser"]["unavailable_error"].clone(),
+                OperationError::Validation { details }
+                    if details["errors"]["medication_ids"].is_array() =>
+                {
+                    labels["invalid_medication_link"].clone()
+                }
+                _ if end_error => labels["browser"]["date_error"].clone(),
+                _ => labels["browser"]["form_error"].clone(),
             });
-            let mut data=super::super::medications::rendering::appearance_context();
-            data["slug"]=json!(self.slug);
-            data["person"]=json!(person.data);
-            data["title"]=json!(title);
-            data["lang"]=json!(language);
-            data["health_labels"]=labels.clone();
-            data["labels"]=all_labels.clone();
-            data["draft"]=json!(draft);
-            data["medications"]=json!(options);
-            data["side_effect"]=json!(kind=="suspected_side_effect");
-            data["error"]=json!(error_message);
-            data["end_error"]=json!(end_error && error.is_some());
-            data["editing"]=json!(id.is_some());
-            data["latest_url"]=json!(id.map(|id|format!("/households/{}/people/{}/health_events/{id}/edit?locale={language}",self.slug,person_id)));
-            data["action"]=json!(match id {Some(id)=>format!("/households/{}/people/{person_id}/health_events/{id}",self.slug),None=>format!("/households/{}/people/{person_id}/health_events",self.slug)});
-            Ok::<_,OperationError>(data)
-        }.await;
+            let mut data = super::super::medications::rendering::appearance_context();
+            data["slug"] = json!(self.slug);
+            data["person"] = json!(person.data);
+            data["title"] = json!(title);
+            data["lang"] = json!(language);
+            data["health_labels"] = labels.clone();
+            data["labels"] = all_labels.clone();
+            data["draft"] = json!(draft);
+            data["medications"] = json!(options);
+            data["side_effect"] = json!(kind == "suspected_side_effect");
+            data["error"] = json!(error_message);
+            data["end_error"] = json!(end_error && error.is_some());
+            data["editing"] = json!(id.is_some());
+            data["latest_url"] = json!(id.map(|id| {
+                format!(
+                    "/households/{}/people/{}/health_events/{id}/edit?locale={language}",
+                    self.slug, person_id
+                )
+            }));
+            data["action"] = json!(match id {
+                Some(id) => format!(
+                    "/households/{}/people/{person_id}/health_events/{id}",
+                    self.slug
+                ),
+                None => format!("/households/{}/people/{person_id}/health_events", self.slug),
+            });
+            Ok::<_, OperationError>(data)
+        }
+        .await;
         let data = match result {
             Ok(data) => data,
             Err(error) => return operation_error(error),
@@ -202,21 +963,11 @@ impl FormPage<'_> {
                 if tenant.commit().await.is_err() {
                     return unavailable();
                 }
-                let language = report_pdf::locale(forms::field(&draft, "locale"));
-                (
-                    StatusCode::SEE_OTHER,
-                    [
-                        (
-                            header::LOCATION,
-                            format!(
-                                "/households/{}/people/{person_id}/health_events?locale={language}",
-                                self.slug
-                            ),
-                        ),
-                        (header::CACHE_CONTROL, "no-store".into()),
-                    ],
-                )
-                    .into_response()
+                let language = locale_from_draft(&draft);
+                redirect_see_other(format!(
+                    "/households/{}/people/{person_id}/health_events?locale={language}",
+                    self.slug
+                ))
             }
             Err(error) => {
                 if tenant.rollback().await.is_err() {
@@ -345,28 +1096,19 @@ pub(super) async fn delete(
             forms::field(&draft, "etag"),
             principal.provenance(),
         )
-        .await
+        .await?;
+        Ok::<_, OperationError>(person_id)
     }
     .await;
     match result {
-        Ok(()) => {
+        Ok(person_id) => {
             if tenant.commit().await.is_err() {
                 return unavailable();
             }
-            let language = report_pdf::locale(forms::field(&draft, "locale"));
-            (
-                StatusCode::SEE_OTHER,
-                [
-                    (
-                        header::LOCATION,
-                        format!(
-                            "/households/{slug}/people/{person_id}/health_events?locale={language}"
-                        ),
-                    ),
-                    (header::CACHE_CONTROL, "no-store".into()),
-                ],
-            )
-                .into_response()
+            let language = locale_from_draft(&draft);
+            redirect_see_other(format!(
+                "/households/{slug}/people/{person_id}/health_events?locale={language}"
+            ))
         }
         Err(error) => {
             if tenant.rollback().await.is_err() {
@@ -374,5 +1116,580 @@ pub(super) async fn delete(
             }
             operation_error(error)
         }
+    }
+}
+
+pub(super) async fn close(
+    State(ctx): State<AppContext>,
+    Path((slug, person_id, event_id)): Path<(String, String, String)>,
+    session: Session<SessionPgPool>,
+    request: Option<Extension<LocoRequestId>>,
+    token: CsrfToken,
+    ViewEngine(view): ViewEngine<TeraView>,
+    AxumForm(draft): AxumForm<HashMap<String, String>>,
+) -> Response {
+    if token
+        .verify(forms::field(&draft, "authenticity_token"))
+        .is_err()
+    {
+        return operation_error(OperationError::Forbidden);
+    }
+    let req_id = request_id(request);
+    let (principal, tenant) = match begin(&ctx, &session, &slug, &req_id).await {
+        Ok(value) => value,
+        Err(error) => return authentication_error(error),
+    };
+    let result = async {
+        let (person, _) = people::read(&tenant, &person_id, principal.time_zone()).await?;
+        let pid = person.data.id;
+        browser::close(&tenant, pid, &event_id, &draft, principal.provenance()).await?;
+        Ok::<_, OperationError>(pid)
+    }
+    .await;
+    let language = locale_from_draft(&draft);
+    match result {
+        Ok(pid) => {
+            if tenant.commit().await.is_err() {
+                return unavailable();
+            }
+            redirect_see_other(episode_url(&slug, pid, &event_id, language))
+        }
+        Err(error) => {
+            if tenant.rollback().await.is_err() {
+                return unavailable();
+            }
+            if matches!(
+                error,
+                OperationError::Conflict { .. } | OperationError::Validation { .. }
+            ) {
+                let labels = report_pdf::translations(language).unwrap_or(Value::Null);
+                let msg = match &error {
+                    OperationError::Conflict { .. } => {
+                        labels["health_events"]["browser"]["stale_error"].clone()
+                    }
+                    _ => labels["health_events"]["browser"]["date_error"].clone(),
+                };
+                ShowContext {
+                    ctx: &ctx,
+                    session: &session,
+                    token: &token,
+                    view: &view,
+                    slug: &slug,
+                    person_id: &person_id,
+                    event_id: &event_id,
+                    request_id: req_id,
+                }
+                .render(language, Some(msg), Some(&error), None, None)
+                .await
+            } else {
+                operation_error(error)
+            }
+        }
+    }
+}
+
+pub(super) async fn create_entry(
+    State(ctx): State<AppContext>,
+    Path((slug, person_id, event_id)): Path<(String, String, String)>,
+    session: Session<SessionPgPool>,
+    request: Option<Extension<LocoRequestId>>,
+    token: CsrfToken,
+    ViewEngine(view): ViewEngine<TeraView>,
+    AxumForm(draft): AxumForm<HashMap<String, String>>,
+) -> Response {
+    if token
+        .verify(forms::field(&draft, "authenticity_token"))
+        .is_err()
+    {
+        return operation_error(OperationError::Forbidden);
+    }
+    let req_id = request_id(request);
+    let (principal, tenant) = match begin(&ctx, &session, &slug, &req_id).await {
+        Ok(value) => value,
+        Err(error) => return authentication_error(error),
+    };
+    let result = async {
+        let (person, _) = people::read(&tenant, &person_id, principal.time_zone()).await?;
+        let pid = person.data.id;
+        browser::create_entry(&tenant, pid, &event_id, &draft, principal.provenance()).await?;
+        Ok::<_, OperationError>(pid)
+    }
+    .await;
+    let language = locale_from_draft(&draft);
+    match result {
+        Ok(pid) => {
+            if tenant.commit().await.is_err() {
+                return unavailable();
+            }
+            redirect_see_other(episode_url(&slug, pid, &event_id, language))
+        }
+        Err(error) => {
+            if tenant.rollback().await.is_err() {
+                return unavailable();
+            }
+            if matches!(
+                error,
+                OperationError::Conflict { .. } | OperationError::Validation { .. }
+            ) {
+                let labels = report_pdf::translations(language).unwrap_or(Value::Null);
+                let msg = labels["health_events"]["browser"]["invalid_entry"].clone();
+                ShowContext {
+                    ctx: &ctx,
+                    session: &session,
+                    token: &token,
+                    view: &view,
+                    slug: &slug,
+                    person_id: &person_id,
+                    event_id: &event_id,
+                    request_id: req_id,
+                }
+                .render(language, None, Some(&error), Some(&draft), Some(msg))
+                .await
+            } else {
+                operation_error(error)
+            }
+        }
+    }
+}
+
+impl ShowContext<'_> {
+    async fn render_entry_form(
+        &self,
+        entry_id: &str,
+        locale: &str,
+        submitted: Option<&HashMap<String, String>>,
+        error: Option<&OperationError>,
+    ) -> Response {
+        let (principal, tenant) =
+            match begin(self.ctx, self.session, self.slug, &self.request_id).await {
+                Ok(value) => value,
+                Err(error) => return authentication_error(error),
+            };
+        let result = async {
+            let (person, _) = people::read(&tenant, self.person_id, principal.time_zone()).await?;
+            let pid = person.data.id;
+            access::require_person_access(&tenant, pid, PersonAccess::Manage).await?;
+            let detail = browser::show(self.ctx, &tenant, pid, self.event_id).await?;
+            let entry = detail
+                .entries
+                .iter()
+                .find(|e| e.id.to_string() == entry_id || e.portable_id == entry_id)
+                .ok_or(OperationError::NotFound)?;
+            let language = report_pdf::locale(locale);
+            let labels =
+                report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+            let health_labels = &labels["health_events"];
+            let mut draft = entry_draft_from_view(entry);
+            if let Some(submitted) = submitted {
+                draft = submitted.clone();
+                for field in [
+                    "etag",
+                    "entry_kind",
+                    "occurred_on",
+                    "occurred_time",
+                    "title",
+                    "body",
+                    "measurement_kind",
+                    "measurement_value",
+                    "measurement_unit",
+                    "measurement_source",
+                    "contact_kind",
+                    "clinician_name",
+                    "practice_name",
+                    "action_taken",
+                ] {
+                    draft.entry(field.into()).or_default();
+                }
+            }
+            let error_message = error.map(|err| match err {
+                OperationError::Conflict { .. } => health_labels["browser"]["stale_error"].clone(),
+                OperationError::Unavailable => {
+                    health_labels["browser"]["unavailable_error"].clone()
+                }
+                _ => health_labels["browser"]["invalid_entry"].clone(),
+            });
+            let mut data = super::super::medications::rendering::appearance_context();
+            data["slug"] = json!(self.slug);
+            data["person"] = json!(person.data);
+            data["event"] = json!(detail.event);
+            data["title"] = health_labels["show"]["edit_update_heading"].clone();
+            data["lang"] = json!(language);
+            data["health_labels"] = health_labels.clone();
+            data["labels"] = labels.clone();
+            data["draft"] = json!(draft);
+            data["error"] = json!(error_message);
+            data["latest_url"] = json!(format!(
+                "/households/{}/people/{pid}/health_events/{}/entries/{}/edit?locale={language}",
+                self.slug, detail.event.id, entry.id
+            ));
+            data["action"] = json!(format!(
+                "/households/{}/people/{pid}/health_events/{}/entries/{}",
+                self.slug, detail.event.id, entry.id
+            ));
+            Ok::<_, OperationError>(data)
+        }
+        .await;
+        let data = match result {
+            Ok(data) => data,
+            Err(error) => return operation_error(error),
+        };
+        let response = rendering::render(
+            self.view,
+            self.token,
+            "health_events/entry_form.html",
+            data,
+            error,
+        );
+        if tenant.commit().await.is_err() {
+            return unavailable();
+        }
+        response
+    }
+}
+
+pub(super) async fn edit_entry(
+    State(ctx): State<AppContext>,
+    Path((slug, person_id, event_id, entry_id)): Path<(String, String, String, String)>,
+    session: Session<SessionPgPool>,
+    request: Option<Extension<LocoRequestId>>,
+    token: CsrfToken,
+    ViewEngine(view): ViewEngine<TeraView>,
+    Query(filters): Query<Filters>,
+) -> Response {
+    ShowContext {
+        ctx: &ctx,
+        session: &session,
+        token: &token,
+        view: &view,
+        slug: &slug,
+        person_id: &person_id,
+        event_id: &event_id,
+        request_id: request_id(request),
+    }
+    .render_entry_form(
+        &entry_id,
+        filters.locale.as_deref().unwrap_or("en"),
+        None,
+        None,
+    )
+    .await
+}
+
+pub(super) async fn update_entry(
+    State(ctx): State<AppContext>,
+    Path((slug, person_id, event_id, entry_id)): Path<(String, String, String, String)>,
+    session: Session<SessionPgPool>,
+    request: Option<Extension<LocoRequestId>>,
+    token: CsrfToken,
+    ViewEngine(view): ViewEngine<TeraView>,
+    AxumForm(draft): AxumForm<HashMap<String, String>>,
+) -> Response {
+    if token
+        .verify(forms::field(&draft, "authenticity_token"))
+        .is_err()
+    {
+        return operation_error(OperationError::Forbidden);
+    }
+    let req_id = request_id(request);
+    let (principal, tenant) = match begin(&ctx, &session, &slug, &req_id).await {
+        Ok(value) => value,
+        Err(error) => return authentication_error(error),
+    };
+    let result = async {
+        let (person, _) = people::read(&tenant, &person_id, principal.time_zone()).await?;
+        let pid = person.data.id;
+        browser::update_entry(
+            &tenant,
+            pid,
+            &event_id,
+            &entry_id,
+            &draft,
+            principal.provenance(),
+        )
+        .await?;
+        Ok::<_, OperationError>(pid)
+    }
+    .await;
+    let language = locale_from_draft(&draft);
+    match result {
+        Ok(pid) => {
+            if tenant.commit().await.is_err() {
+                return unavailable();
+            }
+            redirect_see_other(episode_url(&slug, pid, &event_id, language))
+        }
+        Err(error) => {
+            if tenant.rollback().await.is_err() {
+                return unavailable();
+            }
+            ShowContext {
+                ctx: &ctx,
+                session: &session,
+                token: &token,
+                view: &view,
+                slug: &slug,
+                person_id: &person_id,
+                event_id: &event_id,
+                request_id: req_id,
+            }
+            .render_entry_form(&entry_id, language, Some(&draft), Some(&error))
+            .await
+        }
+    }
+}
+
+pub(super) async fn delete_entry(
+    State(ctx): State<AppContext>,
+    Path((slug, person_id, event_id, entry_id)): Path<(String, String, String, String)>,
+    session: Session<SessionPgPool>,
+    request: Option<Extension<LocoRequestId>>,
+    token: CsrfToken,
+    AxumForm(draft): AxumForm<HashMap<String, String>>,
+) -> Response {
+    if token
+        .verify(forms::field(&draft, "authenticity_token"))
+        .is_err()
+    {
+        return operation_error(OperationError::Forbidden);
+    }
+    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
+        Ok(value) => value,
+        Err(error) => return authentication_error(error),
+    };
+    let result = async {
+        let (person, _) = people::read(&tenant, &person_id, principal.time_zone()).await?;
+        let pid = person.data.id;
+        browser::delete_entry(
+            &tenant,
+            pid,
+            &event_id,
+            &entry_id,
+            forms::field(&draft, "etag"),
+            principal.provenance(),
+        )
+        .await?;
+        Ok::<_, OperationError>(pid)
+    }
+    .await;
+    match result {
+        Ok(pid) => {
+            if tenant.commit().await.is_err() {
+                return unavailable();
+            }
+            redirect_see_other(episode_url(
+                &slug,
+                pid,
+                &event_id,
+                locale_from_draft(&draft),
+            ))
+        }
+        Err(error) => {
+            if tenant.rollback().await.is_err() {
+                return unavailable();
+            }
+            operation_error(error)
+        }
+    }
+}
+
+macro_rules! episode_link_action {
+    ($fn_name:ident, $op:expr, $err_key:literal) => {
+        pub(super) async fn $fn_name(
+            State(ctx): State<AppContext>,
+            Path((slug, person_id, event_id)): Path<(String, String, String)>,
+            session: Session<SessionPgPool>,
+            request: Option<Extension<LocoRequestId>>,
+            token: CsrfToken,
+            ViewEngine(view): ViewEngine<TeraView>,
+            AxumForm(draft): AxumForm<HashMap<String, String>>,
+        ) -> Response {
+            if token
+                .verify(forms::field(&draft, "authenticity_token"))
+                .is_err()
+            {
+                return operation_error(OperationError::Forbidden);
+            }
+            let req_id = request_id(request);
+            let (principal, tenant) = match begin(&ctx, &session, &slug, &req_id).await {
+                Ok(value) => value,
+                Err(error) => return authentication_error(error),
+            };
+            let result = async {
+                let (person, _) = people::read(&tenant, &person_id, principal.time_zone()).await?;
+                let pid = person.data.id;
+                $op(&tenant, pid, &event_id, &draft, principal.provenance()).await?;
+                Ok::<_, OperationError>(pid)
+            }
+            .await;
+            let language = locale_from_draft(&draft);
+            match result {
+                Ok(pid) => {
+                    if tenant.commit().await.is_err() {
+                        return unavailable();
+                    }
+                    redirect_see_other(episode_url(&slug, pid, &event_id, language))
+                }
+                Err(error) => {
+                    if tenant.rollback().await.is_err() {
+                        return unavailable();
+                    }
+                    if matches!(
+                        error,
+                        OperationError::Conflict { .. } | OperationError::Validation { .. }
+                    ) {
+                        let labels = report_pdf::translations(language).unwrap_or(Value::Null);
+                        let msg = match &error {
+                            OperationError::Conflict { .. } => {
+                                labels["health_events"]["browser"]["stale_error"].clone()
+                            }
+                            _ => labels["health_events"]["browser"][$err_key].clone(),
+                        };
+                        ShowContext {
+                            ctx: &ctx,
+                            session: &session,
+                            token: &token,
+                            view: &view,
+                            slug: &slug,
+                            person_id: &person_id,
+                            event_id: &event_id,
+                            request_id: req_id,
+                        }
+                        .render(language, Some(msg), Some(&error), None, None)
+                        .await
+                    } else {
+                        operation_error(error)
+                    }
+                }
+            }
+        }
+    };
+}
+
+episode_link_action!(link_dose, browser::link_dose, "invalid_dose_link");
+episode_link_action!(link_condition, browser::link_condition, "form_error");
+episode_link_action!(link_relation, browser::link_relation, "form_error");
+
+macro_rules! episode_unlink_action {
+    ($fn_name:ident, $op:expr) => {
+        pub(super) async fn $fn_name(
+            State(ctx): State<AppContext>,
+            Path((slug, person_id, event_id, target_id)): Path<(String, String, String, String)>,
+            session: Session<SessionPgPool>,
+            request: Option<Extension<LocoRequestId>>,
+            token: CsrfToken,
+            AxumForm(draft): AxumForm<HashMap<String, String>>,
+        ) -> Response {
+            if token
+                .verify(forms::field(&draft, "authenticity_token"))
+                .is_err()
+            {
+                return operation_error(OperationError::Forbidden);
+            }
+            let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await
+            {
+                Ok(value) => value,
+                Err(error) => return authentication_error(error),
+            };
+            let result = async {
+                let (person, _) = people::read(&tenant, &person_id, principal.time_zone()).await?;
+                let pid = person.data.id;
+                $op(
+                    &tenant,
+                    pid,
+                    &event_id,
+                    &target_id,
+                    forms::field(&draft, "etag"),
+                    principal.provenance(),
+                )
+                .await?;
+                Ok::<_, OperationError>(pid)
+            }
+            .await;
+            match result {
+                Ok(pid) => {
+                    if tenant.commit().await.is_err() {
+                        return unavailable();
+                    }
+                    redirect_see_other(episode_url(
+                        &slug,
+                        pid,
+                        &event_id,
+                        locale_from_draft(&draft),
+                    ))
+                }
+                Err(error) => {
+                    if tenant.rollback().await.is_err() {
+                        return unavailable();
+                    }
+                    operation_error(error)
+                }
+            }
+        }
+    };
+}
+
+episode_unlink_action!(unlink_dose, browser::unlink_dose);
+episode_unlink_action!(unlink_condition, browser::unlink_condition);
+episode_unlink_action!(unlink_relation, browser::unlink_relation);
+
+pub(super) async fn refresh_ai_summary(
+    State(ctx): State<AppContext>,
+    Path((slug, person_id, event_id)): Path<(String, String, String)>,
+    session: Session<SessionPgPool>,
+    request: Option<Extension<LocoRequestId>>,
+    token: CsrfToken,
+    ViewEngine(view): ViewEngine<TeraView>,
+    AxumForm(draft): AxumForm<HashMap<String, String>>,
+) -> Response {
+    if token
+        .verify(forms::field(&draft, "authenticity_token"))
+        .is_err()
+    {
+        return operation_error(OperationError::Forbidden);
+    }
+    let req_id = request_id(request);
+    let (principal, tenant) = match begin(&ctx, &session, &slug, &req_id).await {
+        Ok(value) => value,
+        Err(error) => return authentication_error(error),
+    };
+    let scope = tenant.scope().clone();
+    let pid = match people::read(&tenant, &person_id, principal.time_zone()).await {
+        Ok((person, _)) => person.data.id,
+        Err(error) => {
+            if tenant.rollback().await.is_err() {
+                return unavailable();
+            }
+            return operation_error(error);
+        }
+    };
+    if tenant.rollback().await.is_err() {
+        return unavailable();
+    }
+    let language = locale_from_draft(&draft);
+    match browser::refresh_ai_summary(&ctx, &scope, pid, &event_id, principal.provenance()).await {
+        Ok(_) => redirect_see_other(episode_url(&slug, pid, &event_id, language)),
+        Err(OperationError::Unavailable) => {
+            let labels = report_pdf::translations(language).unwrap_or(Value::Null);
+            let msg = labels["health_events"]["ai_summary"]["unavailable"].clone();
+            ShowContext {
+                ctx: &ctx,
+                session: &session,
+                token: &token,
+                view: &view,
+                slug: &slug,
+                person_id: &person_id,
+                event_id: &event_id,
+                request_id: req_id,
+            }
+            .render(
+                language,
+                Some(msg),
+                Some(&OperationError::Unavailable),
+                None,
+                None,
+            )
+            .await
+        }
+        Err(error) => operation_error(error),
     }
 }

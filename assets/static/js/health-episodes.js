@@ -1,0 +1,16 @@
+(() => {
+  for (const form of document.querySelectorAll('[data-entry-form]')) {
+    const select = form.querySelector('[data-entry-kind-select]');
+    if (!select) continue;
+    const sections = Array.from(form.querySelectorAll('[data-entry-section]'));
+    const sync = () => {
+      const kind = select.value;
+      for (const section of sections) {
+        const expected = section.dataset.entrySection;
+        section.hidden = expected !== kind;
+      }
+    };
+    select.addEventListener('change', sync);
+    sync();
+  }
+})();

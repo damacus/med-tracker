@@ -32,6 +32,14 @@ pub(crate) mod record {
         pub recorded_by: Option<String>,
         pub ended_on: Option<Date>,
         pub recorder_membership_id: Option<i64>,
+        pub started_time: Option<Time>,
+        pub ended_time: Option<Time>,
+        pub entry_kind: Option<String>,
+        pub clinician_name: Option<String>,
+        pub practice_name: Option<String>,
+        pub measurement_summary: Option<String>,
+        pub health_event_id: Option<i64>,
+        pub condition_titles: Option<String>,
     }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize)]
@@ -44,6 +52,10 @@ pub(crate) mod record {
         DoseOutcome,
         #[sea_orm(num_value = 2)]
         HealthEvent,
+        #[sea_orm(num_value = 3)]
+        HealthEventEntry,
+        #[sea_orm(num_value = 4)]
+        HealthEventDoseLink,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

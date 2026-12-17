@@ -2,9 +2,6 @@ use super::*;
 use crate::views::sync::{Change, Changes, Tombstone};
 use loco_rs::model::TenantQueryExt;
 use sea_orm::DatabaseTransaction;
-fn database_error(_: sea_orm::DbErr) -> OperationError {
-    OperationError::Unavailable
-}
 
 pub(crate) async fn changes(
     tenant: &TenantTransaction,
@@ -50,16 +47,14 @@ pub(crate) async fn changes(
         .order_by_asc(api_change_event::Column::OccurredAt)
         .order_by_asc(api_change_event::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let tombstones = api_tombstone::Entity::find()
         .in_tenant(household_id)
         .filter(api_tombstone::Column::DeletedAt.gte(since))
         .order_by_asc(api_tombstone::Column::DeletedAt)
         .order_by_asc(api_tombstone::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     let reassigned_ids: Vec<String> = tombstones
         .iter()
         .filter(|row| {
@@ -73,8 +68,7 @@ pub(crate) async fn changes(
         .in_tenant(household_id)
         .filter(health_event::Column::PortableId.is_in(reassigned_ids))
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .filter(|row| manager || visible_person_ids.contains(&row.person_id))
         .map(|row| row.portable_id)
@@ -88,8 +82,7 @@ pub(crate) async fn changes(
         .in_tenant(household_id)
         .filter(dose_occurrence::Column::Id.is_in(outcome_ids))
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .map(|outcome| (outcome.id, outcome))
         .collect();
@@ -109,8 +102,7 @@ pub(crate) async fn changes(
         .in_tenant(household_id)
         .filter(schedule::Column::Id.is_in(outcome_schedule_ids))
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .map(|row| (row.id, row.portable_id))
         .collect();
@@ -118,8 +110,7 @@ pub(crate) async fn changes(
         .in_tenant(household_id)
         .filter(person_medication::Column::Id.is_in(outcome_assignment_ids))
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .map(|row| (row.id, row.portable_id))
         .collect();
@@ -127,8 +118,7 @@ pub(crate) async fn changes(
         .in_tenant(household_id)
         .filter(medication_take::Column::Id.is_in(outcome_take_ids))
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .map(|row| (row.id, row.portable_id))
         .collect();
@@ -141,8 +131,7 @@ pub(crate) async fn changes(
         .in_tenant(household_id)
         .filter(dosage::Column::Id.is_in(dosage_ids))
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .map(|row| (row.id, row.medication_id))
         .collect();
@@ -162,8 +151,7 @@ pub(crate) async fn changes(
         .in_tenant(household_id)
         .filter(medication::Column::Id.is_in(parent_ids.clone()))
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .map(|row| row.id)
         .collect();
@@ -173,8 +161,7 @@ pub(crate) async fn changes(
         .order_by_asc(api_tombstone::Column::DeletedAt)
         .order_by_asc(api_tombstone::Column::Id)
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .filter_map(|row| {
             let id = row.metadata["record_id"].as_i64()?;
@@ -422,8 +409,7 @@ pub(super) async fn visible_medication_ids(
 ) -> Result<HashSet<i64>, OperationError> {
     Ok(access::medication_scope(context)
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .map(|row| row.id)
         .collect())
@@ -439,8 +425,7 @@ async fn visible_source_ids(
         .in_tenant(household_id)
         .filter(schedule::Column::PersonId.is_in(person_ids.clone()))
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .map(|row| row.id)
         .collect();
@@ -448,8 +433,7 @@ async fn visible_source_ids(
         .in_tenant(household_id)
         .filter(person_medication::Column::PersonId.is_in(person_ids))
         .all(db)
-        .await
-        .map_err(database_error)?
+        .await?
         .into_iter()
         .map(|row| row.id)
         .collect();
@@ -476,7 +460,6 @@ async fn visible_pause_period_ids(
                 ),
         )
         .all(db)
-        .await
-        .map_err(database_error)?;
+        .await?;
     Ok(periods.into_iter().map(|row| row.id).collect())
 }
