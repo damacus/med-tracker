@@ -4664,6 +4664,7 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         ("HealthEventDoseLink", "dose_links"),
     ] {
         let id = current[section][0]["id"].as_i64().unwrap();
+        let portable_id = id.to_string();
         assert!(
             changes["data"]["changes"]
                 .as_array()
@@ -4672,7 +4673,7 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
                 .any(|change| {
                     change["record_type"] == kind
                         && change["record_id"] == id
-                        && change["record_portable_id"] == id.to_string()
+                        && change["record_portable_id"].as_str() == Some(portable_id.as_str())
                 }),
             "missing numeric sync identity for {kind}"
         );
