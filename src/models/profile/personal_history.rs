@@ -50,6 +50,7 @@ pub(crate) enum AccessOutcome {
 }
 
 pub(crate) enum ReadScope {
+    SelfReferrals,
     SelfTakenDoses,
     CareHistory(Option<PersonId>),
 }
@@ -147,9 +148,13 @@ pub(crate) async fn record_scoped_access(
     };
     let provenance = actor.provenance();
     let mut audit_context = json!({"actor_account_id":account_id,"actor_person_id":person_id,"household_id":null,"request_id":request_id,"outcome":outcome,"authentication_method":provenance.method.label(),"session_reference":format!("{}:{}",provenance.method.reference_prefix(),provenance.reference),"policy_class":"PersonalClinicalAccess","policy_query":"read_self_taken_doses"});
-    if let ReadScope::CareHistory(subject) = scope {
-        audit_context["subject_person_id"] = json!(subject);
-        audit_context["policy_query"] = json!("read_care_history");
+    match scope {
+        ReadScope::SelfTakenDoses => {}
+        ReadScope::SelfReferrals => audit_context["policy_query"] = json!("read_self_referrals"),
+        ReadScope::CareHistory(subject) => {
+            audit_context["subject_person_id"] = json!(subject);
+            audit_context["policy_query"] = json!("read_care_history");
+        }
     }
     // Append-only audit writes must not rely on INSERT ... RETURNING: FORCE RLS
     // on versions only makes the new row SELECT-visible to the audited account

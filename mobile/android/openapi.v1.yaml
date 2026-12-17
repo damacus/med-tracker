@@ -48,6 +48,8 @@ tags:
     description: Administrative operations scoped to a selected household.
   - name: Account profiles
     description: Account-owned profile information, preferences and avatars outside a selected household.
+  - name: Referrals
+    description: Private referral evidence for the authenticated person.
   - name: Capabilities
     description: API capability discovery.
   - name: Authentication
@@ -261,6 +263,104 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /auth/referrals:
+    get:
+      operationId: listPersonalReferrals
+      tags: [Referrals]
+      summary: List the authenticated person's private referrals.
+      description: |
+        Requires first-party mobile OAuth. The authenticated account determines the
+        subject, independently of household membership. Results contain summaries
+        only and are ordered by ID. Each page returns at most 25 records.
+      parameters:
+        - name: section
+          in: query
+          schema: {type: string, enum: [waiting, history]}
+        - name: after
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Referral summaries and the next exclusive cursor.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PersonalReferralCollection"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/AccountForbidden"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+    post:
+      operationId: createPersonalReferral
+      tags: [Referrals]
+      summary: Create a private referral with its first evidence entry.
+      description: Requires first-party mobile OAuth.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PersonalReferralInput"}
+      responses:
+        "201":
+          description: The referral and its evidence.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PersonalReferralResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/AccountForbidden"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+  /auth/referrals/{referralId}:
+    parameters:
+      - name: referralId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getPersonalReferral
+      tags: [Referrals]
+      summary: Read the authenticated person's referral and evidence.
+      description: Requires first-party mobile OAuth.
+      responses:
+        "200":
+          description: The referral and its evidence.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PersonalReferralResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/AccountForbidden"}
+        "404": {description: Referral unavailable.}
+        "429": {$ref: "#/components/responses/RateLimited"}
+  /auth/referrals/{referralId}/evidence:
+    parameters:
+      - name: referralId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: addPersonalReferralEvidence
+      tags: [Referrals]
+      summary: Append evidence to the authenticated person's referral.
+      description: |
+        Requires first-party mobile OAuth. A historical entry requires an event
+        date and preserves current status. A current update or explicit correction
+        sets current status and retains all earlier entries. A change to an earlier
+        status requires a correction.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PersonalReferralEvidenceUpdate"}
+      responses:
+        "201":
+          description: The referral and its evidence.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PersonalReferralResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/AccountForbidden"}
+        "404": {description: Referral unavailable.}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/RateLimited"}
   /auth/profile/history:
     get:
       operationId: listPersonalTakenDoses
@@ -6289,6 +6389,100 @@ components:
           schema:
             $ref: "#/components/schemas/RateLimitErrorEnvelope"
   schemas:
+    ReferralStatus:
+      type: string
+      enum: [discussed, planned, sent, acknowledged, booked, attended, closed]
+    ReferralClosureReason:
+      type: string
+      enum: [completed, declined_by_provider, withdrawn_by_patient, no_longer_required, other]
+    PersonalReferralInput:
+      type: object
+      additionalProperties: false
+      required: [title, evidence]
+      properties:
+        title: {type: string, maxLength: 250}
+        evidence: {$ref: "#/components/schemas/PersonalReferralEvidenceInput"}
+    PersonalReferralEvidenceUpdate:
+      type: object
+      additionalProperties: false
+      required: [kind, evidence]
+      properties:
+        kind: {type: string, enum: [current, historical, correction]}
+        evidence: {$ref: "#/components/schemas/PersonalReferralEvidenceInput"}
+    PersonalReferralEvidenceInput:
+      type: object
+      additionalProperties: false
+      description: Closure fields are optional and are accepted for the closed status.
+      required: [status, source]
+      properties:
+        status: {$ref: "#/components/schemas/ReferralStatus"}
+        source: {type: string, maxLength: 250}
+        event_date:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$'
+          description: A calendar month or exact calendar date. Omit when unknown.
+        factual_update: {type: string, maxLength: 4000}
+        private_notes: {type: string, maxLength: 4000}
+        expected_window:
+          type: string
+          maxLength: 250
+          description: The source's wording. It does not schedule a reminder or change status.
+        closure_reason: {$ref: "#/components/schemas/ReferralClosureReason"}
+        closure_wording: {type: string, maxLength: 4000}
+    PersonalReferralEvidence:
+      type: object
+      required: [id, kind, status, source, recorded_at, recorded_by]
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [initial, current, historical, correction]}
+        status: {$ref: "#/components/schemas/ReferralStatus"}
+        source: {type: string}
+        event_date: {type: string, nullable: true}
+        factual_update: {type: string, nullable: true}
+        private_notes: {type: string, nullable: true}
+        expected_window: {type: string, nullable: true}
+        closure_reason: {$ref: "#/components/schemas/ReferralClosureReason"}
+        closure_wording: {type: string, nullable: true}
+        recorded_at: {type: string, format: date-time}
+        recorded_by:
+          type: object
+          required: [name]
+          properties:
+            name: {type: string, nullable: true}
+    PersonalReferralSummary:
+      type: object
+      required: [id, title, status]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        status: {$ref: "#/components/schemas/ReferralStatus"}
+    PersonalReferral:
+      type: object
+      required: [id, title, status, evidence]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        status: {$ref: "#/components/schemas/ReferralStatus"}
+        evidence:
+          type: array
+          items: {$ref: "#/components/schemas/PersonalReferralEvidence"}
+    PersonalReferralResponse:
+      type: object
+      required: [data]
+      properties:
+        data: {$ref: "#/components/schemas/PersonalReferral"}
+    PersonalReferralCollection:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: {$ref: "#/components/schemas/PersonalReferralSummary"}
+        meta:
+          type: object
+          required: [next_cursor]
+          properties:
+            next_cursor: {type: string, format: uuid, nullable: true}
     PersonalTakenDose:
       type: object
       additionalProperties: false

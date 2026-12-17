@@ -29,6 +29,7 @@ mod avatar;
 mod guardian_declarations;
 mod person_schedules;
 mod personal_history;
+mod referrals;
 mod shared_schedules;
 
 pub fn routes() -> Routes {
@@ -37,6 +38,9 @@ pub fn routes() -> Routes {
         .add("/households", get(households))
         .add("/profile", get(profile).patch(update_profile))
         .add("/profile/history", get(personal_history::index))
+        .add("/referrals", get(referrals::index).post(referrals::create))
+        .add("/referrals/{id}", get(referrals::show))
+        .add("/referrals/{id}/evidence", post(referrals::update))
         .add("/schedules", get(person_schedules::index))
         .add("/schedules/adopt", post(person_schedules::adopt))
         .add("/schedules/{id}", patch(person_schedules::update))
