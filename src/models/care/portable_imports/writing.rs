@@ -180,7 +180,6 @@ pub(crate) async fn write_records(
                     &fields,
                     request_id,
                     record_person(kind, row, plan, index),
-                    &portable_id,
                 )
                 .await?;
                 continue;
@@ -378,7 +377,6 @@ async fn write_med2_join(
     fields: &Map<String, Value>,
     request_id: &str,
     person_portable_id: Option<&str>,
-    portable_id: &str,
 ) -> Result<(), OperationError> {
     use crate::models::entities::{
         health_event_condition, health_event_dose_link, health_event_relation,
@@ -450,6 +448,8 @@ async fn write_med2_join(
             }
         }
         "health_event_relations" => {
+            use crate::views::health_events::HealthEventRelationKind;
+
             let related_health_event_id = fields["related_health_event_id"]
                 .as_i64()
                 .ok_or_else(|| import_invalid("related_health_event_id is invalid"))?;
@@ -457,37 +457,54 @@ async fn write_med2_join(
                 .as_i64()
                 .and_then(|v| i32::try_from(v).ok())
                 .ok_or_else(|| import_invalid("relation_kind is invalid"))?;
-            let (left, right) = if health_event_id <= related_health_event_id {
-                (health_event_id, related_health_event_id)
-            } else {
-                (related_health_event_id, health_event_id)
-            };
             let existing = health_event_relation::Entity::find()
                 .in_tenant(household_id)
-                .filter(health_event_relation::Column::RelationKind.eq(relation_kind))
                 .filter(
                     Condition::any()
                         .add(
                             Condition::all()
-                                .add(health_event_relation::Column::HealthEventId.eq(left))
-                                .add(health_event_relation::Column::RelatedHealthEventId.eq(right)),
+                                .add(
+                                    health_event_relation::Column::HealthEventId
+                                        .eq(health_event_id),
+                                )
+                                .add(
+                                    health_event_relation::Column::RelatedHealthEventId
+                                        .eq(related_health_event_id),
+                                ),
                         )
                         .add(
                             Condition::all()
-                                .add(health_event_relation::Column::HealthEventId.eq(right))
-                                .add(health_event_relation::Column::RelatedHealthEventId.eq(left)),
+                                .add(
+                                    health_event_relation::Column::HealthEventId
+                                        .eq(related_health_event_id),
+                                )
+                                .add(
+                                    health_event_relation::Column::RelatedHealthEventId
+                                        .eq(health_event_id),
+                                ),
                         ),
                 )
                 .one(db)
                 .await?;
-            if existing.is_some() {
-                return Ok(());
+            if let Some(existing) = existing {
+                let stored_kind = HealthEventRelationKind::from_db(existing.relation_kind);
+                let stored_kind = if existing.health_event_id == health_event_id {
+                    stored_kind
+                } else {
+                    stored_kind.invert()
+                };
+                if stored_kind.to_db() == relation_kind {
+                    return Ok(());
+                }
+                return Err(import_invalid(
+                    "Episode relation conflicts with the existing direction",
+                ));
             }
             let inserted = health_event_relation::ActiveModel {
                 household_id: Set(household_id),
                 person_id: Set(person_id),
-                health_event_id: Set(left),
-                related_health_event_id: Set(right),
+                health_event_id: Set(health_event_id),
+                related_health_event_id: Set(related_health_event_id),
                 relation_kind: Set(relation_kind),
                 created_at: Set(now),
                 updated_at: Set(now),
@@ -567,7 +584,7 @@ async fn write_med2_join(
         SyncRecord {
             record_type,
             record_id,
-            portable_id,
+            portable_id: &record_id.to_string(),
             action: if existed { "update" } else { "create" },
             person_portable_id,
         },

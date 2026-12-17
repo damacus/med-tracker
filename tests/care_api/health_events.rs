@@ -4126,6 +4126,11 @@ async fn med2_sync_batches_replay_downgrade_and_snapshot_etag_parity() {
         .unwrap();
     assert_eq!(child_res.status().as_u16(), 201);
 
+    let dose_link_id =
+        child_res.json::<Value>().await.unwrap()["data"]["results"][1]["record_portable_id"]
+            .clone();
+    assert!(dose_link_id.is_string());
+
     // Verify /sync/snapshot ETag parity with GET /health_events/{id}
     let show = app
         .client
@@ -4180,6 +4185,11 @@ async fn med2_sync_batches_replay_downgrade_and_snapshot_etag_parity() {
             .unwrap()
             .len(),
         1
+    );
+
+    assert_eq!(
+        snapshot["data"]["records"]["health_event_dose_links"][0]["portable_id"],
+        dose_link_id
     );
 
     // Downgrade guardian authority (withdraw declaration) -> replay of Manage sync batch MUST return 403
@@ -4296,6 +4306,26 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         .as_i64()
         .unwrap();
 
+    let previous = app
+        .client
+        .post(format!("{base}/health_events"))
+        .bearer_auth(&token)
+        .json(&json!({"health_event": {
+            "person_id": adult_id.to_string(),
+            "event_kind": "illness",
+            "title": "Previous migraine",
+            "started_on": "2026-09-01"
+        }}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let previous_id = previous["data"]["id"].as_i64().unwrap();
+
     let ev_id = app
         .client
         .post(format!("{base}/health_events"))
@@ -4325,6 +4355,20 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         .as_i64()
         .unwrap();
 
+    assert!(ev_id > previous_id);
+    let relation = app
+        .client
+        .post(format!("{base}/health_events/{ev_id}/relations"))
+        .bearer_auth(&token)
+        .json(&json!({"health_event_relation": {
+            "related_health_event_id": previous_id.to_string(),
+            "relation_kind": "previous_episode"
+        }}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(relation.status().as_u16(), 201);
+
     let entry_resp = app
         .client
         .post(format!("{base}/health_events/{ev_id}/entries"))
@@ -4352,10 +4396,10 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         .unwrap();
     assert_eq!(observation.status().as_u16(), 201);
 
-    // Verify V2 health_data_json preserves exact V2 health_events keys
+    // Verify the default V2 sync snapshot omits extended episode fields
     let v2_export = app
         .client
-        .get(format!("{base}/data_exports/health_data_json"))
+        .get(format!("{base}/sync/snapshot"))
         .bearer_auth(&token)
         .send()
         .await
@@ -4363,7 +4407,12 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         .json::<Value>()
         .await
         .unwrap();
-    let v2_ev = &v2_export["data"]["records"]["health_events"][0];
+    let v2_ev = v2_export["data"]["records"]["health_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|episode| episode["title"] == "Migraine aura")
+        .unwrap();
     assert!(
         v2_ev.get("started_time").is_none(),
         "V2 health_events must remain unchanged: {v2_ev}"
@@ -4415,7 +4464,12 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
     let v3_payload = portable_crypto::decrypt(&downloaded["data"], passphrase).unwrap();
     assert_eq!(v3_payload["format"], "medtracker.portable.v3");
     assert_eq!(
-        v3_payload["records"]["health_events"][0]["started_time"],
+        v3_payload["records"]["health_events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|episode| episode["title"] == "Migraine aura")
+            .unwrap()["started_time"],
         "08:45:00"
     );
     assert_eq!(
@@ -4518,6 +4572,7 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         }
     }
     let good_bundle = portable_crypto::encrypt(&target_v3, passphrase).unwrap();
+    let restore_cursor = chrono::Utc::now().to_rfc3339();
     let imported = target
         .client
         .post(format!("{target_base}/portable_imports"))
@@ -4554,30 +4609,29 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         .json::<Value>()
         .await
         .unwrap();
-    assert_eq!(target_events["data"][0]["started_time"], "08:45:00");
+    let episodes = target_events["data"].as_array().unwrap();
+    let current = episodes
+        .iter()
+        .find(|episode| episode["title"] == "Migraine aura")
+        .unwrap();
+    let prior = episodes
+        .iter()
+        .find(|episode| episode["title"] == "Previous migraine")
+        .unwrap();
+    assert!(prior["id"].as_i64().unwrap() < current["id"].as_i64().unwrap());
     assert_eq!(
-        target_events["data"][0]["entries"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
+        current["related_episodes"][0]["relation_kind"],
+        "previous_episode"
     );
-    assert_eq!(
-        target_events["data"][0]["conditions"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(
-        target_events["data"][0]["dose_links"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(current["related_episodes"][0]["title"], "Previous migraine");
+    assert_eq!(prior["related_episodes"][0]["relation_kind"], "follow_up");
+    assert_eq!(prior["related_episodes"][0]["title"], "Migraine aura");
+    assert_eq!(current["started_time"], "08:45:00");
+    assert_eq!(current["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(current["conditions"].as_array().unwrap().len(), 1);
+    assert_eq!(current["dose_links"].as_array().unwrap().len(), 1);
 
-    let observation = target_events["data"][0]["entries"]
+    let observation = current["entries"]
         .as_array()
         .unwrap()
         .iter()
@@ -4586,6 +4640,42 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
     assert_eq!(observation["measurement_value"], "120/80");
     assert_eq!(observation["measurement_unit"], "mmHg");
     assert_eq!(observation["source"], "device");
+
+    let changes = target
+        .client
+        .get(format!("{target_base}/sync/changes"))
+        .bearer_auth(&target_token)
+        .query(&[
+            ("cursor", restore_cursor.as_str()),
+            ("include_details", "true"),
+        ])
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    for (kind, section) in [
+        ("HealthEventCondition", "conditions"),
+        ("HealthEventRelation", "related_episodes"),
+        ("HealthEventDoseLink", "dose_links"),
+    ] {
+        let id = current[section][0]["id"].as_i64().unwrap();
+        assert!(
+            changes["data"]["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|change| {
+                    change["record_type"] == kind
+                        && change["record_id"] == id
+                        && change["record_portable_id"] == id.to_string()
+                }),
+            "missing numeric sync identity for {kind}"
+        );
+    }
 
     target.close().await;
     app.close().await;

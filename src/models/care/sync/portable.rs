@@ -772,16 +772,10 @@ async fn scoped_payload(
             event_cond_rows
                 .iter()
                 .map(|row| {
-                    let health_pid = health_pid_by_id
-                        .get(&row.health_event_id)
-                        .copied()
-                        .unwrap_or_default();
-                    let cond_pid = cond_pid_by_id
-                        .get(&row.condition_id)
-                        .copied()
-                        .unwrap_or_default();
+                    let health_pid = health_pid_by_id.get(&row.health_event_id).copied().unwrap_or_default();
+                    let cond_pid = cond_pid_by_id.get(&row.condition_id).copied().unwrap_or_default();
                     json!({
-                        "portable_id": format!("hec:{health_pid}:{cond_pid}"),
+                        "portable_id": if exporting { format!("hec:{health_pid}:{cond_pid}") } else { row.id.to_string() },
                         "health_event_portable_id": health_pid_by_id.get(&row.health_event_id),
                         "condition_portable_id": cond_pid_by_id.get(&row.condition_id),
                         "person_portable_id": person_ids_by_id.get(&row.person_id),
@@ -797,7 +791,7 @@ async fn scoped_payload(
             let rel_pid = health_pid_by_id.get(&row.related_health_event_id).copied().unwrap_or_default();
             let kind_str = crate::views::health_events::HealthEventRelationKind::from_db(row.relation_kind).as_str();
             json!({
-                "portable_id": format!("her:{health_pid}:{rel_pid}:{kind_str}"),
+                "portable_id": if exporting { format!("her:{health_pid}:{rel_pid}:{kind_str}") } else { row.id.to_string() },
                 "health_event_portable_id": health_pid_by_id.get(&row.health_event_id),
                 "related_health_event_portable_id": health_pid_by_id.get(&row.related_health_event_id),
                 "person_portable_id": person_ids_by_id.get(&row.person_id),
@@ -810,7 +804,7 @@ async fn scoped_payload(
             let health_pid = health_pid_by_id.get(&row.health_event_id).copied().unwrap_or_default();
             let take_pid = take_ids_by_id.get(&row.medication_take_id).copied().unwrap_or_default();
             json!({
-                "portable_id": format!("hedl:{health_pid}:{take_pid}"),
+                "portable_id": if exporting { format!("hedl:{health_pid}:{take_pid}") } else { row.id.to_string() },
                 "health_event_portable_id": health_pid_by_id.get(&row.health_event_id),
                 "medication_take_portable_id": take_ids_by_id.get(&row.medication_take_id),
                 "person_portable_id": person_ids_by_id.get(&row.person_id),
