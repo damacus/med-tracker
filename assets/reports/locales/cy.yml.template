@@ -405,6 +405,10 @@ cy:
       average: "Cyfartaledd"
       gap: "Dim darlleniadau"
       details: "Manylion y cyfnod"
+  breadcrumb:
+    label: "Briwsion bara"
+    health: "Iechyd"
+    earlier: "Dangos tudalennau blaenorol"
   health_events:
     episode:
       timeline: "Llinell amser y cyfnod"
@@ -2500,6 +2504,7 @@ cy:
         item: "cofnod"
         back: "Yn ôl i’r llinell amser iechyd"
       care_history:
+        scope: "Cofnodion personol ar draws aelwydydd"
         measurement_json: "Lawrlwytho JSON y mesuriadau"
         weight_title: "Hanes pwysau"
         weight_empty: "Dim cofnodion pwysau."

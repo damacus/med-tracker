@@ -1197,6 +1197,13 @@ async fn med2_purge_medication_takes_and_health_events_preserves_doses_entries_a
     let retained = browser.get(&history_url).await;
     assert_eq!(retained.status_code(), 200, "{}", retained.text());
     let html = retained.text();
+    assert!(html.contains(&minor.name));
+    let health = format!(
+        "/households/{}/people/{}/health",
+        fixture.household.slug, minor.id
+    );
+    assert!(html.contains(&format!("href=\"{health}\"")));
+    assert!(!html.contains(&format!("/households/{}/", fixture.foreign.household.slug)));
     assert!(html.contains("Wheeze episode"), "{html}");
     assert!(html.contains("Childhood asthma"), "{html}");
     assert!(html.contains("Reviewed chest sounds"), "{html}");
@@ -1225,6 +1232,7 @@ async fn med2_purge_medication_takes_and_health_events_preserves_doses_entries_a
         .await?;
     let denied = browser.get(&history_url).await;
     assert!(matches!(denied.status_code().as_u16(), 403 | 404));
+    assert!(!denied.text().contains(&health));
 
     drop(browser);
     close_request(fixture, boot).await;

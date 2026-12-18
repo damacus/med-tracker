@@ -1,5 +1,7 @@
 use super::personal_history::{AccessOutcome, ReadScope, record_scoped_access};
-use crate::models::{errors::OperationError, identity::resource::HistoryActor, ids::PersonId};
+use crate::models::{
+    entities::person, errors::OperationError, identity::resource::HistoryActor, ids::PersonId,
+};
 use chrono::NaiveDateTime;
 use sea_orm::{
     ActiveEnum, ColumnTrait, Condition, ConnectionTrait, DatabaseTransaction, EntityTrait,
@@ -141,6 +143,7 @@ async fn with_episode_entries(
 }
 
 pub(crate) struct Page {
+    pub person_name: String,
     pub records: Vec<CareRecord>,
     pub next: Option<Cursor>,
 }
@@ -176,6 +179,30 @@ pub(crate) async fn authorize_subject(
     Ok(())
 }
 
+pub(super) async fn subject_name(
+    db: &DatabaseTransaction,
+    actor: &HistoryActor,
+    subject: PersonId,
+) -> Result<String, OperationError> {
+    authorize_subject(db, actor, subject).await?;
+    let scope = Query::select()
+        .expr(Func::cust("pg_catalog.set_config").args([
+            Expr::val("med_tracker.sharing_subject_id"),
+            Expr::val(subject.get().to_string()),
+            Expr::val(true),
+        ]))
+        .to_owned();
+    db.execute_raw(db.get_database_backend().build(&scope))
+        .await?;
+    person::Entity::find_by_id(subject.get())
+        .select_only()
+        .column(person::Column::Name)
+        .into_tuple::<String>()
+        .one(db)
+        .await?
+        .ok_or(OperationError::Forbidden)
+}
+
 pub(crate) async fn page(
     transaction: &DatabaseTransaction,
     actor: &HistoryActor,
@@ -183,7 +210,7 @@ pub(crate) async fn page(
     before: Option<Cursor>,
     request_id: &str,
 ) -> Result<Page, OperationError> {
-    authorize_subject(transaction, actor, subject).await?;
+    let person_name = subject_name(transaction, actor, subject).await?;
     let mut query = record::Entity::find().filter(record::Column::PersonId.eq(subject.get()));
     if let Some(before) = before {
         query = query.filter(
@@ -230,5 +257,9 @@ pub(crate) async fn page(
         ReadScope::CareHistory(Some(subject)),
     )
     .await?;
-    Ok(Page { records, next })
+    Ok(Page {
+        person_name,
+        records,
+        next,
+    })
 }

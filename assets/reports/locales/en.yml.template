@@ -2177,6 +2177,10 @@ en:
       average: "Average"
       gap: "No readings"
       details: "Period details"
+  breadcrumb:
+    label: "Breadcrumb"
+    health: "Health"
+    earlier: "Show earlier pages"
   health_events:
     episode:
       timeline: "Episode timeline"
@@ -2829,6 +2833,7 @@ en:
         item: "entry"
         back: "Back to health timeline"
       care_history:
+        scope: "Personal records across households"
         measurement_json: "Download measurement JSON"
         weight_title: "Weight history"
         weight_empty: "No weight readings."

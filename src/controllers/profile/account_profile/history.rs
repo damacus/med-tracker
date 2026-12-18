@@ -68,6 +68,52 @@ pub(crate) async fn care_history(
     response
 }
 
+async fn health_destination(
+    ctx: &AppContext,
+    principal: &browser::BrowserPrincipal,
+    subject: PersonId,
+    request_id: &str,
+) -> std::result::Result<Option<String>, Response> {
+    let slug = match principal
+        .active_household(&ctx.db)
+        .await
+        .map_err(authentication_error)?
+    {
+        Some(active) => active.slug,
+        None => {
+            let households = principal
+                .households(&ctx.db)
+                .await
+                .map_err(authentication_error)?;
+            let [only] = households.as_slice() else {
+                return Ok(None);
+            };
+            only.slug.clone()
+        }
+    };
+    let tenant = match principal
+        .begin_household_slug(
+            &ctx.db,
+            &slug,
+            request_id.to_owned(),
+            ctx.config.settings.as_ref(),
+        )
+        .await
+    {
+        Ok(tenant) => tenant,
+        Err(AuthenticationError::Forbidden | AuthenticationError::NotFound) => return Ok(None),
+        Err(error) => return Err(authentication_error(error)),
+    };
+    let person = subject.get();
+    let allowed = access::can_access_person(&tenant, person, access::PersonAccess::View).await;
+    tenant.rollback().await.map_err(operation_error)?;
+    match allowed {
+        Ok(true) => Ok(Some(format!("/households/{slug}/people/{person}/health"))),
+        Ok(false) | Err(OperationError::Forbidden | OperationError::NotFound) => Ok(None),
+        Err(error) => Err(operation_error(error)),
+    }
+}
+
 async fn read_care_history(
     ctx: &AppContext,
     session: &Session<SessionPgPool>,
@@ -170,6 +216,16 @@ async fn read_care_history(
     };
     let mut data = crate::controllers::medications::rendering::appearance_context();
     data["title"] = labels["profiles"]["personal"]["care_history"]["title"].clone();
+    let destination = match health_destination(ctx, &principal, subject, request_id).await {
+        Ok(url) => url,
+        Err(response) => return response,
+    };
+    data["person_name"] = json!(page.person_name);
+    data["breadcrumb"] = json!({
+        "earlier": [],
+        "parent": {"label": labels["breadcrumb"]["health"], "href": destination},
+        "current": data["title"],
+    });
     data["labels"] = labels;
     data["lang"] = json!(locale);
     data["records"] = json!(page.records);
