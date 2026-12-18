@@ -408,22 +408,57 @@ pub async fn detail(
             })
         })
         .collect();
-    let records = person_medication::Entity::find()
-        .in_tenant(household_id)
-        .filter(person_medication::Column::MedicationId.eq(stock.medication.id))
-        .filter(person_medication::Column::Active.eq(true))
-        .filter(person_medication::Column::RetiredAt.is_null())
-        .order_by_asc(person_medication::Column::Position)
-        .order_by_asc(person_medication::Column::Id)
-        .all(tenant.transaction())
-        .await?;
-    let schedules = access::schedule_scope(tenant)
-        .filter(schedule::Column::MedicationId.eq(stock.medication.id))
-        .filter(schedule::Column::Active.eq(true))
-        .filter(crate::models::care::person_schedules::current_date_condition(zone))
-        .order_by_asc(schedule::Column::Id)
-        .all(tenant.transaction())
-        .await?;
+    let assignments = dose_assignments(tenant, stock.medication.id, zone, None).await?;
+    Ok(Detail {
+        stock,
+        assignments,
+        dose_options,
+        dose_history,
+        can_adjust: can_adjust(tenant),
+        location_name,
+    })
+}
+
+pub(crate) async fn dose_assignments(
+    tenant: &TenantTransaction,
+    medication_id: i64,
+    zone: chrono_tz::Tz,
+    selected: Option<super::dose_occurrences::SourceKey>,
+) -> Result<Vec<Assignment>, OperationError> {
+    let household_id = tenant.scope().household_id;
+    use super::dose_occurrences::SourceKey;
+    let records = if matches!(selected, Some(SourceKey::Schedule(_))) {
+        Vec::new()
+    } else {
+        let mut query = person_medication::Entity::find();
+        if let Some(SourceKey::Assignment(id)) = selected {
+            query = query.filter(person_medication::Column::Id.eq(id));
+        }
+        query
+            .in_tenant(household_id)
+            .filter(person_medication::Column::MedicationId.eq(medication_id))
+            .filter(person_medication::Column::Active.eq(true))
+            .filter(person_medication::Column::RetiredAt.is_null())
+            .order_by_asc(person_medication::Column::Position)
+            .order_by_asc(person_medication::Column::Id)
+            .all(tenant.transaction())
+            .await?
+    };
+    let schedules = if matches!(selected, Some(SourceKey::Assignment(_))) {
+        Vec::new()
+    } else {
+        let mut query = access::schedule_scope(tenant);
+        if let Some(SourceKey::Schedule(id)) = selected {
+            query = query.filter(schedule::Column::Id.eq(id));
+        }
+        query
+            .filter(schedule::Column::MedicationId.eq(medication_id))
+            .filter(schedule::Column::Active.eq(true))
+            .filter(crate::models::care::person_schedules::current_date_condition(zone))
+            .order_by_asc(schedule::Column::Id)
+            .all(tenant.transaction())
+            .await?
+    };
     let people: HashMap<i64, person::Model> =
         crate::models::access::person_queries::household_participants(household_id)
             .filter(
@@ -513,14 +548,7 @@ pub async fn detail(
             available: preview.available,
         });
     }
-    Ok(Detail {
-        stock,
-        assignments,
-        dose_options,
-        dose_history,
-        can_adjust: can_adjust(tenant),
-        location_name,
-    })
+    Ok(assignments)
 }
 
 pub struct MovedLocations {

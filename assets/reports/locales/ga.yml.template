@@ -3528,6 +3528,7 @@ ga:
     subtitle: Sceideal leigheasanna do theaghlaigh inniu.
     todays_schedule: Sceideal an Lae Innuit
     timeline:
+      dose_open_failed: "Níorbh fhéidir an fhoirm dáileoige a oscailt. Bain triail eile as."
       dose_recorded: "Taifeadadh an dáileog."
       dose_rejected: "Níorbh fhéidir an dáileog a thaifeadadh."
       previous_dose_rejected: "Níorbh fhéidir an dáileog ón amharc roimhe seo a thaifeadadh."

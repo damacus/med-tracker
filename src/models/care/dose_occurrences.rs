@@ -48,9 +48,9 @@ use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, str::FromStr, sync::Arc};
 use uuid::Uuid;
 pub(crate) use writing::browser_list;
-pub(crate) use writing::browser_take_target;
 pub(crate) use writing::key_for_row;
 pub(crate) use writing::list;
+pub(crate) use writing::{BrowserTake, browser_take};
 pub use writing::{RangeQuery, authorize, change};
 
 pub(crate) const MISSED_DOSE_GRACE: Duration = Duration::minutes(30);
@@ -169,19 +169,71 @@ pub(crate) async fn projected_for_report(
     start: NaiveDate,
     end: NaiveDate,
 ) -> Result<Vec<ReportOccurrence>, OperationError> {
-    Ok(projected_for_range(tenant, person_ids, start, end, false)
-        .await?
-        .into_iter()
-        .map(|row| row.report)
-        .collect())
+    Ok(
+        projected_for_range(tenant, person_ids, start, end, false, None)
+            .await?
+            .into_iter()
+            .map(|row| row.report)
+            .collect(),
+    )
+}
+
+pub(crate) fn dashboard_day(
+    today: NaiveDate,
+    zone: chrono_tz::Tz,
+) -> (NaiveDateTime, NaiveDateTime) {
+    (
+        calendar::midnight_in_zone(today, zone),
+        calendar::midnight_in_zone(today + Duration::days(1), zone),
+    )
 }
 
 pub(crate) async fn projected_for_dashboard(
     tenant: &TenantTransaction,
-    person_ids: &[i64],
+    schedules: &[schedule::Model],
+    assignments: &[person_medication::Model],
     today: NaiveDate,
 ) -> Result<Vec<DashboardOccurrence>, OperationError> {
-    projected_for_range(tenant, person_ids, today, today, true)
+    let end = local_midnight(today + Duration::days(1), tenant.settings());
+    let sources = schedules
+        .iter()
+        .filter(|row| {
+            row.start_date
+                .is_none_or(|date| date <= today + Duration::days(2))
+        })
+        .cloned()
+        .map(Source::Schedule)
+        .chain(
+            assignments
+                .iter()
+                .filter(|row| row.created_at <= end)
+                .cloned()
+                .map(Source::Assignment),
+        )
+        .collect();
+    project_sources(tenant, today, today, true, sources)
+        .await?
+        .into_iter()
+        .map(|row| row.dashboard.ok_or(OperationError::Unavailable))
+        .collect()
+}
+
+pub(crate) async fn projected_for_dashboard_source(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    today: NaiveDate,
+    source: SourceKey,
+) -> Result<Vec<DashboardOccurrence>, OperationError> {
+    projected_for_dashboard_scope(tenant, &[person_id], today, Some(source)).await
+}
+
+async fn projected_for_dashboard_scope(
+    tenant: &TenantTransaction,
+    person_ids: &[i64],
+    today: NaiveDate,
+    source: Option<SourceKey>,
+) -> Result<Vec<DashboardOccurrence>, OperationError> {
+    projected_for_range(tenant, person_ids, today, today, true, source)
         .await?
         .into_iter()
         .map(|row| row.dashboard.ok_or(OperationError::Unavailable))
@@ -194,21 +246,19 @@ async fn projected_for_range(
     start: NaiveDate,
     end: NaiveDate,
     dashboard: bool,
+    source: Option<SourceKey>,
 ) -> Result<Vec<RangeOccurrence>, OperationError> {
     if person_ids.is_empty() {
         return Ok(Vec::new());
     }
     let db = tenant.transaction();
     let household_id = tenant.scope().household_id;
-    let secret = dashboard
-        .then(|| configured_signing_key(tenant.settings()))
-        .transpose()?;
     let query_end = if dashboard {
         end + Duration::days(2)
     } else {
         end
     };
-    let schedules = schedule::Entity::find()
+    let schedule_scope = schedule::Entity::find()
         .in_tenant(household_id)
         .filter(schedule::Column::PersonId.is_in(person_ids.to_vec()))
         .filter(
@@ -216,24 +266,55 @@ async fn projected_for_range(
                 .add(schedule::Column::StartDate.is_null())
                 .add(schedule::Column::StartDate.lte(query_end)),
         )
-        .limit(projection::PROJECTION_FETCH_LIMIT)
-        .all(db)
-        .await?;
-    let assignments = person_medication::Entity::find()
+        .limit(projection::PROJECTION_FETCH_LIMIT);
+    let schedules = match source {
+        Some(SourceKey::Schedule(id)) => {
+            schedule_scope
+                .filter(schedule::Column::Id.eq(id))
+                .all(db)
+                .await?
+        }
+        Some(SourceKey::Assignment(_)) => Vec::new(),
+        None => schedule_scope.all(db).await?,
+    };
+    let assignment_scope = person_medication::Entity::find()
         .in_tenant(household_id)
         .filter(person_medication::Column::PersonId.is_in(person_ids.to_vec()))
         .filter(
             person_medication::Column::CreatedAt
                 .lte(local_midnight(end + Duration::days(1), tenant.settings())),
         )
-        .limit(projection::PROJECTION_FETCH_LIMIT)
-        .all(db)
-        .await?;
+        .limit(projection::PROJECTION_FETCH_LIMIT);
+    let assignments = match source {
+        Some(SourceKey::Assignment(id)) => {
+            assignment_scope
+                .filter(person_medication::Column::Id.eq(id))
+                .all(db)
+                .await?
+        }
+        Some(SourceKey::Schedule(_)) => Vec::new(),
+        None => assignment_scope.all(db).await?,
+    };
     let sources: Vec<Source> = schedules
         .into_iter()
         .map(Source::Schedule)
         .chain(assignments.into_iter().map(Source::Assignment))
         .collect();
+    project_sources(tenant, start, end, dashboard, sources).await
+}
+
+async fn project_sources(
+    tenant: &TenantTransaction,
+    start: NaiveDate,
+    end: NaiveDate,
+    dashboard: bool,
+    sources: Vec<Source>,
+) -> Result<Vec<RangeOccurrence>, OperationError> {
+    let db = tenant.transaction();
+    let household_id = tenant.scope().household_id;
+    let secret = dashboard
+        .then(|| configured_signing_key(tenant.settings()))
+        .transpose()?;
     if sources.is_empty() {
         return Ok(Vec::new());
     }

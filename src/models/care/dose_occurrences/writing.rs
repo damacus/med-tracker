@@ -83,6 +83,15 @@ pub async fn authorize(
     id: &str,
     action: &str,
 ) -> Result<(), OperationError> {
+    authorized_source(tenant, kind, id, action).await.map(drop)
+}
+
+async fn authorized_source(
+    tenant: &TenantTransaction,
+    kind: &str,
+    id: &str,
+    action: &str,
+) -> Result<Source, OperationError> {
     if action != "index" {
         household::Entity::find_by_id(tenant.scope().household_id)
             .lock_exclusive()
@@ -103,19 +112,34 @@ pub async fn authorize(
             PersonAccess::Record
         },
     )
-    .await
+    .await?;
+    Ok(source)
 }
 
-pub(crate) async fn browser_take_target(
+pub(crate) struct BrowserTake<'a> {
+    pub source: (&'a str, &'a str),
+    pub medication_id: i64,
+    pub occurrence_key: Option<&'a str>,
+    pub etag: Option<&'a str>,
+    pub attempt: doses::TakeAttempt,
+    pub zone: chrono_tz::Tz,
+}
+
+pub(crate) async fn browser_take(
     tenant: &TenantTransaction,
-    kind: &str,
-    id: &str,
-    medication_id: i64,
-    occurrence_key: Option<&str>,
+    input: BrowserTake<'_>,
     secret: &Arc<[u8]>,
-) -> Result<bool, OperationError> {
-    authorize(tenant, kind, id, "take").await?;
-    let source = source(tenant, kind, id, true).await?;
+    provenance: &CredentialProvenance,
+) -> Result<Option<i64>, OperationError> {
+    let BrowserTake {
+        source: (kind, id),
+        medication_id,
+        occurrence_key,
+        etag,
+        attempt,
+        zone,
+    } = input;
+    let source = authorized_source(tenant, kind, id, "take").await?;
     let (source_medication_id, as_needed) = match &source {
         Source::Schedule(row) => (row.medication_id, schedule_as_needed(row)),
         Source::Assignment(row) => (row.medication_id, row.administration_kind == 1),
@@ -128,21 +152,37 @@ pub(crate) async fn browser_take_target(
         if occurrence_key.is_some() {
             return Err(invalid_occurrence());
         }
-        return Ok(true);
+        return match doses::execute_locked_attempt(
+            tenant,
+            attempt,
+            zone,
+            Some(provenance),
+            source.key(),
+        )
+        .await?
+        {
+            doses::Outcome::Created(record) | doses::Outcome::Replayed(record) => {
+                Ok(Some(record.id))
+            }
+        };
     }
     let key = occurrence_key
         .ok_or_else(|| invalid("key", "Choose the scheduled dose from today's timeline."))?;
-    find_row(
-        tenant.transaction(),
+    let input = ChangeInput::browser_take(key, attempt)?;
+    Ok(change_authorized(
+        tenant,
+        source,
+        "take",
+        input,
+        etag,
         secret,
-        &source,
-        key,
-        tenant.settings(),
+        Some(provenance),
     )
     .await?
-    .ok_or_else(invalid_occurrence)?;
-    Ok(false)
+    .row
+    .medication_take_id)
 }
+
 pub(crate) async fn list(
     tenant: &TenantTransaction,
     kind: &str,
@@ -263,8 +303,19 @@ pub async fn change(
     provenance: Option<&CredentialProvenance>,
 ) -> Result<OccurrenceWritten, OperationError> {
     let (kind, id) = source_path;
-    authorize(tenant, kind, id, action).await?;
-    let source = source(tenant, kind, id, true).await?;
+    let source = authorized_source(tenant, kind, id, action).await?;
+    change_authorized(tenant, source, action, input, etag, secret, provenance).await
+}
+
+async fn change_authorized(
+    tenant: &TenantTransaction,
+    source: Source,
+    action: &str,
+    input: ChangeInput,
+    etag: Option<&str>,
+    secret: &Arc<[u8]>,
+    provenance: Option<&CredentialProvenance>,
+) -> Result<OccurrenceWritten, OperationError> {
     let source_settings = source.calendar_settings(tenant.settings());
     let settings = source_settings.as_ref();
     let fields = input.fields()?;
@@ -406,11 +457,12 @@ pub async fn change(
                 }
             }
             let attempt = attempt.ok_or(OperationError::Unavailable)??;
-            let outcome = doses::execute_attempt_in_timezone(
+            let outcome = doses::execute_locked_attempt(
                 tenant,
                 attempt,
                 calendar::current_zone(settings),
                 provenance,
+                source.key(),
             )
             .await?;
             let take = match outcome {

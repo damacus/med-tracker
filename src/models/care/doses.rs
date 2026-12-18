@@ -493,6 +493,31 @@ pub async fn execute_in_timezone(
     provenance: Option<&CredentialProvenance>,
 ) -> Result<Outcome, OperationError> {
     let Command::Take(take) = command;
+    execute_take(tenant, take, zone, provenance, None).await
+}
+
+pub(crate) async fn execute_locked_attempt(
+    tenant: &TenantTransaction,
+    attempt: TakeAttempt,
+    zone: chrono_tz::Tz,
+    provenance: Option<&CredentialProvenance>,
+    locked: super::dose_occurrences::SourceKey,
+) -> Result<Outcome, OperationError> {
+    match attempt {
+        TakeAttempt::Ready(take) => {
+            execute_take(tenant, take, zone, provenance, Some(locked)).await
+        }
+        malformed => execute_attempt_in_timezone(tenant, malformed, zone, provenance).await,
+    }
+}
+
+async fn execute_take(
+    tenant: &TenantTransaction,
+    take: Take,
+    zone: chrono_tz::Tz,
+    provenance: Option<&CredentialProvenance>,
+    locked: Option<super::dose_occurrences::SourceKey>,
+) -> Result<Outcome, OperationError> {
     let context = DoseContext {
         tenant,
         provenance,
@@ -504,6 +529,7 @@ pub async fn execute_in_timezone(
         tenant.scope().household_id,
         &take,
         &tenant.scope().request_id,
+        locked,
     )
     .await
     .map_err(TakeFailure::into_error)?;

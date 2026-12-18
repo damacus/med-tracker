@@ -84,6 +84,7 @@ async fn install_fetch_gates(page: &Page) {
         window.originalTrigger = document.querySelector('[data-dashboard-selector] summary');
         window.heldReads = [];
         window.heldWrites = [];
+        window.heldBodies = [];
         const fetchOriginal = window.fetch;
         window.fetch = (input, options) => {
             const target = new URL(input, location.href);
@@ -110,6 +111,10 @@ async fn install_fetch_gates(page: &Page) {
                                 return resolve(new Response(html.replace(/data-dashboard-viewer="[^"]+"/, 'data-dashboard-viewer="changed"'), {
                                     headers: { 'Content-Type': 'text/html' }
                                 }));
+                            }
+                            if (write && outcome === 'hold-body') {
+                                const readBody = response.text.bind(response);
+                                response.text = () => new Promise(done => window.heldBodies.push({release: () => done(readBody())}));
                             }
                             resolve(response);
                         } catch (error) {
@@ -240,7 +245,7 @@ async fn dashboard_person_selector_keeps_modified_and_no_script_navigation() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
-async fn dashboard_person_selector_history_cannot_replay_a_native_rejected_post() {
+async fn dashboard_person_selector_history_cannot_replay_a_rejected_post() {
     harness::journey(MOBILE, |journey| {
         Box::pin(async move {
             seed_medication(journey, 80055, ALPHA_MEDICINE).await;
@@ -249,13 +254,9 @@ async fn dashboard_person_selector_history_cannot_replay_a_native_rejected_post(
             let page = &journey.page;
             let alpha = url(journey, ALPHA);
             let beta = url(journey, BETA);
-            let script = "**/static/js/dashboard.js?*";
-            page.route(script, |route| async move { route.abort(None).await })
-                .await
-                .unwrap();
             page.goto(&alpha, None).await.unwrap();
             page.locator(format!(
-                "a[data-dashboard-action][href*='record_source_id={}&']:visible",
+                "button[data-dashboard-action][data-dose-form-url*='record_source_id={}&']:visible",
                 schedule.id
             ))
             .first()
@@ -264,7 +265,6 @@ async fn dashboard_person_selector_history_cannot_replay_a_native_rejected_post(
             .unwrap();
             let dialog = page.locator("#record-dose-dialog");
             expect(dialog.clone()).to_be_visible().await.unwrap();
-            page.unroute(script).await.unwrap();
             dialog
                 .locator("[name=record_occurrence_key]")
                 .evaluate::<()>("input => { input.value = 'invalid'; }", None::<()>)
@@ -294,6 +294,7 @@ async fn dashboard_person_selector_history_cannot_replay_a_native_rejected_post(
                 .await
                 .unwrap();
             page.keyboard().press("Escape", None).await.unwrap();
+            expect(dialog).to_have_count(0).await.unwrap();
             choose(page, BETA).await;
             expect_page(page).to_have_url(&beta).await.unwrap();
             page.evaluate::<()>("() => history.back()", None::<()>)
@@ -392,7 +393,7 @@ async fn dashboard_person_selector_latest_response_wins_through_history_and_retr
             release(page, "heldReads", 1, "denied").await;
             selected(page, BETA).await;
             let tray = page.locator("[data-dashboard-next-action]");
-            let target = tray.locator("[data-dashboard-action]").get_attribute("href")
+            let target = tray.locator("[data-dashboard-action]").get_attribute("data-dose-form-url")
                 .await.unwrap().unwrap();
             assert!(target.contains(&format!("record_person_id={BETA}&")));
             assert!(target.contains(&format!("record_source_id={}&", beta_schedule.id)));
@@ -784,7 +785,7 @@ async fn dose_overlapping_history(after_post: bool, outcome: &'static str) {
         let beta = url(journey, BETA);
         page.goto(&alpha, None).await.unwrap();
 
-        let action = |source: i64| page.locator(format!("a[data-dashboard-action][href*='record_source_id={source}&']:visible")).first();
+        let action = |source: i64| page.locator(format!("button[data-dashboard-action][data-dose-form-url*='record_source_id={source}&']:visible")).first();
         action(alpha_schedule.id).press("Enter", None).await.unwrap();
         let dialog = page.locator("#record-dose-dialog");
         let form = dialog.locator("form[data-dose-form]");
@@ -800,11 +801,15 @@ async fn dose_overlapping_history(after_post: bool, outcome: &'static str) {
         form.locator("button[type=submit]").press("Enter", None).await.unwrap();
         wait_for_request(page, "heldWrites", 1).await;
         if after_post {
-            release(page, "heldWrites", 0, outcome).await;
+            release(page, "heldWrites", 0, if uncertain {outcome} else {"hold-body"}).await;
             if uncertain {
                 expect(dialog.locator("[data-dashboard-dose-notice]")).to_be_visible().await.unwrap();
             } else {
-                wait_for_request(page, "heldReads", 1).await;
+                wait_for_request(page, "heldBodies", 1).await;
+                expect(dialog.clone()).to_be_hidden().await.unwrap();
+                expect(page.locator("[data-dashboard-dose-fallback] [data-dashboard-dose-notice]"))
+                    .to_have_text("Dose recorded.")
+                    .await.unwrap();
             }
         }
         page.evaluate::<()>("() => history.back()", None::<()>).await.unwrap();
@@ -812,18 +817,15 @@ async fn dose_overlapping_history(after_post: bool, outcome: &'static str) {
         expect(page.locator("[data-dashboard-dose-content]")).to_have_attribute("aria-busy", "true").await.unwrap();
         selected(page, ALPHA).await;
         assert_actions_paused(page).await;
-        let switch_read = if after_post && !uncertain {
-            release(page, "heldReads", 0, "ok").await;
-            1
-        } else {
-            if !after_post {
-                release(page, "heldWrites", 0, outcome).await;
-            }
-            0
-        };
+        if after_post && !uncertain {
+            wait_for_request(page, "heldReads", 1).await;
+            release(page, "heldBodies", 0, "ok").await;
+        } else if !after_post {
+            release(page, "heldWrites", 0, outcome).await;
+        }
         let writes: usize = page.evaluate("() => window.heldWrites.length", None::<()>).await.unwrap();
         assert_eq!(writes, 1);
-        release(page, "heldReads", switch_read, "ok").await;
+        release(page, "heldReads", 0, "ok").await;
         selected(page, BETA).await;
         expect(dialog).to_be_hidden().await.unwrap();
         assert_eq!(page.url(), beta);
@@ -858,6 +860,8 @@ async fn dose_overlapping_history(after_post: bool, outcome: &'static str) {
         expect(form.clone()).to_be_visible().await.unwrap();
         expect(form.locator("[name='dashboard_person_id']")).to_have_value(BETA).await.unwrap();
         form.locator("button[type=submit]").press("Enter", None).await.unwrap();
+        release(page, "heldWrites", 1, "ok").await;
+        assert_eq!(page.evaluate::<usize>("() => window.heldReads.length", None::<()>).await.unwrap(),1);
         expect(page.locator("#dashboard").get_by_text("Dose recorded.", true)).to_be_visible().await.unwrap();
         for (schedule, medication) in [(alpha_schedule.id, 80053), (beta_schedule.id, 80054)] {
             let takes = medication_takes::Entity::find()

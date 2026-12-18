@@ -1,8 +1,6 @@
 use crate::models::{
     access::{self, TenantTransaction},
-    care::{
-        dose_occurrences, doses, person_selector, treatment_command::AdministrationKind, treatments,
-    },
+    care::{dose_occurrences, doses, person_selector, treatments},
     entities::{medication, medication_take, person, person_medication, schedule},
     errors::OperationError,
     ids::{MedicationId, PersonId},
@@ -11,6 +9,17 @@ use chrono::{Timelike, Utc};
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder};
 use std::collections::{HashMap, HashSet};
 
+struct DashboardSource {
+    key: SourceKey,
+    person_id: i64,
+    medication_id: i64,
+    active: bool,
+    paused: bool,
+    as_needed: bool,
+    dose_amount: Option<String>,
+    dose_unit: Option<String>,
+}
+
 pub async fn read(
     tenant: &TenantTransaction,
     zone: chrono_tz::Tz,
@@ -18,7 +27,6 @@ pub async fn read(
     slug: &str,
 ) -> Result<Snapshot, OperationError> {
     access::recheck(tenant).await?;
-    super::person_schedules::projection::refresh(tenant).await?;
     let db = tenant.transaction();
     let household = tenant.scope().household_id;
     let people = access::person_queries::household_people(tenant.scope())
@@ -38,22 +46,24 @@ pub async fn read(
     let schedules = schedule::Entity::find()
         .filter(schedule::Column::HouseholdId.eq(household))
         .filter(schedule::Column::PersonId.is_in(ids.clone()))
-        .filter(schedule::Column::RetiredAt.is_null())
+        .filter(
+            Condition::any()
+                .add(schedule::Column::RetiredAt.is_null())
+                .add(schedule::Column::PersonScheduleId.is_not_null()),
+        )
         .all(db)
         .await?;
+    let schedules =
+        super::person_schedules::projection::dashboard_schedules(tenant, schedules).await?;
     let assignments = person_medication::Entity::find()
         .filter(person_medication::Column::HouseholdId.eq(household))
         .filter(person_medication::Column::PersonId.is_in(ids.clone()))
         .filter(person_medication::Column::RetiredAt.is_null())
         .all(db)
         .await?;
-    let as_needed_schedules: HashSet<_> = schedules
-        .iter()
-        .filter(|source| dose_occurrences::schedule_as_needed(source))
-        .map(|source| source.id)
-        .collect();
     let now = Utc::now();
     let today = now.with_timezone(&zone).date_naive();
+    let (day_start, day_end) = dose_occurrences::dashboard_day(today, zone);
     let recent_takes: Vec<_> = medication_take::Entity::find()
         .filter(medication_take::Column::HouseholdId.eq(household))
         .filter(
@@ -67,51 +77,25 @@ pub async fn read(
                         .is_in(assignments.iter().map(|row| row.id).collect::<Vec<_>>()),
                 ),
         )
-        .filter(medication_take::Column::TakenAt.gte((now - chrono::Duration::days(2)).naive_utc()))
-        .filter(medication_take::Column::TakenAt.lte((now + chrono::Duration::days(1)).naive_utc()))
+        .filter(medication_take::Column::TakenAt.gte(day_start))
+        .filter(medication_take::Column::TakenAt.lt(day_end))
         .all(db)
-        .await?
-        .into_iter()
-        .filter(|take| {
-            take.taken_at
-                .is_some_and(|time| time.and_utc().with_timezone(&zone).date_naive() == today)
-        })
-        .collect();
+        .await?;
     dose_occurrences::dashboard_capacity(recent_takes.len())?;
     let recent_take_ids: HashSet<_> = recent_takes.iter().map(|take| take.id).collect();
     let blocked = doses::dashboard_timing(tenant, &schedules, &assignments, now, zone).await?;
-    let previews: HashMap<_, _> = schedules
-        .iter()
-        .map(|record| {
-            (
-                record.id,
-                doses::browser_schedule_preview(
-                    record.clone(),
-                    now.with_timezone(&crate::models::care::person_schedules::execution_zone(
-                        record, zone,
-                    ))
-                    .date_naive(),
-                ),
-            )
-        })
-        .collect();
-    let mut schedules = treatments::projection::serialize_schedules(db, tenant, schedules).await?;
-    for schedule in &mut schedules {
-        if let Some(preview) = previews.get(&schedule.source.id) {
-            schedule.source.active = preview.available;
-            schedule.source.dose_amount.clone_from(&preview.amount);
-            schedule.source.dose_unit.clone_from(&preview.unit);
-        }
-    }
-    let assignments =
-        treatments::projection::serialize_assignments(db, tenant, assignments).await?;
+    let projected = dose_occurrences::with_dashboard_timezone(
+        zone,
+        dose_occurrences::projected_for_dashboard(tenant, &schedules, &assignments, today),
+    )
+    .await?;
     let medicines = access::medication_scope(tenant)
         .filter(
             medication::Column::Id.is_in(
                 schedules
                     .iter()
-                    .map(|card| card.source.medication_id)
-                    .chain(assignments.iter().map(|card| card.source.medication_id)),
+                    .map(|card| card.medication_id)
+                    .chain(assignments.iter().map(|card| card.medication_id)),
             ),
         )
         .all(db)
@@ -120,48 +104,92 @@ pub async fn read(
         .iter()
         .map(|medicine| (medicine.id, medicine))
         .collect();
-    let stock =
-        treatments::dashboard_stock(tenant, &schedules, &assignments, &medicine_by_id).await?;
-    let cards = schedules
-        .into_iter()
-        .map(|card| {
-            let id = card.source.id;
-            (
-                SourceKey::Schedule(id),
-                card.source,
-                as_needed_schedules.contains(&id),
-                &stock.schedules,
-            )
-        })
-        .chain(assignments.into_iter().map(|card| {
-            (
-                SourceKey::Assignment(card.source.id),
-                card.source,
-                card.administration_kind == AdministrationKind::AsNeeded,
-                &stock.assignments,
-            )
-        }));
-    let person_by_id: HashMap<_, _> = people.iter().map(|person| (person.id, person)).collect();
-    let projected = dose_occurrences::with_dashboard_timezone(
-        zone,
-        dose_occurrences::projected_for_dashboard(tenant, &ids, today),
+    let stock = treatments::projection::dashboard_source_stock(
+        tenant,
+        &schedules,
+        &assignments,
+        &medicine_by_id,
     )
     .await?;
+    let cards = schedules
+        .into_iter()
+        .map(|record| {
+            let date = now
+                .with_timezone(&super::person_schedules::execution_zone(&record, zone))
+                .date_naive();
+            let as_needed = dose_occurrences::schedule_as_needed(&record);
+            let (id, person_id, medication_id, active) = (
+                record.id,
+                record.person_id,
+                record.medication_id,
+                record.active,
+            );
+            let preview = doses::browser_schedule_preview(record, date);
+            DashboardSource {
+                key: SourceKey::Schedule(id),
+                person_id,
+                medication_id,
+                active: preview.available,
+                paused: !active,
+                as_needed,
+                dose_amount: preview.amount,
+                dose_unit: preview.unit,
+            }
+        })
+        .chain(assignments.into_iter().map(|record| {
+            DashboardSource {
+                key: SourceKey::Assignment(record.id),
+                person_id: record.person_id,
+                medication_id: record.medication_id,
+                active: record.active,
+                paused: !record.active,
+                as_needed: record.administration_kind != 0,
+                dose_amount: record
+                    .dose_amount
+                    .map(|value| value.normalize().to_string()),
+                dose_unit: record.dose_unit,
+            }
+        }));
+    let person_by_id: HashMap<_, _> = people.iter().map(|person| (person.id, person)).collect();
     let mut rows = Vec::new();
-    for (source, card, as_needed, stock) in cards {
-        let person_id = card.person_id;
-        if !person_by_id.contains_key(&person_id) {
-            continue;
+    let mut by_source: HashMap<_, Vec<_>> = HashMap::new();
+    for row in &projected {
+        by_source.entry(row.source).or_default().push(row);
+    }
+    let mut takes_by_source: HashMap<_, Vec<_>> = HashMap::new();
+    for take in &recent_takes {
+        if let Some(id) = take.schedule_id {
+            takes_by_source
+                .entry(SourceKey::Schedule(id))
+                .or_default()
+                .push(take);
         }
+        if let Some(id) = take.person_medication_id {
+            takes_by_source
+                .entry(SourceKey::Assignment(id))
+                .or_default()
+                .push(take);
+        }
+    }
+    for card in cards {
+        let source = card.key;
+        let as_needed = card.as_needed;
+        let person_id = card.person_id;
+        let Some(person) = person_by_id.get(&person_id) else {
+            continue;
+        };
+        let can_record = crate::models::authorization::participating_person_access(
+            tenant.membership(),
+            person,
+            access::PersonAccess::Record,
+        );
+        let eligible = stock.get(&source).map(Vec::as_slice).unwrap_or_default();
         let Some(medicine) = medicine_by_id.get(&card.medication_id) else {
             continue;
         };
         let source_id = source.id();
         let kind = source.name();
-        let source_rows: Vec<_> = projected
-            .iter()
-            .filter(|row| row.source == source)
-            .collect();
+        let source_rows = by_source.remove(&source).unwrap_or_default();
         let mut slots = Vec::new();
         if as_needed {
             if card.active {
@@ -182,15 +210,11 @@ pub async fn read(
             .filter_map(|row| row.medication_take.as_ref().map(|take| take.id))
             .collect();
         slots.extend(
-            recent_takes
-                .iter()
-                .filter(|take| {
-                    !represented_takes.contains(&take.id)
-                        && match source {
-                            SourceKey::Schedule(id) => take.schedule_id == Some(id),
-                            SourceKey::Assignment(id) => take.person_medication_id == Some(id),
-                        }
-                })
+            takes_by_source
+                .remove(&source)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|take| !represented_takes.contains(&take.id))
                 .map(|take| (Outcome::Taken, None, Some(take), None)),
         );
         for (outcome, scheduled_at, take, occurrence) in slots {
@@ -205,9 +229,7 @@ pub async fn read(
                 Outcome::NotTaken => Status::NotTaken,
                 Outcome::Open if occurrence.is_some_and(|row| !row.expected) => Status::Unavailable,
                 Outcome::Open if card.paused => Status::Paused,
-                Outcome::Open if !stock.get(&source_id).copied().unwrap_or(false) => {
-                    Status::OutOfStock
-                }
+                Outcome::Open if eligible.is_empty() => Status::OutOfStock,
                 Outcome::Open => match blocked.get(&(person_id, medicine.id)).copied() {
                     Some(doses::TimingBlock::MaxReached) => Status::MaxReached,
                     Some(doses::TimingBlock::Cooldown(minutes)) => Status::Cooldown(minutes),
@@ -260,7 +282,10 @@ pub async fn read(
             if let Some(etag) = occurrence_etag {
                 record_query.append_pair("record_occurrence_etag", etag);
             }
-            let record_url = format!("/households/{slug}/dashboard?{}", record_query.finish());
+            let record_url = format!(
+                "/households/{slug}/dashboard/dose-form?{}",
+                record_query.finish()
+            );
             let mut history_url = format!(
                 "/households/{slug}/people/{person_id}/treatments/{}/{source_id}/doses",
                 match source {
@@ -300,22 +325,22 @@ pub async fn read(
                 dose: format!("{} {}", amount, dose_unit(unit, &amount)),
                 source,
                 medication_id: MedicationId::from_database(medicine.id),
-                stock_ids: card
-                    .eligible_stock_medication_ids
+                stock_ids: eligible
                     .iter()
+                    .filter(|_| can_record)
                     .copied()
                     .map(MedicationId::from_database)
                     .collect(),
                 as_needed,
                 can_record_outcome: occurrence_actionable
                     && !as_needed
-                    && card.can_record
+                    && can_record
                     && outcome == Outcome::Open
                     && scheduled.is_none_or(|time| time.with_timezone(&Utc) <= now),
                 outcome,
                 status,
                 period,
-                can_record: occurrence_actionable && card.can_record && status == Status::Available,
+                can_record: occurrence_actionable && can_record && status == Status::Available,
                 record_url,
                 history_url,
             });
