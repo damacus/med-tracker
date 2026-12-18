@@ -23,32 +23,39 @@ pub(super) async fn source_stock(
         return Ok(HashMap::new());
     }
     let household_id = context.scope().household_id;
-    let plans: HashMap<_, _> = crate::models::entities::person_schedule::Entity::find()
-        .filter(
-            crate::models::entities::person_schedule::Column::Id.is_in(
-                recordable_sources
-                    .iter()
-                    .filter_map(|source| source.person_schedule_id.clone()),
-            ),
-        )
-        .all(db)
-        .await?
-        .into_iter()
-        .map(|plan| (plan.id.clone(), plan))
-        .collect();
-    let missing: Vec<_> = recordable_sources
+    let plan_ids: HashSet<_> = recordable_sources
         .iter()
-        .filter_map(|source| source.person_schedule_id.as_ref())
-        .filter(|id| !plans.contains_key(*id))
-        .cloned()
+        .filter_map(|source| source.person_schedule_id.clone())
         .collect();
-    let shared_plans: HashMap<_, _> = crate::models::entities::shared_schedule::Entity::find()
-        .filter(crate::models::entities::shared_schedule::Column::Id.is_in(missing))
-        .all(db)
-        .await?
+    let plans: HashMap<_, _> = if plan_ids.is_empty() {
+        HashMap::new()
+    } else {
+        crate::models::entities::person_schedule::Entity::find()
+            .filter(
+                crate::models::entities::person_schedule::Column::Id
+                    .is_in(plan_ids.iter().cloned()),
+            )
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|plan| (plan.id.clone(), plan))
+            .collect()
+    };
+    let missing: Vec<_> = plan_ids
         .into_iter()
-        .map(|plan| (plan.id.clone(), plan))
+        .filter(|id| !plans.contains_key(id))
         .collect();
+    let shared_plans: HashMap<_, _> = if missing.is_empty() {
+        HashMap::new()
+    } else {
+        crate::models::entities::shared_schedule::Entity::find()
+            .filter(crate::models::entities::shared_schedule::Column::Id.is_in(missing))
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|plan| (plan.id.clone(), plan))
+            .collect()
+    };
     let all_stock = access::can_manage_household(context);
     let mut linked_stock: HashMap<i64, HashSet<MedicationId>> = HashMap::new();
     if !all_stock {

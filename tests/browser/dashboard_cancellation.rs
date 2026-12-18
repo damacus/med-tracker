@@ -59,14 +59,17 @@ async fn dashboard_cancellation_restores_focus_and_survives_refresh() {
                 for cancel in ["escape", "button"] {
                     page.goto(&format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73001&dashboard_grouping=time", journey.origin), None).await.unwrap();
                     expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
-                    let action = page.locator("#dashboard a[href*='record_source_id=81001']");
+                    let action = page.locator("#dashboard button[data-dose-form-url*='record_source_id=81001']");
                     if !action.is_visible().await.unwrap() {
-                        page.locator("#dashboard details:has(a[href*='record_source_id=81001']) > summary").press("Enter", None).await.unwrap();
+                        page.locator("#dashboard details:has(button[data-dose-form-url*='record_source_id=81001']) > summary").press("Enter", None).await.unwrap();
                     }
                     expect(action.clone()).to_be_visible().await.unwrap();
+                    let initial_url = page.url();
+                    page.evaluate::<()>("() => { window.doseRequests = []; const fetchOriginal = window.fetch; window.fetch = (url, options) => { window.doseRequests.push(new URL(url, location.href).pathname); return fetchOriginal(url, options); }; }", None::<()>).await.unwrap();
                     action.press("Enter", None).await.unwrap();
                     let dialog = page.locator("#record-dose-dialog");
                     expect(dialog.clone()).to_be_visible().await.unwrap();
+                    assert_eq!(page.url(), initial_url);
                     expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
                     page.evaluate::<()>("async () => { await document.fonts.ready; }", None::<()>).await.unwrap();
                     page.evaluate::<()>("() => { const url = new URL(location.href); url.searchParams.append('tag', 'one'); url.searchParams.append('tag', 'two'); url.hash = 'routine'; history.replaceState({ retained: true }, '', url); }", None::<()>).await.unwrap();
@@ -77,7 +80,9 @@ async fn dashboard_cancellation_restores_focus_and_survives_refresh() {
                         dialog.locator("[data-dialog-close]").press("Enter", None).await.unwrap();
                     }
                     expect(dialog).to_be_hidden().await.unwrap();
-                    expect(page.locator("#dashboard a[href*='record_source_id=81001']")).to_be_focused().await.unwrap();
+                    expect(page.locator("#dashboard button[data-dose-form-url*='record_source_id=81001']")).to_be_focused().await.unwrap();
+                    let requests: Vec<String> = page.evaluate("() => window.doseRequests.filter(path => path.includes('/dashboard'))", None::<&()>).await.unwrap();
+                    assert_eq!(requests, ["/households/persistence-fixture/dashboard/dose-form"]);
                     let visible: bool = page.evaluate("() => { const rect = document.activeElement.getBoundingClientRect(); return rect.top >= 60 && rect.bottom <= innerHeight - 90 && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === document.activeElement; }", None::<&()>).await.unwrap();
                     assert!(visible, "restored Take action must be visible above the mobile navigation");
                     let state: serde_json::Value = page.evaluate("() => ({ url: location.href, retained: history.state.retained })", None::<&()>).await.unwrap();

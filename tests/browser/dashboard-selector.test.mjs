@@ -5,7 +5,7 @@ import test from 'node:test';
 
 const source = ['person-selector', 'dashboard']
   .map(name => readFileSync(`assets/static/js/${name}.js`, 'utf8')).join('\n');
-const template = readFileSync('assets/views/dashboard/show.html', 'utf8');
+const template = ['show', 'panel'].map(name => readFileSync('assets/views/dashboard/' + name + '.html', 'utf8')).join('\n');
 
 test('dose cards link directly to history without a disclosure', () => {
   const actions = readFileSync('assets/views/dashboard/actions.html', 'utf8');
@@ -15,9 +15,17 @@ test('dose cards link directly to history without a disclosure', () => {
   assert.match(skip, /href="{{ row.history_url }}"/);
 });
 
-test('dashboard only presents actionable insights and a single menu chevron', () => {
+test('Give fetches a dose form from a button with no navigation fallback', () => {
+  const actions = readFileSync('assets/views/dashboard/actions.html', 'utf8');
+  assert.match(actions, /<button type="button"[^>]*data-dashboard-action[^>]*data-dose-form-url=/);
+  assert.doesNotMatch(actions, /<a[^>]*data-dashboard-action/);
+  assert.doesNotMatch(template, /include "medications\/record-dose-dialog.html"/);
+});
+
+test('dashboard omits insights and presents a single menu chevron', () => {
   assert.doesNotMatch(template, /⌃⌄/);
-  assert.match(template, /if insights\.insights \| length > 0/);
+  assert.doesNotMatch(template, /insights/);
+  assert.doesNotMatch(source, /await updatedDashboard\(url\)/);
 });
 
 test('the dashboard marks timeline progress independently of dose outcomes', () => {
@@ -103,6 +111,7 @@ function trayLayout(observed = true) {
     focus(options) { values.preventScroll = options.preventScroll; },
   };
   const root = {
+    addEventListener(name, callback) { listeners[`dashboard:${name}`] = callback; },
     querySelector(selector) {
       if (selector === '[data-dashboard-next-action]') return tray;
       if (selector === '[data-dashboard-next-dose-jump]') return jump;
@@ -186,4 +195,38 @@ test('dose confirmation visibility includes the sticky header and the tray witho
   assert.equal(fullyVisibleAboveTray(region(35, 74), dashboard, header, dock), false);
   assert.equal(fullyVisibleAboveTray(region(400, 445), dashboard, header, dock), false);
   assert.equal(fullyVisibleAboveTray(region(82, 126), dashboard, header, dock), true);
+});
+
+test('a confirmed dose only pauses related Give buttons while the response finishes', () => {
+  const { affectedDoseAction } = runInNewContext(source + '\n;({ affectedDoseAction })', {
+    document: { addEventListener() {} }, URL
+  });
+  const affected = (id, stock) => affectedDoseAction({ dataset: {
+    doseFormUrl: '/dashboard/dose-form?record_medication_id=' + id, doseStock: stock
+  } }, '7', '11', 'https://example.test');
+  assert.equal(affected('7', '12'), true);
+  assert.equal(affected('9', '10,11'), true);
+  assert.equal(affected('9', '110,12'), false);
+});
+
+test('a save update must identify its selected person and include timeline, date and tray', () => {
+  const { dashboardView } = runInNewContext(source + '\n;({ dashboardView })', {
+    document: { addEventListener() {} }
+  });
+  const fields = {
+    '[data-dashboard-selected]': { dataset: { dashboardSelected: '42' } },
+    '[data-dashboard-dose-content]': {}, '[data-dashboard-date]': {}, '[data-dashboard-next-dose-jump]': {}
+  };
+  const root = { dataset: { dashboardViewer: 'viewer' }, querySelector: name => fields[name] };
+  const page = { querySelector: () => root };
+  assert.equal(dashboardView(page, true).selected, '42');
+  assert.equal(dashboardView(page), undefined);
+  delete fields['[data-dashboard-dose-content]'];
+  assert.equal(dashboardView(page, true), undefined);
+});
+
+test('a save uses submitted stock and protects stale views on access or switch failure', () => {
+  assert.ok(source.includes("body.get('taken_from_medication_id')"));
+  assert.ok(source.includes("if (!paused && staleAfterSave)"));
+  assert.match(source, /data-dashboard-access-changed/);
 });

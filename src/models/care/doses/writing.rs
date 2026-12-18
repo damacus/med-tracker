@@ -6,13 +6,33 @@ pub(crate) async fn create_with_failure(
     household_id: i64,
     command: &Take,
     request_id: &str,
+    locked: Option<crate::models::care::dose_occurrences::SourceKey>,
 ) -> Result<(bool, medication_take::Model), TakeFailure> {
-    lock_household(db, household_id).await?;
+    use crate::models::care::dose_occurrences::SourceKey;
+    let already_locked = match (&command.source, locked) {
+        (
+            DoseSource::Schedule(ScheduleId(SourceId::Database(id))),
+            Some(SourceKey::Schedule(expected)),
+        )
+        | (
+            DoseSource::Assignment(AssignmentId(SourceId::Database(id))),
+            Some(SourceKey::Assignment(expected)),
+        ) => *id == expected,
+        _ => false,
+    };
+    if !already_locked {
+        lock_household(db, household_id).await?;
+    }
     access::recheck(context.tenant).await?;
-    let before = source(db, context, household_id, &command.source).await?;
-    if before.person_schedule_id.is_some() {
-        crate::models::care::person_schedules::projection::refresh_one(context.tenant, before.id)
+    if !already_locked {
+        let before = source(db, context, household_id, &command.source).await?;
+        if before.person_schedule_id.is_some() {
+            crate::models::care::person_schedules::projection::refresh_one(
+                context.tenant,
+                before.id,
+            )
             .await?;
+        }
     }
     let canonical_uuid = command.client_uuid.map(|id| id.hyphenated().to_string());
     let client_uuid = canonical_uuid.as_deref();

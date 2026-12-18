@@ -190,7 +190,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 expect(tray_status.clone()).to_be_visible().await.unwrap();
                 let glass: bool = tray.evaluate("tray => { const backdrop = document.querySelector('.dashboard-next-action-backdrop'); const style = getComputedStyle(backdrop); const r = backdrop.getBoundingClientRect(); const card = tray.getBoundingClientRect(); return backdrop.getAttribute('aria-hidden') === 'true' && style.pointerEvents === 'none' && (style.backdropFilter.includes('blur(') || style.webkitBackdropFilter?.includes('blur(')) && r.top < card.top && parseInt(style.zIndex) < parseInt(getComputedStyle(tray).zIndex); }", None::<&()>).await.unwrap();
                 assert!(glass, "mobile tray must have a non-interactive blurred transition above the card");
-                let next: serde_json::Value = page.evaluate("() => { const tray = document.querySelector('[data-dashboard-next-action]'); const link = tray.querySelector('a[href*=record_occurrence_key]'); const key = new URL(link.href).searchParams.get('record_occurrence_key'); const first = [...document.querySelectorAll('.dashboard-timeline-row[data-status=available]')].find(row => row.dataset.occurrenceKey); const visible = [...document.querySelectorAll('a[href*=record_occurrence_key]')].filter(a => a.getClientRects().length && new URL(a.href).searchParams.get('record_occurrence_key') === key); return {key, expected: first?.dataset.occurrenceKey, count: visible.length}; }", None::<&()>).await.unwrap();
+                let next: serde_json::Value = page.evaluate("() => { const tray = document.querySelector('[data-dashboard-next-action]'); const link = tray.querySelector('button[data-dose-form-url*=record_occurrence_key]'); const key = new URL(link.dataset.doseFormUrl, location.href).searchParams.get('record_occurrence_key'); const first = [...document.querySelectorAll('.dashboard-timeline-row[data-status=available]')].find(row => row.dataset.occurrenceKey); const visible = [...document.querySelectorAll('button[data-dose-form-url*=record_occurrence_key]')].filter(a => a.getClientRects().length && new URL(a.dataset.doseFormUrl, location.href).searchParams.get('record_occurrence_key') === key); return {key, expected: first?.dataset.occurrenceKey, count: visible.length}; }", None::<&()>).await.unwrap();
                 assert_eq!(next["key"], next["expected"], "tray must select the first due scheduled occurrence");
                 assert_eq!(next["count"], 1, "selected occurrence must have exactly one visible record action");
                 first_key = next["key"].as_str().unwrap().to_owned();
@@ -213,7 +213,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     page.set_viewport_size(Viewport { width, height }).await.unwrap();
                 }
                 let destination = jump_to_next_dose(page, size == "mobile").await;
-                let take = tray.locator("a[data-dashboard-action]");
+                let take = tray.locator("button[data-dashboard-action]");
                 page.keyboard().press("Tab", None).await.unwrap();
                 expect(take).to_be_focused().await.unwrap();
                 page.keyboard().press("Shift+Tab", None).await.unwrap();
@@ -226,11 +226,11 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 let (file, options) = screenshot(&format!("mobile-next-action-{size}.png"));
                 page.screenshot_to_file(&file, options).await.unwrap();
                 for cancel in ["escape", "button"] {
-                    let opener = tray.locator("a[href*='record_occurrence_key=']");
+                    let opener = tray.locator("button[data-dose-form-url*='record_occurrence_key=']");
                     opener.press("Enter", None).await.unwrap();
                     let dialog = page.locator("#record-dose-dialog");
                     expect(dialog.clone()).to_be_visible().await.unwrap();
-                    page.evaluate::<()>("() => { const url = new URL(location.href); url.searchParams.append('tag', 'one'); url.searchParams.append('tag', 'two'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None::<()>).await.unwrap();
+                    page.evaluate::<()>("() => { const url = new URL(location.href); url.searchParams.set('tag', 'one'); url.searchParams.append('tag', 'two'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None::<()>).await.unwrap();
                     if cancel == "escape" { page.keyboard().press("Escape", None).await.unwrap(); }
                     else { dialog.locator("[data-dialog-close]").press("Enter", None).await.unwrap(); }
                     expect(dialog).to_be_hidden().await.unwrap();
@@ -258,9 +258,9 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
             for remaining in [2, 1, 0] {
                 let tray = page.locator("[data-dashboard-next-action]");
                 expect(tray.clone()).to_be_visible().await.unwrap();
-                let action = tray.locator("a[href*='record_occurrence_key=']");
+                let action = tray.locator("button[data-dose-form-url*='record_occurrence_key=']");
                 if remaining < 2 {
-                    let key: String = action.evaluate("a => new URL(a.href).searchParams.get('record_occurrence_key')", None::<&()>).await.unwrap();
+                    let key: String = action.evaluate("a => new URL(a.dataset.doseFormUrl, location.href).searchParams.get('record_occurrence_key')", None::<&()>).await.unwrap();
                     assert_ne!(key, first_key, "recording must advance to the next due occurrence");
                     jump_to_next_dose(page, false).await;
                     page.keyboard().press("Tab", None).await.unwrap();
@@ -277,6 +277,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 form.locator("button[type=submit]").press("Enter", None).await.unwrap();
                 let notice = page.locator("[data-dashboard-dose-notice]");
                 expect(notice.clone()).to_have_text("Dose recorded.").await.unwrap();
+                expect(page.locator("[data-dashboard-action][data-pending-dose]")).to_have_count(0).await.unwrap();
                 expect(notice.clone()).to_be_focused().await.unwrap();
                 let accessible: bool = notice.evaluate("notice => { const rect = notice.getBoundingClientRect(); const overlay = Array.from(document.querySelectorAll('.dashboard-next-action-backdrop, [data-dashboard-next-action], .dock')).map(el => el.getBoundingClientRect()).filter(rect => rect.height); const header = document.querySelector('.shell-header'); return window.doseMobileShell === document.querySelector('.dock') && scrollY === window.doseScrollY && !document.querySelector('.dashboard-as-needed').open && rect.top >= header.getBoundingClientRect().bottom && overlay.every(region => rect.bottom <= region.top); }", None::<&()>).await.unwrap();
                 assert!(accessible, "mobile confirmation keeps the viewport, shell and disclosure state, and clears the overlay");
@@ -459,7 +460,7 @@ async fn dashboard_everyone_distinguishes_shared_initials_and_stock_levels() {
                     } else {
                         card
                     };
-                    let href = action.locator("[data-dashboard-action]").get_attribute("href").await.unwrap().unwrap();
+                    let href = action.locator("[data-dashboard-action]").get_attribute("data-dose-form-url").await.unwrap().unwrap();
                     assert!(href.contains(&format!("record_person_id={person_id}&")));
                     assert!(href.contains(&format!("record_source_id={source}&")));
                     assert!(action.evaluate::<bool>(r#"card => {
@@ -472,7 +473,7 @@ async fn dashboard_everyone_distinguishes_shared_initials_and_stock_levels() {
                     let card = page.locator(format!("[data-dashboard-task]:has(h3 a:text-is('Synthetic as-needed drops')):has(:text-is('{name}'))"));
                     expect(card.get_by_text(name, true)).to_be_visible().await.unwrap();
                     expect(card.locator("svg use[href^='/static/person-avatars.svg#']")).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
-                    let href = card.locator("[data-dashboard-action]").get_attribute("href").await.unwrap().unwrap();
+                    let href = card.locator("[data-dashboard-action]").get_attribute("data-dose-form-url").await.unwrap().unwrap();
                     assert!(href.contains(&format!("record_person_id={person_id}&")));
                     assert!(href.contains(&format!("record_source_id={source}&")));
                 }
@@ -638,8 +639,8 @@ async fn dashboard_timeline_lists_every_today_occurrence_once_in_order() {
             let timeline: serde_json::Value = page.evaluate(
                 "() => {
                     const rows = [...document.querySelectorAll('#dashboard [data-dashboard-task]')];
-                    const links = [...document.querySelectorAll('#dashboard a[href*=\"record_occurrence_key=\"]')].filter(anchor => anchor.getClientRects().length).map(anchor => {
-                        const url = new URL(anchor.href);
+                    const links = [...document.querySelectorAll('#dashboard button[data-dose-form-url*=\"record_occurrence_key=\"]')].filter(anchor => anchor.getClientRects().length).map(anchor => {
+                        const url = new URL(anchor.dataset.doseFormUrl, location.href);
                         return {
                             key: url.searchParams.get('record_occurrence_key'),
                             source: url.searchParams.get('record_source_id'),
@@ -688,13 +689,13 @@ async fn dashboard_timeline_lists_every_today_occurrence_once_in_order() {
 
             expect(page.locator("[data-dashboard-taken]:disabled").first()).to_be_visible().await.unwrap();
             expect(page.get_by_text("As needed", true).first()).to_be_visible().await.unwrap();
-            expect(page.locator("#dashboard a[href*='record_source_type=person_medication']")).to_be_visible().await.unwrap();
+            expect(page.locator("#dashboard button[data-dose-form-url*='record_source_type=person_medication']")).to_be_visible().await.unwrap();
             assert_eq!(
                 page.locator("#dashboard a[href*='dashboard_date=']").count().await.unwrap(),
                 0,
                 "the timeline must not offer date navigation"
             );
-            expect(page.locator("#dashboard-insights-title")).to_be_visible().await.unwrap();
+            expect(page.locator("#dashboard-insights-title")).to_have_count(0).await.unwrap();
             expect(page.locator("#dashboard .dashboard-stock").get_by_role(AriaRole::Link, harness::named("Inventory"))).to_be_visible().await.unwrap();
 
             for (size, viewport) in [("desktop", Viewport { width: 1280, height: 900 }), ("mobile", Viewport { width: 360, height: 800 })] {
@@ -746,7 +747,7 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                     .unwrap();
                 let action = page
                     .locator(format!(
-                        "#dashboard a[href*='record_source_id={}'][href*='record_occurrence_key=']:visible",
+                        "#dashboard button[data-dose-form-url*='record_source_id={}'][data-dose-form-url*='record_occurrence_key=']:visible",
                         scheduled.id
                     ))
                     .first();
@@ -760,7 +761,7 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 let (path, options) = screenshot("record-dialog.png");
                 page.screenshot_to_file(&path, options).await.unwrap();
                 let key = form.locator("[name=record_occurrence_key]").get_attribute("value").await.unwrap().unwrap();
-                page.evaluate::<()>("() => { window.doseShell = document.querySelector('.app-sidebar'); const url = new URL(location.href); url.searchParams.append('tag', 'keep'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None::<()>).await.unwrap();
+                page.evaluate::<()>("() => { window.dashboardReads = 0; const originalFetch = window.fetch; window.fetch = (url, options) => { if (new URL(url, location).pathname.endsWith('/dashboard')) window.dashboardReads++; return originalFetch(url, options); }; window.doseShell = document.querySelector('.app-sidebar'); const url = new URL(location.href); url.searchParams.append('tag', 'keep'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None::<()>).await.unwrap();
                 form.locator("[name=actual_dose_amount]")
                     .fill("3", None)
                     .await
@@ -803,6 +804,7 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 assert_eq!(occurrence.schedule_id, Some(scheduled.id));
                 assert_eq!(occurrence.position, 1);
                 assert_eq!(occurrence.outcome, "taken");
+                assert_eq!(page.evaluate::<i32>("() => window.dashboardReads", None::<()>).await.unwrap(),0);
                 expect(recorded_row).to_have_attribute("data-medication-take-id", &takes[0].id.to_string()).await.unwrap();
                 expect(page.locator(".dashboard-stock li:has(a[href$='/80004'])").get_by_text("7 units", true)).to_be_visible().await.unwrap();
                 let medication = medications::Entity::find_by_id(80004)
@@ -825,7 +827,7 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 .unwrap();
                 assert_eq!(
                     page.locator(format!(
-                        "#dashboard a[href*='record_source_id={}'][href*='record_occurrence_key=']:visible",
+                        "#dashboard button[data-dose-form-url*='record_source_id={}'][data-dose-form-url*='record_occurrence_key=']:visible",
                         scheduled.id
                     ))
                     .count()
@@ -854,7 +856,7 @@ async fn dashboard_timeline_cancelling_record_dialog_restores_occurrence_focus()
             harness::sign_in(journey).await;
             let page = &journey.page;
             let selector = format!(
-                "#dashboard a[href*='record_source_id={}'][href*='record_occurrence_key=']:visible",
+                "#dashboard button[data-dose-form-url*='record_source_id={}'][data-dose-form-url*='record_occurrence_key=']:visible",
                 scheduled.id
             );
             for (size, width, height) in [("desktop", 1280, 900)] {
@@ -865,7 +867,7 @@ async fn dashboard_timeline_cancelling_record_dialog_restores_occurrence_focus()
                     let links = page.locator(&selector);
                     assert_eq!(links.count().await.unwrap(), 2, "both untimed daily slots must be available");
                     let action = links.nth(1);
-                    let href: String = action.evaluate("anchor => anchor.href", None::<&()>).await.unwrap();
+                    let href: String = action.evaluate("button => button.dataset.doseFormUrl", None::<&()>).await.unwrap();
                     action.press("Enter", None).await.unwrap();
                     let dialog = page.locator("#record-dose-dialog");
                     expect(dialog.clone()).to_be_visible().await.unwrap();
@@ -875,7 +877,7 @@ async fn dashboard_timeline_cancelling_record_dialog_restores_occurrence_focus()
                         dialog.locator("[data-dialog-close]").press("Enter", None).await.unwrap();
                     }
                     expect(dialog).to_be_hidden().await.unwrap();
-                    let focused: String = page.evaluate("() => document.activeElement instanceof HTMLAnchorElement ? document.activeElement.href : ''", None::<&()>).await.unwrap();
+                    let focused: String = page.evaluate("() => document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset.doseFormUrl : ''", None::<&()>).await.unwrap();
                     assert_eq!(focused, href, "focus must return to the second occurrence's action");
                     let clear: bool = page.evaluate("() => { const a = document.activeElement; const r = a.getBoundingClientRect(); return r.top >= 60 && r.bottom <= innerHeight - 90 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === a; }", None::<&()>).await.unwrap();
                     assert!(clear, "the restored occurrence action must be clear of fixed navigation");
@@ -1076,7 +1078,7 @@ async fn dashboard_timeline_as_needed_dialog_selects_source_and_stock_without_an
                     return hours * 60 + minutes === Math.max(80, Math.ceil((due - now) / 60000));
                 }", None::<()>).await.unwrap(), "Wait must cover both dose spacing and the scheduled time");
                 section
-                    .locator(format!("a[href*='record_source_id={}']", source.id))
+                    .locator(format!("button[data-dose-form-url*='record_source_id={}']", source.id))
                     .click(None)
                     .await
                     .unwrap();
@@ -1149,7 +1151,7 @@ async fn dashboard_dose_network_recovery_distinguishes_confirmed_and_unknown_sav
             let page = &journey.page;
             let url = format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73001&dashboard_grouping=time", journey.origin);
             page.goto(&url, None).await.unwrap();
-            let opener = page.locator("#dashboard a[href*='record_occurrence_key=']:visible").first();
+            let opener = page.locator("#dashboard button[data-dose-form-url*='record_occurrence_key=']:visible").first();
             let dialog = page.locator("#record-dose-dialog");
             let form = dialog.locator("form[data-dose-form]");
             let amount = form.locator("[name=actual_dose_amount]");
@@ -1197,13 +1199,13 @@ async fn dashboard_dose_network_recovery_distinguishes_confirmed_and_unknown_sav
             opener.press("Enter", None).await.unwrap();
             expect(form.clone()).to_be_visible().await.unwrap();
             amount.fill("3", None).await.unwrap();
-            page.evaluate::<()>("() => { const fetchOriginal = window.fetch; window.fetch = (url, options) => { if (options?.cache === 'no-store' && new URL(url, location).pathname.endsWith('/dashboard')) return Promise.reject(new TypeError('connection lost')); return fetchOriginal(url, options); }; }", None::<()>).await.unwrap();
+            page.evaluate::<()>("() => { const fetchOriginal = window.fetch; window.fetch = (url, options) => { if (options?.method === 'POST') return fetchOriginal(url, options).then(r => new Response('', {headers: r.headers})); return fetchOriginal(url, options); }; }", None::<()>).await.unwrap();
             submit.press("Enter", None).await.unwrap();
             let confirmed = page.locator("[data-dashboard-dose-fallback] [data-dashboard-dose-notice]");
             expect(confirmed.clone()).to_be_focused().await.unwrap();
             expect(confirmed.clone()).to_contain_text("Dose recorded. Refresh Today to update the timeline.").await.unwrap();
             expect(dialog).to_be_hidden().await.unwrap();
-            assert_eq!(page.locator("a[data-dashboard-action][href]").count().await.unwrap(), 0);
+            expect(page.locator("button[data-dashboard-action]:enabled")).to_have_count(0).await.unwrap();
             assert_eq!(take_count().await.unwrap().len(), 1);
             expect(page.locator(".dashboard-timeline-row[data-status=taken]")).to_be_hidden().await.unwrap();
             confirmed.locator("a").press("Enter", None).await.unwrap();
@@ -1213,7 +1215,7 @@ async fn dashboard_dose_network_recovery_distinguishes_confirmed_and_unknown_sav
 
             seed_medication(journey, 80005, "Synthetic native fallback medicine").await;
             let next = seed_schedule(journey, 80005, 73001, &["00:00".into()]).await;
-            let next_opener = page.locator(format!("#dashboard a[href*='record_source_id={}&'][href*='record_occurrence_key=']:visible", next.id));
+            let next_opener = page.locator(format!("#dashboard button[data-dose-form-url*='record_source_id={}&'][data-dose-form-url*='record_occurrence_key=']:visible", next.id));
             page.goto(&url, None).await.unwrap();
             next_opener.press("Enter", None).await.unwrap();
             expect(form.clone()).to_be_visible().await.unwrap();
@@ -1222,17 +1224,14 @@ async fn dashboard_dose_network_recovery_distinguishes_confirmed_and_unknown_sav
             expect_page(page).to_have_url(&format!("{}/login", journey.origin)).await.unwrap();
             expect(page.locator("#dashboard")).to_be_hidden().await.unwrap();
 
-            // If the dashboard enhancement fails to load, its ordinary form still saves and redirects.
             harness::sign_in(journey).await;
             page.route("**/static/js/dashboard.js?*", |route| async move { route.abort(None).await }).await.unwrap();
             page.goto(&url, None).await.unwrap();
             next_opener.press("Enter", None).await.unwrap();
-            expect(form).to_be_visible().await.unwrap();
-            submit.press("Enter", None).await.unwrap();
             expect_page(page).to_have_url(&url).await.unwrap();
-            expect(page.locator("[data-dashboard-dose-notice]")).to_be_hidden().await.unwrap();
+            expect(form).to_have_count(0).await.unwrap();
             let next_takes = medication_takes::Entity::find().filter(medication_takes::Column::ScheduleId.eq(next.id)).all(&journey.admin).await.unwrap();
-            assert_eq!(next_takes.len(), 1);
+            assert!(next_takes.is_empty());
         })
     }).await;
 }

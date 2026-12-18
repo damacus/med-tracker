@@ -1,6 +1,6 @@
 use crate::controllers::shell::ShellView as TeraView;
 use crate::models::care::{
-    browser_query::{Detail, Inventory},
+    browser_query::{Assignment, Detail, Inventory},
     medications::StockSnapshot,
 };
 use crate::models::errors::OperationError;
@@ -15,26 +15,25 @@ use std::collections::HashMap;
 
 fn context(
     slug: &str,
-    snapshot: &StockSnapshot,
+    medication: &crate::models::entities::medication::Model,
     draft: &HashMap<String, String>,
     error: Option<String>,
 ) -> Value {
-    let name = snapshot
-        .representation
-        .data
-        .display_name
+    let name = medication
+        .friendly_name
         .as_deref()
+        .filter(|name| !name.is_empty())
+        .or(medication.name.as_deref())
         .unwrap_or("Medication");
-    let quantity = snapshot
-        .medication
+    let quantity = medication
         .current_supply
         .map(|value| value.normalize().to_string())
         .unwrap_or_else(|| "Untracked".into());
-    let unit = snapshot.medication.dose_unit.as_deref().unwrap_or_default();
+    let unit = medication.dose_unit.as_deref().unwrap_or_default();
     let mut data = appearance_context();
     data["title"] = json!(name);
     data["slug"] = json!(slug);
-    data["medication_id"] = json!(snapshot.medication.id);
+    data["medication_id"] = json!(medication.id);
     data["name"] = json!(name);
     data["quantity"] = json!(quantity);
     data["unit"] = json!(unit_label(unit, &quantity));
@@ -321,7 +320,8 @@ fn detail_with_state(
     };
     let mut data = match dose_context(
         slug,
-        &detail,
+        &detail.stock.medication,
+        &detail.assignments,
         DosePresentation {
             zone,
             language,
@@ -608,7 +608,8 @@ fn detail_with_state(
 
 pub(crate) fn dose_context(
     slug: &str,
-    detail: &Detail,
+    stock: &crate::models::entities::medication::Model,
+    assignments: &[Assignment],
     presentation: DosePresentation<'_>,
 ) -> Result<Value, OperationError> {
     let DosePresentation {
@@ -624,7 +625,7 @@ pub(crate) fn dose_context(
         .map_err(|_| OperationError::Unavailable)?;
     let mut data = context(
         slug,
-        &detail.stock,
+        stock,
         dose_draft,
         dose_error.map(super::forms::message),
     );
@@ -642,7 +643,7 @@ pub(crate) fn dose_context(
         .parse::<i64>()
         .ok();
     let selected_type = super::forms::field(dose_draft, "source_type");
-    let selected_recordable = detail.assignments.iter().any(|source| {
+    let selected_recordable = assignments.iter().any(|source| {
         source.can_record && selected == Some(source.id) && selected_type == source.source_type
     });
     if !selected_recordable && let Some(error) = dose_error {
@@ -651,17 +652,17 @@ pub(crate) fn dose_context(
         data["dose_unmatched_error_lang"] = json!(message_language);
     }
     let first_recordable = if dose_open {
-        detail.assignments.iter().find(|source| {
+        assignments.iter().find(|source| {
             source.can_record && selected == Some(source.id) && selected_type == source.source_type
         })
     } else {
         None
     }
-    .or_else(|| detail.assignments.iter().find(|source| source.can_record))
+    .or_else(|| assignments.iter().find(|source| source.can_record))
     .map(|source| (source.source_type, source.id));
-    data["assignments"] = json!(detail.assignments.iter().map(|source| {
+    data["assignments"] = json!(assignments.iter().map(|source| {
         let submitted = selected == Some(source.id) && selected_type == source.source_type;
-        let source_draft = if submitted { dose_draft.clone() } else { super::forms::dose_for(source, detail.stock.medication.id, zone) };
+        let source_draft = if submitted { dose_draft.clone() } else { super::forms::dose_for(source, stock.id, zone) };
         let local = super::forms::LocalDoseTime::parse(super::forms::field(&source_draft, "taken_at"), zone);
         let offset = super::forms::field(&source_draft, "taken_at_offset");
         let offsets = local.offsets();
@@ -721,7 +722,7 @@ pub fn stock(
     } else {
         error
     };
-    let mut data = context(slug, &snapshot, draft, error);
+    let mut data = context(slug, &snapshot.medication, draft, error);
     data["lang"] = json!(locale);
     data["labels"] = labels;
     data["title"] = data["labels"]["medications"]["stock"]["adjust"].clone();

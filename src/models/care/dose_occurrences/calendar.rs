@@ -109,7 +109,10 @@ pub(super) fn local_midnight(
     date: NaiveDate,
     settings: Option<&serde_json::Value>,
 ) -> NaiveDateTime {
-    let tz = zone(settings);
+    midnight_in_zone(date, zone(settings))
+}
+
+pub(super) fn midnight_in_zone(date: NaiveDate, tz: chrono_tz::Tz) -> NaiveDateTime {
     let midnight = date.and_hms_opt(0, 0, 0).unwrap();
     tz.from_local_datetime(&midnight)
         .earliest()

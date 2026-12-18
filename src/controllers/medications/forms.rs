@@ -108,11 +108,11 @@ pub fn dose_for(
 }
 
 pub fn take(
-    detail: &Detail,
+    assignments: &[Assignment],
     draft: &HashMap<String, String>,
     zone: chrono_tz::Tz,
 ) -> Result<TakeAttempt, OperationError> {
-    if !detail.assignments.iter().any(|source| {
+    if !assignments.iter().any(|source| {
         source.can_record
             && source.source_type == field(draft, "source_type")
             && source.id.to_string() == field(draft, "source_id")

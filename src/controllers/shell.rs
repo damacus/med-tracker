@@ -107,7 +107,7 @@ pub(super) async fn load(
     load_authorized(ctx, (principal, tenant), slug, headers, token, path).await
 }
 
-async fn load_authorized(
+pub(super) async fn load_authorized(
     ctx: &AppContext,
     authority: (BrowserPrincipal, TenantTransaction),
     slug: &str,
