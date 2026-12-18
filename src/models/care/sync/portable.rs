@@ -15,6 +15,7 @@ pub(crate) enum PortableFormat {
     V1,
     V2,
     V3,
+    V4,
 }
 
 impl PortableFormat {
@@ -23,6 +24,7 @@ impl PortableFormat {
             "medtracker.portable.v1" => Some(Self::V1),
             "medtracker.portable.v2" => Some(Self::V2),
             "medtracker.portable.v3" => Some(Self::V3),
+            "medtracker.portable.v4" => Some(Self::V4),
             _ => None,
         }
     }
@@ -32,11 +34,16 @@ impl PortableFormat {
             Self::V1 => "medtracker.portable.v1",
             Self::V2 => "medtracker.portable.v2",
             Self::V3 => "medtracker.portable.v3",
+            Self::V4 => "medtracker.portable.v4",
         }
     }
 
     pub(crate) const fn includes_extended_records(self) -> bool {
-        matches!(self, Self::V2 | Self::V3)
+        matches!(self, Self::V2 | Self::V3 | Self::V4)
+    }
+
+    pub(crate) const fn includes_episode_graph(self) -> bool {
+        matches!(self, Self::V3 | Self::V4)
     }
 
     pub(crate) const fn includes_person_locations(self) -> bool {
@@ -236,7 +243,7 @@ pub(crate) async fn bundle_payload(
     zone: chrono_tz::Tz,
     format: PortableFormat,
 ) -> Result<AppliedBatch, OperationError> {
-    api_export_payload(tenant, zone, format, matches!(format, PortableFormat::V3)).await
+    api_export_payload(tenant, zone, format, format.includes_episode_graph()).await
 }
 
 pub(crate) async fn ensure_bundle_stock_exportable(
@@ -331,7 +338,7 @@ async fn scoped_payload(
     } else {
         Vec::new()
     };
-    let include_med2 = matches!(format, PortableFormat::V3)
+    let include_med2 = format.includes_episode_graph()
         || health_event_content == Some(HealthEventContent::Detailed);
     let conditions_rows = if include_med2 {
         condition::Entity::find()
@@ -949,11 +956,45 @@ async fn scoped_payload(
             }
         }
     }
+    if format == PortableFormat::V4 {
+        records["measurements"] = measurement_records(tenant, &people).await?;
+    }
     Ok(AppliedBatch {
         body: json!({"format":format.label(),"scope":"single_person","exported_at":Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs,true),"source_instance_id":"hosted:rust","records":records}),
         takes,
     })
 }
+async fn measurement_records(
+    tenant: &TenantTransaction,
+    people: &[person::Model],
+) -> Result<Value, OperationError> {
+    use crate::models::care::measurements::{Reading, store};
+    let visible = store::household_visible_people(tenant).await?;
+    let selected = people
+        .iter()
+        .filter(|person| visible.contains(&person.portable_id))
+        .map(|person| person.portable_id.clone())
+        .collect();
+    let rows = store::household_snapshot(tenant, selected, true).await?;
+    let records = rows
+        .into_iter()
+        .map(|row| {
+            let reading = Reading::try_from(row)?;
+            let mut exported =
+                serde_json::to_value(reading).map_err(|_| OperationError::Unavailable)?;
+            let object = exported
+                .as_object_mut()
+                .ok_or(OperationError::Unavailable)?;
+            let person = object
+                .remove("person_id")
+                .ok_or(OperationError::Unavailable)?;
+            object.insert("person_portable_id".into(), person);
+            Ok(exported)
+        })
+        .collect::<Result<Vec<Value>, OperationError>>()?;
+    Ok(json!(records))
+}
+
 pub(in crate::models::care) async fn export_people(
     tenant: &TenantTransaction,
 ) -> Result<Vec<person::Model>, OperationError> {

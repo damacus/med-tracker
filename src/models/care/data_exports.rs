@@ -129,7 +129,7 @@ fn export_format(query: &ExportQuery) -> Result<sync::PortableFormat, OperationE
     if query
         .version
         .as_deref()
-        .is_some_and(|value| !matches!(value, "1" | "2" | "3"))
+        .is_some_and(|value| !matches!(value, "1" | "2" | "3" | "4"))
     {
         return Err(validation("Unsupported portable data version"));
     }
@@ -143,6 +143,7 @@ fn export_format(query: &ExportQuery) -> Result<sync::PortableFormat, OperationE
     Ok(match query.version.as_deref() {
         Some("2") => sync::PortableFormat::V2,
         Some("3") => sync::PortableFormat::V3,
+        Some("4") => sync::PortableFormat::V4,
         _ => query
             .portable_format
             .as_deref()

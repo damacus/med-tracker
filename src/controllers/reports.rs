@@ -28,6 +28,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+mod measurements;
 pub(crate) mod weekly;
 
 #[derive(Default, Deserialize)]
@@ -50,6 +51,10 @@ pub fn routes() -> Routes {
     Routes::new()
         .prefix("/households")
         .add("/{slug}/reports", get(index))
+        .add(
+            "/{slug}/reports/measurements",
+            get(measurements::index).post(measurements::submit),
+        )
         .add("/{slug}/reports/weekly/{week}", get(weekly::show))
         .add(
             "/{slug}/reports/health-history",
@@ -727,6 +732,12 @@ async fn download(
         people,
     } = payload;
     let kind = data.kind();
+    let (weight_access, selected_notes) = match &data {
+        report_pdf::Document::Measurements(report) => {
+            (report.weight_access(), report.selected_notes())
+        }
+        _ => (None, Vec::new()),
+    };
     if tenant.commit().await.is_err() {
         return unavailable();
     }
@@ -754,11 +765,19 @@ async fn download(
     if principal.account_id() != account {
         return operation_error(OperationError::Forbidden);
     }
-    let today = Utc::now()
-        .with_timezone(&principal.time_zone())
-        .date_naive();
+    let zone = if matches!(kind, report_pdf::Kind::Measurements) {
+        match crate::models::care::weekly_recap::household_zone(&tenant).await {
+            Ok(zone) => zone,
+            Err(error) => return operation_error(error),
+        }
+    } else {
+        principal.time_zone()
+    };
+    let today = Utc::now().with_timezone(&zone).date_naive();
     let permitted = match kind {
-        report_pdf::Kind::GpHistory | report_pdf::Kind::OrdinaryHistory => {
+        report_pdf::Kind::GpHistory
+        | report_pdf::Kind::OrdinaryHistory
+        | report_pdf::Kind::Measurements => {
             if access::can_manage_household(&tenant) {
                 true
             } else {
@@ -782,6 +801,29 @@ async fn download(
         Ok(people) => people,
         Err(error) => return operation_error(error),
     };
+    for person in accessible
+        .iter()
+        .filter(|person| people.contains(&person.id))
+    {
+        if let Err(error) = report_data::measurement::require_weight_access(
+            &tenant,
+            &person.portable_id,
+            weight_access,
+        )
+        .await
+        {
+            return operation_error(error);
+        }
+        if let Err(error) = report_data::measurement::require_current_notes(
+            &tenant,
+            &person.portable_id,
+            &selected_notes,
+        )
+        .await
+        {
+            return operation_error(error);
+        }
+    }
     let accessible: std::collections::HashSet<i64> =
         accessible.into_iter().map(|person| person.id).collect();
     if people.iter().any(|id| !accessible.contains(id)) {

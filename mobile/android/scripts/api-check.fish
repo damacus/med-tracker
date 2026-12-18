@@ -17,7 +17,7 @@ rg --fixed-strings --line-regexp --quiet -- "- Pinned OpenAPI SHA-256: $canonica
 or exit 1
 rg --fixed-strings --line-regexp --quiet -- "- Derived generator-input SHA-256: $derived_checksum" "$android_root/OPENAPI_PROVENANCE.md"
 or exit 1
-docker run --rm --user (id -u):(id -g) -v "$android_root:/android:ro" -v "$temporary_root:/output" $image generate -i /output/openapi-generator-input.yaml -g kotlin -c /android/openapi-generator-config.yaml --global-property apiDocs=false,modelDocs=false -o /output/release --ignore-file-override /android/openapi-generator-release.ignore
+docker run --rm --user (id -u):(id -g) -v "$android_root:/android:ro" -v "$temporary_root:/output" $image generate -i /output/openapi-generator-input.yaml -g kotlin --template-dir /android/openapi-templates -c /android/openapi-generator-config.yaml --global-property apiDocs=false,modelDocs=false -o /output/release --ignore-file-override /android/openapi-generator-release.ignore
 or exit 1
 diff -ruN "$android_root/phone/src/main/kotlin/io/medtracker/client" "$temporary_root/release/src/main/kotlin/io/medtracker/client"
 or exit 1

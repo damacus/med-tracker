@@ -100,5 +100,24 @@ class WeightWireContractTest {
         }
     }
 
+    @Test
+    fun legacyWeightScopeKeepsOtherTypesOutOfWeightHistory() = runBlocking {
+        MockWebServer().use { server ->
+            val url = server.url("/").toString()
+            val transport = HttpWeightTransport(url, 2, "token", person, OkHttpClient())
+            val snapshot = Json.parseToJsonElement(fixture("weight-snapshot"))
+                .toString().replace("\"body_weight\"", "\"temperature\"")
+            server.enqueue(MockResponse().setBody(snapshot))
+            server.enqueue(MockResponse().setBody("""{"data":{"cursor":"$cursor","changes":[],"tombstones":[]}}"""))
+            val sync = MeasurementSync(OfflineQueueRepository())
+            val scope = sync.select(SessionOwner(url, 1, 2), "revision", person)
+
+            sync.refresh(scope, transport)
+
+            assertEquals(MeasurementSync.Access.WRITABLE, sync.access.value)
+            assertEquals(emptyList<Any>(), sync.history.value)
+        }
+    }
+
     private fun fixture(name: String): String = requireNotNull(javaClass.getResource("/measurements/$name.json")).readText()
 }

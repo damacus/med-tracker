@@ -1,0 +1,86 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set m = labels.measurements %}
+{% set r = m.report_labels %}
+<section class="mx-auto max-w-5xl space-y-6">
+  <header class="space-y-2">
+    <a href="/households/{{ slug }}/reports" class="link">{{ labels.reports.index.title }}</a>
+    <h1 class="text-2xl font-semibold">{{ m.measurement_report }}</h1>
+  </header>
+  <form action="/households/{{ slug }}/reports/measurements" method="post" class="card shell-panel">
+    <div class="card-body gap-4">
+      <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+      <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
+      <input type="hidden" name="locale" value="{{ lang }}">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <label for="measurement-report-person" class="grid gap-1">{{ r.person }}
+          <select id="measurement-report-person" name="person_id" class="select w-full" required>
+            {% for person in people %}<option value="{{ person.id }}"{% if person.id == person_id %} selected{% endif %}>{{ person.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="grid gap-1">{{ r.from }} <input name="start_date" type="date" class="input w-full" value="{{ range.start }}" required></label>
+        <label class="grid gap-1">{{ r.to }} <input name="end_date" type="date" class="input w-full" value="{{ range.end }}" required></label>
+      </div>
+      <fieldset>
+        <legend class="mb-2 font-semibold">{{ r.types }}</legend>
+        <div class="grid gap-3 sm:grid-cols-3">
+          {% for kind in kinds %}
+          <label class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" name="{{ kind }}" value="1"{% if kind in chosen %} checked{% endif %}>
+            {% if kind == "body_weight" %}{{ labels.weight.weight }}{% else %}{{ m[kind] }}{% endif %}
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend class="mb-2 font-semibold">{{ r.include }}</legend>
+        <div class="flex flex-wrap gap-4">
+          <label class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" name="charts" value="1"{% if report and report.show_charts %} checked{% endif %}> {{ r.charts }}</label>
+          <label class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" name="summary" value="1"{% if not report or report.show_summary %} checked{% endif %}> {{ r.summaries }}</label>
+          <label class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" name="readings" value="1"{% if report and report.show_readings %} checked{% endif %}> {{ r.readings }}</label>
+          <label class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" name="bmi" value="1"{% if report and report.include_bmi %} checked{% endif %}> {{ r.bmi }}</label>
+        </div>
+      </fieldset>
+      {% if person_id %}<input type="hidden" name="reveal_weight_person" value="{{ person_id }}">{% endif %}
+      <label class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" name="reveal_weight" value="1"{% if report and report.reveal_weight %} checked{% endif %}> {{ r.reveal }}</label>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label class="grid gap-1">{{ r.units }}
+          <select class="select w-full" name="units">
+            <option value="entered"{% if report and report.units == "entered" %} selected{% endif %}>{{ r.entered }}</option>
+            <option value="metric"{% if report and report.units == "metric" %} selected{% endif %}>{{ r.metric }}</option>
+            <option value="imperial"{% if report and report.units == "imperial" %} selected{% endif %}>{{ r.imperial }}</option>
+          </select>
+        </label>
+        <label class="grid gap-1">{{ r.average_when_weight }}
+          <select class="select w-full" name="weight_average">
+            <option value="">{{ r.omit_averages }}</option>
+            <option value="rolling_7d"{% if report and report.weight_average and report.weight_average.period == "rolling_7d" %} selected{% endif %}>{{ r.rolling }}</option>
+            <option value="calendar_week"{% if report and report.weight_average and report.weight_average.period == "calendar_week" %} selected{% endif %}>{{ r.calendar_week }}</option>
+          </select>
+        </label>
+      </div>
+      {% if report %}
+      <fieldset>
+        <legend class="mb-2 font-semibold">{{ r.notes }}</legend>
+        {% for series in report.series %}
+        {% for row in series.readings %}
+        {% if row.has_note %}
+        <label class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" name="note_id" value="{{ row.portable_id }}:{{ row.version }}"{% if row.note %} checked{% endif %}> {{ r.note_for }} {% if row.kind == "body_weight" %}{{ labels.weight.weight }}{% else %}{{ m[row.kind] }}{% endif %} · {{ row.observed_at }} ({{ row.time_zone }})</label>
+        {% endif %}
+        {% endfor %}
+        {% endfor %}
+      </fieldset>
+      {% endif %}
+      <div class="flex flex-wrap gap-2">
+        <button type="submit" name="output" value="preview" class="btn btn-primary">{{ r.preview }}</button>
+        {% if report %}
+        <button type="submit" name="output" value="pdf" class="btn btn-soft">{{ r.pdf }}</button>
+        <button type="submit" name="output" value="csv" class="btn btn-soft">{{ r.download }}</button>
+        {% endif %}
+      </div>
+    </div>
+  </form>
+  {% if report %}
+  {% include "reports/measurement-content.html" %}
+  {% endif %}
+</section>
+{% endblock content %}

@@ -11,6 +11,9 @@ const PASSPHRASE_HEADER: &str = "x-medtracker-portable-passphrase";
 #[path = "portable_imports/history_indexing.rs"]
 mod history_indexing;
 
+#[path = "portable_imports/measurements.rs"]
+mod measurement_restore;
+
 #[path = "portable_imports/person_schedules.rs"]
 mod person_schedule_restore;
 
@@ -1211,7 +1214,7 @@ async fn portable_import_rejects_unsupported_and_inconsistent_payloads() {
     let mut messages = Vec::new();
     let effects_before = import_effects(&app).await;
     for (index, payload) in [
-        json!({"format": "medtracker.portable.v4", "records": {}}),
+        json!({"format": "medtracker.portable.v5", "records": {}}),
         json!({"format": "medtracker.portable.v1"}),
         json!({"format": "medtracker.portable.v1", "records": {"widgets": []}, "unexpected": true}),
         json!({"format": "medtracker.portable.v1", "records": {"widgets": []}}),

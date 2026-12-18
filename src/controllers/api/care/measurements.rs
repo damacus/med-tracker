@@ -1,7 +1,7 @@
 use super::administration::request_id;
 use super::*;
 use crate::models::care::measurements::{
-    self as weight, Attributes, Correction, Filters, Reading, store, trends as weight_trends,
+    self as weight, Attributes, Correction, Filters, Kind, Reading, store, trends as weight_trends,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -11,9 +11,16 @@ pub(super) struct List {
     person_id: String,
     from: Option<chrono::NaiveDate>,
     until: Option<chrono::NaiveDate>,
-    kind: Option<String>,
+    kind: Option<Kind>,
     limit: Option<u64>,
     cursor: Option<String>,
+    #[serde(default)]
+    measurement_catalogue: bool,
+}
+#[derive(Deserialize)]
+pub(super) struct Projection {
+    #[serde(default)]
+    measurement_catalogue: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,8 +50,12 @@ struct Identity {
     portable_id: Uuid,
 }
 
-fn observation(status: StatusCode, row: store::measurement::Model) -> Reply<ResultBody> {
-    let data = Box::new(Reading::from(row));
+fn observation(
+    status: StatusCode,
+    row: store::measurement::Model,
+    catalogue: bool,
+) -> Reply<ResultBody> {
+    let data = Box::new(Reading::from_row(row, catalogue).map_err(failure)?);
     let etag = data.etag.clone();
     Ok((status, ResultBody::Observation { data }, Some(etag)))
 }
@@ -68,7 +79,13 @@ enum Action {
             axum::extract::rejection::QueryRejection,
         >,
     ),
-    Show(Uuid),
+    Show(
+        Uuid,
+        std::result::Result<
+            axum::extract::Query<Projection>,
+            axum::extract::rejection::QueryRejection,
+        >,
+    ),
     Create(Body<Create>),
     Update(Uuid, Body<Correction>),
     Delete(Uuid),
@@ -78,7 +95,7 @@ impl Action {
         let (method, action) = match self {
             Self::Index(_) => ("GET", "index"),
             Self::Trends(_) => return audit::RequestAudit::measurement_trends(),
-            Self::Show(_) => ("GET", "show"),
+            Self::Show(..) => ("GET", "show"),
             Self::Create(_) => ("POST", "create"),
             Self::Update(..) => ("PATCH", "update"),
             Self::Delete(_) => ("DELETE", "delete"),
@@ -119,7 +136,10 @@ impl Action {
                     .map_err(failure)?;
                 Ok((
                     StatusCode::OK,
-                    ResultBody::History(weight::history(rows, &query, &scope)),
+                    ResultBody::History(
+                        weight::history_projected(rows, &query, &scope, list.measurement_catalogue)
+                            .map_err(failure)?,
+                    ),
                     None,
                 ))
             }
@@ -133,10 +153,15 @@ impl Action {
                 let data = weight_trends::read(tenant, &query).await.map_err(failure)?;
                 Ok((StatusCode::OK, ResultBody::Trends(data), None))
             }
-            Self::Show(id) => observation(
-                StatusCode::OK,
-                store::read(tenant, id).await.map_err(failure)?,
-            ),
+            Self::Show(id, query) => {
+                let axum::extract::Query(projection) =
+                    query.map_err(|_| failure(weight::invalid()))?;
+                observation(
+                    StatusCode::OK,
+                    store::read(tenant, id).await.map_err(failure)?,
+                    projection.measurement_catalogue,
+                )
+            }
             Self::Create(body) => {
                 let create = body.map_err(|_| failure(weight::invalid()))?.0.measurement;
                 let (person, input) = create.attributes.validate().map_err(failure)?;
@@ -145,7 +170,7 @@ impl Action {
                     .await
                     .map_err(failure)?
                 {
-                    Some(row) => observation(StatusCode::CREATED, row),
+                    Some(row) => observation(StatusCode::CREATED, row, true),
                     None => Ok((
                         StatusCode::OK,
                         ResultBody::Receipt {
@@ -169,7 +194,7 @@ impl Action {
                 let row = store::correct(tenant, id, expected, &input, provenance)
                     .await
                     .map_err(failure)?;
-                observation(StatusCode::OK, row)
+                observation(StatusCode::OK, row, true)
             }
             Self::Delete(id) => {
                 store::authorize_record_write(tenant, id)
@@ -240,8 +265,12 @@ pub(super) async fn show(
     ApiPath((household, id)): ApiPath<(i64, Uuid)>,
     headers: HeaderMap,
     request: RequestId,
+    query: std::result::Result<
+        axum::extract::Query<Projection>,
+        axum::extract::rejection::QueryRejection,
+    >,
 ) -> Response {
-    handle(ctx, household, headers, request, Action::Show(id)).await
+    handle(ctx, household, headers, request, Action::Show(id, query)).await
 }
 pub(super) async fn create(
     State(ctx): State<AppContext>,

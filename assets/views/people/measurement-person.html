@@ -1,0 +1,8 @@
+<div class="flex min-w-0 items-center gap-4">
+  {% set photo = "" %}{% if avatar_attached %}{% set photo = base ~ "/avatar" %}{% endif %}
+  <div class="[--avatar-size:4rem]">{{ <PersonAvatar key={avatar_key | default(value="")} initials={avatar_initials} photo={photo} gravatar={gravatar_url | default(value="")} /> }}</div>
+  <div class="min-w-0">
+    <h1 class="text-3xl font-semibold">{{ title }}</h1>
+    <p class="text-lg break-words">{{ person.name }}</p>
+  </div>
+</div>

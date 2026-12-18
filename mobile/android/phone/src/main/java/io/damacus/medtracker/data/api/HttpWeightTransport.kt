@@ -33,7 +33,8 @@ class HttpWeightTransport(
     householdId: Long,
     accessToken: String,
     private val personId: String,
-    callFactory: Call.Factory = HttpLoggingPolicy.client()
+    callFactory: Call.Factory = HttpLoggingPolicy.client(),
+    private val catalogue: Boolean = false
 ) : WeightTransport {
     private val base = "${baseUrl.trimEnd('/')}/api/v1/households/$householdId/".toHttpUrl()
     private val calls = RequestAuthCallFactory(callFactory, accessToken)
@@ -41,20 +42,20 @@ class HttpWeightTransport(
 
     override suspend fun snapshot() = request(snapshotRequest()) {
         val data = json.decodeFromString<Envelope<Snapshot>>(it).data
-        WeightSnapshot(data.cursor, data.capabilities.measurements, data.records.measurements)
+        WeightSnapshot(data.cursor, data.capabilities.measurements, data.records.measurements, data.capabilities.timeZone)
     }
 
     override suspend fun permissionsSnapshot() = request(snapshotRequest()) {
         val data = json.decodeFromString<Envelope<PermissionsSnapshot>>(it).data
-        WeightSnapshot(data.cursor, data.capabilities.measurements, emptyList())
+        WeightSnapshot(data.cursor, data.capabilities.measurements, emptyList(), data.capabilities.timeZone)
     }
 
     private fun snapshotRequest() =
-        Request.Builder().url(endpoint("sync", "snapshot").newBuilder().addQueryParameter("measurements", "true").build())
+        Request.Builder().url(measurementQuery("sync", "snapshot").addQueryParameter("measurements", "true").build())
 
     override suspend fun changes(inclusiveCursor: String) = request(
         Request.Builder().url(
-            endpoint("sync", "changes").newBuilder()
+            measurementQuery("sync", "changes")
                 .addQueryParameter("measurements", "true")
                 .addQueryParameter("cursor", inclusiveCursor)
                 .build()
@@ -71,7 +72,7 @@ class HttpWeightTransport(
     }
 
     override suspend fun get(portableId: String) = request(
-        Request.Builder().url(endpoint("measurements", portableId))
+        Request.Builder().url(measurementQuery("measurements", portableId).build())
     ) { json.decodeFromString<Envelope<WeightReading>>(it).data }
 
     override suspend fun submit(key: String, personId: String, mutation: WeightMutation): ApiResult<Unit> {
@@ -86,7 +87,7 @@ class HttpWeightTransport(
                     put("attributes", buildJsonObject {
                         fields.forEach { (name, value) -> put(name, value) }
                         put("person_id", personId)
-                        put("kind", "body_weight")
+                        put("kind", mutation.attributes.kind)
                     })
                 }
                 is WeightMutation.Update -> {
@@ -96,7 +97,7 @@ class HttpWeightTransport(
                         json.encodeToJsonElement(mutation.attributes).jsonObject.forEach { (name, value) ->
                             put(name, value)
                         }
-                        put("kind", "body_weight")
+                        put("kind", mutation.attributes.kind)
                     })
                 }
                 is WeightMutation.Delete -> {
@@ -116,6 +117,10 @@ class HttpWeightTransport(
                 throw SerializationException("Batch was not applied")
             }
         }
+    }
+
+    private fun measurementQuery(vararg path: String) = endpoint(*path).newBuilder().apply {
+        if (catalogue) addQueryParameter("measurement_catalogue", "true")
     }
 
     private fun endpoint(vararg path: String): HttpUrl = base.newBuilder().apply {
@@ -163,7 +168,10 @@ class HttpWeightTransport(
     private data class Records(val measurements: List<WeightReading>)
 
     @Serializable
-    private data class Permissions(val measurements: List<WeightPermission>)
+    private data class Permissions(
+        val measurements: List<WeightPermission>,
+        @SerialName("time_zone") val timeZone: String? = null
+    )
 
     @Serializable
     private data class Changes(val cursor: String, val changes: List<Change>, val tombstones: List<Change>)

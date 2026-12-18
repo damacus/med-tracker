@@ -174,7 +174,10 @@ async fn read_care_history(
     data["lang"] = json!(locale);
     data["records"] = json!(page.records);
     data["next_page"] = json!(next);
-    data["weight_history_url"] = json!(format!("/profile/care-history/{person_id}/measurements"));
+    let measurements_url = format!("/profile/care-history/{person_id}/measurements");
+    data["measurement_catalogue_url"] = json!(format!("{measurements_url}?overview=true"));
+    data["measurement_json_url"] = json!(format!("{measurements_url}/export"));
+    data["weight_history_url"] = json!(measurements_url);
     data["timeline_url"] = json!(format!("/profile/care-history/{person_id}/timeline"));
     match format::render().view(view, "profile/care-history.html", data) {
         Ok(response) => response.into_response(),

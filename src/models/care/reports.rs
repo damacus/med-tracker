@@ -27,6 +27,7 @@ use sea_orm::{
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+pub(crate) mod measurement;
 mod types;
 pub use types::*;
 

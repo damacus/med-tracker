@@ -52,6 +52,29 @@ pub(crate) async fn preflight(
             .map(|conflict| conflict.to_string()),
     );
     let mut conflicts = Vec::new();
+    if !plan.measurements.is_empty() {
+        let mut existing: HashMap<_, _> =
+            crate::models::care::measurements::store::restore_candidates(
+                tenant,
+                plan.measurements.iter().map(|reading| reading.id),
+            )
+            .await?
+            .into_iter()
+            .map(|row| (row.id, row))
+            .collect();
+        for reading in &plan.measurements {
+            if let Some(candidate) = existing.remove(&reading.id)
+                && !reading.matches_current(candidate)?
+            {
+                conflicts.push(ImportConflict {
+                    record_type: "measurements",
+                    portable_id: reading.id.to_string(),
+                    field: "portable_id",
+                    existing_portable_id: reading.id.to_string(),
+                });
+            }
+        }
+    }
     for kind in BASE_TYPES.iter().chain(V2_TYPES).chain(V3_TYPES) {
         for (index, row) in plan.rows(kind).iter().enumerate() {
             errors.extend(validate_row(kind, index, row));
@@ -96,7 +119,12 @@ pub(crate) async fn preflight(
             ));
         }
     }
-    for &kind in BASE_TYPES.iter().chain(V2_TYPES).chain(V3_TYPES) {
+    for &kind in BASE_TYPES
+        .iter()
+        .chain(V2_TYPES)
+        .chain(V3_TYPES)
+        .chain(&["measurements"])
+    {
         for &link in record_links(kind) {
             for (i, row) in plan.rows(kind).iter().enumerate() {
                 let field = link.field();

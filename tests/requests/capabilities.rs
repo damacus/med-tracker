@@ -175,7 +175,8 @@ async fn public_capabilities_discovery_matches_contract_and_hides_secrets() {
                 "medtracker.portable.v1",
                 "medtracker.portable.encrypted.v1",
                 "medtracker.portable.v2",
-                "medtracker.portable.v3"
+                "medtracker.portable.v3",
+                "medtracker.portable.v4"
             ],
             "encrypted_migration_bundle": true,
             "unencrypted_zip": true,

@@ -7,6 +7,7 @@
   <header>
     <p class="text-sm uppercase tracking-wide text-base-content/60">{{ labels.reports.index.eyebrow }}</p>
     <h1 class="text-3xl font-semibold">{{ labels.reports.index.title }}</h1>
+    <a class="link mt-2 inline-block" href="/households/{{ slug }}/reports/measurements">Measurement report</a>
   </header>
   {% set person_selector = report.selector %}
   {% set person_selector_label = labels.reports.index.person_filter_label %}

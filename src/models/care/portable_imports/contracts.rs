@@ -1,6 +1,6 @@
 use super::links::{RecordLink, SOURCE_TYPE, record_links};
 use super::*;
-use crate::models::care::sync::PortableFormat;
+use crate::models::care::{measurements::store::Restore, sync::PortableFormat};
 
 pub(super) const BASE_TYPES: &[&str] = &[
     "people",
@@ -34,6 +34,7 @@ pub(crate) struct ImportPlan {
     pub(super) errors: Vec<String>,
     pub(super) format: PortableFormat,
     pub(super) entries: HashMap<String, Vec<entries::Entry>>,
+    pub(super) measurements: Vec<Restore>,
 }
 
 impl ImportPlan {
@@ -64,10 +65,12 @@ impl ImportPlan {
         let mut counts = Map::new();
         let mut errors = Vec::new();
         let mut entries = HashMap::new();
+        let mut measurements = Vec::new();
         for (kind, rows) in records {
             if !BASE_TYPES.contains(&kind.as_str())
                 && !(format.includes_extended_records() && V2_TYPES.contains(&kind.as_str()))
-                && !(matches!(format, PortableFormat::V3) && V3_TYPES.contains(&kind.as_str()))
+                && !(format.includes_episode_graph() && V3_TYPES.contains(&kind.as_str()))
+                && !(format == PortableFormat::V4 && kind == "measurements")
             {
                 return Err(format!("Unsupported portable record type: {kind}"));
             }
@@ -85,7 +88,8 @@ impl ImportPlan {
                 {
                     if !RecordLink::accepts_legacy_locations(format) {
                         return Err(format!(
-                            "people[{index}].location_portable_ids is not supported in medtracker.portable.v3"
+                            "people[{index}].location_portable_ids is not supported in {}",
+                            format.label()
                         ));
                     }
                     if locations.as_array().is_some_and(|rows| !rows.is_empty()) {
@@ -148,6 +152,14 @@ impl ImportPlan {
                 for field in required_fields(kind) {
                     require_field(row, kind, index, field)?;
                 }
+                if kind == "measurements" {
+                    match Restore::parse(row) {
+                        Ok(reading) => measurements.push(reading),
+                        Err(_) => errors.push(format!(
+                            "measurements[{index}] has invalid measurement data or attribution"
+                        )),
+                    }
+                }
             }
             record_indexes.insert(kind.clone(), type_index);
             counts.insert(kind.clone(), json!(rows.len()));
@@ -155,6 +167,7 @@ impl ImportPlan {
         Ok(Self {
             records: records.clone(),
             entries,
+            measurements,
             record_indexes,
             counts,
             errors,
@@ -180,6 +193,24 @@ impl ImportPlan {
 
 fn allowed_fields(kind: &str, format: PortableFormat) -> &'static [&'static str] {
     match kind {
+        "measurements" => &[
+            "portable_id",
+            "kind",
+            "observed_at",
+            "local_date",
+            "time_zone",
+            "components",
+            "normalised_components",
+            "context",
+            "note",
+            "source",
+            "version",
+            "etag",
+            "created_by",
+            "created_at",
+            "updated_by",
+            "updated_at",
+        ],
         "people" => &[
             "dose_slot_times",
             "portable_id",
@@ -312,7 +343,7 @@ fn allowed_fields(kind: &str, format: PortableFormat) -> &'static [&'static str]
             "resolved_at",
         ],
         "health_events" => {
-            if matches!(format, PortableFormat::V3) {
+            if format.includes_episode_graph() {
                 &[
                     "portable_id",
                     "updated_at",

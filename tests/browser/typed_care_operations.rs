@@ -11,7 +11,9 @@ use med_tracker::models::_entities::{
 };
 use playwright_rs::{
     Playwright, expect,
-    protocol::{Animations, AriaRole, FulfillOptions, Page, ScreenshotOptions, Viewport},
+    protocol::{
+        Animations, AriaRole, FulfillOptions, GetByRoleOptions, Page, ScreenshotOptions, Viewport,
+    },
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait,
@@ -3100,4 +3102,841 @@ async fn med2_episode_timeline_conditions_and_search_journeys() {
     .await;
 
     run_med2_ai_summary_enabled_journey().await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn standalone_vital_measurements_browser_journey() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let health = format!(
+                    "{}/households/persistence-fixture/people/73001/health?locale=en",
+                    journey.origin,
+                );
+                page.goto(&health, None).await.unwrap();
+                open_measurements_overview(page).await;
+                expect(page.locator("main"))
+                    .to_contain_text("Synthetic adult")
+                    .await
+                    .unwrap();
+
+                record_temperature_in_browser(page).await;
+                page.goto(&health, None).await.unwrap();
+                open_measurements_overview(page).await;
+                page.get_by_role(AriaRole::Link, named("Temperature"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                assert_vital_history_context(page).await;
+                expect(page.locator("main"))
+                    .to_contain_text("37.8 °C")
+                    .await
+                    .unwrap();
+                capture_vital_measurements(page, "med3-standalone-temperature-history").await;
+                page.go_back(None).await.unwrap();
+
+                record_blood_pressure_in_browser(page).await;
+                page.goto(&health, None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Measurements")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                assert_vitals_not_disclosed(page).await;
+                capture_vital_measurements(page, "med3-standalone-health").await;
+                open_measurements_overview(page).await;
+                assert_vitals_not_disclosed(page).await;
+                capture_vital_measurements(page, "med3-standalone-overview").await;
+                record_second_blood_pressure(page).await;
+                page.goto(&health, None).await.unwrap();
+                open_measurements_overview(page).await;
+                page.get_by_role(AriaRole::Link, named("Blood pressure"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                correct_and_delete_blood_pressure(page).await;
+            })
+        },
+    )
+    .await;
+}
+
+async fn open_measurements_overview(page: &Page) {
+    page.get_by_role(AriaRole::Link, named("Measurements"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(page.get_by_role(AriaRole::Link, named("Record a reading")))
+        .to_be_visible()
+        .await
+        .unwrap();
+}
+
+async fn open_vital_entry(page: &Page, kind: &str) {
+    page.get_by_role(AriaRole::Link, named("Record a reading"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    assert_vital_person_context(page).await;
+    page.get_by_label("Measurement type", true)
+        .select_option(kind, None)
+        .await
+        .unwrap();
+}
+
+async fn record_temperature_in_browser(page: &Page) {
+    open_vital_entry(page, "temperature").await;
+    expect(page.get_by_label("Time zone", true))
+        .to_have_value("Europe/London")
+        .await
+        .unwrap();
+    expect(page.get_by_label("Systolic", true))
+        .to_be_hidden()
+        .await
+        .unwrap();
+    fill_vital_reading_fields(
+        page,
+        &[
+            ("Temperature", "37.8"),
+            ("Date and time", "2025-12-08T07:15"),
+            ("Notes (optional)", "Synthetic temperature note"),
+        ],
+    )
+    .await;
+    page.get_by_role(AriaRole::Button, named("Save reading"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    assert_vital_history_context(page).await;
+    let main = page.locator("main");
+    expect(main.clone())
+        .to_contain_text("37.8 °C")
+        .await
+        .unwrap();
+    expect(main)
+        .to_contain_text("Synthetic temperature note")
+        .await
+        .unwrap();
+}
+
+async fn record_blood_pressure_in_browser(page: &Page) {
+    open_vital_entry(page, "blood_pressure").await;
+    expect(page.get_by_label("Temperature", true))
+        .to_be_hidden()
+        .await
+        .unwrap();
+    fill_vital_reading_fields(
+        page,
+        &[
+            ("Systolic", "127"),
+            ("Diastolic", "83"),
+            ("Pulse (optional)", "67"),
+            ("Date and time", "2025-12-09T08:42"),
+            ("Time zone", "America/New_York"),
+            ("Notes (optional)", "Synthetic blood pressure note"),
+        ],
+    )
+    .await;
+    capture_vital_measurements(page, "med3-standalone-vital-entry").await;
+    assert_no_violations(&[audit(page, "med3-standalone-vital-entry").await]);
+    page.get_by_role(AriaRole::Button, named("Save reading"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    let main = page.locator("main");
+    expect(main.clone())
+        .to_contain_text("127/83 mmHg")
+        .await
+        .unwrap();
+    expect(main.clone())
+        .to_contain_text("67 bpm")
+        .await
+        .unwrap();
+    expect(main)
+        .to_contain_text("America/New_York")
+        .await
+        .unwrap();
+}
+
+async fn fill_vital_reading_fields(page: &Page, fields: &[(&str, &str)]) {
+    for &(label, value) in fields {
+        page.get_by_label(label, true)
+            .fill(value, None)
+            .await
+            .unwrap();
+    }
+}
+
+async fn assert_vital_person_context(page: &Page) {
+    expect(page.locator("main"))
+        .to_contain_text("Synthetic adult")
+        .await
+        .unwrap();
+}
+
+async fn assert_vital_history_context(page: &Page) {
+    assert_vital_person_context(page).await;
+    expect(page.locator("main"))
+        .to_contain_text("Recorded by Synthetic adult")
+        .await
+        .unwrap();
+}
+
+async fn assert_vitals_not_disclosed(page: &Page) {
+    assert_vital_person_context(page).await;
+    let html = page.content().await.unwrap();
+    let decoded = html.replace("&quot;", "\"").replace("&#34;", "\"");
+    let visible = page.locator("main").inner_text().await.unwrap();
+    let visible = visible.split_whitespace().collect::<Vec<_>>().join(" ");
+    for fragment in [
+        "Synthetic temperature note",
+        "Synthetic blood pressure note",
+        "127/83",
+    ] {
+        assert!(
+            !decoded.contains(fragment),
+            "Reading fragment in summary HTML: {fragment}"
+        );
+        assert!(
+            !visible.contains(fragment),
+            "Reading fragment in visible summary: {fragment}"
+        );
+    }
+
+    let objects = regex::Regex::new(r"\{[^{}]*\}").unwrap();
+    for (field, value) in [
+        ("temperature", "37.8"),
+        ("systolic", "127"),
+        ("diastolic", "83"),
+        ("pulse", "67"),
+    ] {
+        let value = regex::escape(value);
+        let numeric = regex::Regex::new(&format!(r"(^|[^0-9]){value}([^0-9]|$)")).unwrap();
+        assert!(
+            !numeric.is_match(&visible),
+            "Numeric {field} in visible summary"
+        );
+        let key_value = regex::Regex::new(&format!(
+            r#"(?i)\b{field}["']?\s*[:=]\s*["']?{value}([^0-9]|$)"#
+        ))
+        .unwrap();
+        assert!(
+            !key_value.is_match(&decoded),
+            "Numeric {field} in summary attribute or JSON property"
+        );
+        let component_code = format!(r#""{field}""#);
+        assert!(
+            !objects.find_iter(&decoded).any(|object| {
+                let object = object.as_str();
+                object.contains(&component_code) && numeric.is_match(object)
+            }),
+            "Numeric {field} in summary component JSON"
+        );
+    }
+}
+
+async fn record_second_blood_pressure(page: &Page) {
+    open_vital_entry(page, "blood_pressure").await;
+    fill_vital_reading_fields(
+        page,
+        &[
+            ("Systolic", "111"),
+            ("Diastolic", "72"),
+            ("Date and time", "2025-12-10T08:42"),
+        ],
+    )
+    .await;
+    page.get_by_role(AriaRole::Button, named("Save reading"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(page.locator("main"))
+        .to_contain_text("111/72 mmHg")
+        .await
+        .unwrap();
+}
+
+async fn capture_vital_measurements(page: &Page, state: &str) {
+    for theme in ["light", "dark"] {
+        harness::device_appearance(page, theme).await;
+        capture_both(page, &format!("{state}-{theme}")).await;
+    }
+}
+
+async fn correct_and_delete_blood_pressure(page: &Page) {
+    let main = page.locator("main");
+    expect(main.clone())
+        .to_contain_text("127/83 mmHg")
+        .await
+        .unwrap();
+    expect(main.clone())
+        .to_contain_text("Synthetic blood pressure note")
+        .await
+        .unwrap();
+    assert_vital_history_context(page).await;
+    capture_vital_measurements(page, "med3-standalone-blood-pressure-history").await;
+    let correct = main.get_by_role(
+        AriaRole::Button,
+        Some(
+            GetByRoleOptions::default()
+                .name("Correct reading 127/83 mmHg")
+                .exact(false),
+        ),
+    );
+    expect(
+        main.get_by_role(
+            AriaRole::Button,
+            Some(
+                GetByRoleOptions::default()
+                    .name("Correct reading 111/72 mmHg")
+                    .exact(false),
+            ),
+        ),
+    )
+    .to_be_visible()
+    .await
+    .unwrap();
+    expect(
+        main.get_by_role(
+            AriaRole::Button,
+            Some(
+                GetByRoleOptions::default()
+                    .name("Delete 111/72 mmHg")
+                    .exact(false),
+            ),
+        ),
+    )
+    .to_be_visible()
+    .await
+    .unwrap();
+    correct.press("Enter", None).await.unwrap();
+    assert_vital_person_context(page).await;
+    for (label, value) in [
+        ("Systolic", "127"),
+        ("Diastolic", "83"),
+        ("Date and time", "2025-12-09T08:42"),
+        ("Time zone", "America/New_York"),
+    ] {
+        expect(page.get_by_label(label, true))
+            .to_have_value(value)
+            .await
+            .unwrap();
+    }
+    fill_vital_reading_fields(page, &[("Diastolic", "86"), ("Pulse (optional)", "")]).await;
+    page.get_by_role(AriaRole::Button, named("Save correction"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(main.clone())
+        .to_contain_text("127/86 mmHg")
+        .await
+        .unwrap();
+    expect(main.clone())
+        .not()
+        .to_contain_text("127/83 mmHg")
+        .await
+        .unwrap();
+    expect(main.clone())
+        .not()
+        .to_contain_text("67 bpm")
+        .await
+        .unwrap();
+
+    let delete = main.get_by_role(
+        AriaRole::Button,
+        Some(
+            GetByRoleOptions::default()
+                .name("Delete 127/86 mmHg")
+                .exact(false),
+        ),
+    );
+    delete.press("Enter", None).await.unwrap();
+    let dialog = main.get_by_role(AriaRole::Dialog, None);
+    expect(dialog.clone())
+        .to_contain_text("127/86 mmHg")
+        .await
+        .unwrap();
+    expect(dialog.get_by_role(AriaRole::Button, named("Cancel")))
+        .to_be_focused()
+        .await
+        .unwrap();
+    page.keyboard().press("Tab", None).await.unwrap();
+    expect(dialog.get_by_role(AriaRole::Button, named("Delete")))
+        .to_be_focused()
+        .await
+        .unwrap();
+    page.keyboard().press("Escape", None).await.unwrap();
+    expect(dialog.clone()).to_be_hidden().await.unwrap();
+    expect(delete.clone()).to_be_focused().await.unwrap();
+    expect(main.clone())
+        .to_contain_text("127/86 mmHg")
+        .await
+        .unwrap();
+
+    delete.press("Enter", None).await.unwrap();
+    dialog
+        .get_by_role(AriaRole::Button, named("Delete"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(main.clone())
+        .not()
+        .to_contain_text("127/86 mmHg")
+        .await
+        .unwrap();
+    expect(main.clone())
+        .to_contain_text("111/72 mmHg")
+        .await
+        .unwrap();
+    expect(main)
+        .not()
+        .to_contain_text("Synthetic blood pressure note")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn standalone_measurement_catalogue_records_height_and_reuses_observation_time() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/people/73001/measurements?overview=true&locale=en",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Height")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Record a reading"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Measurement type", true)
+                    .select_option("height", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Height", true)
+                    .fill("172", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Date and time", true)
+                    .fill("2025-10-05T11:20", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Save and record another"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_label("Date and time", true))
+                    .to_have_value("2025-10-05T11:20")
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
+}
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn standalone_measurement_catalogue_keeps_context_and_entered_units() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let overview = format!(
+                    "{}/households/persistence-fixture/people/73001/measurements?overview=true&locale=en",
+                    journey.origin
+                );
+                page.goto(&overview, None).await.unwrap();
+                open_vital_entry(page, "height").await;
+                page.get_by_role(AriaRole::Combobox, named("Unit"))
+                    .select_option("[ft_i]", None)
+                    .await
+                    .unwrap();
+                fill_vital_reading_fields(page, &[("Height", "5"), ("Inches", "9")]).await;
+                save_catalogue_reading(page, "Height history", "5 ft 9 in").await;
+
+                page.goto(&overview, None).await.unwrap();
+                open_vital_entry(page, "pulse").await;
+                page.get_by_role(AriaRole::Combobox, named("Activity (optional)"))
+                    .select_option("resting", None)
+                    .await
+                    .unwrap();
+                fill_vital_reading_fields(page, &[("Pulse", "68")]).await;
+                save_catalogue_reading(page, "Pulse history", "68 bpm").await;
+                expect(page.locator("#readings + ol"))
+                    .to_contain_text("Resting")
+                    .await
+                    .unwrap();
+
+                page.goto(&overview, None).await.unwrap();
+                open_vital_entry(page, "oxygen_saturation").await;
+                fill_vital_reading_fields(page, &[("Oxygen saturation", "101")]).await;
+                page.get_by_role(AriaRole::Button, named("Save reading"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main [role=alert]"))
+                    .to_contain_text("Check the reading")
+                    .await
+                    .unwrap();
+                fill_vital_reading_fields(page, &[("Oxygen saturation", "98")]).await;
+                save_catalogue_reading(page, "Oxygen saturation history", "98 %").await;
+
+                page.goto(&overview, None).await.unwrap();
+                open_vital_entry(page, "blood_glucose").await;
+                page.get_by_role(AriaRole::Combobox, named("Unit"))
+                    .select_option("mg/dL", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Combobox, named("Meal timing (optional)"))
+                    .select_option("after_meal", None)
+                    .await
+                    .unwrap();
+                fill_vital_reading_fields(page, &[("Blood glucose", "105")]).await;
+                save_catalogue_reading(page, "Blood glucose history", "105 mg/dL").await;
+                expect(page.locator("#readings + ol"))
+                    .to_contain_text("After a meal")
+                    .await
+                    .unwrap();
+                harness::device_appearance(page, "dark").await;
+                let plot_is_readable: bool = page
+                    .evaluate(
+                        r#"() => {
+                            const figure = document.querySelector('section[aria-labelledby="measurement-charts"] figure');
+                            const plot = figure.querySelector('svg').getBoundingClientRect();
+                            return plot.width >= 200 && plot.height >= 96 &&
+                                plot.top > figure.querySelector('figcaption').getBoundingClientRect().bottom;
+                        }"#,
+                        None::<&()>,
+                    )
+                    .await
+                    .unwrap();
+                assert!(plot_is_readable, "chart plot needs room beneath its caption at mobile width");
+                let filter_is_distinct: bool = page
+                    .evaluate(
+                        r#"() => {
+                            const active = document.querySelector('nav [aria-current="page"][href*="catalogue=true"]');
+                            const selected = getComputedStyle(active);
+                            const unselected = getComputedStyle(active.nextElementSibling);
+                            return selected.backgroundColor !== unselected.backgroundColor &&
+                                selected.boxShadow.includes("inset");
+                        }"#,
+                        None::<&()>,
+                    )
+                    .await
+                    .unwrap();
+                assert!(filter_is_distinct, "selected date filter needs a distinct background and inset edge");
+                let ticks_are_readable: bool = page
+                    .evaluate(
+                        r#"() => {
+                            const ticks = [...document.querySelectorAll('.measurement-chart-ticks span')];
+                            if (ticks.length !== 2) return false;
+                            const [high, low] = ticks.map(tick => Number(tick.textContent));
+                            return high > low && ticks.every(tick => {
+                                const bounds = tick.getBoundingClientRect();
+                                return bounds.left >= 0 && bounds.right <= window.innerWidth &&
+                                    bounds.height > 0 && /^-?[0-9]+(?:\.[0-9])?$/.test(tick.textContent.trim());
+                            });
+                        }"#,
+                        None::<&()>,
+                    )
+                    .await
+                    .unwrap();
+                assert!(ticks_are_readable, "singleton chart needs two distinct rounded ticks inside the viewport");
+                capture_vital_measurements(page, "med3-catalogue-glucose-history").await;
+                expect(page.get_by_role(AriaRole::Heading, named("Charts")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("7 days"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("7 days")))
+                    .to_have_attribute("aria-current", "page")
+                    .await
+                    .unwrap();
+                let other = overview.replace("/73001/", "/73002/");
+                page.goto(&format!("{other}&latest=true"), None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .not()
+                    .to_contain_text("105 mg/dL")
+                    .await
+                    .unwrap();
+
+                page.goto(&overview, None).await.unwrap();
+                open_vital_entry(page, "pain").await;
+                fill_vital_reading_fields(
+                    page,
+                    &[("Pain", "4"), ("Body location (optional)", "Wrist")],
+                )
+                .await;
+                save_catalogue_reading(page, "Pain history", "4 / 10").await;
+
+                page.goto(&overview, None).await.unwrap();
+                open_vital_entry(page, "body_measurement").await;
+                page.get_by_role(AriaRole::Combobox, named("Side (optional)"))
+                    .select_option("right", None)
+                    .await
+                    .unwrap();
+                fill_vital_reading_fields(
+                    page,
+                    &[("Body measurements", "34"), ("Body location", "Upper arm")],
+                )
+                .await;
+                save_catalogue_reading(page, "Body measurement history", "34 cm").await;
+                expect(page.locator("#readings + ol"))
+                    .to_contain_text("Upper arm · Right")
+                    .await
+                    .unwrap();
+                page.locator("main button[value=edit]").click(None).await.unwrap();
+                fill_vital_reading_fields(page, &[("Body measurements", "35")]).await;
+                page.get_by_role(AriaRole::Button, named("Save correction"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("#readings + ol"))
+                    .to_contain_text("35 cm")
+                    .await
+                    .unwrap();
+                let delete = page.get_by_role(
+                    AriaRole::Button,
+                    Some(GetByRoleOptions::default().name("Delete 35 cm").exact(false)),
+                );
+                delete.press("Enter", None).await.unwrap();
+                page.get_by_role(AriaRole::Dialog, None)
+                    .get_by_role(AriaRole::Button, named("Delete"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main")).not().to_contain_text("35 cm").await.unwrap();
+
+                page.goto(&overview, None).await.unwrap();
+                expect(page.locator("main")).not().to_contain_text("105 mg/dL").await.unwrap();
+                page.get_by_role(AriaRole::Link, named("Show latest figures"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main")).to_contain_text("105 mg/dL").await.unwrap();
+                capture_vital_measurements(page, "med3-catalogue-overview").await;
+                page.get_by_role(AriaRole::Searchbox, None)
+                    .fill("glucose", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Blood glucose")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Height")))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+
+                page.goto(
+                    &format!("{}/profile/care-history/73001", journey.origin),
+                    None,
+                )
+                .await
+                .unwrap();
+                page.get_by_role(AriaRole::Link, named("Measurements"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .not()
+                    .to_contain_text("105 mg/dL")
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Blood glucose"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Blood glucose history")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("105 mg/dL")
+                    .await
+                    .unwrap();
+                capture_vital_measurements(page, "med3-personal-glucose-history").await;
+            })
+        },
+    )
+    .await;
+}
+
+async fn save_catalogue_reading(page: &Page, title: &str, value: &str) {
+    page.get_by_role(AriaRole::Button, named("Save reading"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(page.get_by_role(AriaRole::Heading, named(title)))
+        .to_be_visible()
+        .await
+        .unwrap();
+    expect(page.locator("#readings + ol"))
+        .to_contain_text(value)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn standalone_measurement_catalogue_prompts_for_ten_percent_weight_change() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let overview = format!(
+                    "{}/households/persistence-fixture/people/73001/measurements?overview=true&locale=en",
+                    journey.origin
+                );
+                page.goto(&overview, None).await.unwrap();
+                open_vital_entry(page, "body_weight").await;
+                fill_vital_reading_fields(
+                    page,
+                    &[("Weight", "70"), ("Date and time", "2024-10-01T10:00")],
+                )
+                .await;
+                page.get_by_role(AriaRole::Button, named("Save and record another"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Status, None))
+                    .to_contain_text("Reading saved")
+                    .await
+                    .unwrap();
+                fill_vital_reading_fields(
+                    page,
+                    &[("Weight", "63"), ("Date and time", "2024-11-01T10:00")],
+                )
+                .await;
+                page.get_by_role(AriaRole::Button, named("Save reading"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                let warning = page.get_by_role(AriaRole::Alert, None);
+                expect(warning.clone()).to_contain_text("63 kg").await.unwrap();
+                expect(warning).to_contain_text("at least 10%").await.unwrap();
+                assert!(!page.content().await.unwrap().contains("70 kg"));
+                page.get_by_role(AriaRole::Button, named("Save anyway"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.goto(&overview, None).await.unwrap();
+                page.get_by_role(AriaRole::Link, named("Weight"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                show_weight_history(page).await;
+                expect(page.locator("#readings + ol"))
+                    .to_contain_text("63 kg")
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn standalone_measurement_catalogue_chart_covers_readings_beyond_first_page() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                use crate::fixtures::browser::{GUARDIAN_SESSION_TOKEN, seed_dependent_sharing};
+
+                seed_dependent_sharing(&journey.admin).await;
+                let person = people::Entity::find_by_id(73001)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let client = reqwest::Client::builder().no_proxy().build().unwrap();
+                let endpoint = format!("{}/api/v1/households/72001/measurements", journey.origin);
+                for day in 1..=21 {
+                    let value = if day == 1 { "35.7" } else { "36.4" };
+                    let saved = client
+                        .post(&endpoint)
+                        .bearer_auth(GUARDIAN_SESSION_TOKEN)
+                        .json(&json!({"measurement": {
+                            "portable_id": uuid::Uuid::new_v4(),
+                            "person_id": person.portable_id,
+                            "kind": "temperature",
+                            "observed_at": format!("2025-11-{day:02}T09:00:00+00:00"),
+                            "time_zone": "Europe/London",
+                            "components": [{"code":"temperature", "value":value, "unit":"Cel"}]
+                        }}))
+                        .send()
+                        .await
+                        .unwrap();
+                    assert_eq!(saved.status(), reqwest::StatusCode::CREATED);
+                }
+
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/people/73001/measurements?catalogue=true&kind=temperature&range=custom&from=2025-11-01&through=2025-11-21&locale=en",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                expect(page.locator("#readings + ol"))
+                    .not()
+                    .to_contain_text("35.7")
+                    .await
+                    .unwrap();
+                page.get_by_text("Chart values", true).press("Enter", None).await.unwrap();
+                expect(
+                    page.get_by_role(AriaRole::List, named("°C"))
+                        .get_by_text("1 November 2025 · 35.7 °C", true),
+                )
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
 }

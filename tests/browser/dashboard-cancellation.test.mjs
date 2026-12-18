@@ -29,7 +29,9 @@ function openDialog(url, links, id = 'record-dose-dialog', opener = null, before
     getElementById() { return null; },
     querySelector() { return opener; },
     querySelectorAll(selector) {
-      return selector === 'dialog[data-dialog-auto-open]' ? [dialog] : links.map(link => ({
+      if (selector === 'dialog[data-dialog-auto-open]') return [dialog];
+      if (selector !== '#dashboard a[data-dashboard-action][href]') return [];
+      return links.map(link => ({
         getClientRects() { return [{}]; },
         closest() { return null; },
         ...link,

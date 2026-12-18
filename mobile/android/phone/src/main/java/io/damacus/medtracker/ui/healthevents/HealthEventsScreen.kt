@@ -42,7 +42,8 @@ fun HealthEventsScreen(
     onAddEventClick: () -> Unit,
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
-    errorMessage: String? = null
+    errorMessage: String? = null,
+    header: @Composable () -> Unit = {}
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -50,6 +51,7 @@ fun HealthEventsScreen(
                 .fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
+            header()
             errorMessage?.let { error ->
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,

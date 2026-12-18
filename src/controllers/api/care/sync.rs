@@ -16,6 +16,8 @@ pub(super) struct ChangeQuery {
     #[serde(default)]
     measurements: bool,
     #[serde(default)]
+    measurement_catalogue: bool,
+    #[serde(default)]
     include_details: bool,
 }
 
@@ -23,6 +25,8 @@ pub(super) struct ChangeQuery {
 pub(super) struct SnapshotQuery {
     #[serde(default)]
     measurements: bool,
+    #[serde(default)]
+    measurement_catalogue: bool,
     #[serde(default)]
     include_details: bool,
 }
@@ -42,11 +46,18 @@ pub(super) async fn changes(
         Ok(Query(ChangeQuery {
             cursor: Some(cursor),
             measurements,
+            measurement_catalogue,
             include_details,
-        })) => sync::changes(&tenant, &cursor, measurements, include_details)
-            .await
-            .map(|body| (StatusCode::OK, response::MutationBody::Resource(body), None))
-            .or_else(|error| Ok(error_reply(error, &request_id))),
+        })) => sync::changes(
+            &tenant,
+            &cursor,
+            measurements,
+            measurement_catalogue,
+            include_details,
+        )
+        .await
+        .map(|body| (StatusCode::OK, response::MutationBody::Resource(body), None))
+        .or_else(|error| Ok(error_reply(error, &request_id))),
         Ok(Query(ChangeQuery { cursor: None, .. })) => Ok((
             StatusCode::BAD_REQUEST,
             error_body("bad_request", "cursor is required", &request_id),
@@ -83,8 +94,12 @@ pub(super) async fn snapshot(
         Ok(value) => value,
         Err(error) => return response::error(error, &request_id),
     };
-    let (measurements, include_details) = match query {
-        Ok(Query(query)) => (query.measurements, query.include_details),
+    let (measurements, measurement_catalogue, include_details) = match query {
+        Ok(Query(query)) => (
+            query.measurements,
+            query.measurement_catalogue,
+            query.include_details,
+        ),
         Err(_) => {
             return finish_typed(
                 tenant,
@@ -116,6 +131,7 @@ pub(super) async fn snapshot(
         &tenant,
         principal.time_zone(),
         measurement_write,
+        measurement_catalogue,
         include_details,
     )
     .await

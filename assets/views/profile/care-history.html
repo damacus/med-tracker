@@ -8,6 +8,8 @@
   <div class="flex flex-wrap gap-3">
     <a href="{{ timeline_url }}" class="btn btn-soft">{{ labels.profiles.personal.timeline.title }}</a>
     <a href="{{ weight_history_url }}" class="btn btn-soft btn-primary">{{ history.weight_title }}</a>
+    <a href="{{ measurement_catalogue_url }}" class="btn btn-soft">{{ labels.measurements.title }}</a>
+    <a href="{{ measurement_json_url }}" class="btn btn-soft">{{ history.measurement_json }}</a>
   </div>
   <ul class="grid gap-4">
   {% for record in records %}

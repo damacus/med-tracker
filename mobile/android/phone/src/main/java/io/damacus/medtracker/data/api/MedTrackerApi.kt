@@ -211,25 +211,9 @@ interface MedTrackerApi {
     suspend fun updateNotificationPreferences(baseUrl: String, accessToken: String, householdId: Long, preferences: NotificationPreferencesDto): ApiResult<NotificationPreferencesDto> = ApiResult.Error("not_implemented", "Not implemented")
 }
 
-private val configureNullSafeEnums: Unit = run {
-    io.medtracker.client.infrastructure.Serializer.moshiBuilder.add(object : com.squareup.moshi.JsonAdapter.Factory {
-        override fun create(type: java.lang.reflect.Type, annotations: Set<Annotation>, moshi: com.squareup.moshi.Moshi): com.squareup.moshi.JsonAdapter<*>? {
-            val rawType = com.squareup.moshi.Types.getRawType(type)
-            if (rawType.isEnum) {
-                return moshi.nextAdapter<Any>(this, type, annotations).nullSafe()
-            }
-            return null
-        }
-    })
-}
-
 class GeneratedMedTrackerApi(
     internal val callFactory: Call.Factory = HttpLoggingPolicy.client()
 ) : MedTrackerApi {
-    init {
-        configureNullSafeEnums
-    }
-
     private val unauthenticatedCalls = RequestAuthCallFactory(callFactory)
 
     override suspend fun getHouseholds(baseUrl: String, accessToken: String) = authenticated(accessToken) { requestCalls ->

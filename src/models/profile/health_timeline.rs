@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::care_history::{authorize_subject, entry, record};
 use crate::models::{
-    care::measurements::store::measurement,
+    care::measurements::{Kind as MeasurementKind, store::measurement},
     entities::{account, person},
     errors::OperationError,
     identity::resource::HistoryActor,
@@ -519,6 +519,7 @@ async fn visible_weights(
     let rows = measurement::Entity::find()
         .filter(C::PersonId.eq(subject.get()))
         .filter(C::DeletedAt.is_null())
+        .filter(C::Kind.eq(MeasurementKind::BodyWeight.as_str()))
         .filter(C::Id.is_in(ids))
         .select_only()
         .columns([C::Id, C::Value, C::Unit])
@@ -577,6 +578,7 @@ pub(crate) async fn source(
             weight_recorder = measurement::Entity::find()
                 .filter(measurement::Column::PersonId.eq(viewer.subject.get()))
                 .filter(measurement::Column::DeletedAt.is_null())
+                .filter(measurement::Column::Kind.eq(MeasurementKind::BodyWeight.as_str()))
                 .filter(measurement::Column::Id.eq(id))
                 .select_only()
                 .column(measurement::Column::CreatedBy)
