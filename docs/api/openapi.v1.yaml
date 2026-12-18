@@ -2975,13 +2975,14 @@ paths:
       summary: List readings of one kind in descending observation and UUID order.
       parameters:
         - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/measurement_catalogue"
         - name: person_id
           in: query
           required: true
           schema: { type: string }
         - name: kind
           in: query
-          schema: { type: string, enum: [body_weight, temperature, blood_pressure], default: body_weight }
+          schema: { type: string, enum: [body_weight, height, temperature, blood_pressure, pulse, oxygen_saturation, blood_glucose, pain, body_measurement], default: body_weight }
         - name: from
           in: query
           description: Inclusive local date.
@@ -3018,7 +3019,7 @@ paths:
     post:
       operationId: createMeasurement
       tags: [Household]
-      summary: Record a manual weight. Retries with the original UUID and content return identity only.
+      summary: Record a manual reading. Retries with the original UUID and content return identity only.
       parameters:
         - $ref: "#/components/parameters/household_id"
       requestBody:
@@ -3072,9 +3073,10 @@ paths:
     get:
       operationId: getMeasurement
       tags: [Household]
-      summary: Read one current weight.
+      summary: Read one current measurement.
       parameters:
         - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/measurement_catalogue"
         - name: id
           in: path
           required: true
@@ -5778,18 +5780,18 @@ paths:
         - $ref: "#/components/parameters/portable_passphrase"
         - name: version
           in: query
-          description: Portable export format. Omit or use `1` for the original format; `2` includes pause history; `3` retains clinical history and inventory locations without person-to-location memberships.
+          description: Portable export format. Omit or use `1` for the original format; `2` includes pause history; `3` retains clinical history and inventory locations without person-to-location memberships. Use `4` to also include standalone measurements.
           schema:
             type: string
-            enum: ["1", "2", "3"]
+            enum: ["1", "2", "3", "4"]
             default: "1"
         - name: portable_format
           in: query
           required: false
-          description: Select v2 for persisted dose outcomes or v3 to also omit obsolete person-to-location memberships. Omitted requests retain the v1 collection shape.
+          description: Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, or v4 to include standalone measurements. Omitted requests retain the v1 collection shape.
           schema:
             type: string
-            enum: [medtracker.portable.v1, medtracker.portable.v2, medtracker.portable.v3]
+            enum: [medtracker.portable.v1, medtracker.portable.v2, medtracker.portable.v3, medtracker.portable.v4]
             default: medtracker.portable.v1
       responses:
         "202":
@@ -6887,13 +6889,15 @@ components:
       name: measurement_catalogue
       in: query
       description: >
-        When measurements is true, include all supported manual measurement kinds.
-        Obtain a new snapshot when first enabling this option.
+        On measurement reads, return entered stone and pounds for compound weights.
+        Otherwise compound weights are presented as a single mass in pounds.
+        On sync with measurements enabled, also include all manual measurement kinds.
+        Obtain a new sync snapshot when first enabling this option.
       schema: { type: boolean, default: false }
     measurements:
       name: measurements
       in: query
-      description: Include current authorised manual weights. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively.
+      description: Include current authorised manual weights by default. Enable measurement_catalogue to include all kinds. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively.
       schema: { type: boolean, default: false }
     if_match:
       name: If-Match
@@ -9974,15 +9978,16 @@ components:
       required: [code, value, unit]
       additionalProperties: false
       properties:
-        code: { type: string, enum: [mass, temperature, systolic, diastolic, pulse] }
+        code: { type: string, enum: [mass, pounds, height, inches, temperature, systolic, diastolic, pulse, oxygen_saturation, blood_glucose, pain, circumference] }
         value:
           type: string
           description: >
             Decimal in the specified unit with up to 16 digits including up to eight
             fractional digits on input. Temperature allows a leading minus sign.
-            All other inputs must be positive.
+            Pain and oxygen saturation allow zero, as do individual parts of a
+            positive compound reading. Other values must be positive.
           pattern: '^-?[0-9]+(\.[0-9]+)?$'
-        unit: { type: string, enum: [kg, "[lb_av]", Cel, "[degF]", "mm[Hg]", "/min"] }
+        unit: { type: string, enum: [kg, "[lb_av]", "[stone_av]", cm, "[ft_i]", "[in_i]", Cel, "[degF]", "mm[Hg]", "/min", "%", mmol/L, mg/dL, "1"] }
     MeasurementContext:
       type: object
       additionalProperties: false
@@ -9999,11 +10004,31 @@ components:
           description: Posture during a blood pressure reading.
           type: string
           enum: [seated, standing, lying]
+        activity:
+          description: Activity associated with a standalone pulse reading.
+          type: string
+          enum: [resting, standing, exercising]
+        meal_context:
+          description: Timing of a blood glucose reading relative to food.
+          type: string
+          enum: [fasting, before_meal, after_meal]
+        body_location:
+          description: >
+            Optional for pain and required for circumference. Suggested locations for
+            circumference are waist, hips, chest, upper_arm, thigh, calf, neck.
+            Custom location names are supported.
+          type: string
+          minLength: 1
+          maxLength: 80
+        side:
+          description: Body side for circumference.
+          type: string
+          enum: [left, right]
     MeasurementCorrection:
       type: object
       required: [kind, observed_at, time_zone, components]
       properties:
-        kind: { type: string, enum: [body_weight, temperature, blood_pressure] }
+        kind: { type: string, enum: [body_weight, height, temperature, blood_pressure, pulse, oxygen_saturation, blood_glucose, pain, body_measurement] }
         observed_at:
           type: string
           format: date-time
@@ -10016,9 +10041,17 @@ components:
           minItems: 1
           maxItems: 3
           description: >
-            Weight takes one mass in kg or [lb_av]. Temperature takes one
-            temperature in Cel or [degF]. Blood pressure requires systolic and
-            diastolic in mm[Hg] with optional pulse in /min. Supply each code at
+            Weight takes mass in kg or [lb_av], or mass in [stone_av] followed
+            by pounds in [lb_av]. Height takes height in cm, or height in [ft_i]
+            followed by inches in [in_i]. The major part of each compound
+            reading must be whole and its minor part less than 14 pounds or 12
+            inches respectively. Temperature takes temperature in Cel or [degF].
+            Blood pressure requires systolic and diastolic in mm[Hg] with
+            optional pulse in /min. A standalone pulse takes pulse in /min.
+            Oxygen saturation takes oxygen_saturation from 0 to 100 in %.
+            Blood glucose takes blood_glucose in mmol/L or mg/dL. Pain takes
+            pain from 0 to 10 in unit 1. Body measurement takes circumference
+            in cm or [in_i] and requires a body location. Supply each code at
             most once. Correcting a reading replaces its components and context.
           items:
             $ref: "#/components/schemas/MeasurementComponent"
@@ -12461,6 +12494,7 @@ components:
               - medtracker.portable.encrypted.v1
               - medtracker.portable.v2
               - medtracker.portable.v3
+              - medtracker.portable.v4
         backups:
           $ref: "#/components/schemas/CapabilityBackups"
         fhir:
@@ -13364,9 +13398,33 @@ components:
             additionalProperties: true
         measurements:
           type: array
-          description: Only returned for explicitly opted-in sync snapshots.
+          description: >
+            Returned with typed measurement data for opted-in sync snapshots and v4
+            portable backups. Backups refer to the owner by person_portable_id.
           items:
-            $ref: "#/components/schemas/Measurement"
+            oneOf:
+              - $ref: "#/components/schemas/Measurement"
+              - $ref: "#/components/schemas/PortableMeasurement"
+    PortableMeasurement:
+      allOf:
+        - $ref: "#/components/schemas/MeasurementCorrection"
+        - type: object
+          required: [portable_id, person_portable_id, local_date, normalised_components, source, version, etag, created_at, updated_at, created_by, updated_by]
+          properties:
+            portable_id: { type: string, format: uuid }
+            person_portable_id: { type: string }
+            local_date: { type: string, format: date }
+            normalised_components:
+              type: array
+              items:
+                $ref: "#/components/schemas/MeasurementComponent"
+            source: { type: string, enum: [manual] }
+            version: { type: integer, format: int64 }
+            etag: { type: string }
+            created_by: { type: string }
+            updated_by: { type: string }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
     PortableDoseOccurrence:
       type: object
       additionalProperties: false
@@ -13459,6 +13517,7 @@ components:
             - medtracker.portable.v1
             - medtracker.portable.v2
             - medtracker.portable.v3
+            - medtracker.portable.v4
         scope:
           type: string
           enum:
@@ -13513,6 +13572,9 @@ components:
           type: object
           required: [measurements]
           properties:
+            time_zone:
+              type: string
+              description: IANA time zone of the current care household, returned when measurements are enabled.
             measurements:
               type: array
               items:
@@ -13601,6 +13663,7 @@ components:
                 - medtracker.portable.v1
                 - medtracker.portable.v2
                 - medtracker.portable.v3
+                - medtracker.portable.v4
                 - medtracker.health_data.v1
                 - medtracker.portable.encrypted.v1
             scope:
