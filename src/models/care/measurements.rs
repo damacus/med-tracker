@@ -254,7 +254,8 @@ impl Correction {
         if observed_at.with_timezone(&time_zone).offset().fix() != *observed_at.offset()
             || !observed_at.timestamp_subsec_nanos().is_multiple_of(1000)
             || observed_at.timestamp_subsec_nanos() >= 1_000_000_000
-            || observed_at.date_naive() > Utc::now().with_timezone(&time_zone).date_naive()
+            || (self.kind != Kind::BodyWeight
+                && observed_at.date_naive() > Utc::now().with_timezone(&time_zone).date_naive())
             || self
                 .note
                 .as_ref()

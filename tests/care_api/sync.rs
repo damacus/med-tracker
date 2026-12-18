@@ -722,6 +722,79 @@ async fn sync_operation(app: &Application, token: &str, operation: Value) -> (u1
 }
 
 #[tokio::test]
+async fn sync_replays_legacy_weight_with_a_future_observation_date() {
+    use chrono::{Days, TimeZone as _, Utc};
+
+    let app = Application::new().await;
+    let token = app.token().await;
+    let zone = chrono_tz::Europe::London;
+    let day = Utc::now()
+        .with_timezone(&zone)
+        .date_naive()
+        .checked_add_days(Days::new(1))
+        .unwrap();
+    let observed_at = zone
+        .from_local_datetime(&day.and_hms_opt(12, 0, 0).unwrap())
+        .single()
+        .unwrap();
+    let id = uuid::Uuid::new_v4();
+    let mut attributes = json!({
+        "kind": "body_weight",
+        "person_id": app.fixture.adult.portable_id,
+        "observed_at": observed_at.to_rfc3339(),
+        "time_zone": zone.name(),
+        "components": [{"code": "mass", "value": "72", "unit": "kg"}]
+    });
+    let operation = json!({
+        "resource_type": "measurement",
+        "action": "create",
+        "id": id,
+        "attributes": attributes
+    });
+    let (status, body) = sync_operation(&app, &token, operation.clone()).await;
+    assert_eq!(status, 201, "{body}");
+    let receipt = &body["data"]["results"][0];
+    assert_eq!(receipt["record_portable_id"], id.to_string());
+
+    let (status, replayed) = sync_operation(&app, &token, operation).await;
+    assert_eq!(status, 201, "{replayed}");
+    let replayed = &replayed["data"]["results"][0];
+    assert_eq!(replayed["record_portable_id"], id.to_string());
+    assert_eq!(replayed["replayed"], true);
+
+    attributes["portable_id"] = json!(id);
+    let readings = format!(
+        "{}/api/v1/households/{}/measurements",
+        app.origin, app.fixture.household.id
+    );
+    let rest_replay = app
+        .client
+        .post(&readings)
+        .bearer_auth(&token)
+        .json(&json!({"measurement": attributes}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rest_replay.status().as_u16(), 200);
+    let replayed: Value = rest_replay.json().await.unwrap();
+    assert_eq!(replayed["data"]["portable_id"], id.to_string());
+    let saved: Value = app
+        .client
+        .get(format!("{readings}/{id}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(saved["data"]["local_date"], day.to_string());
+    app.close().await;
+}
+
+#[tokio::test]
 async fn sync_measurement_batch_replay_and_opt_in_feed() {
     let app = Application::new().await;
     let token = app.token().await;
