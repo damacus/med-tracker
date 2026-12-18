@@ -347,6 +347,7 @@ internal fun SidebarNavigation(
                     NavigationItem("People", Icons.Default.Person, isSelected = activeSection == "Family" || activeSection == "People"),
                     NavigationItem("Medication Finder", Icons.Default.Search, isSelected = activeSection == "Finder" || activeSection == "Medication Finder"),
                     NavigationItem("Medicine reviews", Icons.AutoMirrored.Filled.InsertDriveFile, isSelected = activeSection == "Reviews" || activeSection == "Medicine reviews"),
+                    NavigationItem("Measurements", Icons.AutoMirrored.Filled.ShowChart, isSelected = activeSection == "Measurements"),
                     NavigationItem("Weight", Icons.AutoMirrored.Filled.ShowChart, isSelected = activeSection == "Weight"),
                     NavigationItem("Reports", Icons.Default.Warning, isSelected = activeSection == "Reports"),
                     NavigationItem("Administration", Icons.Default.AdminPanelSettings, isSelected = activeSection == "Admin" || activeSection == "Administration")

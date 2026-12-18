@@ -9,6 +9,10 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+mod portable;
+
+pub(crate) use portable::{Restore, current as restore_candidates, restore};
+
 use super::{HistoryQuery, Input, Kind, Payload};
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
@@ -138,6 +142,24 @@ pub(crate) async fn read(
     selected(tenant, id, PersonAccess::View, false).await
 }
 
+pub(crate) async fn current_note_revisions(
+    tenant: &TenantTransaction,
+    person_portable_id: &str,
+    ids: impl IntoIterator<Item = Uuid>,
+) -> Result<Vec<(Uuid, i64)>, OperationError> {
+    let person = subject(tenant, person_portable_id, PersonAccess::View).await?;
+    Ok(household_scope(tenant)
+        .filter(measurement::Column::PersonId.eq(person.id))
+        .filter(measurement::Column::DeletedAt.is_null())
+        .filter(measurement::Column::Note.is_not_null())
+        .filter(measurement::Column::Id.is_in(ids))
+        .select_only()
+        .columns([measurement::Column::Id, measurement::Column::Version])
+        .into_tuple::<(Uuid, i64)>()
+        .all(tenant.transaction())
+        .await?)
+}
+
 pub(crate) async fn list(
     tenant: &TenantTransaction,
     person_portable_id: &str,
@@ -257,11 +279,16 @@ fn assign(mut model: measurement::ActiveModel, input: &Input) -> measurement::Ac
     model.time_zone = Set(Some(input.time_zone.to_string()));
     model.local_date = Set(Some(input.observed_at.date_naive()));
     match &input.payload {
-        Payload::Weight { value, unit, kg } => {
+        Payload::Weight {
+            value,
+            unit,
+            kg,
+            compound,
+        } => {
             model.value = Set(Some(*value));
             model.unit = Set(Some(unit.as_str().into()));
             model.kg = Set(Some(*kg));
-            model.vitals = Set(None);
+            model.vitals = Set(compound.clone());
         }
         Payload::Vitals(vitals) => {
             model.value = Set(None);
@@ -278,10 +305,14 @@ fn fingerprint(input: &Input) -> Result<String, OperationError> {
     let at = input.observed_at.to_rfc3339();
     let zone = input.time_zone.name();
     let bytes = match &input.payload {
+        Payload::Weight {
+            compound: Some(vitals),
+            ..
+        }
+        | Payload::Vitals(vitals) => serde_json::to_vec(&(at, zone, vitals, &input.note)),
         Payload::Weight { value, unit, .. } => {
             serde_json::to_vec(&(at, zone, value.to_string(), unit.as_str(), &input.note))
         }
-        Payload::Vitals(vitals) => serde_json::to_vec(&(at, zone, vitals, &input.note)),
     }
     .map_err(|_| OperationError::unavailable("measurement_fingerprint_encoding"))?;
     Ok(hex::encode(Sha256::digest(bytes)))

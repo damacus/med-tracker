@@ -986,3 +986,225 @@ async fn measurements_validate_the_observation_date_in_its_named_zone() {
     }
     app.close().await;
 }
+
+#[tokio::test]
+async fn measurements_record_complete_manual_catalogue() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let base = endpoint(&app);
+    let cases = [
+        (
+            "height",
+            json!([{"code":"height","value":"5","unit":"[ft_i]"},{"code":"inches","value":"9.5","unit":"[in_i]"}]),
+            Value::Null,
+            json!({"code":"height","value":"176.53","unit":"cm"}),
+        ),
+        (
+            "body_weight",
+            json!([{"code":"mass","value":"10","unit":"[stone_av]"},{"code":"pounds","value":"2.5","unit":"[lb_av]"}]),
+            Value::Null,
+            json!({"code":"mass","value":"64.636912725","unit":"kg"}),
+        ),
+        (
+            "pulse",
+            json!([{"code":"pulse","value":"67","unit":"/min"}]),
+            json!({"activity":"resting"}),
+            json!({"code":"pulse","value":"67","unit":"/min"}),
+        ),
+        (
+            "oxygen_saturation",
+            json!([{"code":"oxygen_saturation","value":"98","unit":"%"}]),
+            Value::Null,
+            json!({"code":"oxygen_saturation","value":"98","unit":"%"}),
+        ),
+        (
+            "blood_glucose",
+            json!([{"code":"blood_glucose","value":"90.078","unit":"mg/dL"}]),
+            json!({"meal_context":"before_meal"}),
+            json!({"code":"blood_glucose","value":"5","unit":"mmol/L"}),
+        ),
+        (
+            "pain",
+            json!([{"code":"pain","value":"0","unit":"1"}]),
+            json!({"body_location":"Lower back"}),
+            json!({"code":"pain","value":"0","unit":"1"}),
+        ),
+        (
+            "body_measurement",
+            json!([{"code":"circumference","value":"12.5","unit":"[in_i]"}]),
+            json!({"body_location":"upper_arm","side":"left"}),
+            json!({"code":"circumference","value":"31.75","unit":"cm"}),
+        ),
+    ];
+    for (kind, components, context, normalised) in cases {
+        let mut input = reading(&app);
+        input["kind"] = json!(kind);
+        input["components"] = components.clone();
+        input["context"] = context.clone();
+        let response = app
+            .client
+            .post(&base)
+            .bearer_auth(&token)
+            .json(&json!({"measurement":input}))
+            .send()
+            .await
+            .unwrap();
+        let created = Application::assert_status(response, 201).await;
+        assert_eq!(created["data"]["components"], components);
+        assert_eq!(
+            created["data"]["normalised_components"],
+            json!([normalised])
+        );
+        if !context.is_null() {
+            assert_eq!(created["data"]["context"], context);
+        }
+        let id = input["portable_id"].as_str().unwrap();
+        let url = format!("{base}/{id}");
+        let full = app
+            .client
+            .get(format!("{url}?measurement_catalogue=true"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            Application::assert_status(full, 200).await["data"],
+            created["data"]
+        );
+        if kind == "body_weight" {
+            let legacy = app
+                .client
+                .get(&url)
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap();
+            let legacy = Application::assert_status(legacy, 200).await;
+            assert_eq!(
+                legacy["data"]["components"],
+                json!([{"code":"mass","value":"142.5","unit":"[lb_av]"}])
+            );
+            assert_eq!(legacy["data"]["etag"], created["data"]["etag"]);
+        }
+    }
+    app.close().await;
+}
+
+#[tokio::test]
+async fn measurements_reject_invalid_catalogue_components_and_context() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let base = endpoint(&app);
+    let cases = [
+        (
+            "height",
+            json!([{"code":"height","value":"5","unit":"[ft_i]"},{"code":"inches","value":"12","unit":"[in_i]"}]),
+            Value::Null,
+        ),
+        (
+            "body_weight",
+            json!([{"code":"mass","value":"2.5","unit":"[stone_av]"},{"code":"pounds","value":"3","unit":"[lb_av]"}]),
+            Value::Null,
+        ),
+        (
+            "pulse",
+            json!([{"code":"pulse","value":"65","unit":"/min"}]),
+            json!({"meal_context":"fasting"}),
+        ),
+        (
+            "oxygen_saturation",
+            json!([{"code":"oxygen_saturation","value":"100.1","unit":"%"}]),
+            Value::Null,
+        ),
+        (
+            "blood_glucose",
+            json!([{"code":"blood_glucose","value":"5.8","unit":"cm"}]),
+            Value::Null,
+        ),
+        (
+            "pain",
+            json!([{"code":"pain","value":"-1","unit":"1"}]),
+            Value::Null,
+        ),
+        (
+            "pain",
+            json!([{"code":"pain","value":"11","unit":"1"}]),
+            Value::Null,
+        ),
+        (
+            "body_measurement",
+            json!([{"code":"circumference","value":"61","unit":"cm"}]),
+            json!({"side":"right"}),
+        ),
+        (
+            "temperature",
+            json!([{"code":"temperature","value":"37","unit":"Cel"}]),
+            json!({"site":"ear","body_location":"arm"}),
+        ),
+    ];
+    for (kind, components, context) in cases {
+        let mut input = reading(&app);
+        input["kind"] = json!(kind);
+        input["components"] = components;
+        input["context"] = context;
+        let response = app
+            .client
+            .post(&base)
+            .bearer_auth(&token)
+            .json(&json!({"measurement":input}))
+            .send()
+            .await
+            .unwrap();
+        Application::assert_status(response, 422).await;
+    }
+    app.close().await;
+}
+
+#[tokio::test]
+async fn measurements_snapshot_keeps_legacy_compound_weight_compatible() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let base = endpoint(&app);
+    let sync = format!(
+        "{}/api/v1/households/{}/sync/snapshot?measurements=true",
+        app.origin, app.fixture.household.id
+    );
+    let query = |catalogue: bool| {
+        app.client
+            .get(format!("{sync}&measurement_catalogue={catalogue}"))
+            .bearer_auth(&token)
+            .send()
+    };
+    let mut input = reading(&app);
+    input["components"] = json!([
+        {"code":"mass","value":"10","unit":"[stone_av]"},
+        {"code":"pounds","value":"2.5","unit":"[lb_av]"}
+    ]);
+    let response = app
+        .client
+        .post(&base)
+        .bearer_auth(&token)
+        .json(&json!({"measurement":input}))
+        .send()
+        .await
+        .unwrap();
+    let created = Application::assert_status(response, 201).await;
+    let current = Application::assert_status(query(true).await.unwrap(), 200).await;
+    assert_eq!(
+        current["data"]["capabilities"]["time_zone"],
+        app.fixture.household.timezone
+    );
+    assert_eq!(
+        current["data"]["records"]["measurements"],
+        json!([created["data"]])
+    );
+
+    let legacy = Application::assert_status(query(false).await.unwrap(), 200).await;
+    let mut projected = created["data"].clone();
+    projected["components"] = json!([{"code":"mass","value":"142.5","unit":"[lb_av]"}]);
+    assert_eq!(
+        legacy["data"]["records"]["measurements"],
+        json!([projected])
+    );
+    app.close().await;
+}

@@ -24,13 +24,18 @@ import com.squareup.moshi.JsonClass
  * 
  *
  * @param measurements 
+ * @param timeZone IANA time zone of the current care household, returned when measurements are enabled.
  */
 
 
 data class SyncSnapshotCapabilities (
 
     @Json(name = "measurements")
-    val measurements: kotlin.collections.List<SyncSnapshotCapabilitiesMeasurementsInner>
+    val measurements: kotlin.collections.List<SyncSnapshotCapabilitiesMeasurementsInner>,
+
+    /* IANA time zone of the current care household, returned when measurements are enabled. */
+    @Json(name = "time_zone")
+    val timeZone: kotlin.String? = null
 
 ) {
 

@@ -40,6 +40,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
@@ -96,6 +97,8 @@ import io.damacus.medtracker.ui.schedule.ScheduleListScreen
 import io.damacus.medtracker.ui.schedule.ScheduleViewModel
 import io.damacus.medtracker.ui.theme.MedTrackerPrimary
 import io.damacus.medtracker.ui.theme.MedTrackerTheme
+import io.damacus.medtracker.ui.measurements.MeasurementsRoute
+import io.damacus.medtracker.data.offline.AndroidWeightTracking
 import io.damacus.medtracker.ui.weight.DeviceWeightPreferences
 import io.damacus.medtracker.ui.weight.GeneratedWeightTrendGateway
 import io.damacus.medtracker.ui.weight.WeightRoute
@@ -124,6 +127,7 @@ enum class AppDestination(val label: String) {
     MedicationFinder("Finder"),
     HealthEvents("Reviews"),
     Weight("Weight"),
+    Measurements("Measurements"),
     Reports("Reports"),
     Admin("Admin"),
     Profile("Profile")
@@ -240,6 +244,7 @@ class MainActivity : ComponentActivity() {
                         reportsViewModel = reportsViewModel,
                         profileViewModel = profileViewModel,
                         weightViewModel = weightViewModel,
+                        measurementTracking = (application as MedTrackerApplication).weightTracking,
                         reminderScheduler = reminderScheduler,
                         networkMonitor = networkMonitor,
                         offlineQueueRepository = offlineQueueRepository,
@@ -315,6 +320,7 @@ fun MedTrackerApp(
     reportsViewModel: ReportsViewModel,
     profileViewModel: ProfileViewModel,
     weightViewModel: WeightViewModel,
+    measurementTracking: AndroidWeightTracking,
     reminderScheduler: ReminderScheduler,
     networkMonitor: NetworkMonitor,
     offlineQueueRepository: OfflineQueueRepository,
@@ -456,6 +462,7 @@ fun MedTrackerApp(
                                     "Medication Finder" -> AppDestination.MedicationFinder
                                     "Medicine reviews" -> AppDestination.HealthEvents
                                     "Weight" -> AppDestination.Weight
+                                    "Measurements" -> AppDestination.Measurements
                                     "Reports" -> AppDestination.Reports
                                     "Administration" -> AppDestination.Admin
                                     else -> AppDestination.Dashboard
@@ -520,6 +527,7 @@ fun MedTrackerApp(
                                         }
                                         AppDestination.HealthEvents -> healthEventsViewModel.loadHealthEvents(session)
                                         AppDestination.Weight -> weightViewModel.retry()
+                                        AppDestination.Measurements -> measurementTracking.refresh()
                                         AppDestination.Admin -> administrationViewModel.loadAdminSettings(session)
                                         AppDestination.Profile -> {
                                             mainViewModel.loadCurrentUser(session)
@@ -575,7 +583,17 @@ fun MedTrackerApp(
                             session.owner != null && it.owner == session.owner
                         })
 
-                        if (currentDestination == AppDestination.Weight) {
+                        if (currentDestination == AppDestination.Measurements) {
+                            MeasurementsRoute(
+                                revision = sessionRevision,
+                                owner = session.owner,
+                                people = dashboardUiState.dashboardData.people,
+                                initialPerson = dashboardUiState.dashboardData.selectedPersonId,
+                                online = isOnline,
+                                tracking = measurementTracking,
+                                onWeightTrends = { currentDestination = AppDestination.Weight }
+                            )
+                        } else if (currentDestination == AppDestination.Weight) {
                             WeightRoute(
                                 revision = sessionRevision,
                                 owner = session.owner,
@@ -589,7 +607,7 @@ fun MedTrackerApp(
                             label = "MainFlowCrossfade"
                         ) { destination ->
                             when (destination) {
-                                AppDestination.Weight -> Unit
+                                AppDestination.Weight, AppDestination.Measurements -> Unit
                                 AppDestination.Dashboard -> {
                                     DashboardScreen(
                                         session = session,
@@ -786,6 +804,19 @@ fun MedTrackerApp(
                                     }
                                     HealthEventsScreen(
                                         events = healthUiState.events,
+                                        header = {
+                                            val person = dashboardUiState.dashboardData.people.firstOrNull {
+                                                it.id == dashboardUiState.dashboardData.selectedPersonId && it.portableId != null
+                                            }
+                                            if (person != null) {
+                                                TextButton(onClick = { currentDestination = AppDestination.Measurements }) {
+                                                    Text("Measurements for ${person.name}")
+                                                }
+                                                TextButton(onClick = { currentDestination = AppDestination.Weight }) {
+                                                    Text("Weight trends for ${person.name}")
+                                                }
+                                            }
+                                        },
                                         onAddEventClick = { showHealthEventDialog = true },
                                         isLoading = healthUiState.isLoading,
                                         errorMessage = healthUiState.errorMessage

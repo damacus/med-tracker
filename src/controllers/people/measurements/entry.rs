@@ -51,7 +51,10 @@ pub(in crate::controllers::people) async fn submit(
     {
         return operation_error(OperationError::Forbidden);
     }
-    if !matches!(fields.action, Action::Create) || !fields.draft.etag.is_empty() {
+    if !matches!(fields.action, Action::Create)
+        || fields.draft.kind != Kind::BodyWeight
+        || !fields.draft.etag.is_empty()
+    {
         return operation_error(weight::invalid());
     }
     save_submission(page, fields, true).await
@@ -60,7 +63,6 @@ pub(in crate::controllers::people) async fn submit(
 pub(super) async fn render(page: Page, draft: Draft, error: Option<OperationError>) -> Response {
     let data = page.form_context(draft, error.as_ref()).map(|mut data| {
         data["title"] = data["labels"]["weight"]["record"].clone();
-        data["viewer_id"] = json!(page.tenant.scope().actor.account_id);
         data
     });
     page.render_data("people/weight-entry.html", data, error)

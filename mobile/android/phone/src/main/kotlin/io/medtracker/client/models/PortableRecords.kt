@@ -15,9 +15,9 @@
 
 package io.medtracker.client.models
 
-import io.medtracker.client.models.Measurement
 import io.medtracker.client.models.PortableDoseOccurrence
 import io.medtracker.client.models.PortableRecord
+import io.medtracker.client.models.PortableRecordsMeasurementsInner
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -41,7 +41,7 @@ import com.squareup.moshi.JsonClass
  * @param healthEventConditions 
  * @param healthEventRelations 
  * @param healthEventDoseLinks 
- * @param measurements Only returned for explicitly opted-in sync snapshots.
+ * @param measurements Returned with typed measurement data for opted-in sync snapshots and v4 portable backups. Backups refer to the owner by person_portable_id. 
  */
 
 
@@ -96,9 +96,9 @@ data class PortableRecords (
     @Json(name = "health_event_dose_links")
     val healthEventDoseLinks: kotlin.collections.List<kotlin.collections.Map<kotlin.String, kotlin.Any>>? = null,
 
-    /* Only returned for explicitly opted-in sync snapshots. */
+    /* Returned with typed measurement data for opted-in sync snapshots and v4 portable backups. Backups refer to the owner by person_portable_id.  */
     @Json(name = "measurements")
-    val measurements: kotlin.collections.List<Measurement>? = null
+    val measurements: kotlin.collections.List<PortableRecordsMeasurementsInner>? = null
 
 ) {
 

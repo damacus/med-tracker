@@ -111,7 +111,119 @@ document.addEventListener('change', async event => {
   }
 });
 
+function measurementPreference(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem(key);
+    localStorage.setItem(key, value);
+  } catch {
+    return null;
+  }
+}
+
+function updateMeasurementUnit(group) {
+  const unit = group.querySelector('[data-measurement-unit]');
+  for (const compound of group.querySelectorAll('[data-compound]')) {
+    const selected = compound.dataset.compound === unit.value;
+    compound.hidden = !selected;
+    const input = compound.querySelector('input');
+    input.disabled = !selected;
+    input.required = selected;
+  }
+}
+
+function previewMeasurementType(form, kind) {
+  form.querySelector('[data-measurement-kind]').value = kind;
+  for (const group of form.querySelectorAll('[data-measurement-fields]')) {
+    const selected = group.dataset.measurementFields === kind;
+    group.disabled = !selected;
+    group.hidden = !selected;
+    if (!selected) continue;
+    const unit = group.querySelector('[data-measurement-unit]');
+    if (unit && !form.hasAttribute('data-preserve-units')) {
+      const saved = measurementPreference('measurement-unit:' + form.dataset.viewer + ':' + kind);
+      if (Array.from(unit.options).some(option => option.value === saved)) unit.value = saved;
+    }
+    updateMeasurementUnit(group);
+  }
+}
+
+document.addEventListener('change', event => {
+  const form = event.target.closest('form[data-measurement-form]');
+  if (!form) return;
+  if (event.target.matches('[data-measurement-type]')) {
+    previewMeasurementType(form, event.target.value);
+  }
+  if (event.target.matches('[data-measurement-unit]')) {
+    const group = event.target.closest('[data-measurement-fields]');
+    updateMeasurementUnit(group);
+    measurementPreference(
+      'measurement-unit:' + form.dataset.viewer + ':' + group.dataset.measurementFields,
+      event.target.value
+    );
+  }
+});
+
+document.addEventListener('click', event => {
+  const edit = event.target.closest('[data-edit-reading]');
+  if (edit) {
+    const form = edit.form;
+    form.querySelector('[data-weight-check]').hidden = true;
+    form.querySelector('[name="save_anyway"]').value = 'false';
+    form.querySelector('[data-save-anyway]').textContent = form.querySelector('[data-save-anyway]').dataset.saveLabel;
+    edit.hidden = true;
+    form.querySelector('[data-measurement-fields="body_weight"] input').focus();
+  }
+});
+
+function activateMeasurementCatalogue(catalogue) {
+  const search = document.querySelector('[data-measurement-search]');
+  const term = search.querySelector('input');
+  search.hidden = false;
+  const rows = Array.from(catalogue.children);
+  const empty = document.querySelector('[data-measurement-empty]');
+  const favourites = row => 'measurement-favourite:' + catalogue.dataset.viewer + ':' +
+    catalogue.dataset.person + ':' + row.dataset.catalogueKind;
+
+  function refresh() {
+    const query = term.value.trim().toLocaleLowerCase();
+    const matching = rows.filter(row => row.querySelector('a').textContent.toLocaleLowerCase().includes(query));
+    const preferred = rows.filter(row => measurementPreference(favourites(row)) === 'yes');
+    const order = new Set([...preferred, ...rows]);
+    const focused = document.activeElement;
+    for (const row of order) {
+      const starred = preferred.includes(row);
+      const button = row.querySelector('[data-measurement-favourite]');
+      button.setAttribute('aria-pressed', String(starred));
+      button.firstElementChild.textContent = starred ? '★' : '☆';
+      row.hidden = !matching.includes(row);
+      catalogue.append(row);
+    }
+    if (catalogue.contains(focused)) focused.focus();
+    empty.hidden = matching.length > 0;
+  }
+
+  for (const row of rows) {
+    const button = row.querySelector('[data-measurement-favourite]');
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      const key = favourites(row);
+      measurementPreference(key, measurementPreference(key) === 'yes' ? 'no' : 'yes');
+      refresh();
+    });
+  }
+  term.addEventListener('input', refresh);
+  refresh();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  for (const picker of document.querySelectorAll('[data-measurement-picker]')) {
+    picker.hidden = false;
+    const type = picker.querySelector('[data-measurement-type]');
+    previewMeasurementType(type.form, type.value);
+  }
+  for (const catalogue of document.querySelectorAll('[data-measurement-catalogue]')) {
+    activateMeasurementCatalogue(catalogue);
+  }
   if (new URLSearchParams(window.location.search).get('refill') === 'true') {
     document.getElementById('refill-inventory-dialog')?.setAttribute('data-dialog-auto-open', '');
   }

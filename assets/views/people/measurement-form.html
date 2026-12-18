@@ -1,0 +1,221 @@
+<form method="post" action="{{ action }}" class="card shell-panel" autocomplete="off" data-measurement-form data-viewer="{{ viewer_id }}"{% if editing or error or weight_check %} data-preserve-units{% endif %}>
+  <div class="card-body gap-4">
+    {% if editing %}<h2 class="card-title">{{ w.correct }}</h2>{% endif %}
+    {% include "people/weight_context.html" %}
+    <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
+    <input type="hidden" name="id" value="{{ draft.id }}">
+    <input type="hidden" name="etag" value="{{ draft.etag }}">
+    <input type="hidden" name="standalone" value="true">
+    <input type="hidden" name="kind" value="{{ draft.kind }}" data-measurement-kind>
+    {% if not editing %}
+    <div data-measurement-picker hidden>
+      <div class="grid gap-2">
+        <label for="measurement-type" class="font-semibold">{{ m.type }}</label>
+        <select id="measurement-type" class="select w-full" data-measurement-type>
+          {% for choice in kinds %}<option value="{{ choice.kind }}"{% if draft.kind == choice.kind %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <noscript>
+      <ul class="flex flex-wrap gap-2">
+        {% for choice in kinds %}<li><a class="btn btn-sm" href="{{ action }}?record=true&amp;kind={{ choice.kind }}&amp;locale={{ lang }}">{{ choice.label }}</a></li>{% endfor %}
+      </ul>
+    </noscript>
+    {% endif %}
+<fieldset class="space-y-3" data-measurement-fields="body_weight"{% if draft.kind != "body_weight" %} disabled hidden{% endif %}>
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="grid min-w-36 grow gap-2"><span class="font-semibold">{{ w.weight }}</span>
+      <input name="value" inputmode="decimal" class="input w-full min-w-0" required value="{% if draft.kind == "body_weight" %}{{ draft.value }}{% endif %}">
+    </label>
+    <label class="grid gap-2"><span class="font-semibold">{{ w.unit }}</span>
+  <select name="unit" class="select" data-measurement-unit><option value="kg"{% if draft.unit == "kg" %} selected{% endif %}>kg</option><option value="[lb_av]"{% if draft.unit == "[lb_av]" %} selected{% endif %}>lb</option><option value="[stone_av]"{% if draft.unit == "[stone_av]" %} selected{% endif %}>st + lb</option></select>
+</label>
+  </div>
+  <div data-compound="[stone_av]"{% if draft.unit != "[stone_av]" %} hidden{% endif %}>
+  <label class="grid gap-2"><span class="font-semibold">{{ m.pounds }}</span>
+    <input class="input w-full" name="secondary" inputmode="decimal" value="{% if draft.kind == "body_weight" %}{{ draft.secondary }}{% endif %}"{% if draft.unit != "[stone_av]" %} disabled{% else %} required{% endif %}>
+  </label>
+</div>
+</fieldset><fieldset class="space-y-3" data-measurement-fields="height"{% if draft.kind != "height" %} disabled hidden{% endif %}>
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="grid min-w-36 grow gap-2"><span class="font-semibold">{{ m.height }}</span>
+      <input name="value" inputmode="decimal" class="input w-full min-w-0" required value="{% if draft.kind == "height" %}{{ draft.value }}{% endif %}">
+    </label>
+    <label class="grid gap-2"><span class="font-semibold">{{ w.unit }}</span>
+  <select name="unit" class="select" data-measurement-unit><option value="cm"{% if draft.unit == "cm" %} selected{% endif %}>cm</option><option value="[ft_i]"{% if draft.unit == "[ft_i]" %} selected{% endif %}>ft + in</option></select>
+</label>
+  </div>
+  <div data-compound="[ft_i]"{% if draft.unit != "[ft_i]" %} hidden{% endif %}>
+  <label class="grid gap-2"><span class="font-semibold">{{ m.inches }}</span>
+    <input class="input w-full" name="secondary" inputmode="decimal" value="{% if draft.kind == "height" %}{{ draft.secondary }}{% endif %}"{% if draft.unit != "[ft_i]" %} disabled{% else %} required{% endif %}>
+  </label>
+</div>
+</fieldset>
+    <fieldset data-measurement-fields="temperature"{% if draft.kind != "temperature" %} disabled hidden{% endif %}>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div class="flex gap-3">
+          <label class="grid min-w-0 grow gap-2"><span class="font-semibold">{{ m.temperature }}</span>
+            <input name="temperature" inputmode="decimal" class="input w-full min-w-0" required value="{{ draft.temperature }}">
+          </label>
+          <label class="grid gap-2"><span class="font-semibold">{{ w.unit }}</span>
+            <select name="temperature_unit" class="select w-24" data-measurement-unit><option value="Cel">°C</option><option value="[degF]"{% if draft.temperature_unit == "[degF]" %} selected{% endif %}>°F</option></select>
+          </label>
+        </div>
+        <label class="grid min-w-0 gap-2">
+          <span class="font-semibold">{{ m.site_optional }}</span>
+          <select name="site" class="select w-full">
+            <option value="">{{ m.unspecified }}</option>
+            {% for key, text in m.sites %}<option value="{{ key }}"{% if draft.site == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+    </fieldset>
+    <fieldset data-measurement-fields="blood_pressure"{% if draft.kind != "blood_pressure" %} disabled hidden{% endif %}>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label for="reading-systolic" class="font-semibold">{{ m.systolic }}</label>
+          <div class="flex items-center gap-2">
+            <input id="reading-systolic" name="systolic" aria-describedby="reading-systolic-unit" inputmode="decimal" class="input w-full min-w-0" required value="{{ draft.systolic }}">
+            <span id="reading-systolic-unit">mmHg</span>
+          </div>
+        </div>
+        <div>
+          <label for="reading-diastolic" class="font-semibold">{{ m.diastolic }}</label>
+          <div class="flex items-center gap-2">
+            <input id="reading-diastolic" name="diastolic" aria-describedby="reading-diastolic-unit" inputmode="decimal" class="input w-full min-w-0" required value="{{ draft.diastolic }}">
+            <span id="reading-diastolic-unit">mmHg</span>
+          </div>
+        </div>
+        <div>
+          <label for="reading-pulse" class="font-semibold">{{ m.pulse_optional }}</label>
+          <div class="flex items-center gap-2">
+            <input id="reading-pulse" name="pulse" aria-describedby="reading-pulse-unit" inputmode="decimal" class="input w-full min-w-0" value="{{ draft.pulse }}">
+            <span id="reading-pulse-unit">bpm</span>
+          </div>
+        </div>
+        <label class="grid min-w-0 gap-2">
+          <span class="font-semibold">{{ m.arm_optional }}</span>
+          <select name="arm" class="select w-full">
+            <option value="">{{ m.unspecified }}</option>
+            {% for key, text in m.arms %}<option value="{{ key }}"{% if draft.arm == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="grid min-w-0 gap-2">
+          <span class="font-semibold">{{ m.posture_optional }}</span>
+          <select name="posture" class="select w-full">
+            <option value="">{{ m.unspecified }}</option>
+            {% for key, text in m.postures %}<option value="{{ key }}"{% if draft.posture == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+    </fieldset>
+<fieldset class="space-y-3" data-measurement-fields="pulse"{% if draft.kind != "pulse" %} disabled hidden{% endif %}>
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="grid min-w-36 grow gap-2"><span class="font-semibold">{{ m.pulse }}</span>
+      <input name="value" inputmode="decimal" class="input w-full min-w-0" required value="{% if draft.kind == "pulse" %}{{ draft.value }}{% endif %}" aria-describedby="reading-pulse-unit">
+    </label>
+    <span id="reading-pulse-unit" class="self-end pb-3">bpm</span>
+  </div>
+  <label class="grid gap-2"><span class="font-semibold">{{ m.activity_optional }}</span>
+  <select name="activity" class="select w-full">
+    <option value="">{{ m.unspecified }}</option>
+    {% for key, text in m.activities %}<option value="{{ key }}"{% if draft.activity == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select>
+</label>
+</fieldset><fieldset class="space-y-3" data-measurement-fields="oxygen_saturation"{% if draft.kind != "oxygen_saturation" %} disabled hidden{% endif %}>
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="grid min-w-36 grow gap-2"><span class="font-semibold">{{ m.oxygen_saturation }}</span>
+      <input name="value" inputmode="decimal" class="input w-full min-w-0" required value="{% if draft.kind == "oxygen_saturation" %}{{ draft.value }}{% endif %}" aria-describedby="reading-oxygen_saturation-unit">
+    </label>
+    <span id="reading-oxygen_saturation-unit" class="self-end pb-3">%</span>
+  </div>
+
+</fieldset><fieldset class="space-y-3" data-measurement-fields="blood_glucose"{% if draft.kind != "blood_glucose" %} disabled hidden{% endif %}>
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="grid min-w-36 grow gap-2"><span class="font-semibold">{{ m.blood_glucose }}</span>
+      <input name="value" inputmode="decimal" class="input w-full min-w-0" required value="{% if draft.kind == "blood_glucose" %}{{ draft.value }}{% endif %}">
+    </label>
+    <label class="grid gap-2"><span class="font-semibold">{{ w.unit }}</span>
+  <select name="unit" class="select" data-measurement-unit><option value="mmol/L"{% if draft.unit == "mmol/L" %} selected{% endif %}>mmol/L</option><option value="mg/dL"{% if draft.unit == "mg/dL" %} selected{% endif %}>mg/dL</option></select>
+</label>
+  </div>
+  <label class="grid gap-2"><span class="font-semibold">{{ m.meal_context_optional }}</span>
+  <select name="meal_context" class="select w-full">
+    <option value="">{{ m.unspecified }}</option>
+    {% for key, text in m.meal_contexts %}<option value="{{ key }}"{% if draft.meal_context == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select>
+</label>
+</fieldset><fieldset class="space-y-3" data-measurement-fields="pain"{% if draft.kind != "pain" %} disabled hidden{% endif %}>
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="grid min-w-36 grow gap-2"><span class="font-semibold">{{ m.pain }}</span>
+      <input name="value" inputmode="decimal" class="input w-full min-w-0" required value="{% if draft.kind == "pain" %}{{ draft.value }}{% endif %}" aria-describedby="reading-pain-unit">
+    </label>
+    <span id="reading-pain-unit" class="self-end pb-3">/ 10</span>
+  </div>
+  <label class="grid gap-2"><span class="font-semibold">{{ m.body_location_optional }}</span>
+  <input name="body_location" class="input w-full" maxlength="100" value="{% if draft.kind == "pain" %}{{ draft.body_location }}{% endif %}">
+</label>
+
+</fieldset><fieldset class="space-y-3" data-measurement-fields="body_measurement"{% if draft.kind != "body_measurement" %} disabled hidden{% endif %}>
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="grid min-w-36 grow gap-2"><span class="font-semibold">{{ m.body_measurement }}</span>
+      <input name="value" inputmode="decimal" class="input w-full min-w-0" required value="{% if draft.kind == "body_measurement" %}{{ draft.value }}{% endif %}">
+    </label>
+    <label class="grid gap-2"><span class="font-semibold">{{ w.unit }}</span>
+  <select name="unit" class="select" data-measurement-unit><option value="cm"{% if draft.unit == "cm" %} selected{% endif %}>cm</option><option value="[in_i]"{% if draft.unit == "[in_i]" %} selected{% endif %}>in</option></select>
+</label>
+  </div>
+  <label class="grid gap-2"><span class="font-semibold">{{ m.body_location }}</span>
+  <input name="body_location" class="input w-full" maxlength="100" value="{% if draft.kind == "body_measurement" %}{{ draft.body_location }}{% endif %}" required list="measurement-locations">
+</label>
+<datalist id="measurement-locations">{% for key, name in m.locations %}<option value="{{ name }}">{{ name }}</option>{% endfor %}</datalist><label class="grid gap-2"><span class="font-semibold">{{ m.side_optional }}</span>
+  <select name="side" class="select w-full">
+    <option value="">{{ m.unspecified }}</option>
+    {% for key, text in m.arms %}<option value="{{ key }}"{% if draft.side == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select>
+</label>
+</fieldset>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class="grid min-w-0 gap-2"><span class="font-semibold">{{ m.when }}</span>
+        <input name="local" type="datetime-local" step="any" class="input w-full min-w-0" required value="{{ draft.local }}">
+      </label>
+      <label class="grid min-w-0 gap-2"><span class="font-semibold">{{ m.zone }}</span>
+        <input name="zone" type="text" class="input w-full min-w-0" required value="{{ draft.zone }}" aria-describedby="reading-zone-format">
+      </label>
+      <p id="reading-zone-format" class="text-sm sm:col-start-2">{{ m.zone_format }}</p>
+    </div>
+    {% if offsets %}
+    <label class="grid gap-2">{{ w.offset }}
+      <select class="select" name="offset" required>
+        <option value="">{{ m.unspecified }}</option>
+        {% for offset in offsets %}<option value="{{ offset }}"{% if offset == draft.offset %} selected{% endif %}>UTC{{ offset }}</option>{% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label class="grid gap-2"><span class="font-semibold">{{ m.notes }}</span>
+      <textarea name="note" rows="2" maxlength="1000" class="textarea w-full">{{ draft.note }}</textarea>
+    </label>
+    {% if weight_check %}
+    <section class="alert alert-warning" role="alert" data-weight-check>
+      <div><h2 class="font-semibold">{{ m.check_reading }}</h2>
+      <p>{{ m.entered }} <strong>{{ weight_check.entered }}</strong></p>
+      <p>{{ m.weight_change }}</p></div>
+    </section>
+    {% endif %}
+    <div class="flex flex-wrap items-center gap-3">
+      {% if editing %}
+      <button class="btn btn-primary" name="action" value="correct">{{ w.save_edit }}</button>
+      {% else %}
+      {% if weight_check %}
+      <button class="btn btn-primary" name="action" value="create" data-save-anyway data-save-label="{{ w.save }}">{{ m.save_anyway }}</button>
+      <button type="button" class="btn" data-edit-reading>{{ m.edit_reading }}</button>
+      <input type="hidden" name="save_anyway" value="true">
+      {% else %}
+      <button class="btn btn-primary" name="action" value="create">{{ w.save }}</button>
+      <button class="btn btn-soft" name="action" value="create_another">{{ m.save_another }}</button>
+      {% endif %}
+      {% endif %}
+      <a class="btn" href="{{ cancel_url }}">{{ w.cancel }}</a>
+    </div>
+  </div>
+</form>

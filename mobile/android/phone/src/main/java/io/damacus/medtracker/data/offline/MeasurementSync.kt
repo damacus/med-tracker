@@ -22,9 +22,13 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         internal val personId: String,
         internal val queueSessionId: String?,
         internal val includeHistory: Boolean,
-        internal val requireWriteAccess: Boolean
+        internal val requireWriteAccess: Boolean,
+        internal val catalogue: Boolean
     ) {
         internal val drain = Mutex()
+        internal var confirmedWrite = false
+        internal var comparisonWeights = emptyList<WeightReading>()
+        internal var confirmedVersions = emptyMap<String, String>()
     }
 
     private val scopeLock = Any()
@@ -36,6 +40,8 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
     val issue = _issue.asStateFlow()
     private val _access = MutableStateFlow(Access.LOADING)
     val access = _access.asStateFlow()
+    private val _timeZone = MutableStateFlow<String?>(null)
+    val timeZone = _timeZone.asStateFlow()
     private val _receipt = MutableStateFlow<Receipt?>(null)
     val receipt = _receipt.asStateFlow()
 
@@ -45,16 +51,18 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         personId: String,
         queueSessionId: String? = null,
         includeHistory: Boolean = true,
-        requireWriteAccess: Boolean = false
+        requireWriteAccess: Boolean = false,
+        catalogue: Boolean = false
     ): Scope =
         synchronized(scopeLock) {
-            val selected = Scope(owner, revision, personId, queueSessionId, includeHistory, requireWriteAccess)
+            val selected = Scope(owner, revision, personId, queueSessionId, includeHistory, requireWriteAccess, catalogue)
             scope = selected
             mayWrite = null
             _history.value = emptyList()
             _issue.value = null
             _access.value = Access.LOADING
             _receipt.value = null
+            _timeZone.value = null
             selected
         }
 
@@ -65,6 +73,7 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         _issue.value = null
         _access.value = Access.LOADING
         _receipt.value = null
+        _timeZone.value = null
     }
 
     fun offline(selected: Scope) = synchronized(scopeLock) {
@@ -77,6 +86,12 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         }
     }
 
+    fun offlineWeightCheck(selected: Scope, compare: (List<WeightReading>) -> Boolean): Boolean =
+        synchronized(scopeLock) {
+            scope === selected && selected.catalogue && selected.confirmedWrite &&
+                _access.value == Access.OFFLINE && compare(selected.comparisonWeights)
+        }
+
     suspend fun forgetSession(queueSessionId: String?, owner: SessionOwner?) {
         queue.removeWhere {
             it.type == MutationType.WRITE_WEIGHT && it.offlineQueueSessionId == queueSessionId &&
@@ -87,9 +102,17 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
 
     suspend fun enqueue(selected: Scope, mutation: WeightMutation): Boolean = selected.drain.withLock {
         val samePerson = synchronized(scopeLock) {
-            scope === selected && mayWrite != false &&
-                (!selected.requireWriteAccess || mayWrite == true) && (mutation is WeightMutation.Create ||
-                _history.value.any { it.portableId == mutation.portableId && it.personId == selected.personId })
+            val hasCurrentVersion = when (mutation) {
+                is WeightMutation.Create -> true
+                is WeightMutation.Update -> selected.confirmedVersions[mutation.portableId] == mutation.ifMatch
+                is WeightMutation.Delete -> selected.confirmedVersions[mutation.portableId] == mutation.ifMatch
+            }
+            val offlineEdit = selected.catalogue && selected.confirmedWrite &&
+                _access.value == Access.OFFLINE && hasCurrentVersion
+            val authorised = mayWrite != false && (!selected.requireWriteAccess || mayWrite == true)
+            val belongsToPerson = mutation is WeightMutation.Create ||
+                _history.value.any { it.portableId == mutation.portableId && it.personId == selected.personId }
+            scope === selected && (offlineEdit || (authorised && belongsToPerson))
         }
         if (!samePerson) return@withLock false
         val strictCreate = selected.requireWriteAccess && mutation is WeightMutation.Create
@@ -170,6 +193,13 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
             synchronized(scopeLock) {
                 if (scope !== selected) return
                 mayWrite = state.writable
+                selected.confirmedWrite = state.writable
+                selected.comparisonWeights = if (selected.catalogue && state.writable) {
+                    state.readings.values.filter { it.kind == "body_weight" }
+                } else emptyList()
+                selected.confirmedVersions = if (state.writable) {
+                    state.readings.values.associate { it.portableId to it.etag }
+                } else emptyMap()
                 _access.value = if (state.writable) Access.WRITABLE else Access.READ_ONLY
                 _history.value = state.readings.values.sortedWith(
                     compareBy({ OffsetDateTime.parse(it.observedAt).toInstant() }, { it.portableId })
@@ -212,7 +242,13 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         val permission = snapshot.permissions.find { it.personId == selected.personId }
         synchronized(scopeLock) {
             if (scope !== selected) return null
-            if (permission?.write != true) mayWrite = false
+            _timeZone.value = snapshot.timeZone
+            if (permission?.write != true) {
+                mayWrite = false
+                selected.confirmedWrite = false
+                selected.confirmedVersions = emptyMap()
+                selected.comparisonWeights = emptyList()
+            }
         }
         if (permission == null) {
             unavailable(selected, Access.DENIED)
@@ -221,7 +257,7 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         state.writable = permission.write
         state.readings.clear()
         if (selected.includeHistory) {
-            snapshot.readings.filter { it.personId == selected.personId }
+            snapshot.readings.filter { it.visibleIn(selected) }
                 .associateByTo(state.readings) { it.portableId }
         }
         return snapshot
@@ -250,7 +286,7 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         for (id in changes.changedIds.toSet() - deleted) {
             if (!isCurrent(selected)) return null
             when (val result = transport.get(id)) {
-                is ApiResult.Success -> if (result.data.personId == selected.personId && result.data.portableId == id) {
+                is ApiResult.Success -> if (result.data.visibleIn(selected) && result.data.portableId == id) {
                     state.readings[id] = result.data
                 } else {
                     state.readings.remove(id)
@@ -278,6 +314,9 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         return changes.cursor
     }
 
+    private fun WeightReading.visibleIn(selected: Scope) =
+        personId == selected.personId && (selected.catalogue || kind == "body_weight")
+
     private fun isCurrent(selected: Scope): Boolean = synchronized(scopeLock) { scope === selected }
 
     private fun receipt(selected: Scope, queueId: String, applied: Boolean) = synchronized(scopeLock) {
@@ -287,6 +326,11 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
     private fun unavailable(selected: Scope, access: Access) = synchronized(scopeLock) {
         if (scope === selected) {
             mayWrite = false
+            if (access != Access.OFFLINE) {
+                selected.confirmedWrite = false
+                selected.confirmedVersions = emptyMap()
+                selected.comparisonWeights = emptyList()
+            }
             _history.value = emptyList()
             _access.value = access
         }
@@ -296,6 +340,9 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
         synchronized(scopeLock) {
             if (scope !== selected) return
             mayWrite = false
+            selected.confirmedWrite = false
+            selected.confirmedVersions = emptyMap()
+            selected.comparisonWeights = emptyList()
             _history.value = emptyList()
             _issue.value = null
             _access.value = Access.DENIED

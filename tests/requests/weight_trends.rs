@@ -14,6 +14,131 @@ fn field<'a>(html: &'a str, name: &str) -> &'a str {
 }
 
 #[tokio::test]
+async fn standalone_measurement_rejects_draft_from_another_viewer() -> TestResult {
+    let (fixture, boot) = boot_request_fixture().await;
+    let now = chrono::Utc::now();
+    household_memberships::ActiveModel {
+        household_id: Set(fixture.household.id),
+        person_id: Set(fixture.foreign.account.person_id),
+        role: Set("member".into()),
+        status: Set("active".into()),
+        joined_at: Set(now.naive_utc()),
+        created_at: Set(now.naive_utc()),
+        updated_at: Set(now.naive_utc()),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await?;
+    let measurements = format!(
+        "/households/{}/people/{}/measurements",
+        fixture.household.slug, fixture.minor.id
+    );
+    let entry = format!("{measurements}?record=true&kind=temperature&locale=en");
+    let mut first = server(&boot);
+    first.save_cookies();
+    select_request_household(&mut first, &fixture, &boot).await?;
+    let first_opening = first.get(&entry).await;
+    assert_eq!(first_opening.status_code(), 200, "{}", first_opening.text());
+    let first_draft = first_opening.text();
+
+    let mut second = server(&boot);
+    second.save_cookies();
+    install_browser_session(&mut second, &boot, fixture.foreign.account.id).await;
+    let second_opening = second.get(&entry).await;
+    assert_eq!(
+        second_opening.status_code(),
+        200,
+        "{}",
+        second_opening.text()
+    );
+    let second_draft = second_opening.text();
+
+    let first_viewer_id = fixture.account.id.to_string();
+    let observed_at = format!("{}T09:00", now.date_naive() - chrono::Days::new(1));
+    let private_note = "Synthetic private temperature draft";
+    let crossed = second
+        .post(&measurements)
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&[
+            (
+                "authenticity_token",
+                field(&second_draft, "authenticity_token"),
+            ),
+            ("viewer_id", first_viewer_id.as_str()),
+            ("person_id", field(&first_draft, "person_id")),
+            ("action", "create"),
+            ("standalone", "true"),
+            ("kind", "temperature"),
+            ("id", field(&first_draft, "id")),
+            ("zone", "Etc/UTC"),
+            ("local", observed_at.as_str()),
+            ("temperature_unit", "Cel"),
+            ("temperature", "37.19"),
+            ("note", private_note),
+        ])
+        .await;
+    assert_eq!(crossed.status_code(), 403, "{}", crossed.text());
+    assert!(!crossed.text().contains(private_note));
+    assert_eq!(field(&first_draft, "viewer_id"), first_viewer_id);
+    assert_eq!(
+        field(&second_draft, "viewer_id"),
+        fixture.foreign.account.id.to_string()
+    );
+    let history = first
+        .get(&format!("{measurements}?kind=temperature&locale=en"))
+        .await;
+    assert_eq!(history.status_code(), 200, "{}", history.text());
+    assert!(!history.text().contains(private_note));
+    assert!(!history.text().contains(field(&first_draft, "id")));
+    Ok(())
+}
+
+#[tokio::test]
+async fn standalone_measurement_weight_returns_to_trends() -> TestResult {
+    let (fixture, boot) = boot_request_fixture().await;
+    let measurements = format!(
+        "/households/{}/people/{}/measurements",
+        fixture.household.slug, fixture.minor.id
+    );
+    let mut viewer = server(&boot);
+    viewer.save_cookies();
+    select_request_household(&mut viewer, &fixture, &boot).await?;
+    let opening = viewer
+        .get(&format!("{measurements}?record=true&locale=en"))
+        .await;
+    assert_eq!(opening.status_code(), 200, "{}", opening.text());
+    let draft = opening.text();
+    let viewer_id = fixture.account.id.to_string();
+    let date = chrono::Utc::now().date_naive() - chrono::Days::new(1);
+    let observed_at = format!("{date}T09:00");
+    let saved = viewer
+        .post(&measurements)
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&[
+            ("authenticity_token", field(&draft, "authenticity_token")),
+            ("viewer_id", viewer_id.as_str()),
+            ("person_id", field(&draft, "person_id")),
+            ("action", "create"),
+            ("standalone", "true"),
+            ("kind", "body_weight"),
+            ("id", field(&draft, "id")),
+            ("zone", "Etc/UTC"),
+            ("local", observed_at.as_str()),
+            ("unit", "kg"),
+            ("value", "32.15"),
+            ("note", "Synthetic private weight note"),
+            ("locale", "en"),
+        ])
+        .await;
+    assert_eq!(saved.status_code(), 303, "{}", saved.text());
+    assert_eq!(
+        saved.header("location").to_str()?,
+        format!("{measurements}/trend?locale=en")
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn weight_trend_preferences_bind_viewer_person_and_current_choices() -> TestResult {
     let (fixture, boot) = boot_request_fixture().await;
     let person = people::Entity::find_by_id(fixture.account.person_id)

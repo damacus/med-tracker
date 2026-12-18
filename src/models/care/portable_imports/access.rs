@@ -34,6 +34,7 @@ pub(crate) async fn authorized(
         "notification_preferences",
         "health_events",
         "conditions",
+        "measurements",
         "health_event_entries",
         "health_event_conditions",
         "health_event_relations",
@@ -92,6 +93,17 @@ pub(crate) async fn authorized(
         })
     {
         return Ok(false);
+    }
+    for reading in &plan.measurements {
+        if index.get("people", &reading.person).is_some() {
+            match crate::models::care::measurements::store::authorize_write(tenant, &reading.person)
+                .await
+            {
+                Ok(()) => {}
+                Err(OperationError::Forbidden | OperationError::NotFound) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
     }
     // Every take restored onto a still-linked canonical source mints its
     // immutable evidence and safety index; that application requires the

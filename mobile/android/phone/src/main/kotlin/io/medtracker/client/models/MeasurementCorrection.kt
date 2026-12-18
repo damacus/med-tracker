@@ -15,7 +15,8 @@
 
 package io.medtracker.client.models
 
-import io.medtracker.client.models.WeightComponent
+import io.medtracker.client.models.MeasurementComponent
+import io.medtracker.client.models.MeasurementContext
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -24,9 +25,10 @@ import com.squareup.moshi.JsonClass
  * 
  *
  * @param kind 
- * @param observedAt 
+ * @param observedAt Observation time. The date in the observation zone must be today or earlier.
  * @param timeZone IANA zone matching the observed offset.
- * @param components 
+ * @param components Weight takes mass in kg or [lb_av], or mass in [stone_av] followed by pounds in [lb_av]. Height takes height in cm, or height in [ft_i] followed by inches in [in_i]. The major part of each compound reading must be whole and its minor part less than 14 pounds or 12 inches respectively. Temperature takes temperature in Cel or [degF]. Blood pressure requires systolic and diastolic in mm[Hg] with optional pulse in /min. A standalone pulse takes pulse in /min. Oxygen saturation takes oxygen_saturation from 0 to 100 in %. Blood glucose takes blood_glucose in mmol/L or mg/dL. Pain takes pain from 0 to 10 in unit 1. Body measurement takes circumference in cm or [in_i] and requires a body location. Supply each code at most once. Correcting a reading replaces its components and context. 
+ * @param context 
  * @param note 
  */
 
@@ -36,6 +38,7 @@ data class MeasurementCorrection (
     @Json(name = "kind")
     val kind: MeasurementCorrection.Kind,
 
+    /* Observation time. The date in the observation zone must be today or earlier. */
     @Json(name = "observed_at")
     val observedAt: java.time.OffsetDateTime,
 
@@ -43,8 +46,12 @@ data class MeasurementCorrection (
     @Json(name = "time_zone")
     val timeZone: kotlin.String,
 
+    /* Weight takes mass in kg or [lb_av], or mass in [stone_av] followed by pounds in [lb_av]. Height takes height in cm, or height in [ft_i] followed by inches in [in_i]. The major part of each compound reading must be whole and its minor part less than 14 pounds or 12 inches respectively. Temperature takes temperature in Cel or [degF]. Blood pressure requires systolic and diastolic in mm[Hg] with optional pulse in /min. A standalone pulse takes pulse in /min. Oxygen saturation takes oxygen_saturation from 0 to 100 in %. Blood glucose takes blood_glucose in mmol/L or mg/dL. Pain takes pain from 0 to 10 in unit 1. Body measurement takes circumference in cm or [in_i] and requires a body location. Supply each code at most once. Correcting a reading replaces its components and context.  */
     @Json(name = "components")
-    val components: kotlin.collections.List<WeightComponent>,
+    val components: kotlin.collections.List<MeasurementComponent>,
+
+    @Json(name = "context")
+    val context: MeasurementContext? = null,
 
     @Json(name = "note")
     val note: kotlin.String? = null
@@ -54,11 +61,19 @@ data class MeasurementCorrection (
     /**
      * 
      *
-     * Values: body_weight,unknown_default_open_api
+     * Values: body_weight,height,temperature,blood_pressure,pulse,oxygen_saturation,blood_glucose,pain,body_measurement,unknown_default_open_api
      */
     @JsonClass(generateAdapter = false)
     enum class Kind(val value: kotlin.String) {
         @Json(name = "body_weight") body_weight("body_weight"),
+        @Json(name = "height") height("height"),
+        @Json(name = "temperature") temperature("temperature"),
+        @Json(name = "blood_pressure") blood_pressure("blood_pressure"),
+        @Json(name = "pulse") pulse("pulse"),
+        @Json(name = "oxygen_saturation") oxygen_saturation("oxygen_saturation"),
+        @Json(name = "blood_glucose") blood_glucose("blood_glucose"),
+        @Json(name = "pain") pain("pain"),
+        @Json(name = "body_measurement") body_measurement("body_measurement"),
         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
     }
 

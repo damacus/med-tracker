@@ -1,5 +1,6 @@
 use crate::models::care::reports::{
     GpHistoryReport, MedicationReviewReport, OrdinaryHistoryReport,
+    measurement::Report as MeasurementReport,
 };
 use loco_rs::controller::views::{ViewRenderer, engines::TeraView};
 use serde::Serialize;
@@ -15,6 +16,7 @@ pub enum Kind {
     GpHistory,
     OrdinaryHistory,
     MedicationReview,
+    Measurements,
 }
 
 #[derive(Serialize)]
@@ -23,6 +25,7 @@ pub enum Document {
     Gp(GpHistoryReport),
     Ordinary(OrdinaryHistoryReport),
     Review(MedicationReviewReport),
+    Measurements(MeasurementReport),
 }
 
 impl Document {
@@ -31,6 +34,7 @@ impl Document {
             Self::Gp(_) => Kind::GpHistory,
             Self::Ordinary(_) => Kind::OrdinaryHistory,
             Self::Review(_) => Kind::MedicationReview,
+            Self::Measurements(_) => Kind::Measurements,
         }
     }
 }
@@ -41,12 +45,13 @@ impl Kind {
             Self::GpHistory => "reports.health_history.title",
             Self::OrdinaryHistory => "reports.health_history.title",
             Self::MedicationReview => "reports.medication_review.title",
+            Self::Measurements => "measurements.measurement_report",
         }
     }
 
     fn subject_key(self) -> &'static str {
         match self {
-            Self::GpHistory | Self::OrdinaryHistory => {
+            Self::GpHistory | Self::OrdinaryHistory | Self::Measurements => {
                 "reports.health_history.disclaimer.entered_information"
             }
             Self::MedicationReview => "reports.medication_review.boundary",
@@ -58,6 +63,7 @@ impl Kind {
             Self::GpHistory => "reports/gp_history.html",
             Self::OrdinaryHistory => "reports/ordinary_history.html",
             Self::MedicationReview => "reports/medication_review.html",
+            Self::Measurements => "reports/measurement-pdf.html",
         }
     }
 }
@@ -384,6 +390,10 @@ fn localize_report(report: &mut Document, labels: &Value) {
     let (generated_at, zone, review) = match report {
         Document::Gp(data) => (data.generated_at.0, data.time_zone.as_deref(), false),
         Document::Ordinary(data) => (data.generated_at.0, None, false),
+        Document::Measurements(data) => {
+            data.localize_groups(labels);
+            return;
+        }
         Document::Review(data) => (data.generated_at.0, data.time_zone.as_deref(), true),
     };
     let zone = zone
@@ -400,6 +410,7 @@ fn localize_report(report: &mut Document, labels: &Value) {
     };
     let generated_label = interpolate(labels, key, &[("timestamp", &generated)]);
     match report {
+        Document::Measurements(_) => {}
         Document::Ordinary(data) => {
             data.generated_label = Some(generated_label);
         }

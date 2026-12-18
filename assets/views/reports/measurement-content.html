@@ -1,0 +1,114 @@
+{% set m = labels.measurements %}
+{% set r = m.report_labels %}
+<section class="measurement-report space-y-4" aria-label="{{ m.measurement_report }}">
+  <header><h2 class="text-xl font-semibold">{{ report.person }}</h2><p>{{ report.range.start }} – {{ report.range.end }}</p></header>
+  {% if report.weight_hidden %}<p>{{ r.weight_hidden }}</p>{% endif %}
+  {% if report.include_bmi and not report.weight_hidden %}
+  <section aria-label="{{ r.bmi }}">
+    <h3 class="font-semibold">{{ r.bmi }}</h3>
+    {% if report.bmi %}
+    <p>{{ report.bmi.value }}</p>
+    <ul>
+      <li>{{ labels.weight.weight }} {{ report.bmi.weight_value }} {{ report.bmi.weight_unit }} · {{ report.bmi.weight_day }}</li>
+      <li>{{ m.height }} {{ report.bmi.height_value }} {{ report.bmi.height_unit }} · {{ report.bmi.height_day }}</li>
+    </ul>
+    <p>{{ m.bmi_explanation }}</p>
+    {% else %}
+    <p>{{ r.bmi_unavailable }}</p>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% for series in report.series %}
+  <section class="card shell-panel mb-4">
+    <div class="card-body">
+      <h3 class="card-title">{% if series.kind == "body_weight" %}{{ labels.weight.weight }}{% else %}{{ m[series.kind] }}{% endif %}</h3>
+      <p>{{ series.count }} {{ r.readings_count }} · {{ series.days }} {{ r.days_recorded }}</p>
+      {% if report.show_summary %}
+      <dl>
+        {% for measurement in series.measurements %}
+        <dt class="font-semibold">{{ m[measurement.component] | default(value=measurement.component) | capitalize }}{% if measurement.group %} · {{ measurement.group }}{% endif %}</dt>
+        <dd>
+          {% if series.kind == "height" or (series.kind == "blood_pressure" and measurement.component == "pulse") %}
+          {{ r.latest }} {{ measurement.latest }} {{ measurement.unit }} · {{ measurement.latest_day }}
+          {% elif series.kind == "blood_pressure" %}
+          {{ r.average }} {{ measurement.average }} {{ measurement.unit }}
+          {% elif series.kind == "temperature" %}
+          {{ r.latest }} {{ measurement.latest }} {{ measurement.unit }} · {{ measurement.latest_day }} · {{ r.minimum }} {{ measurement.minimum }} · {{ r.maximum }} {{ measurement.maximum }} {{ measurement.unit }}
+          {% else %}
+          {{ r.minimum }} {{ measurement.minimum }} · {{ r.maximum }} {{ measurement.maximum }} · {{ r.average }} {{ measurement.average }} {{ measurement.unit }}
+          {% endif %}
+        </dd>
+        {% endfor %}
+      </dl>
+      {% endif %}
+      {% if report.show_charts %}
+      {% for measurement in series.measurements %}
+      <figure class="measurement-series">
+        <figcaption>{{ m[measurement.component] | default(value=measurement.component) | capitalize }} ({{ measurement.unit }}){% if measurement.group %} · {{ measurement.group }}{% endif %}</figcaption>
+        <svg viewBox="0 0 500 145" height="145" class="w-full max-w-xl text-primary" aria-hidden="true">
+          <path d="M15 12 V130 H485" fill="none" stroke="currentColor"></path>
+          {% for point in measurement.points %}<circle cx="{{ point.x }}" cy="{{ point.y }}" r="3" fill="currentColor"></circle>{% endfor %}
+        </svg>
+        <p>{{ report.range.start }} – {{ report.range.end }} · {{ measurement.minimum }} – {{ measurement.maximum }} {{ measurement.unit }}</p>
+        <details><summary>{{ r.chart_values }}</summary><ul>{% for point in measurement.points %}<li>{{ point.day }} · {{ point.value }} {{ measurement.unit }}</li>{% endfor %}</ul></details>
+      </figure>
+      {% endfor %}
+      {% endif %}
+      {% if report.show_readings and series.count %}
+      <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead><tr><th scope="col">{{ r.observed }}</th><th scope="col">{{ r.readings }}</th><th scope="col">{{ r.attribution }}</th></tr></thead>
+        <tbody>
+          {% for row in series.readings %}
+          <tr>
+            <td>{{ row.observed_at }}<br>{{ row.time_zone }}</td>
+            <td>
+              {% for component in row.display_components %}{{ m[component.code] | default(value=component.code) }} {{ component.value }} {{ component.unit }}{% if not loop.last %}<br>{% endif %}{% endfor %}
+              {% if row.context %}
+              {% set c = row.context %}
+              <ul class="my-1 flex flex-wrap gap-x-2">
+                {% if c.site %}<li>{{ m.sites[c.site] }}</li>{% endif %}
+                {% if c.arm %}<li>{{ m.arms[c.arm] }}</li>{% endif %}
+                {% if c.posture %}<li>{{ m.postures[c.posture] }}</li>{% endif %}
+                {% if c.activity %}<li>{{ m.activities[c.activity] }}</li>{% endif %}
+                {% if c.meal_context %}<li>{{ m.meal_contexts[c.meal_context] }}</li>{% endif %}
+                {% if c.body_location %}<li>{{ m.locations[c.body_location] | default(value=c.body_location) }}</li>{% endif %}
+                {% if c.side %}<li>{{ m.arms[c.side] }}</li>{% endif %}
+              </ul>
+              {% endif %}
+              {% if row.note %}<p>{{ row.note }}</p>{% endif %}
+            </td>
+            <td>{{ row.source }} · {{ row.created_by }}{% if row.version > 1 %}<br>{{ r.corrected_by }} {{ row.updated_by }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+  {% endfor %}
+  {% if report.weight_average %}
+  <section>
+    <h3 class="font-semibold">{% if report.weight_average.period == "calendar_week" %}{{ r.weight_average_week }}{% else %}{{ r.weight_average_rolling }}{% endif %}</h3>
+    {% if report.weight_average.chart %}
+    {% set chart = report.weight_average.chart %}
+    <figure data-weight-average>
+      <figcaption>{{ chart.range.start }} – {{ chart.range.end }} · {{ chart.minimum }} – {{ chart.maximum }} kg</figcaption>
+      <svg viewBox="0 0 500 145" height="145" class="w-full max-w-xl text-primary" aria-hidden="true">
+        <path d="M15 12 V130 H485" fill="none" stroke="currentColor"></path>
+        {% for point in chart.points %}<circle cx="{{ point.x }}" cy="{{ point.y }}" r="3" fill="currentColor"></circle>{% endfor %}
+      </svg>
+    </figure>
+    {% endif %}
+    <table class="table table-sm">
+      <thead><tr><th scope="col">{{ r.from }}</th><th scope="col">{{ r.to }}</th><th scope="col">{{ r.days_recorded | capitalize }}</th><th scope="col">{{ r.average }} (kg)</th></tr></thead>
+      <tbody>
+        {% for point in report.weight_average.points %}
+        <tr><td>{{ point.start_date }}</td><td>{{ point.end_date }}</td><td>{{ point.recorded_days }} / {{ point.possible_days }}</td><td>{% if point.average %}{{ point.average }}{% else %}—{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+</section>

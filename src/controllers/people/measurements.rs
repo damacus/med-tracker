@@ -1,3 +1,4 @@
+mod catalogue;
 pub(super) mod entry;
 pub(super) mod trend;
 
@@ -5,15 +6,22 @@ use super::*;
 use crate::models::{
     access::{self, PersonAccess},
     care::{
-        measurements::{self as weight, Component, Correction, Filters, Kind, Reading, store},
+        measurements::{
+            self as weight, Activity, Arm, Component, Context, Correction, Filters, Kind,
+            MealContext, Posture, Reading, Site, store,
+        },
         report_pdf,
+        weekly_recap::household_zone,
     },
     identity::browser::BrowserPrincipal,
 };
 use crate::views::people::{Person, display_weight};
 use chrono::{DateTime, LocalResult, NaiveDateTime, Offset, TimeZone, Utc};
 use chrono_tz::Tz;
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{DeserializeOwned, value::StrDeserializer},
+};
 use std::result::Result as DomainResult;
 use uuid::Uuid;
 
@@ -22,11 +30,23 @@ use uuid::Uuid;
 pub(super) struct HistoryPage {
     locale: String,
     cursor: Option<String>,
+    kind: Option<Kind>,
+    overview: bool,
+    record: bool,
+    catalogue: bool,
+    latest: bool,
+    bmi: bool,
+    range: Option<catalogue::Range>,
+    from: Option<chrono::NaiveDate>,
+    through: Option<chrono::NaiveDate>,
 }
 
 #[derive(Deserialize, Serialize, Default)]
 #[serde(default)]
 struct Draft {
+    kind: Kind,
+    #[serde(deserialize_with = "standalone_marker")]
+    standalone: bool,
     id: String,
     local: String,
     zone: String,
@@ -35,9 +55,98 @@ struct Draft {
     unit: String,
     etag: String,
     note: String,
+    temperature: String,
+    temperature_unit: String,
+    secondary: String,
+    #[serde(deserialize_with = "optional_choice")]
+    activity: Option<Activity>,
+    #[serde(deserialize_with = "optional_choice")]
+    meal_context: Option<MealContext>,
+    body_location: String,
+    #[serde(deserialize_with = "optional_choice")]
+    side: Option<Arm>,
+    systolic: String,
+    diastolic: String,
+    pulse: String,
+    #[serde(deserialize_with = "optional_choice")]
+    site: Option<Site>,
+    #[serde(deserialize_with = "optional_choice")]
+    arm: Option<Arm>,
+    #[serde(deserialize_with = "optional_choice")]
+    posture: Option<Posture>,
+}
+
+fn standalone_marker<'de, D: Deserializer<'de>>(deserializer: D) -> DomainResult<bool, D::Error> {
+    String::deserialize(deserializer).map(|value| value == "true")
+}
+
+fn optional_choice<'de, D, T>(deserializer: D) -> DomainResult<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    let raw = String::deserialize(deserializer)?;
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    T::deserialize(StrDeserializer::new(&raw)).map(Some)
 }
 
 impl Draft {
+    fn from_reading(reading: Reading, standalone: bool) -> DomainResult<Self, OperationError> {
+        let mut draft = Self {
+            id: reading.portable_id.to_string(),
+            kind: reading.kind,
+            standalone,
+            etag: reading.etag,
+            local: reading
+                .observed_at
+                .format("%Y-%m-%dT%H:%M:%S%.3f")
+                .to_string(),
+            zone: reading.time_zone,
+            offset: reading.observed_at.offset().to_string(),
+            note: reading.note.unwrap_or_default(),
+            ..Self::default()
+        };
+        for component in reading.components {
+            let Component { code, value, unit } = component;
+            match code.as_str() {
+                "mass" => {
+                    draft.value = if standalone {
+                        value
+                    } else {
+                        display_weight(&value)
+                    };
+                    draft.unit = unit;
+                }
+                "temperature" => {
+                    draft.temperature = value;
+                    draft.temperature_unit = unit;
+                }
+                "systolic" => draft.systolic = value,
+                "diastolic" => draft.diastolic = value,
+                "pulse" if draft.kind == Kind::BloodPressure => draft.pulse = value,
+                "pounds" | "inches" => draft.secondary = value,
+                "height" | "pulse" | "oxygen_saturation" | "blood_glucose" | "pain"
+                | "circumference" => {
+                    draft.value = value;
+                    draft.unit = unit;
+                }
+                _ => return Err(weight::invalid()),
+            }
+        }
+        if let Some(context) = reading.context {
+            draft.site = context.site;
+            draft.arm = context.arm;
+            draft.posture = context.posture;
+            draft.activity = context.activity;
+            draft.meal_context = context.meal_context;
+            draft.body_location = context.body_location.unwrap_or_default();
+            draft.side = context.side;
+        }
+        Ok(draft)
+    }
+
     fn too_precise(&self) -> bool {
         self.value
             .trim()
@@ -50,6 +159,7 @@ impl Draft {
 #[serde(rename_all = "snake_case")]
 enum Action {
     Create,
+    CreateAnother,
     Edit,
     Correct,
     Delete,
@@ -57,8 +167,11 @@ enum Action {
 
 #[derive(Deserialize)]
 pub(super) struct Submission {
+    #[serde(default, deserialize_with = "standalone_marker")]
+    save_anyway: bool,
     authenticity_token: String,
     person_id: String,
+    viewer_id: Option<String>,
     #[serde(default)]
     locale: String,
     action: Action,
@@ -76,12 +189,23 @@ struct HistoryRow {
     edited: bool,
     value: String,
     unit: &'static str,
+    pulse: Option<String>,
+    observation_zone: Option<String>,
+    details: String,
     note: Option<String>,
 }
 
 impl HistoryRow {
-    fn project(row: Reading, labels: &Value) -> DomainResult<Self, OperationError> {
-        let [mass]: [Component; 1] = row.components.try_into().map_err(|_| weight::invalid())?;
+    fn project(
+        row: Reading,
+        labels: &Value,
+        full_catalogue: bool,
+    ) -> DomainResult<Self, OperationError> {
+        let (mut value, unit, pulse) = catalogue::display(&row)?;
+        if !full_catalogue && row.kind == Kind::BodyWeight {
+            value = display_weight(&value);
+        }
+        let details = catalogue::details(row.context.as_ref(), labels);
         Ok(Self {
             id: row.portable_id,
             etag: row.etag,
@@ -93,8 +217,12 @@ impl HistoryRow {
             author: row.created_by,
             editor: row.updated_by,
             edited: row.version > 1,
-            value: display_weight(&mass.value),
-            unit: if mass.unit == "kg" { "kg" } else { "lb" },
+            value,
+            unit,
+            pulse,
+            observation_zone: (row.kind != Kind::BodyWeight || full_catalogue)
+                .then_some(row.time_zone),
+            details,
             note: row.note,
         })
     }
@@ -105,6 +233,7 @@ struct Page {
     principal: BrowserPrincipal,
     tenant: TenantTransaction,
     person: Person,
+    avatar_key: Option<&'static str>,
     token: CsrfToken,
     view: TeraView,
     lang: &'static str,
@@ -131,13 +260,15 @@ fn observation(
             .ok_or_else(weight::invalid)?,
         LocalResult::None => return Err(weight::invalid()),
     };
-    let mut value = fields.value.trim().replace(',', ".");
-    if fields.too_precise() {
+    let mut value = decimal_input(&fields.value);
+    if fields.kind == Kind::BodyWeight && !fields.standalone && fields.too_precise() {
         return Err(weight::invalid());
     }
-    if let Some([mass]) = current
-        .as_ref()
-        .map(|reading| reading.components.as_slice())
+    if fields.kind == Kind::BodyWeight
+        && !fields.standalone
+        && let Some([mass]) = current
+            .as_ref()
+            .map(|reading| reading.components.as_slice())
         && mass.unit == fields.unit
         && display_weight(&mass.value) == value
     {
@@ -152,19 +283,77 @@ fn observation(
                     == Some(observed.to_utc())
         })
         .map_or(observed_at, |reading| reading.observed_at);
+    let component = |code: &str, value: String, unit: &str| Component {
+        code: code.into(),
+        value,
+        unit: unit.into(),
+    };
+    let (components, context) = match fields.kind {
+        Kind::BodyWeight => {
+            let mut components = vec![component("mass", value, &fields.unit)];
+            if fields.unit == "[stone_av]" {
+                components.push(component(
+                    "pounds",
+                    decimal_input(&fields.secondary),
+                    "[lb_av]",
+                ));
+            }
+            (components, None)
+        }
+        Kind::Height => {
+            let mut components = vec![component("height", value, &fields.unit)];
+            if fields.unit == "[ft_i]" {
+                components.push(component(
+                    "inches",
+                    decimal_input(&fields.secondary),
+                    "[in_i]",
+                ));
+            }
+            (components, None)
+        }
+        Kind::Temperature => (
+            vec![component(
+                "temperature",
+                decimal_input(&fields.temperature),
+                &fields.temperature_unit,
+            )],
+            Some(Context {
+                site: fields.site,
+                ..Context::default()
+            }),
+        ),
+        Kind::BloodPressure => {
+            let mut pair = vec![
+                component("systolic", decimal_input(&fields.systolic), "mm[Hg]"),
+                component("diastolic", decimal_input(&fields.diastolic), "mm[Hg]"),
+            ];
+            if !fields.pulse.trim().is_empty() {
+                pair.push(component("pulse", decimal_input(&fields.pulse), "/min"));
+            }
+            (
+                pair,
+                Some(Context {
+                    arm: fields.arm,
+                    posture: fields.posture,
+                    ..Context::default()
+                }),
+            )
+        }
+        kind => catalogue::scalar(kind, fields, value),
+    };
     Correction {
-        kind: Kind::BodyWeight,
+        kind: fields.kind,
         observed_at: observed_at.to_rfc3339(),
         time_zone: observed.timezone().to_string(),
-        components: vec![Component {
-            code: "mass".into(),
-            value,
-            unit: fields.unit.clone(),
-        }],
-        context: None,
+        components,
+        context,
         note: (!fields.note.is_empty()).then(|| fields.note.clone()),
     }
     .validate()
+}
+
+fn decimal_input(value: &str) -> String {
+    value.trim().replace(',', ".")
 }
 
 impl Page {
@@ -181,14 +370,15 @@ impl Page {
         let (principal, tenant) = begin(ctx, session, &slug, &request_id(request))
             .await
             .map_err(authentication_error)?;
-        let (person, _) = people::read(&tenant, &id, principal.time_zone())
+        let (person, avatar_key) = people::browser::detail(&tenant, &id, principal.time_zone())
             .await
             .map_err(operation_error)?;
         Ok(Self {
             slug,
             principal,
             tenant,
-            person: person.data,
+            person,
+            avatar_key,
             token,
             view,
             lang: report_pdf::locale(lang),
@@ -196,13 +386,17 @@ impl Page {
     }
 
     fn draft(&self) -> Draft {
-        let zone = self.principal.time_zone();
+        self.draft_in(self.principal.time_zone())
+    }
+
+    fn draft_in(&self, zone: Tz) -> Draft {
         let now = Utc::now().with_timezone(&zone);
         Draft {
             zone: zone.to_string(),
             local: now.format("%Y-%m-%dT%H:%M").to_string(),
             id: Uuid::new_v4().to_string(),
             unit: "kg".into(),
+            temperature_unit: "Cel".into(),
             offset: now.offset().fix().to_string(),
             ..Default::default()
         }
@@ -216,10 +410,14 @@ impl Page {
         let mut data = super::super::medications::rendering::appearance_context();
         let labels =
             report_pdf::translations(self.lang).map_err(|_| OperationError::Unavailable)?;
-        data["title"] = labels["weight"]["history"].clone();
+        data["title"] = catalogue::label(draft.kind, true, &labels).clone();
+        data["kinds"] = json!(catalogue::kinds(&labels));
+        data["catalogue"] = json!(draft.standalone);
+        data["kind"] = json!(draft.kind);
         data["slug"] = json!(self.slug);
         data["lang"] = json!(self.lang);
         data["person"] = json!(self.person);
+        data["viewer_id"] = json!(self.tenant.scope().actor.account_id);
         data["editing"] = json!(!draft.etag.is_empty());
         if let Ok(LocalResult::Ambiguous(first, second)) = local_time(&draft) {
             let offsets = [first, second].map(|time| time.offset().fix().to_string());
@@ -229,12 +427,18 @@ impl Page {
         if let Some(problem) = error {
             let key = if matches!(problem, OperationError::Conflict { .. }) {
                 "stale"
-            } else if draft.too_precise() {
+            } else if draft.kind == Kind::BodyWeight && !draft.standalone && draft.too_precise() {
                 "precision"
             } else {
                 "invalid"
             };
-            data["error"] = labels["weight"][key].clone();
+            let group = if (draft.kind != Kind::BodyWeight || draft.standalone) && key == "invalid"
+            {
+                "measurements"
+            } else {
+                "weight"
+            };
+            data["error"] = labels[group][key].clone();
         }
         data["labels"] = labels;
         Ok(data)
@@ -242,23 +446,40 @@ impl Page {
 
     async fn context(
         &self,
-        cursor: Option<String>,
+        query: HistoryPage,
         draft: Draft,
         error: Option<&OperationError>,
     ) -> DomainResult<Value, OperationError> {
+        let kind = draft.kind;
+        let catalogue = draft.standalone;
         let mut data = self.form_context(draft, error)?;
+        if kind != Kind::BodyWeight || catalogue {
+            self.attach_avatar(&mut data).await?;
+        }
         let scope = weight::scope(&self.tenant, &self.person.portable_id);
+        let (from, through) = query.dates(self).await?;
+        let interval = query.links(from, through);
         let query = Filters {
-            cursor,
+            cursor: query.cursor,
+            from,
+            until: through.and_then(|date| date.succ_opt()),
+            kind: Some(kind),
             ..Default::default()
         }
         .query(&scope)?;
         let rows = store::list(&self.tenant, &self.person.portable_id, &query).await?;
-        let history = weight::history(rows, &query, &scope)?;
+        let history = weight::history_projected(rows, &query, &scope, catalogue)?;
+        data["interval"] = interval;
+        if kind != Kind::BodyWeight || catalogue {
+            let projection =
+                catalogue::chart_range(self, kind, from.zip(through), &data["labels"]).await?;
+            data["charts"] = json!(projection.charts);
+            data["chart_dense"] = json!(projection.dense);
+        }
         let records = history
             .data
             .into_iter()
-            .map(|row| HistoryRow::project(row, &data["labels"]))
+            .map(|row| HistoryRow::project(row, &data["labels"], catalogue))
             .collect::<DomainResult<Vec<_>, _>>()?;
         data["rows"] = json!(records);
         data["next_cursor"] = json!(history.next_cursor);
@@ -268,13 +489,52 @@ impl Page {
         Ok(data)
     }
 
+    async fn attach_avatar(&self, data: &mut Value) -> DomainResult<(), OperationError> {
+        rendering::attach_person_avatar(&self.tenant, &self.person, self.avatar_key, data).await
+    }
+
+    async fn render_manual(
+        self,
+        draft: Draft,
+        query: HistoryPage,
+        error: Option<OperationError>,
+        notice: EntryNotice,
+    ) -> Response {
+        let data = async {
+            let can_record =
+                access::can_access_person(&self.tenant, self.person.id, PersonAccess::Record)
+                    .await?;
+            if !query.overview && !can_record {
+                return Err(OperationError::Forbidden);
+            }
+            let mut data = self.form_context(draft, error.as_ref())?;
+            let title_key = if query.overview { "title" } else { "record" };
+            data["title"] = data["labels"]["measurements"][title_key].clone();
+            data["can_record"] = json!(can_record);
+            data["overview"] = json!(query.overview);
+            if query.overview {
+                catalogue::overview(&self, &query, &mut data).await?;
+            }
+            match notice {
+                EntryNotice::None => {}
+                EntryNotice::Saved => data["saved"] = json!(true),
+                EntryNotice::WeightCheck(check) => data["weight_check"] = json!(check),
+            }
+            self.attach_avatar(&mut data).await?;
+            Ok(data)
+        }
+        .await;
+        self.render_data("people/measurement-overview.html", data, error)
+            .await
+    }
+
     async fn render(
         self,
-        cursor: Option<String>,
+        query: HistoryPage,
         draft: Draft,
         error: Option<OperationError>,
     ) -> Response {
-        let data = self.context(cursor, draft, error.as_ref()).await;
+        let data = self.context(query, draft, error.as_ref()).await;
         self.render_data("people/measurements.html", data, error)
             .await
     }
@@ -296,54 +556,44 @@ impl Page {
         }
     }
 
-    async fn apply(&self, form: &Submission) -> DomainResult<Option<Draft>, OperationError> {
-        if form.person_id != self.person.portable_id {
+    async fn apply(&self, form: &Submission) -> DomainResult<Applied, OperationError> {
+        let draft = &form.draft;
+        let legacy_weight = !draft.standalone && draft.kind == Kind::BodyWeight;
+        let viewer_matches = form.viewer_id.as_ref().map_or(legacy_weight, |viewer_id| {
+            viewer_id.parse::<i64>() == Ok(self.tenant.scope().actor.account_id)
+        });
+        if !viewer_matches || form.person_id != self.person.portable_id {
             return Err(OperationError::Forbidden);
         }
         access::require_person_access(&self.tenant, self.person.id, PersonAccess::Record).await?;
-        let draft = &form.draft;
         let id = Uuid::parse_str(&draft.id).map_err(|_| weight::invalid())?;
         let source = self.principal.provenance();
-        if matches!(form.action, Action::Create) {
-            store::create(
-                &self.tenant,
-                &self.person.portable_id,
-                id,
-                &observation(draft, None)?,
-                source,
-            )
-            .await?;
-            return Ok(None);
+        if matches!(form.action, Action::Create | Action::CreateAnother) {
+            let input = observation(draft, None)?;
+            if !form.save_anyway
+                && let Some(check) = catalogue::weight_check(self, draft, &input).await?
+            {
+                return Ok(Applied::Check(check));
+            }
+            store::create(&self.tenant, &self.person.portable_id, id, &input, source).await?;
+            return Ok(Applied::Saved);
         }
         let row = store::read(&self.tenant, id).await?;
-        if row.person_id != self.person.id || row.kind != Kind::BodyWeight.as_str() {
+        if row.person_id != self.person.id || row.kind != draft.kind.as_str() {
             return Err(OperationError::NotFound);
         }
         let expected = weight::parse_etag(id, &draft.etag)?;
         match form.action {
             Action::Edit => {
-                let reading = Reading::try_from(row)?;
-                let [mass]: [Component; 1] = reading
-                    .components
-                    .try_into()
-                    .map_err(|_| weight::invalid())?;
-                return Ok(Some(Draft {
-                    id: id.to_string(),
-                    etag: reading.etag,
-                    local: reading
-                        .observed_at
-                        .format("%Y-%m-%dT%H:%M:%S%.3f")
-                        .to_string(),
-                    zone: reading.time_zone,
-                    offset: reading.observed_at.offset().to_string(),
-                    value: display_weight(&mass.value),
-                    unit: mass.unit,
-                    note: reading.note.unwrap_or_default(),
-                }));
+                return Draft::from_reading(
+                    Reading::from_row(row, draft.standalone)?,
+                    draft.standalone,
+                )
+                .map(|draft| Applied::Edit(Box::new(draft)));
             }
             Action::Correct => {
                 let current = (row.version == expected)
-                    .then(|| Reading::try_from(row))
+                    .then(|| Reading::from_row(row, draft.standalone))
                     .transpose()?;
                 let input = observation(draft, current)?;
                 store::correct(&self.tenant, id, expected, &input, source).await?;
@@ -351,7 +601,7 @@ impl Page {
             Action::Delete => store::delete(&self.tenant, id, expected, source).await?,
             _ => return Err(weight::invalid()),
         }
-        Ok(None)
+        Ok(Applied::Saved)
     }
 }
 
@@ -368,8 +618,31 @@ pub(super) async fn index(
         Ok(page) => page,
         Err(response) => return response,
     };
-    let draft = page.draft();
-    page.render(query.cursor, draft, None).await
+    if query.record {
+        let zone = match household_zone(&page.tenant).await {
+            Ok(zone) => zone,
+            Err(error) => return operation_error(error),
+        };
+        let draft = Draft {
+            kind: query.kind.unwrap_or_default(),
+            standalone: true,
+            ..page.draft_in(zone)
+        };
+        return page
+            .render_manual(draft, query, None, EntryNotice::None)
+            .await;
+    }
+    let draft = Draft {
+        kind: query.kind.unwrap_or_default(),
+        standalone: query.catalogue,
+        ..page.draft()
+    };
+    if query.overview {
+        return page
+            .render_manual(draft, query, None, EntryNotice::None)
+            .await;
+    }
+    page.render(query, draft, None).await
 }
 
 pub(super) async fn submit(
@@ -391,33 +664,93 @@ pub(super) async fn submit(
     save_submission(page, fields, false).await
 }
 
+enum Applied {
+    Edit(Box<Draft>),
+    Check(catalogue::WeightCheck),
+    Saved,
+}
+
+enum EntryNotice {
+    None,
+    Saved,
+    WeightCheck(catalogue::WeightCheck),
+}
+
 async fn save_submission(page: Page, fields: Submission, entry_only: bool) -> Response {
     use sea_orm::TransactionTrait;
+    let kind = fields.draft.kind;
+    let recording = (fields.draft.standalone || kind != Kind::BodyWeight)
+        && matches!(fields.action, Action::Create | Action::CreateAnother);
+    let show_weight_trend = entry_only
+        || (recording
+            && kind == Kind::BodyWeight
+            && !matches!(fields.action, Action::CreateAnother));
     let Ok(savepoint) = page.tenant.transaction().begin().await else {
         return unavailable();
     };
     match page.apply(&fields).await {
-        Ok(draft) => {
+        Ok(outcome) => {
             if savepoint.commit().await.is_err() {
                 return unavailable();
             }
-            if let Some(draft) = draft {
-                return page.render(None, draft, None).await;
+            match outcome {
+                Applied::Edit(draft) => {
+                    return page.render(HistoryPage::default(), *draft, None).await;
+                }
+                Applied::Check(check) => {
+                    if entry_only || !recording {
+                        return page
+                            .render(HistoryPage::default(), fields.draft, None)
+                            .await;
+                    }
+                    let notice = EntryNotice::WeightCheck(check);
+                    return page
+                        .render_manual(fields.draft, HistoryPage::default(), None, notice)
+                        .await;
+                }
+                Applied::Saved if matches!(fields.action, Action::CreateAnother) => {
+                    let Draft {
+                        local,
+                        zone,
+                        offset,
+                        kind,
+                        ..
+                    } = fields.draft;
+                    let draft = Draft {
+                        kind,
+                        local,
+                        zone,
+                        offset,
+                        standalone: true,
+                        ..page.draft()
+                    };
+                    return page
+                        .render_manual(draft, HistoryPage::default(), None, EntryNotice::Saved)
+                        .await;
+                }
+                Applied::Saved => {}
             }
             if page.tenant.commit().await.is_err() {
                 return unavailable();
             }
+            let history_kind =
+                if show_weight_trend || (kind == Kind::BodyWeight && !fields.draft.standalone) {
+                    String::new()
+                } else {
+                    format!("&kind={}&catalogue=true", kind.as_str())
+                };
             (
                 StatusCode::SEE_OTHER,
                 [
                     (
                         header::LOCATION,
                         format!(
-                            "/households/{}/people/{}/measurements{}?locale={}",
+                            "/households/{}/people/{}/measurements{}?locale={}{}",
                             page.slug,
                             page.person.id,
-                            if entry_only { "/trend" } else { "" },
-                            page.lang
+                            if show_weight_trend { "/trend" } else { "" },
+                            page.lang,
+                            history_kind
                         ),
                     ),
                     (header::CACHE_CONTROL, "no-store".into()),
@@ -432,12 +765,25 @@ async fn save_submission(page: Page, fields: Submission, entry_only: bool) -> Re
             let draft = if matches!(error, OperationError::Validation { .. }) {
                 fields.draft
             } else {
-                page.draft()
+                Draft {
+                    kind,
+                    standalone: fields.draft.standalone,
+                    ..page.draft()
+                }
             };
             if entry_only {
                 entry::render(page, draft, Some(error)).await
+            } else if recording {
+                page.render_manual(
+                    draft,
+                    HistoryPage::default(),
+                    Some(error),
+                    EntryNotice::None,
+                )
+                .await
             } else {
-                page.render(None, draft, Some(error)).await
+                page.render(HistoryPage::default(), draft, Some(error))
+                    .await
             }
         }
         Err(error) => operation_error(error),

@@ -1,8 +1,10 @@
+pub(crate) mod bmi;
+mod catalogue;
 pub(crate) mod store;
 pub(crate) mod trends;
 mod vitals;
 
-pub(crate) use vitals::{Context, Vitals};
+pub(crate) use vitals::{Activity, Arm, Context, MealContext, Posture, Site, Vitals};
 
 pub(crate) const VITAL_MEASUREMENT_RECORD_TYPE: &str = "VitalMeasurement";
 
@@ -22,6 +24,12 @@ pub(crate) fn invalid() -> OperationError {
     }
 }
 
+pub(crate) fn note_revision(value: &str) -> Option<(Uuid, i64)> {
+    let (id, version) = value.split_once(':')?;
+    let (id, version) = (Uuid::parse_str(id).ok()?, version.parse::<i64>().ok()?);
+    (version > 0).then_some((id, version))
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Kind {
@@ -29,14 +37,38 @@ pub(crate) enum Kind {
     BodyWeight,
     Temperature,
     BloodPressure,
+    Height,
+    Pulse,
+    OxygenSaturation,
+    BloodGlucose,
+    Pain,
+    BodyMeasurement,
 }
 
 impl Kind {
+    pub(crate) const ALL: [Self; 9] = [
+        Self::BodyWeight,
+        Self::Height,
+        Self::Temperature,
+        Self::BloodPressure,
+        Self::Pulse,
+        Self::OxygenSaturation,
+        Self::BloodGlucose,
+        Self::Pain,
+        Self::BodyMeasurement,
+    ];
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::BodyWeight => "body_weight",
             Self::Temperature => "temperature",
             Self::BloodPressure => "blood_pressure",
+            Self::Height => "height",
+            Self::Pulse => "pulse",
+            Self::OxygenSaturation => "oxygen_saturation",
+            Self::BloodGlucose => "blood_glucose",
+            Self::Pain => "pain",
+            Self::BodyMeasurement => "body_measurement",
         }
     }
 }
@@ -113,6 +145,7 @@ pub(crate) enum Payload {
         value: Decimal,
         unit: Unit,
         kg: Decimal,
+        compound: Option<Vitals>,
     },
     Vitals(Vitals),
 }
@@ -126,6 +159,22 @@ impl Payload {
     }
 
     fn weight(components: &[Component]) -> Result<Self, OperationError> {
+        if let [stones, pounds] = components
+            && (stones.code.as_str(), stones.unit.as_str()) == ("mass", "[stone_av]")
+            && (pounds.code.as_str(), pounds.unit.as_str()) == ("pounds", "[lb_av]")
+        {
+            let (stones, pounds, value) = catalogue::compound(stones, pounds, 14)?;
+            let value = decimal(&value.normalize().to_string(), false)?;
+            let kg = value
+                .checked_mul(Decimal::new(45359237, 8))
+                .ok_or_else(invalid)?;
+            return Ok(Self::Weight {
+                value,
+                unit: Unit::Pound,
+                kg,
+                compound: Some(Vitals::WeightImperial { stones, pounds }),
+            });
+        }
         let [mass] = components else {
             return Err(invalid());
         };
@@ -143,7 +192,12 @@ impl Payload {
             ),
             _ => return Err(invalid()),
         };
-        Ok(Self::Weight { value, unit, kg })
+        Ok(Self::Weight {
+            value,
+            unit,
+            kg,
+            compound: None,
+        })
     }
 }
 
@@ -186,6 +240,11 @@ impl Correction {
                 self.context.unwrap_or_default(),
             )?),
             Kind::BloodPressure => Payload::Vitals(Vitals::blood_pressure(
+                &self.components,
+                self.context.unwrap_or_default(),
+            )?),
+            kind => Payload::Vitals(catalogue::validate(
+                kind,
                 &self.components,
                 self.context.unwrap_or_default(),
             )?),
@@ -253,6 +312,12 @@ impl TryFrom<Model> for Reading {
     type Error = OperationError;
 
     fn try_from(row: Model) -> Result<Self, OperationError> {
+        Self::from_row(row, true)
+    }
+}
+
+impl Reading {
+    pub(crate) fn from_row(row: Model, catalogue: bool) -> Result<Self, OperationError> {
         let bad_row = || OperationError::unavailable("measurement_observation");
         let offset = row
             .offset_seconds
@@ -263,9 +328,17 @@ impl TryFrom<Model> for Reading {
             .ok_or_else(bad_row)?
             .and_utc()
             .with_timezone(&offset);
-        let (kind, components, normalised_components, context) = if let Some(vitals) = row.vitals {
+        let (kind, components, normalised_components, context) = if let Some(vitals) = row.vitals
+            && (catalogue || vitals.kind() != Kind::BodyWeight)
+        {
             let (components, normalised, context) = vitals.components();
-            (vitals.kind(), components, normalised, Some(context))
+            let kind = vitals.kind();
+            (
+                kind,
+                components,
+                normalised,
+                (kind != Kind::BodyWeight).then_some(context),
+            )
         } else {
             let value = row.value.ok_or_else(bad_row)?;
             let unit = row.unit.ok_or_else(bad_row)?;
@@ -376,15 +449,24 @@ pub(crate) struct History {
 }
 
 pub(crate) fn history(
+    rows: Vec<Model>,
+    query: &HistoryQuery,
+    scope: &str,
+) -> Result<History, OperationError> {
+    history_projected(rows, query, scope, true)
+}
+
+pub(crate) fn history_projected(
     mut rows: Vec<Model>,
     query: &HistoryQuery,
     scope: &str,
+    catalogue: bool,
 ) -> Result<History, OperationError> {
     let more = rows.len() > query.limit as usize;
     rows.truncate(query.limit as usize);
     let data = rows
         .into_iter()
-        .map(Reading::try_from)
+        .map(|row| Reading::from_row(row, catalogue))
         .collect::<Result<Vec<_>, _>>()?;
     let next_cursor = data.last().filter(|_| more).map(|reading| {
         hex::encode(format!(

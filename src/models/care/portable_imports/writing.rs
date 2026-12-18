@@ -365,6 +365,9 @@ pub(crate) async fn write_records(
             reconcile_pauses(db, tenant, provenance, plan, index, request_id).await?;
         }
     }
+    for reading in &plan.measurements {
+        crate::models::care::measurements::store::restore(tenant, reading).await?;
+    }
     Ok(())
 }
 

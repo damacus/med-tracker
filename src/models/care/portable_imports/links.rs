@@ -31,7 +31,7 @@ pub(super) fn record_links(kind: &str) -> &'static [RecordLink] {
         "schedules" => &[Person, Medication, Dosage],
         "person_medications" => &[Person, Medication, Dosage],
         "medication_takes" => &[Source, StockMedication, StockLocation],
-        "notification_preferences" => &[Person],
+        "notification_preferences" | "measurements" => &[Person],
         "medication_pause_periods" => &[Source, RecordedBy, ResumedBy],
         "dose_occurrences" => &[Source, Take],
         "health_events" => &[Person, HealthMedications],
@@ -89,7 +89,7 @@ impl RecordLink {
     }
 
     pub(super) const fn stock_location_must_match_medication(format: PortableFormat) -> bool {
-        !matches!(format, PortableFormat::V3)
+        !format.includes_episode_graph()
     }
 
     pub(super) fn required_for_occurrence(self, outcome: &str) -> bool {

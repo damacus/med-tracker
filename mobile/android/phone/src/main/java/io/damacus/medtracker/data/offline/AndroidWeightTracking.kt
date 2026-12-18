@@ -37,6 +37,9 @@ class AndroidWeightTracking(
     network: NetworkMonitor,
     worker: CoroutineScope,
     private val queueDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val catalogueTransportFor: (AppSession, Long, String, String) -> WeightTransport = { session, household, token, person ->
+        HttpWeightTransport(session.serverUrl, household, token, person, catalogue = true)
+    },
     private val transportFor: (AppSession, Long, String, String) -> WeightTransport = { session, household, token, person ->
         HttpWeightTransport(session.serverUrl, household, token, person)
     }
@@ -44,6 +47,7 @@ class AndroidWeightTracking(
     private val sync = MeasurementSync(offlineQueue)
     override val history = sync.history
     val issue = sync.issue
+    val timeZone = sync.timeZone
     override val access = sync.access
     override val receipt = sync.receipt
     override val queueChanges = offlineQueue.pendingMutations.map { Unit }
@@ -64,19 +68,40 @@ class AndroidWeightTracking(
                 if (!session.isLoggedIn || queueSessionId != previous.first) signedInOwner = session.owner
                 previous
             }
+            refresh()
             if (!session.isLoggedIn || prior.first != session.offlineQueueSessionId) {
                 worker.launch { sync.forgetSession(prior.first, prior.second) }
             }
         }
         worker.launch {
-            selection.collectLatest { selected ->
-                if (selected != null) {
-                    combine(network.isOnline, requested) { online, _ -> online }.collectLatest { online ->
+            combine(network.isOnline, requested, selection) { online, _, selected -> online to selected }
+                .collectLatest { (online, selected) ->
+                    if (selected != null) {
                         if (online) sync.refresh(selected.scope, selected.transport)
                         else sync.offline(selected.scope)
+                    } else if (online) {
+                        drainPending()
                     }
                 }
-            }
+        }
+    }
+
+    private suspend fun drainPending() {
+        val session = sessions.sessionState.value
+        val owner = session.owner ?: return
+        val token = session.accessToken ?: return
+        val people = offlineQueue.pendingMutations.value.filter {
+            it.type == MutationType.WRITE_WEIGHT && it.owner == owner &&
+                it.offlineQueueSessionId == session.offlineQueueSessionId
+        }.mapNotNull { it.personPortableId }.distinct()
+        for (person in people) {
+            val candidate = synchronized(this) {
+                if (selection.value == null && sessions.sessionState.value.revision == session.revision) {
+                    sync.select(owner, session.revision, person, session.offlineQueueSessionId,
+                        includeHistory = false, requireWriteAccess = true, catalogue = true)
+                } else null
+            } ?: return
+            sync.refresh(candidate, catalogueTransportFor(session, owner.householdId, token, person))
         }
     }
 
@@ -87,16 +112,30 @@ class AndroidWeightTracking(
     override fun selectPerson(personId: String, includeHistory: Boolean): Boolean =
         select(personId, includeHistory, requireWriteAccess = true)
 
-    private fun select(personId: String, includeHistory: Boolean, requireWriteAccess: Boolean): Boolean {
+    @Synchronized
+    fun selectCatalogue(personId: String): Boolean =
+        select(personId, includeHistory = true, requireWriteAccess = true, catalogue = true)
+
+    private fun select(
+        personId: String,
+        includeHistory: Boolean,
+        requireWriteAccess: Boolean,
+        catalogue: Boolean = false
+    ): Boolean {
         val session = sessions.sessionState.value
         val owner = session.owner ?: return false
         val token = session.accessToken ?: return false
         signedInOwner = owner
         val scope = sync.select(
             owner, session.revision, personId, session.offlineQueueSessionId,
-            includeHistory = includeHistory, requireWriteAccess = requireWriteAccess
+            includeHistory = includeHistory, requireWriteAccess = requireWriteAccess, catalogue = catalogue
         )
-        selection.value = Selection(scope, transportFor(session, owner.householdId, token, personId))
+        val transport = if (catalogue) {
+            catalogueTransportFor(session, owner.householdId, token, personId)
+        } else {
+            transportFor(session, owner.householdId, token, personId)
+        }
+        selection.value = Selection(scope, transport)
         return true
     }
 
@@ -119,6 +158,12 @@ class AndroidWeightTracking(
                 it.type == MutationType.WRITE_WEIGHT && it.owner == owner &&
                     it.offlineQueueSessionId == session.offlineQueueSessionId && it.personPortableId == personId
             }.map { it.id }.toSet()
+    }
+
+    fun offlineWeightCheck(personId: String, compare: (List<WeightReading>) -> Boolean): Boolean {
+        val active = selection.value ?: return false
+        if (active.scope.personId != personId || active.scope.revision != sessions.sessionState.value.revision) return false
+        return sync.offlineWeightCheck(active.scope, compare)
     }
 
     override suspend fun enqueue(personId: String, mutation: WeightMutation): Boolean {

@@ -21,6 +21,12 @@ impl MigrationTrait for Migration {
                         "body_weight",
                         "temperature",
                         "blood_pressure",
+                        "height",
+                        "pulse",
+                        "oxygen_saturation",
+                        "blood_glucose",
+                        "pain",
+                        "body_measurement",
                     ])),
             );
         let clinical_columns = [

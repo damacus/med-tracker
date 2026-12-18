@@ -1,19 +1,46 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 {% set w = labels.weight %}
+{% set m = labels.measurements %}
+{% set is_weight = kind == "body_weight" %}
 {% set base = "/households/" ~ slug ~ "/people/" ~ person.id %}
 {% set action = base ~ "/measurements" %}
 <section class="mx-auto max-w-3xl space-y-6">
+  {% if is_weight and not catalogue %}
   <a class="btn btn-ghost btn-sm" href="{{ base }}/health?locale={{ lang }}"><span aria-hidden="true">←</span> {{ labels.health_events.overview.title }}</a>
+  {% else %}
+  <a class="btn btn-ghost btn-sm" href="{{ action }}?overview=true&amp;locale={{ lang }}"><span aria-hidden="true">←</span> {{ m.title }}</a>
+  {% endif %}
   <header class="flex flex-wrap items-center justify-between gap-4">
-    <div class="min-w-0"><h1 class="text-3xl font-semibold">{{ w.history }}</h1><p class="text-lg break-words">{{ person.name }}</p></div>
+    {% if is_weight and not catalogue %}
+    <div class="min-w-0"><h1 class="text-3xl font-semibold">{{ title }}</h1><p class="text-lg break-words">{{ person.name }}</p></div>
     <a class="btn btn-ghost" href="{{ action }}/trend?locale={{ lang }}">{{ w.trends.link }} <span aria-hidden="true">→</span></a>
+    {% else %}
+    {% include "people/measurement-person.html" %}
+    {% if can_record and not editing %}
+    <a class="btn btn-primary" href="{{ action }}?record=true&amp;kind={{ kind }}&amp;locale={{ lang }}">{{ m.record }}</a>
+    {% endif %}
+    {% endif %}
   </header>
+  {% if catalogue or not is_weight %}
+  <nav class="flex flex-wrap gap-2" aria-label="{{ m.history_actions }}">
+    {% if is_weight %}<a class="btn btn-ghost" href="{{ action }}/trend?locale={{ lang }}">{{ w.trends.link }}</a>{% endif %}
+    <a class="btn btn-ghost" href="/households/{{ slug }}/reports/measurements?person_id={{ person.id }}&amp;kind={{ kind }}&amp;locale={{ lang }}">{{ m.measurement_report }}</a>
+  </nav>
+  {% include "people/measurement-interval.html" %}
+  {% else %}
+  <a class="btn btn-ghost" href="{{ action }}?catalogue=true&amp;kind=body_weight&amp;locale={{ lang }}">{{ m.date_range }}</a>
+  {% endif %}
   {% if error %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
   {% if can_record and editing %}
   {% set entry_only = false %}
   {% set cancel_url = action ~ "?locale=" ~ lang %}
+  {% if is_weight and not catalogue %}
   {% include "people/weight-form.html" %}
+  {% else %}
+  {% set cancel_url = cancel_url ~ "&catalogue=true&kind=" ~ kind %}
+  {% include "people/measurement-form.html" %}
+  {% endif %}
   {% endif %}
   <section class="card shell-panel" aria-labelledby="readings">
     <div class="card-body">
@@ -24,7 +51,9 @@
         <li class="flex flex-wrap items-center justify-between gap-3 py-4">
           <div class="min-w-0 space-y-1">
             <p class="text-xl font-semibold">{{ row.value }} {{ row.unit }}</p>
-            <p>{{ row.date }}</p>
+            {% if row.pulse %}<p>{{ m.pulse }} {{ row.pulse }} bpm</p>{% endif %}
+            <p>{{ row.date }}{% if row.observation_zone %} · {{ row.observation_zone }}{% endif %}</p>
+            {% if row.details %}<p class="text-sm break-words">{{ row.details }}</p>{% endif %}
             <p class="text-sm break-words">{{ w.by }} {{ row.author }}{% if row.edited %} · {{ w.edited }} {{ row.editor }}{% endif %}</p>
             {% if row.note %}<p class="whitespace-pre-wrap break-words">{{ row.note }}</p>{% endif %}
           </div>
@@ -32,11 +61,13 @@
           <div class="flex flex-wrap gap-3">
             <form method="post" action="{{ action }}">
               {% include "people/weight_context.html" %}
+              {% if catalogue or not is_weight %}<input type="hidden" name="viewer_id" value="{{ viewer_id }}"><input type="hidden" name="standalone" value="true">{% endif %}
+              <input type="hidden" name="kind" value="{{ kind }}">
               <input type="hidden" name="id" value="{{ row.id }}">
               <input type="hidden" name="etag" value="{{ row.etag }}">
-              <button class="btn btn-soft btn-primary" name="action" value="edit" data-reading="{{ row.id }}">{{ w.correct }}<span class="sr-only"> {{ row.date }} ({{ loop.index }})</span></button>
+              <button class="btn btn-soft btn-primary" name="action" value="edit" data-reading="{{ row.id }}">{{ w.correct }}<span class="sr-only"> {{ row.value }} {{ row.unit }} · {{ row.date }} ({{ loop.index }})</span></button>
             </form>
-            <button type="button" class="btn btn-soft btn-error" data-dialog-open="weight-delete-{{ row.id }}">{{ w.delete }}<span class="sr-only"> {{ row.date }} ({{ loop.index }})</span></button>
+            <button type="button" class="btn btn-soft btn-error" data-dialog-open="weight-delete-{{ row.id }}">{{ w.delete }}<span class="sr-only"> {{ row.value }} {{ row.unit }} · {{ row.date }} ({{ loop.index }})</span></button>
           </div>
           <dialog id="weight-delete-{{ row.id }}" class="modal" aria-labelledby="weight-delete-title-{{ row.id }}">
             <div class="modal-box space-y-4">
@@ -45,6 +76,8 @@
               <p>{{ row.date }}</p>
               <form method="post" action="{{ action }}" class="flex flex-wrap gap-3">
                 {% include "people/weight_context.html" %}
+                {% if catalogue or not is_weight %}<input type="hidden" name="viewer_id" value="{{ viewer_id }}"><input type="hidden" name="standalone" value="true">{% endif %}
+                <input type="hidden" name="kind" value="{{ kind }}">
                 <input type="hidden" name="id" value="{{ row.id }}">
                 <input type="hidden" name="etag" value="{{ row.etag }}">
                 <button type="button" class="btn" data-dialog-close>{{ w.cancel }}</button>
@@ -56,7 +89,7 @@
         </li>
         {% endfor %}
       </ol>
-      {% if next_cursor %}<a class="btn btn-soft btn-primary" href="{{ action }}?locale={{ lang }}&amp;cursor={{ next_cursor }}">{{ w.older }}</a>{% endif %}
+      {% if next_cursor %}<a class="btn btn-soft btn-primary" href="{{ action }}?locale={{ lang }}{% if catalogue or not is_weight %}&amp;catalogue=true&amp;kind={{ kind }}{% endif %}{% if interval.range %}&amp;range={{ interval.range }}&amp;from={{ interval.from }}&amp;through={{ interval.through }}{% endif %}&amp;cursor={{ next_cursor }}">{{ w.older }}</a>{% endif %}
     </div>
   </section>
 </section>

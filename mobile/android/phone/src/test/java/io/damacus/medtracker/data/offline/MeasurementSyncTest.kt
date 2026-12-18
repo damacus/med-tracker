@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -251,6 +252,52 @@ class MeasurementSyncTest {
         assertEquals(listOf(updated), service.history.value)
         assertEquals(MeasurementSync.Issue.CONFLICT, service.issue.value)
         assertTrue(queue.pendingMutations.value.isEmpty())
+    }
+
+    @Test
+    fun catalogueReconnectClearsPreviouslyVisibleReadingsWhenAccessIsRevokedWithoutPendingWrites() = runBlocking {
+        val queue = OfflineQueueRepository()
+        val service = MeasurementSync(queue)
+        val scope = service.select(owner, "signed-in", person, requireWriteAccess = true, catalogue = true)
+        val api = FakeTransport()
+        service.refresh(scope, api)
+        assertEquals(listOf(reading), service.history.value)
+
+        service.offline(scope)
+        assertTrue(service.history.value.isEmpty())
+        assertTrue(service.offlineWeightCheck(scope) { it == listOf(reading) })
+        api.snapshot = api.snapshot.copy(permissions = emptyList())
+        service.refresh(scope, api)
+
+        assertEquals(MeasurementSync.Access.DENIED, service.access.value)
+        assertTrue(service.history.value.isEmpty())
+        assertTrue(api.sent.isEmpty())
+        assertTrue(!service.offlineWeightCheck(scope) { error("Revoked comparison was exposed") })
+        assertTrue(!service.enqueue(scope, WeightMutation.Create(id, fields)))
+    }
+
+    @Test
+    fun catalogueQueuesAnOfflineCorrectionWithItsOriginalVersionAndRechecksAccessBeforeReplay() = runBlocking {
+        val queue = OfflineQueueRepository()
+        val service = MeasurementSync(queue)
+        val scope = service.select(owner, "signed-in", person, requireWriteAccess = true, catalogue = true)
+        val api = FakeTransport()
+        service.refresh(scope, api)
+        service.offline(scope)
+
+        val edit = WeightMutation.Update(id, reading.etag, fields)
+        assertTrue(service.history.value.isEmpty())
+        assertTrue(service.enqueue(scope, edit))
+        assertTrue(!service.enqueue(scope, edit.copy(ifMatch = "different-version")))
+        assertTrue(!service.enqueue(scope, edit.copy(portableId = otherPerson)))
+        assertEquals(edit, Json.decodeFromString<WeightMutation>(queue.pendingMutations.value.single().payloadJson))
+
+        api.snapshot = WeightSnapshot(time, emptyList(), emptyList())
+        service.refresh(scope, api)
+
+        assertTrue(api.sent.isEmpty())
+        assertTrue(queue.pendingMutations.value.isEmpty())
+        assertEquals(MeasurementSync.Access.DENIED, service.access.value)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

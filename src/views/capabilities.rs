@@ -393,6 +393,7 @@ impl CapabilitiesResponse {
                     "medtracker.portable.encrypted.v1",
                     "medtracker.portable.v2",
                     "medtracker.portable.v3",
+                    "medtracker.portable.v4",
                 ],
                 backups: Backups {
                     encrypted_migration_bundle: true,

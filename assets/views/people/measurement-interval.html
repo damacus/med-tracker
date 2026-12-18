@@ -1,0 +1,52 @@
+{% set history_url = action ~ "?catalogue=true&kind=" ~ kind ~ "&locale=" ~ lang %}
+<nav aria-label="{{ m.date_range }}" class="measurement-date-filters flex flex-wrap gap-2">
+  <a class="btn btn-sm" href="{{ history_url }}"{% if not interval.range %} aria-current="page"{% endif %}>{{ m.all_dates }}</a>
+  {% for key in ["week", "month", "quarter", "year"] %}
+  <a class="btn btn-sm" href="{{ history_url }}&amp;range={{ key }}"{% if interval.range == key %} aria-current="page"{% endif %}>{{ m.ranges[key] }}</a>
+  {% endfor %}
+</nav>
+<details{% if interval.range == "custom" %} open{% endif %}>
+  <summary class="cursor-pointer font-semibold">{{ m.ranges.custom }}</summary>
+  <form class="flex flex-wrap items-end gap-3 py-3" method="get" action="{{ action }}">
+    <input type="hidden" name="catalogue" value="true">
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <input type="hidden" name="locale" value="{{ lang }}">
+    <input type="hidden" name="range" value="custom">
+    <label class="grid gap-2">{{ m.from }} <input class="input" name="from" type="date" required value="{{ interval.from }}"></label>
+    <label class="grid gap-2">{{ m.through }} <input class="input" name="through" type="date" required value="{{ interval.through }}"></label>
+    <button class="btn">{{ m.apply_range }}</button>
+  </form>
+</details>
+{% if chart_dense %}<p role="status">{{ m.chart_dense }}</p>{% endif %}
+{% if charts | length > 0 %}
+<section class="card shell-panel" aria-labelledby="measurement-charts">
+  <div class="card-body">
+    <h2 class="card-title" id="measurement-charts">{{ m.charts }}</h2>
+    <p>{{ m.chart_page }} <a class="link" href="#readings">{{ w.readings }}</a>.</p>
+    {% for chart in charts %}
+    <figure class="measurement-series my-2">
+      <figcaption class="font-semibold" id="series-{{ loop.index }}">{{ chart.key }}{% if chart.key %} · {% endif %}{{ chart.unit }}</figcaption>
+      <div class="grid grid-cols-[auto_minmax(0,1fr)] items-stretch gap-2" aria-hidden="true">
+        <div class="measurement-chart-ticks flex flex-col justify-between py-2 text-right text-sm tabular-nums">
+          <span>{{ chart.high }}</span>
+          <span>{{ chart.low }}</span>
+        </div>
+        <svg viewBox="0 0 620 152" preserveAspectRatio="none" class="h-28 w-full sm:h-40" focusable="false">
+          <path d="M0 18 H620 M0 130 H620" fill="none" stroke="currentColor" opacity=".3" vector-effect="non-scaling-stroke"></path>
+          {% for point in chart.points %}
+          <path d="M{{ point.x }} {{ point.y }} h0" fill="none" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke" class="stroke-primary"><title>{{ point.label }}</title></path>
+          {% endfor %}
+        </svg>
+      </div>
+      <p class="flex flex-wrap justify-between gap-2 text-sm"><span>{{ chart.from }}</span><span>{{ chart.through }}</span></p>
+      <details>
+        <summary class="cursor-pointer text-sm">{{ m.chart_values }}</summary>
+        <ul class="list-inside list-disc text-sm" aria-labelledby="series-{{ loop.index }}">
+          {% for point in chart.points %}<li>{{ point.label }}</li>{% endfor %}
+        </ul>
+      </details>
+    </figure>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}

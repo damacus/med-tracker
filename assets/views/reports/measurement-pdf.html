@@ -1,0 +1,9 @@
+{% extends "reports/pdf_base.html" %}
+{% block context %}{{ report.person }} · {{ report.range.start }} – {{ report.range.end }}{% endblock context %}
+{% block content %}
+<style>
+.measurement-report, .measurement-report section { break-inside: auto; page-break-inside: auto; }
+.measurement-report figure { break-inside: avoid; page-break-inside: avoid; }
+</style>
+{% include "reports/measurement-content.html" %}
+{% endblock content %}

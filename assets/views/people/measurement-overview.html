@@ -1,0 +1,63 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set w = labels.weight %}
+{% set m = labels.measurements %}
+{% set base = "/households/" ~ slug ~ "/people/" ~ person.id %}
+{% set action = base ~ "/measurements" %}
+{% set overview_url = action ~ "?overview=true&locale=" ~ lang %}
+<section class="mx-auto max-w-3xl space-y-6">
+  {% if overview %}
+  <a class="btn btn-ghost btn-sm" href="{{ base }}/health?locale={{ lang }}"><span aria-hidden="true">←</span> {{ labels.health_events.overview.title }}</a>
+  {% else %}
+  <a class="btn btn-ghost btn-sm" href="{{ overview_url }}"><span aria-hidden="true">←</span> {{ m.title }}</a>
+  {% endif %}
+  <header class="flex flex-wrap items-center justify-between gap-4">
+    {% include "people/measurement-person.html" %}
+    {% if overview and can_record %}
+    <a class="btn btn-primary" href="{{ action }}?record=true&amp;locale={{ lang }}">{{ m.record }}</a>
+    {% endif %}
+  </header>
+  {% if overview %}
+  <div class="flex flex-wrap justify-between gap-2">
+    <label class="form-control" hidden data-measurement-search>
+      <span class="label">{{ m.search }}</span>
+      <input class="input" type="search" placeholder="{{ m.search }}">
+    </label>
+    <a class="btn btn-ghost" href="{{ overview_url }}{% if not latest %}&amp;latest=true{% endif %}{% if bmi_selected %}&amp;bmi=true{% endif %}">{% if latest %}{{ m.hide_latest }}{% else %}{{ m.show_latest }}{% endif %}</a>
+  </div>
+  <ul class="card shell-panel divide-y divide-base-300 px-4 sm:px-6" data-measurement-catalogue data-viewer="{{ viewer_id }}" data-person="{{ person.id }}">
+    {% for choice in catalogue %}
+    <li class="flex items-center justify-between gap-2 py-2" data-catalogue-kind="{{ choice.kind }}">
+      <div class="min-w-0 grow">
+        <a class="btn btn-ghost h-auto justify-start px-2 py-2 text-left" href="{{ action }}{% if choice.kind == "body_weight" %}/trend?locale={{ lang }}{% else %}?catalogue=true&amp;kind={{ choice.kind }}&amp;locale={{ lang }}{% endif %}">{{ choice.label }}</a>
+        {% if choice.value %}<p class="px-2 text-sm">{{ choice.value }} · {{ choice.date }}</p>{% endif %}
+      </div>
+      <button type="button" hidden class="btn btn-ghost btn-sm" aria-label="{{ m.favourite }} {{ choice.label }}" aria-pressed="false" data-measurement-favourite><span aria-hidden="true">☆</span></button>
+    </li>
+    {% endfor %}
+  </ul>
+  <p data-measurement-empty hidden>{{ m.search_empty }}</p>
+  {% if bmi %}
+  <section class="card shell-panel">
+    <div class="card-body">
+      <h2 class="card-title">{{ m.bmi }}</h2>
+      <p class="text-xl font-semibold">{{ bmi.value }}</p>
+      <ul>
+        <li><a class="link" href="{{ action }}?catalogue=true&amp;kind=body_weight&amp;locale={{ lang }}">{{ w.weight }}</a> · {{ bmi.mass }}</li>
+        <li><a class="link" href="{{ action }}?catalogue=true&amp;kind=height&amp;locale={{ lang }}">{{ m.height }}</a> · {{ bmi.height }}</li>
+      </ul>
+      <p>{{ m.bmi_explanation }}</p>
+    </div>
+  </section>
+  {% elif bmi_selected %}
+  <p>{{ m.bmi_unavailable }}</p>
+  {% endif %}
+  <a class="btn btn-ghost" href="{{ overview_url }}{% if latest %}&amp;latest=true{% endif %}{% if not bmi_selected %}&amp;bmi=true{% endif %}">{% if bmi_selected %}{{ m.hide_bmi }}{% else %}{{ m.show_bmi }}{% endif %}</a>
+  {% else %}
+  {% if saved %}<p role="status" class="alert alert-success">{{ m.saved }}</p>{% endif %}
+  {% if error %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
+  {% set cancel_url = overview_url %}
+  {% include "people/measurement-form.html" %}
+  {% endif %}
+</section>
+{% endblock %}

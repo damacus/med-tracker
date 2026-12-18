@@ -13,7 +13,9 @@ data class WeightAttributes(
     @SerialName("observed_at") val observedAt: String,
     @SerialName("time_zone") val timeZone: String,
     val components: List<MeasurementComponent>,
-    val note: String? = null
+    val note: String? = null,
+    val kind: String = "body_weight",
+    val context: Map<String, String>? = null
 )
 
 @Serializable
@@ -31,7 +33,9 @@ data class WeightReading(
     @SerialName("updated_at") val updatedAt: String,
     @SerialName("created_by") val createdBy: String,
     @SerialName("updated_by") val updatedBy: String,
-    val note: String? = null
+    val note: String? = null,
+    val kind: String = "body_weight",
+    val context: Map<String, String>? = null
 )
 
 @Serializable
@@ -61,7 +65,12 @@ sealed class WeightMutation {
 @Serializable
 data class WeightPermission(@SerialName("person_id") val personId: String, val write: Boolean)
 
-data class WeightSnapshot(val cursor: String, val permissions: List<WeightPermission>, val readings: List<WeightReading>)
+data class WeightSnapshot(
+    val cursor: String,
+    val permissions: List<WeightPermission>,
+    val readings: List<WeightReading>,
+    val timeZone: String? = null
+)
 
 data class WeightChanges(val cursor: String, val changedIds: List<String>, val deletedIds: List<String>)
 

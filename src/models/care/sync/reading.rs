@@ -440,8 +440,10 @@ pub(crate) async fn snapshot(
         let readings: Vec<_> = store::household_snapshot(tenant, people, measurement_catalogue)
             .await?
             .into_iter()
-            .map(Reading::try_from)
+            .map(|row| Reading::from_row(row, measurement_catalogue))
             .collect::<Result<_, _>>()?;
+        let care_zone = crate::models::care::weekly_recap::household_zone(tenant).await?;
+        payload.body["capabilities"]["time_zone"] = json!(care_zone.name());
         payload.body["capabilities"]["measurements"] = json!(capabilities);
         payload.body["records"]["measurements"] = json!(readings);
     }

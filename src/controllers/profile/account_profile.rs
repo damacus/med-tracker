@@ -45,6 +45,10 @@ pub fn routes() -> Routes {
             "/care-history/{person_id}/measurements",
             get(history::measurements::index),
         )
+        .add(
+            "/care-history/{person_id}/measurements/export",
+            get(history::measurements::export),
+        )
         .add("/schedules", get(person_schedules::index))
         .add("/schedules/{id}", post(person_schedules::save))
         .add(
