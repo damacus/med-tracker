@@ -33,7 +33,8 @@ use std::collections::HashMap;
 pub fn routes() -> Routes {
     Routes::new()
         .prefix("/households")
-        .add("/{slug}/people", get(index).post(create))
+        .add("/{slug}/people", get(index::<false>).post(create))
+        .add("/{slug}/health", get(index::<true>))
         .add("/{slug}/people/new", get(new))
         .add("/{slug}/people/{id}", get(show).post(update))
         .add("/{slug}/people/{id}/edit", get(edit))
@@ -172,7 +173,7 @@ pub fn routes() -> Routes {
         )
 }
 
-async fn index(
+async fn index<const HEALTH: bool>(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
@@ -189,7 +190,7 @@ async fn index(
         Ok(page) => page,
         Err(_) => return super::administration::presentation_invalid_link(&view, &headers),
     };
-    page.index(pagination).await
+    page.index::<HEALTH>(pagination).await
 }
 
 async fn show(

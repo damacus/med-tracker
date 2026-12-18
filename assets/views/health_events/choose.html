@@ -1,0 +1,25 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="max-w-4xl mx-auto space-y-6">
+  <h1 class="text-3xl font-semibold">{{ title }}</h1>
+  {% if people %}<h2 class="text-xl font-semibold">{{ labels.layouts.sidebar.choose_person }}</h2>{% endif %}
+  <ul class="grid gap-4 sm:grid-cols-2">
+  {% for person in people %}
+    <li>
+      <a class="shell-panel flex items-center gap-4 p-4 hover:bg-base-200 focus-visible:outline-2" href="/households/{{ slug }}/people/{{ person.id }}/health?locale={{ lang }}">
+        {% set photo = "" %}{% if person.avatar_attached %}{% set photo = "/households/" ~ slug ~ "/people/" ~ person.id ~ "/avatar" %}{% endif %}
+        {{ <PersonAvatar key={person.avatar_key | default(value="")} initials={person.avatar_initials} photo={photo} gravatar={person.gravatar_url | default(value="")} /> }}
+        <strong class="min-w-0 wrap-anywhere">{{ person.name }}</strong>
+        <span class="ml-auto" aria-hidden="true">→</span>
+      </a>
+    </li>
+  {% else %}
+    <li>{{ labels.people.index.empty }}</li>
+  {% endfor %}
+  </ul>
+  {% if previous_page or next_page %}<nav aria-label="{{ labels.people.index.pages }}" class="flex flex-wrap justify-between gap-4 mt-6">
+    {% if previous_page %}<a class="btn btn-outline" href="?page={{ previous_page }}&amp;per_page={{ per_page }}{% if language_explicit | default(value=false) %}&amp;lang={{ lang }}{% endif %}">{{ labels.people.index.previous }}</a>{% endif %}
+    {% if next_page %}<a class="btn btn-outline ml-auto" href="?page={{ next_page }}&amp;per_page={{ per_page }}{% if language_explicit | default(value=false) %}&amp;lang={{ lang }}{% endif %}">{{ labels.people.index.next }}</a>{% endif %}
+  </nav>{% endif %}
+</section>
+{% endblock content %}

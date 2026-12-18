@@ -2917,6 +2917,8 @@ ga:
       administration: Riarachán
       logout: Logáil amach
     sidebar:
+      health: Sláinte
+      choose_person: Roghnaigh duine
       toggle: Scoránaigh an barra taoibh
       dashboard: Dashboard
       inventory: Stoc

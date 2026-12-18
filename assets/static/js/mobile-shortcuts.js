@@ -1,4 +1,5 @@
 function navigationSection(pathname, choices) {
+  if (/^\/households\/[^/]+\/people\/[^/]+\/(health|health_events|measurements|conditions)(\/|$)/.test(pathname)) return "health";
   const current = choices.filter(item => pathname === item.href || pathname.startsWith(`${item.href}/`))
     .sort((left, right) => right.href.length - left.href.length)[0];
   if (current) return current.id;

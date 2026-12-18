@@ -106,7 +106,10 @@ impl<'a> Page<'a> {
         response
     }
 
-    pub(super) async fn index(self, pagination: people::Pagination) -> Response {
+    pub(super) async fn index<const HEALTH: bool>(
+        self,
+        pagination: people::Pagination,
+    ) -> Response {
         let (principal, tenant) =
             match begin(self.ctx, self.session, self.slug, &self.request_id).await {
                 Ok(value) => value,
@@ -129,12 +132,21 @@ impl<'a> Page<'a> {
             let mut data = rendering::index(self.slug, records, collection.meta, can_create);
             data["labels"] = labels.clone();
             data["lang"] = json!(self.form_language);
-            data["title"] = labels["home"]["cards"]["people"]["title"].clone();
+            data["title"] = if HEALTH {
+                labels["layouts"]["sidebar"]["health"].clone()
+            } else {
+                labels["home"]["cards"]["people"]["title"].clone()
+            };
             data["care_warning_labels"] = labels["care_warning"].clone();
             Ok::<_, OperationError>(data)
         }
         .await;
-        self.finish(tenant, "people/index.html", result, None).await
+        let template = if HEALTH {
+            "health_events/choose.html"
+        } else {
+            "people/index.html"
+        };
+        self.finish(tenant, template, result, None).await
     }
 
     pub(super) async fn show(self, id: &str) -> Response {

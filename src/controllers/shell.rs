@@ -61,6 +61,7 @@ pub(super) struct ShellContext {
 pub(super) fn choices(slug: &str, labels: &Value, can_manage: bool) -> Vec<NavigationLink> {
     [
         ("dashboard", "dashboard"),
+        ("health", "health"),
         ("inventory", "medications"),
         ("locations", "locations"),
         ("people", "people"),
@@ -243,6 +244,13 @@ async fn load_authorized(
                 })
                 .then_some("inventory")
         });
+    let selected_section = match path
+        .strip_prefix(&format!("/households/{slug}/people/"))
+        .and_then(|tail| tail.split('/').nth(1))
+    {
+        Some("health" | "health_events" | "measurements" | "conditions") => Some("health"),
+        _ => selected_section,
+    };
     let sidebar_collapsed = headers
         .get(header::COOKIE)
         .and_then(|value| value.to_str().ok())
@@ -552,6 +560,15 @@ impl ViewRenderer for ShellView {
                     && let Some(original) = shell.choices.iter().find(|item| item.id == link.id)
                 {
                     link.href.clone_from(&original.href);
+                }
+                if link.id == "health"
+                    && let Some(id) = data["dashboard"]["selected"]
+                        .as_i64()
+                        .or_else(|| data["report"]["selector"]["selected"].as_i64())
+                        .or_else(|| data["person"]["id"].as_i64())
+                {
+                    link.href = format!("/households/{}/people/{id}/health", shell.slug);
+                    continue;
                 }
                 link.href.push_str(language_suffix);
             }
