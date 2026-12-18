@@ -16,6 +16,8 @@ mod capabilities;
 mod contract;
 #[path = "favicon.rs"]
 mod favicon;
+#[path = "gp_calendar.rs"]
+mod gp_calendar;
 #[path = "household_selection.rs"]
 mod household_selection;
 #[path = "household_settings.rs"]
