@@ -1593,6 +1593,78 @@ async fn typed_health_event_browser_reference() {
             Box::pin(async move {
                 harness::sign_in(journey).await;
                 let page = &journey.page;
+                page.get_by_role(AriaRole::Link, named("Health"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Choose a person")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.locator("main a[href*='/people/73001/health?']")
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Health overview")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Change person"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Choose a person")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_both(page, &format!("health-chooser-{theme}")).await;
+                }
+                page.set_viewport_size(Viewport {
+                    width: 320,
+                    height: 720,
+                })
+                .await
+                .unwrap();
+                let today = format!(
+                    "{}/households/persistence-fixture/dashboard",
+                    journey.origin
+                );
+                for selection in ["all", "73001"] {
+                    page.goto(&format!("{today}?dashboard_person_id={selection}"), None)
+                        .await
+                        .unwrap();
+                    page.locator("main")
+                        .get_by_role(AriaRole::Link, named("Health"))
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    let heading = if selection == "all" {
+                        "Choose a person"
+                    } else {
+                        "Health overview"
+                    };
+                    expect(page.get_by_role(AriaRole::Heading, named(heading)))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                    assert!(
+                        page.evaluate::<bool>(
+                            "() => document.documentElement.scrollWidth <= innerWidth",
+                            None::<()>
+                        )
+                        .await
+                        .unwrap()
+                    );
+                }
+                harness::device_appearance(page, "light").await;
+                page.set_viewport_size(Viewport {
+                    width: 1440,
+                    height: 1000,
+                })
+                .await
+                .unwrap();
                 let person = format!(
                     "{}/households/persistence-fixture/people/73001",
                     journey.origin

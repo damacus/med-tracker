@@ -34,6 +34,7 @@
   <div class="dashboard-dose-fallback" data-dashboard-dose-fallback></div>
   {% endif %}
   <div data-dashboard-dose-content>
+  <a class="btn btn-outline min-h-11 mb-4 lg:hidden" href="/households/{{ slug }}/{% if dashboard.selected %}people/{{ dashboard.selected }}/{% endif %}health">{{ labels.layouts.sidebar.health }}</a>
   <div class="dashboard-content-grid">
     <div class="dashboard-main">
       <section aria-labelledby="dashboard-activity-title">

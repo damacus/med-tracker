@@ -3269,6 +3269,8 @@ pt:
       administration: Administração
       logout: Terminar sessão
     sidebar:
+      health: Saúde
+      choose_person: Escolha uma pessoa
       toggle: Alternar barra lateral
       dashboard: Painel
       inventory: Inventário

@@ -109,6 +109,7 @@ fn parse_preferences(
 pub(super) fn shortcut_choices(slug: &str, labels: &Value, can_manage: bool) -> Vec<Value> {
     super::shell::choices(slug, labels, can_manage)
         .into_iter()
+        .filter(|link| link.id != "health")
         .map(|link| json!(link))
         .collect()
 }

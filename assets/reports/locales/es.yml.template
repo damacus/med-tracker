@@ -2923,6 +2923,8 @@ es:
       administration: Administración
       logout: Cerrar sesión
     sidebar:
+      health: Salud
+      choose_person: Elige una persona
       toggle: Alternar barra lateral
       dashboard: Panel
       inventory: Inventario

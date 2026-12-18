@@ -3279,6 +3279,8 @@ en:
       inventory: Inventory
       finder: Medicine Finder
     sidebar:
+      health: Health
+      choose_person: Choose a person
       toggle: Toggle sidebar
       dashboard: Dashboard
       inventory: Inventory

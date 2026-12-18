@@ -2948,6 +2948,8 @@ cy:
       administration: Gweinyddu
       logout: Allgofnodi
     sidebar:
+      health: Iechyd
+      choose_person: Dewiswch berson
       toggle: Toglo’r bar ochr
       dashboard: Dangosfwrdd
       inventory: Rhestr Eiddo
