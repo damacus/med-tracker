@@ -161,7 +161,7 @@ async fn assert_same_document(page: &Page) {
 async fn assert_actions_paused(page: &Page) {
     assert!(page.evaluate::<bool>(r#"() => {
         const actions = [...document.querySelectorAll('#dashboard [data-dashboard-action]')];
-        return actions.length > 0 && actions.every(action => action.closest('[inert]') || !action.hasAttribute('href'));
+        return actions.length > 0 && actions.every(action => action.closest('[inert]') || action.disabled);
     }"#, None::<()>).await.unwrap());
 }
 
@@ -327,7 +327,8 @@ async fn dashboard_person_selector_latest_response_wins_through_history_and_retr
             }
             seed_medication(journey, 80051, ALPHA_MEDICINE).await;
             seed_medication(journey, 80052, BETA_MEDICINE).await;
-            seed_schedule(journey, 80051, 73001, &["00:00".into()]).await;
+            let scrollable_timeline = ["00:00", "08:00", "12:00", "18:00"].map(str::to_owned);
+            seed_schedule(journey, 80051, 73001, &scrollable_timeline).await;
             let beta_schedule = seed_schedule(journey, 80052, 73002, &["00:00".into()]).await;
             harness::sign_in(journey).await;
             let page = &journey.page;
