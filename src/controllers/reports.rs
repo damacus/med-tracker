@@ -499,11 +499,11 @@ async fn gp_response(
         return report_redirect(context.slug);
     };
     let now = Utc::now();
-    let today = now.with_timezone(&principal.time_zone()).date_naive();
+    let viewer_today = now.with_timezone(&principal.time_zone()).date_naive();
     let include_weight = consent.is_some_and(|consent| consent.weekly_weight);
     let selected = async {
         if !access::can_manage_household(&tenant)
-            && !report_data::actor_adult(&tenant, today).await?
+            && !report_data::actor_adult(&tenant, viewer_today).await?
         {
             return Err(OperationError::Forbidden);
         }
@@ -524,19 +524,24 @@ async fn gp_response(
         }
         Err(error) => return operation_error(error),
     };
+    let care_zone = match crate::models::care::weekly_recap::household_zone(&tenant).await {
+        Ok(zone) => zone,
+        Err(error) => return operation_error(error),
+    };
+    let care_today = now.with_timezone(&care_zone).date_naive();
     let language = headers
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("en");
     let include_takes = filters.include_medication_takes.as_deref() == Some("1");
-    let valid_range = gp_dates(&filters, today)
+    let valid_range = gp_dates(&filters, care_today)
         .filter(|(start, end)| consent.is_none() || (start.year() > 0 && end.year() > 0));
     let Some((start, end)) = valid_range else {
         let Some(consent) = consent else {
             return report_redirect(context.slug);
         };
-        let selected_dates = date(filters.start_date.as_deref(), today)
-            .zip(date(filters.end_date.as_deref(), today))
+        let selected_dates = date(filters.start_date.as_deref(), care_today)
+            .zip(date(filters.end_date.as_deref(), care_today))
             .filter(|(start, end)| start.year() > 0 && end.year() > 0);
         let Some((start, end)) = selected_dates else {
             return operation_error(OperationError::Validation {
@@ -549,8 +554,8 @@ async fn gp_response(
             "gp_date_range_too_large"
         };
         let main_filters = Filters {
-            start_date: Some((today - Duration::days(6)).to_string()),
-            end_date: Some(today.to_string()),
+            start_date: Some((viewer_today - Duration::days(6)).to_string()),
+            end_date: Some(viewer_today.to_string()),
             ..Filters::default()
         };
         return invalid_page(
@@ -573,9 +578,13 @@ async fn gp_response(
         .await;
     };
     let result = async {
-        let mut data = report_data::gp_history_pdf(report_data::gp_history(&tenant, &person, start, end, include_takes, now, principal.time_zone()).await?, principal.time_zone(), include_takes);
+        let history =
+            report_data::gp_history(&tenant, &person, start, end, include_takes, now, care_zone)
+                .await?;
+        let mut data = report_data::gp_history_pdf(history, care_zone, include_takes);
         if include_weight {
-            data.weekly_weight = Some(trends::report_weeks(&tenant, &person.portable_id, start, end, today).await?);
+            data.weekly_weight =
+                Some(trends::report_weeks(&tenant, &person.portable_id, start, end, care_today).await?);
         }
         Ok::<_, OperationError>((data, format!("medtracker-health-history-{start}-to-{end}.pdf"), json!({"person_id":person.id,"start_date":start.to_string(),"end_date":end.to_string(),"include_medication_takes":include_takes}), vec![person.id]))
     }.await;
