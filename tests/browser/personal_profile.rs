@@ -206,6 +206,44 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                 .insert(&journey.admin)
                 .await
                 .unwrap();
+                let history_url = format!("{}/profile/care-history/{}", journey.origin, account.person_id);
+                page.goto(&history_url, None).await.unwrap();
+                page.reload(None).await.unwrap();
+                let breadcrumb = page.get_by_role(AriaRole::Navigation, named("Breadcrumb"));
+                expect(page.locator("main")).to_contain_text("Personal records across households").await.unwrap();
+                let health = breadcrumb.get_by_role(AriaRole::Link, named("Health"));
+                let destination = format!("/households/persistence-fixture/people/{}/health", account.person_id);
+                expect(health.clone()).to_have_attribute("href", &destination).await.unwrap();
+                expect(breadcrumb.locator("[aria-hidden=true]")).to_have_text("/").await.unwrap();
+                let directory = std::path::Path::new("docs/screenshots/care-history");
+                std::fs::create_dir_all(directory).unwrap();
+                for (size, width) in [("desktop", 1440), ("mobile", 320)] {
+                    page.set_viewport_size(Viewport { width, height: 900 }).await.unwrap();
+                    for theme in ["light", "dark"] {
+                        harness::device_appearance(page, theme).await;
+                        health.focus().await.unwrap();
+                        expect(health.clone()).to_be_focused().await.unwrap();
+                        page.screenshot_to_file(
+                            &directory.join(format!("breadcrumb-{size}-{theme}.png")),
+                            ScreenshotOptions::builder().animations(Animations::Disabled).build(),
+                        ).await.unwrap();
+                    }
+                }
+                let overflow = page.evaluate::<Vec<String>>(r#"() => {
+                    document.documentElement.style.fontSize = '200%';
+                    const nav = document.querySelector('nav[aria-label="Breadcrumb"]');
+                    const items = [...nav.querySelectorAll('a, [aria-current]')];
+                    if (document.documentElement.scrollWidth > innerWidth) items.push(...document.querySelectorAll('body *'));
+                    return items.filter(item => {
+                        const box = item.getBoundingClientRect();
+                        return box.right > innerWidth || (nav.contains(item) && (box.left < 0 || !box.height));
+                    }).map(item => item.tagName + '.' + item.className);
+                }"#, None::<()>).await.unwrap();
+                assert!(overflow.is_empty(), "{overflow:?}");
+                health.press("Enter", None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Health overview"))).to_be_visible().await.unwrap();
+                page.go_back(None).await.unwrap();
+                expect(breadcrumb.clone()).to_be_visible().await.unwrap();
                 household_memberships::Entity::update_many()
                     .col_expr(
                         household_memberships::Column::Status,
@@ -219,6 +257,9 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                     .exec(&journey.admin)
                     .await
                     .unwrap();
+                page.reload(None).await.unwrap();
+                expect(breadcrumb.locator("a")).to_have_count(0).await.unwrap();
+                expect(breadcrumb).to_contain_text("Health").await.unwrap();
                 page.goto(&format!("{}/households/choose", journey.origin), None)
                     .await
                     .unwrap();
@@ -385,9 +426,24 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                         ScreenshotOptions::builder().full_page(true).build(),
                     ).await.unwrap();
                 }
-                page.get_by_role(AriaRole::Link, named("Care history")).click(None).await.unwrap();
+                let previous = page.url();
+                page.evaluate::<()>("() => history.replaceState({...history.state, testPosition: 7}, '')", None::<()>).await.unwrap();
+                let care = page.get_by_role(AriaRole::Link, named("Care history"));
+                care.click(None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Navigation, named("Breadcrumb"))).to_be_visible().await.unwrap();
+                page.go_back(None).await.unwrap();
+                expect(page.locator("[data-profile-tab=profile]")).to_be_visible().await.unwrap();
+                assert_eq!(page.url(), previous);
+                assert!(page.evaluate::<bool>("() => history.state?.testPosition === 7", None::<()>).await.unwrap());
+                page.get_by_role(AriaRole::Link, named("My taken-dose history")).click(None).await.unwrap();
+                care.press("Enter", None).await.unwrap();
                 expect(page.get_by_role(AriaRole::Heading, named("Care history"))).to_be_visible().await.unwrap();
                 let refusal = "li:has-text('Synthetic refused dose')";
+                let trail = page.get_by_role(AriaRole::Navigation, named("Breadcrumb"));
+                expect(trail.locator("a")).to_have_count(0).await.unwrap();
+                expect(trail.locator("ol > li")).to_have_count(2).await.unwrap();
+                expect(trail.locator("li:first-child")).to_contain_text("Health").await.unwrap();
+                expect(trail.locator("li[aria-current=page]")).to_have_text("Care history").await.unwrap();
                 expect(page.locator(refusal)).to_contain_text("Scheduled for").await.unwrap();
                 expect(page.locator(refusal)).to_contain_text("Recorded at").await.unwrap();
                 let directory = std::path::Path::new("docs/screenshots/care-history");

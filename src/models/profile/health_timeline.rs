@@ -3,19 +3,19 @@ use std::collections::HashMap;
 use chrono::{Days, FixedOffset, NaiveDate, Utc};
 use chrono_tz::Tz;
 use sea_orm::{
-    ActiveEnum, ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, DatabaseTransaction,
-    EntityTrait, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set,
-    sea_query::{Expr, Func, NullOrdering, Order, Query},
+    ActiveEnum, ActiveModelTrait, ColumnTrait, Condition, DatabaseTransaction, EntityTrait,
+    IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set,
+    sea_query::{NullOrdering, Order},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::care_history::{authorize_subject, entry, record};
+use super::care_history::{entry, record, subject_name};
 use crate::models::{
     care::measurements::{Kind as MeasurementKind, store::measurement},
-    entities::{account, person},
+    entities::account,
     errors::OperationError,
     identity::resource::HistoryActor,
     ids::PersonId,
@@ -195,23 +195,7 @@ pub(crate) async fn viewer(
     actor: &HistoryActor,
     subject: PersonId,
 ) -> Result<Viewer, OperationError> {
-    authorize_subject(db, actor, subject).await?;
-    let scope = Query::select()
-        .expr(Func::cust("pg_catalog.set_config").args([
-            Expr::val("med_tracker.sharing_subject_id"),
-            Expr::val(subject.get().to_string()),
-            Expr::val(true),
-        ]))
-        .to_owned();
-    db.execute_raw(db.get_database_backend().build(&scope))
-        .await?;
-    let name = person::Entity::find_by_id(subject.get())
-        .select_only()
-        .column(person::Column::Name)
-        .into_tuple::<String>()
-        .one(db)
-        .await?
-        .ok_or(OperationError::Forbidden)?;
+    let name = subject_name(db, actor, subject).await?;
     let calendar = calendar::Entity::find()
         .filter(calendar::Column::PersonId.eq(subject.get()))
         .order_by_desc(calendar::Column::JoinedAt)

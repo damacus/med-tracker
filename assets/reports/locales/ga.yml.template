@@ -405,6 +405,10 @@ ga:
       average: "Meán"
       gap: "Gan léamha"
       details: "Sonraí na tréimhse"
+  breadcrumb:
+    label: "Conair nascleanúna"
+    health: "Sláinte"
+    earlier: "Taispeáin leathanaigh roimhe seo"
   health_events:
     episode:
       timeline: "Amlíne na heipeasóide"
@@ -2473,6 +2477,7 @@ ga:
         item: "iontráil"
         back: "Ar ais chuig an amlíne sláinte"
       care_history:
+        scope: "Taifid phearsanta thar theaghlaigh"
         measurement_json: "Íoslódáil JSON na dtomhas"
         weight_title: "Stair mheáchain"
         weight_empty: "Níl aon taifid mheáchain ann."

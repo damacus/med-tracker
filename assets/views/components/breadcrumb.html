@@ -1,0 +1,31 @@
+<nav aria-label="{{ labels.breadcrumb.label }}" class="mb-2 text-sm">
+  <ol class="flex flex-wrap items-center gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+    {% if breadcrumb.earlier %}
+      {% for item in breadcrumb.earlier %}
+        <li class="hidden min-w-0 items-center gap-3 sm:flex">
+          <a class="link link-primary py-3" href="{{ item.href }}">{{ item.label }}</a>
+          <span aria-hidden="true">/</span>
+        </li>
+      {% endfor %}
+      <li class="min-w-0 sm:hidden has-[details[open]]:basis-full">
+        <details>
+          <summary class="min-h-11 min-w-11 cursor-pointer py-3" aria-label="{{ labels.breadcrumb.earlier }}">…</summary>
+          <ol>
+            {% for item in breadcrumb.earlier %}
+              <li><a class="link link-primary block py-3" href="{{ item.href }}">{{ item.label }}</a></li>
+            {% endfor %}
+          </ol>
+        </details>
+      </li>
+    {% endif %}
+    <li class="flex min-w-0 items-center gap-3">
+      {% if breadcrumb.parent.href %}
+        <a class="link link-primary py-3" href="{{ breadcrumb.parent.href }}">{{ breadcrumb.parent.label }}</a>
+      {% else %}
+        <span>{{ breadcrumb.parent.label }}</span>
+      {% endif %}
+      <span aria-hidden="true">/</span>
+    </li>
+    <li class="min-w-0" aria-current="page">{{ breadcrumb.current }}</li>
+  </ol>
+</nav>

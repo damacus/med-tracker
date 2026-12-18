@@ -405,6 +405,10 @@ es:
       average: "Media"
       gap: "Sin lecturas"
       details: "Detalles del periodo"
+  breadcrumb:
+    label: "Ruta de navegación"
+    health: "Salud"
+    earlier: "Mostrar páginas anteriores"
   health_events:
     episode:
       timeline: "Cronología del episodio"
@@ -2472,6 +2476,7 @@ es:
         item: "entrada"
         back: "Volver a la cronología de salud"
       care_history:
+        scope: "Registros personales de todos los hogares"
         measurement_json: "Descargar el JSON de las mediciones"
         weight_title: "Historial de peso"
         weight_empty: "No hay registros de peso."
