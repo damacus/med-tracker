@@ -4,12 +4,17 @@
 {% set admin_slug = slug | default(value="") %}
 {% if shell and admin_slug == "" %}{% set admin_slug = shell.slug %}{% endif %}
 {% set lang_link = language_suffix | default(value="") %}
+{% set breadcrumb_parent_section = breadcrumb_parent_section | default(value="") %}
 <nav aria-label="Administration sections" class="admin-navigation section-switcher tabs tabs-box my-6">
   <a class="tab" href="{% if household_tools %}/households/{{ admin_slug }}/admin{{ lang_link }}{% else %}/administration{% endif %}" {% if admin_section == 'overview' %}aria-current="page"{% endif %}>{% if labels and labels.administration and labels.administration.nav %}{{ labels.administration.nav.overview }}{% else %}Overview{% endif %}</a>
-  <a class="tab" href="{% if members_navigation_url %}{{ members_navigation_url }}{% elif household_tools %}/households/{{ admin_slug }}/admin/users{{ lang_link }}{% else %}/administration/users{% endif %}" {% if admin_section == 'users' %}aria-current="page"{% endif %}>Users</a>
+  {% if breadcrumb_parent_section != "users" %}
+  <a class="tab" href="{% if household_tools %}/households/{{ admin_slug }}/admin/users{{ lang_link }}{% else %}/administration/users{% endif %}" {% if admin_section == 'users' %}aria-current="page"{% endif %}>Users</a>
+  {% endif %}
   {% if household_tools %}
   <a class="tab" href="/households/{{ admin_slug }}/admin/carer_relationships{{ lang_link }}" {% if admin_section == 'relationships' %}aria-current="page"{% endif %}>{% if labels and labels.administration and labels.administration.nav %}{{ labels.administration.nav.relationships }}{% else %}Care relationships{% endif %}</a>
+  {% if breadcrumb_parent_section != "audit" %}
   <a class="tab" href="/households/{{ admin_slug }}/admin/audit_logs{{ lang_link }}" {% if admin_section == 'audit' %}aria-current="page"{% endif %}>{% if labels and labels.administration and labels.administration.nav %}{{ labels.administration.nav.audit }}{% else %}Security audit{% endif %}</a>
+  {% endif %}
   {% endif %}
   {% if system_tools %}
   <a class="tab" href="/administration/settings" {% if admin_section == 'service_settings' %}aria-current="page"{% endif %}>Service settings</a>

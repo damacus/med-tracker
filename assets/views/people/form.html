@@ -1,7 +1,12 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="people-editor max-w-3xl mx-auto">
-  <a class="link text-sm" href="{{ cancel_url }}">{{ labels.people.show.back }}</a>
+  {% set parent_label = labels.home.cards.people.title %}
+  {% if editing %}{% set parent_label = labels.people.show.browser.profile_details %}{% endif %}
+  {{ <Breadcrumb
+    parent={ {"label": parent_label, "href": cancel_url} }
+    current={title} words={labels.breadcrumb}
+  /> }}
   <header class="shell-page-heading mt-4"><div><p class="shell-eyebrow">{{ labels.people.index.eyebrow }}</p><h1>{{ title }}</h1></div></header>
   <div class="mt-6">{% include "components/form_errors.html" %}</div>
   <div class="shell-panel mt-6"><div class="card-body">

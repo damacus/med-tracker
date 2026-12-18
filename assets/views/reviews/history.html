@@ -1,7 +1,10 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-3xl mx-auto px-4 py-10">
-  <a class="link" href="/households/{{ slug }}/medicine-reviews">{{ labels.medication_reviews.title }}</a>
+  {{ <Breadcrumb
+    parent={ {"label": labels.medication_reviews.title, "href": "/households/" ~ slug ~ "/medicine-reviews"} }
+    current={labels.medication_reviews.browser.history} words={labels.breadcrumb}
+  /> }}
   <h1 class="text-3xl font-bold mt-5">{{ labels.medication_reviews.browser.history }}</h1>
   <h2 class="text-xl font-semibold mt-2">{{ review.data.primary_medication_name }} + {{ review.data.interacting_medication_name }}</h2>
   <p class="mt-3">{{ labels.medication_reviews.boundary }}</p>

@@ -49,13 +49,11 @@ test('administration switcher uses a shared route bar and gates service destinat
   }
 });
 
-test('member detail carries its validated filtered list return through the Members switcher', () => {
+test('member detail carries its validated filtered list return through the breadcrumb', () => {
   const member = read('assets/views/administration/member.html');
-  assert.match(member, /{% set members_navigation_url = member_return_url %}\s*{% include "administration\/navigation\.html" %}/);
-  const navigation = read('assets/views/administration/navigation.html');
-  assert.ok(navigation.includes('{% if members_navigation_url %}{{ members_navigation_url }}'));
+  assert.match(member, /<Breadcrumb[^]*?"href": member_return_url/);
+  assert.match(member, /{% set breadcrumb_parent_section = "users" %}\s*{% include "administration\/navigation\.html" %}/);
   assert.doesNotMatch(member.slice(0, member.indexOf('<h1')), /<a\b/);
-  assert.doesNotMatch(read('assets/views/administration/role.html'), /members_navigation_url/);
   assert.match(read('assets/views/administration/role.html'), /href="{{ member_return_url }}">{{ labels.admin.users.form.cancel }}/);
 });
 

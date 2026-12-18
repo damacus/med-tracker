@@ -35,6 +35,82 @@ async fn save_screenshot(page: &Page, name: &str) {
     .unwrap();
 }
 
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn location_breadcrumb_discloses_earlier_ancestors_on_mobile() {
+    harness::journey(
+        Viewport {
+            width: 320,
+            height: 900,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let location_path = "/households/persistence-fixture/locations/79001";
+                page.goto(&format!("{}{location_path}", journey.origin), None)
+                    .await
+                    .unwrap();
+                let breadcrumb = page.get_by_role(AriaRole::Navigation, named("Breadcrumb"));
+                let disclosure = breadcrumb.locator("summary");
+                let inventory = breadcrumb.get_by_role(AriaRole::Link, named("Inventory"));
+                let locations = breadcrumb.get_by_role(AriaRole::Link, named("Locations"));
+                expect(locations.clone())
+                    .to_have_attribute("href", "/households/persistence-fixture/locations")
+                    .await
+                    .unwrap();
+                expect(breadcrumb.locator("[aria-current=page]"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(inventory.clone()).to_have_count(0).await.unwrap();
+                disclosure.press("Enter", None).await.unwrap();
+                disclosure.press("Tab", None).await.unwrap();
+                expect(inventory.clone()).to_be_focused().await.unwrap();
+                expect(inventory.clone())
+                    .to_have_attribute("href", "/households/persistence-fixture/medications")
+                    .await
+                    .unwrap();
+                disclosure.press("Space", None).await.unwrap();
+                expect(inventory).to_have_count(0).await.unwrap();
+
+                for (size, width) in [("mobile", 320), ("desktop", 1440)] {
+                    page.set_viewport_size(Viewport { width, height: 900 })
+                        .await
+                        .unwrap();
+                    for theme in ["light", "dark"] {
+                        harness::device_appearance(page, theme).await;
+                        locations.focus().await.unwrap();
+                        save_screenshot(page, &format!("breadcrumb-{size}-{theme}.png")).await;
+                    }
+                }
+                page.set_viewport_size(Viewport {
+                    width: 320,
+                    height: 900,
+                })
+                .await
+                .unwrap();
+                page.evaluate::<()>(
+                    "() => { document.documentElement.style.fontSize = '200%'; }",
+                    None::<()>,
+                )
+                .await
+                .unwrap();
+                assert_no_horizontal_overflow(page).await;
+                disclosure.press("Enter", None).await.unwrap();
+                assert!(
+                    breadcrumb
+                        .evaluate::<bool>("nav => nav.scrollWidth <= nav.clientWidth", None::<()>,)
+                        .await
+                        .unwrap()
+                );
+                assert_no_horizontal_overflow(page).await;
+            })
+        },
+    )
+    .await;
+}
+
 async fn medication_location_move(viewport: Viewport, size: &'static str) {
     harness::journey(viewport, |journey| {
         Box::pin(async move {

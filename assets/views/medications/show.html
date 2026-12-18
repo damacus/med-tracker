@@ -1,8 +1,11 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-6xl mx-auto" data-medication-management="/households/{{ slug }}/medications/{{ medication_id }}" data-cancel="{{ labels.medications.show.browser.cancel }}" data-failed="{{ labels.medications.show.browser.panel_failed }}" data-uncertain="{{ labels.medications.show.browser.panel_uncertain }}">
+  {{ <Breadcrumb
+    parent={ {"label": labels.layouts.sidebar.inventory, "href": "/households/" ~ slug ~ "/medications"} }
+    current={labels.medications.show.profile} words={labels.breadcrumb | default(value={})}
+  /> }}
   <div class="border-b border-base-300 pb-6 mt-4">
-    <p class="text-sm font-semibold text-base-content/70">{{ labels.medications.show.profile }}</p>
     <div class="flex flex-wrap items-center justify-between gap-3"><h1 class="text-3xl font-semibold mt-1">{{ name }}</h1>{% if can_adjust %}<a class="btn btn-ghost min-h-11" data-medication-panel="edit" aria-expanded="false" aria-controls="medication-inline" href="/households/{{ slug }}/medications/{{ medication_id }}/edit">{{ labels.medications.show.browser.edit_medication }}</a>{% endif %}</div>
     <div class="flex flex-wrap items-center gap-3 mt-2"><p class="text-base-content/70">{{ location_name }}</p>{% if can_adjust %}<a class="btn btn-outline min-h-11" data-medication-panel="move" href="{{ move_url | default(value='/households/' ~ slug ~ '/medications/' ~ medication_id ~ '/move') }}">{{ labels.medications.show.browser.move_medication }}</a>{% endif %}</div>
   </div>

@@ -44,7 +44,6 @@ pub(super) async fn index(
         data["lang"] = json!(language);
         data["conditions_labels"] = labels["conditions"].clone();
         data["labels"] = labels.clone();
-        data["back_label"] = labels["people"]["show"]["back"].clone();
         data["health_events_label"] = labels["people"]["show"]["health_events"].clone();
         data["conditions"] = json!(conditions);
         data["can_manage"] =

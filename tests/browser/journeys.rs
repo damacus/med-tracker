@@ -1319,7 +1319,8 @@ async fn legacy_manage_grant_does_not_show_treatment_edit_controls() {
                         .await
                         .unwrap()
                 );
-                page.get_by_role(AriaRole::Link, named("Back to Person"))
+                page.get_by_role(AriaRole::Navigation, named("Breadcrumb"))
+                    .get_by_role(AriaRole::Link, named("Profile details"))
                     .press("Tab", None)
                     .await
                     .unwrap();

@@ -42,8 +42,6 @@ test('location stock distinguishes zero from untracked and retains authorised mo
   const location = readFileSync('assets/views/locations/show.html', 'utf8');
   assert.doesNotMatch(location, /Stock is not tracked/);
   assert.match(location, /medication.quantity != null/);
-  assert.match(location, /aria-label="Breadcrumb"/);
-  assert.match(location, /aria-current="page"/);
   assert.match(location, /if can_manage[^]*?\/move\?filter_location_id/);
 });
 

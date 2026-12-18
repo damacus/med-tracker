@@ -65,7 +65,6 @@ impl Page<'_> {
                 labels["people"]["carer_relationships"]["browser"]["relationships"].clone();
             data["carer_labels"] = labels["people"]["carer_relationships"].clone();
             data["labels"] = labels.clone();
-            data["back_label"] = labels["people"]["show"]["back"].clone();
             data["care_warning_labels"] = labels["care_warning"].clone();
             data["care_warning"] = crate::models::care::care_warning::project(&tenant, Some(&[id]))
                 .await?
