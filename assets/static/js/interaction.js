@@ -230,34 +230,8 @@ document.addEventListener('DOMContentLoaded', () => {
   for (const dialog of document.querySelectorAll('dialog[data-dialog-auto-open]')) {
     if (dialog instanceof HTMLDialogElement) {
       dialog.showModal();
-      let opener = document.querySelector(`[data-dialog-open="${dialog.id}"]`);
-      const url = new URL(window.location.href);
-      const sourceKeys = ['record_medication_id', 'record_source_type', 'record_source_id', 'record_person_id'];
-      const recordingKeys = [...sourceKeys, 'record_occurrence_key', 'record_occurrence_etag'];
-      const dashboardRecording = dialog.id === 'record-dose-dialog' && url.searchParams.has('record_medication_id');
-      dialog.addEventListener('close', () => {
-        if (dashboardRecording && (dialog.returnValue === 'recorded' || !dialog.isConnected)) return;
-        if (dashboardRecording) {
-          const current = new URL(window.location.href);
-          const dashboardKeys = ['dashboard_person_id', 'dashboard_grouping', ...recordingKeys];
-          if (current.pathname !== url.pathname ||
-              dashboardKeys.some(key => current.searchParams.get(key) !== url.searchParams.get(key))) return;
-          for (const key of recordingKeys) current.searchParams.delete(key);
-          window.history.replaceState(window.history.state, '', current);
-          const matches = link => {
-            if (!link) return false;
-            const destination = new URL(link.href);
-            return destination.origin === url.origin && destination.pathname === url.pathname &&
-              sourceKeys.every(key => url.searchParams.has(key) && destination.searchParams.get(key) === url.searchParams.get(key)) &&
-              destination.searchParams.get('record_occurrence_key') === url.searchParams.get('record_occurrence_key') &&
-              link.getClientRects().length > 0;
-          };
-          const trayAction = document.querySelector('#dashboard [data-dashboard-next-action] a[data-dashboard-action][href]');
-          opener = matches(trayAction) ? trayAction : Array.from(document.querySelectorAll('#dashboard a[data-dashboard-action][href]')).find(matches);
-        }
-        opener?.focus();
-        if (dashboardRecording && !opener?.closest('[data-dashboard-next-action]')) opener?.scrollIntoView({ block: 'center' });
-      }, { once: true });
+      const opener = document.querySelector('[data-dialog-open="' + dialog.id + '"]');
+      dialog.addEventListener('close', () => opener?.focus(), { once: true });
       dialog.querySelector('[data-dialog-error-focus]')?.focus();
     }
   }

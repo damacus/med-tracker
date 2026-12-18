@@ -99,7 +99,7 @@ async fn oversized_weekly_history_preserves_dashboard_and_explains_report_error(
     let (_, dashboard) =
         platform::form_page(&app, &cookie, &format!("{household}/dashboard")).await;
     assert!(dashboard.contains("data-dashboard-timeline"));
-    assert!(dashboard.contains("Weekly insights are unavailable"));
+    assert!(!dashboard.contains("Weekly insights are unavailable"));
     let response = app
         .client
         .get(format!(

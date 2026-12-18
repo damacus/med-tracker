@@ -159,10 +159,12 @@ impl ReplacementStock {
         let account = &app.fixture.account;
         let cookie = platform::sign_in(app, account.id, &account.email).await;
         let opener = format!(
-            "/households/{}/dashboard?record_medication_id={}&record_source_type=schedule&record_source_id={}&record_person_id={}",
+            "/households/{}/dashboard/dose-form?record_medication_id={}&record_source_type=schedule&record_source_id={}&record_person_id={}",
             app.fixture.household.slug, self.original, self.schedule_id, account.person_id,
         );
         let (_, html) = platform::form_page(app, &cookie, &opener).await;
+        assert!(html.trim_start().starts_with("<dialog"), "{html}");
+        assert!(!html.contains("data-dashboard-dose-content"), "{html}");
         let (_, picker) = html
             .split_once("name=\"taken_from_medication_id\"")
             .unwrap();
@@ -354,7 +356,7 @@ async fn dashboard_stale_open_link_cannot_adopt_a_new_not_taken_version() {
     let source_id_string = source_id.to_string();
     let path = format!("/households/{}/dashboard", app.fixture.household.slug);
     let opener = format!(
-        "{path}?record_medication_id={medication_id}&record_source_type=schedule&record_source_id={source_id}&record_person_id={}&record_occurrence_key={key}",
+        "{path}/dose-form?record_medication_id={medication_id}&record_source_type=schedule&record_source_id={source_id}&record_person_id={}&record_occurrence_key={key}",
         app.fixture.account.person_id
     );
     let (cookie, html) = platform::form_page(&app, &cookie, &opener).await;
@@ -483,7 +485,7 @@ async fn dashboard_scheduled_take_requires_an_exact_signed_occurrence() {
     let first_key = occurrences["data"][0]["key"].as_str().unwrap();
     let future_key = occurrences["data"][2]["key"].as_str().unwrap();
     let opener = format!(
-        "{path}?record_medication_id={medication_id}&record_source_type=schedule&record_source_id={source_id}&record_person_id={}&record_occurrence_key={key}",
+        "{path}/dose-form?record_medication_id={medication_id}&record_source_type=schedule&record_source_id={source_id}&record_person_id={}&record_occurrence_key={key}",
         app.fixture.account.person_id
     );
     for rejected in [
@@ -654,11 +656,11 @@ async fn dashboard_interval_take_records_the_selected_second_occurrence() {
     let path = format!("/households/{}/dashboard", app.fixture.household.slug);
     let (cookie, html) = platform::form_page(&app, &cookie, &path).await;
     let document = scraper::Html::parse_document(&html);
-    let links = scraper::Selector::parse("a[href]").unwrap();
+    let actions = scraper::Selector::parse("button[data-dose-form-url]").unwrap();
     let source_query = format!("record_source_id={}&", source.id);
     let opener = document
-        .select(&links)
-        .filter_map(|element| element.value().attr("href"))
+        .select(&actions)
+        .filter_map(|element| element.value().attr("data-dose-form-url"))
         .filter(|href| href.contains("record_source_type=schedule") && href.contains(&source_query))
         .nth(1)
         .expect("second interval occurrence has an action");

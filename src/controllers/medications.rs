@@ -473,7 +473,7 @@ async fn take(
     };
     let result = async {
         let detail = browser_query::detail(&tenant, &id, principal.time_zone()).await?;
-        let input = forms::take(&detail, &draft, principal.time_zone())?;
+        let input = forms::take(&detail.assignments, &draft, principal.time_zone())?;
         doses::execute_attempt_in_timezone(
             &tenant,
             input,

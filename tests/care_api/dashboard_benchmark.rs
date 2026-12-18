@@ -390,3 +390,87 @@ async fn dashboard_occurrence_benchmark() {
         app.close().await;
     }
 }
+
+#[tokio::test]
+async fn current_linked_dashboard_reads_do_not_lock_or_scale_per_schedule() {
+    use med_tracker::models::entities::household;
+    use sea_orm::QuerySelect;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let mut app = Application::new().await;
+    let token = app.token().await;
+    let scope = app.fixture.scope();
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let path = format!("/households/{}/dashboard", app.fixture.household.slug);
+    let now = Utc::now().date_naive();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let observed = reads.clone();
+    app.context.db.set_metric_callback(move |info| {
+        if info.statement.sql.starts_with("SELECT ") {
+            observed.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    let mut baseline = None;
+    for index in 1..=6 {
+        let medicine = app
+            .fixture
+            .medication(&format!("Linked benchmark {index}"), Decimal::TEN)
+            .await;
+        let response=app.client.post(format!("{}/api/v1/households/{}/schedules",app.origin,app.fixture.household.id))
+            .bearer_auth(&token).json(&json!({"schedule":{
+                "person_id":app.fixture.account.person_id.to_string(),"medication_id":medicine.id.to_string(),
+                "dose_amount":"1","dose_unit":"tablet","start_date":now-Duration::days(2),"end_date":now+Duration::days(2),
+                "schedule_type":"prn","schedule_config":{},"dose_cycle":"daily"
+            }})).send().await.unwrap();
+        let result = Application::assert_status(response, 201).await;
+        let id = result["data"]["id"].as_i64().unwrap();
+        assert!(
+            schedules::Entity::find_by_id(id)
+                .one(&app.fixture.admin)
+                .await
+                .unwrap()
+                .unwrap()
+                .person_schedule_id
+                .is_some()
+        );
+        if index != 1 && index != 6 {
+            continue;
+        }
+        let lock = app.fixture.admin.begin().await.unwrap();
+        household::Entity::find_by_id(app.fixture.household.id)
+            .lock_exclusive()
+            .one(&lock)
+            .await
+            .unwrap()
+            .unwrap();
+        reads.store(0, Ordering::Relaxed);
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            read(&app, &app.context.db, &scope),
+        )
+        .await;
+        lock.rollback().await.unwrap();
+        let snapshot = result
+            .expect("dashboard waited on the household write lock")
+            .unwrap();
+        let statements = reads.load(Ordering::Relaxed);
+        assert!(statements > 0);
+        assert_eq!(*baseline.get_or_insert(statements), statements);
+        assert!(
+            snapshot.render(&json!({}))["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["source_type"] == "schedule" && row["source_id"] == id)
+        );
+        let started = Instant::now();
+        let (_, html) = platform::form_page(&app, &cookie, &path).await;
+        println!(
+            "linked={index} model_selects={statements} full_http_ms={:.3}",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+        assert!(html.contains(&format!("record_source_id={id}&")));
+        assert!(!html.contains("dashboard-insights"));
+    }
+    app.close().await;
+}

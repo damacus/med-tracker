@@ -3224,6 +3224,7 @@ cy:
     subtitle: Amserlen meddyginiaeth eich teulu am heddiw.
     todays_schedule: Amserlen Heddiw
     timeline:
+      dose_open_failed: "Methu ag agor y ffurflen dos. Ceisiwch eto."
       dose_recorded: "Cofnodwyd y dos."
       dose_rejected: "Doedd dim modd cofnodi’r dos."
       previous_dose_rejected: "Doedd dim modd cofnodi’r dos o’r olwg flaenorol."

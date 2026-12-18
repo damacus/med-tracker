@@ -3633,6 +3633,7 @@ pt:
     subtitle: O horário de medicamentos da sua família para hoje.
     todays_schedule: Horário de Hoje
     timeline:
+      dose_open_failed: "Não foi possível abrir o formulário da dose. Tente novamente."
       dose_recorded: "Dose registada."
       dose_rejected: "Não foi possível registar a dose."
       previous_dose_rejected: "Não foi possível registar a dose da vista anterior."

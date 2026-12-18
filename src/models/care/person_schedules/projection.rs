@@ -143,6 +143,100 @@ pub(crate) async fn refresh(tenant: &TenantTransaction) -> Result<(), OperationE
     refresh_for(tenant, None).await
 }
 
+pub(crate) async fn dashboard_schedules(
+    tenant: &TenantTransaction,
+    mut rows: Vec<schedule::Model>,
+) -> Result<Vec<schedule::Model>, OperationError> {
+    use crate::models::entities::shared_execution;
+    use std::collections::{HashMap, HashSet};
+
+    let db = tenant.transaction();
+    let linked: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            row.person_schedule_id
+                .as_deref()
+                .filter(|_| row.execution_ended_at.is_none())
+                .map(|plan| (plan, index, row))
+        })
+        .collect();
+    if !linked.is_empty() {
+        let revisions: HashMap<String, i64> = shared_schedule::Entity::find()
+            .select_only()
+            .columns([
+                shared_schedule::Column::Id,
+                shared_schedule::Column::ClinicalRevision,
+            ])
+            .filter(shared_schedule::Column::Id.is_in(linked.iter().map(|(plan, _, _)| *plan)))
+            .into_tuple()
+            .all(db)
+            .await?
+            .into_iter()
+            .collect();
+        let links: HashMap<_, _> = shared_execution::Entity::find()
+            .filter(
+                shared_execution::Column::ScheduleId.is_in(linked.iter().map(|(_, _, row)| row.id)),
+            )
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|link| (link.schedule_id, link.approval_id))
+            .collect();
+        let approvals: HashSet<_> = linked
+            .iter()
+            .filter_map(|(_, _, row)| {
+                row.sharing_approval_id
+                    .or_else(|| links.get(&row.id).copied().flatten())
+            })
+            .collect();
+        if !approvals.is_empty()
+            && sharing_approval::Entity::find()
+                .filter(sharing_approval::Column::Id.is_in(approvals.iter().copied()))
+                .filter(sharing_approval::Column::EndedAt.is_null())
+                .all(db)
+                .await?
+                .len()
+                != approvals.len()
+        {
+            return Err(OperationError::Forbidden);
+        }
+        let closed: HashSet<_> = pause_period::Entity::find()
+            .filter(pause_period::Column::HouseholdId.eq(tenant.scope().household_id))
+            .filter(pause_period::Column::ScheduleId.is_in(linked.iter().map(|(_, _, row)| row.id)))
+            .filter(pause_period::Column::EndedAt.is_null())
+            .filter(pause_period::Column::PortableId.in_subquery({
+                use sea_orm::QueryTrait;
+                shared_pause_closure::Entity::find()
+                    .select_only()
+                    .column(shared_pause_closure::Column::PauseInstanceId)
+                    .filter(
+                        shared_pause_closure::Column::PersonScheduleId
+                            .is_in(linked.iter().map(|(plan, _, _)| *plan)),
+                    )
+                    .into_query()
+            }))
+            .all(db)
+            .await?
+            .into_iter()
+            .filter_map(|p| p.schedule_id)
+            .collect();
+        let mut stale = Vec::new();
+        for (plan, index, row) in linked {
+            let revision = revisions.get(plan).ok_or(OperationError::NotFound)?;
+            if row.clinical_revision != Some(*revision) || closed.contains(&row.id) {
+                stale.push((plan.to_owned(), index, row.id));
+            }
+        }
+        stale.sort_unstable();
+        for (_, index, id) in stale {
+            rows[index] = refresh_one(tenant, id).await?;
+        }
+    }
+    rows.retain(|row| row.retired_at.is_none());
+    Ok(rows)
+}
+
 pub(crate) async fn refresh_for(
     tenant: &TenantTransaction,
     person: Option<i64>,

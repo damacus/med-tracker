@@ -3589,6 +3589,7 @@ en:
     subtitle: Your family's medication schedule for today.
     todays_schedule: Today's Schedule
     timeline:
+      dose_open_failed: "Could not open the dose form. Try again."
       dose_recorded: "Dose recorded."
       dose_rejected: "Dose could not be recorded."
       previous_dose_rejected: "The dose from the previous view could not be recorded."

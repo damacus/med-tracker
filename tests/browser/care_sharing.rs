@@ -117,9 +117,9 @@ async fn guardian_avatar_picker_names_the_dependent_and_updates_other_households
             page.evaluate::<()>("() => history.back()", None::<()>).await.unwrap();
             expect(selected).to_contain_text("Everyone").await.unwrap();
             for (id, recipient, schedule) in [(73001, "Synthetic adult", self_dose.id), (73003, name, dependent_dose.id)] {
-                let action = page.locator(format!("a[data-dashboard-action][href*='record_source_id={schedule}&']:visible")).first();
-                let href = action.get_attribute("href").await.unwrap().unwrap();
-                assert!(href.contains(&format!("record_person_id={id}&")));
+                let action = page.locator(format!("button[data-dashboard-action][data-dose-form-url*='record_source_id={schedule}&']:visible")).first();
+                let form_url = action.get_attribute("data-dose-form-url").await.unwrap().unwrap();
+                assert!(form_url.contains(&format!("record_person_id={id}&")));
                 action.press("Enter", None).await.unwrap();
                 let dialog = page.locator("#record-dose-dialog");
                 expect(dialog.clone()).to_contain_text(recipient).await.unwrap();
@@ -659,7 +659,7 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                 expect(selected_avatar).to_have_attribute("href", &origin_avatar).await.unwrap();
                 let record = page
                     .locator(format!(
-                        "#dashboard a[data-dashboard-action][href*='record_source_type=schedule'][href*='record_source_id={bound_id}&'][href*='record_occurrence_key=']:visible"
+                        "#dashboard button[data-dashboard-action][data-dose-form-url*='record_source_type=schedule'][data-dose-form-url*='record_source_id={bound_id}&'][data-dose-form-url*='record_occurrence_key=']:visible"
                     ))
                     .first();
                 expect(record.clone()).to_be_visible().await.unwrap();

@@ -4,7 +4,7 @@
   {% if row.outcome == 'taken' %}
     <button type="button" class="{{ action_button_classes }}" data-dashboard-taken disabled>{{ labels.dashboard.statuses.taken }}<span class="sr-only"> · {{ row.medication }} · {{ row.person_name }}{% if row.scheduled_at %} · {{ row.time }}{% endif %}</span></button>
   {% elif row.can_record %}
-    <a class="{{ action_button_classes }} btn-primary" data-dashboard-action href="{{ row.record_url }}&amp;dashboard_person_id={% if dashboard.selected %}{{ dashboard.selected }}{% else %}all{% endif %}&amp;dashboard_grouping={{ grouping }}">{{ row.action_label }}<span class="sr-only"> · {{ row.medication }} · {{ row.person_name }}{% if row.scheduled_at %} · {{ row.time }}{% endif %}</span></a>
+    <button type="button" class="{{ action_button_classes }} btn-primary" data-dashboard-action data-dose-stock="{{ row.stock_ids | join(sep=',') }}" aria-haspopup="dialog" data-dose-form-url="{{ row.record_url }}&amp;dashboard_person_id={% if dashboard.selected %}{{ dashboard.selected }}{% else %}all{% endif %}&amp;dashboard_grouping={{ grouping }}">{{ row.action_label }}<span class="loading loading-spinner loading-xs" aria-hidden="true"></span><span class="sr-only"> · {{ row.medication }} · {{ row.person_name }}{% if row.scheduled_at %} · {{ row.time }}{% endif %}</span></button>
   {% endif %}
   {% if tray and row.can_record_outcome %}{% include "dashboard/skip-action.html" %}{% endif %}
 </div>

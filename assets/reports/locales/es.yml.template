@@ -3198,6 +3198,7 @@ es:
     greeting_evening: Buenas noches, %{name}
     subtitle: El horario de medicamentos de su familia para hoy.
     timeline:
+      dose_open_failed: "No se pudo abrir el formulario de dosis. Inténtalo de nuevo."
       dose_recorded: "Dosis registrada."
       dose_rejected: "No se pudo registrar la dosis."
       previous_dose_rejected: "No se pudo registrar la dosis de la vista anterior."

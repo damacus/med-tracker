@@ -281,15 +281,7 @@ impl Snapshot {
             .collect();
         let render =
             |row: &TimelineRow| row.render(people.get(&row.person_id).copied(), self, labels);
-        let next_action = self
-            .rows
-            .iter()
-            .find(|row| !row.as_needed && row.can_record)
-            .or_else(|| {
-                self.rows
-                    .iter()
-                    .find(|row| !row.as_needed && row.status == Status::Upcoming)
-            });
+        let mut data = self.render_panel(labels);
         let mut actionable: Vec<_> = self
             .rows
             .iter()
@@ -358,7 +350,6 @@ impl Snapshot {
                 })
             })
             .collect();
-        let selected = self.selected.and_then(|id| people.get(&id).copied());
         let inventory: Vec<_> = self.medicines.iter().map(StockItem::from).collect();
         let stock = inventory
             .iter()
@@ -374,18 +365,8 @@ impl Snapshot {
         .filter(|period| self.rows.iter().any(|row| row.period == *period))
         .map(Period::name)
         .collect();
-        let local_now = self.now.with_timezone(&self.zone);
-        let (as_needed_rows, timeline_rows): (Vec<_>, Vec<_>) =
-            self.rows.iter().partition(|row| row.open_as_needed());
-        json!({
+        let extra = json!({
             "periods": periods,
-            "people": self.people,
-            "selected": self.selected,
-            "selected_name": selected.map_or_else(|| labels["dashboard"]["person_selector"]["all_family"].clone(), |person| json!(person.name)),
-            "selected_initials": selected.map_or_else(|| labels["dashboard"]["person_selector"]["all_family_initials"].clone(), |person| json!(person.initials)),
-            "selected_avatar_key": selected.and_then(|person| person.avatar_key),
-            "selected_avatar": selected.is_some_and(|person| person.avatar),
-            "selected_gravatar_url": selected.and_then(|person| person.gravatar_url.as_deref()),
             "rows": self.rows.iter().map(render).collect::<Vec<_>>(),
             "lanes": lanes,
             "next": actionable.first().map(|row| render(row)),
@@ -396,6 +377,44 @@ impl Snapshot {
             "tasks_left": routine.len(),
             "due_now": due_now,
             "next_due": next_due,
+        });
+        if let (Some(target), Value::Object(extra)) = (data.as_object_mut(), extra) {
+            target.extend(extra);
+        }
+        data
+    }
+
+    pub(crate) fn render_panel(&self, labels: &Value) -> Value {
+        let people: std::collections::HashMap<_, _> = self
+            .people
+            .iter()
+            .map(|person| (person.id, person))
+            .collect();
+        let render =
+            |row: &TimelineRow| row.render(people.get(&row.person_id).copied(), self, labels);
+        let next_action = self
+            .rows
+            .iter()
+            .find(|row| !row.as_needed && row.can_record)
+            .or_else(|| {
+                self.rows
+                    .iter()
+                    .find(|row| !row.as_needed && row.status == Status::Upcoming)
+            });
+        let selected = self.selected.and_then(|id| people.get(&id).copied());
+        let inventory: Vec<_> = self.medicines.iter().take(3).map(StockItem::from).collect();
+        let local_now = self.now.with_timezone(&self.zone);
+        let (as_needed_rows, timeline_rows): (Vec<_>, Vec<_>) =
+            self.rows.iter().partition(|row| row.open_as_needed());
+        json!({
+            "people": self.people,
+            "selected": self.selected,
+            "selected_name": selected.map_or_else(|| labels["dashboard"]["person_selector"]["all_family"].clone(), |person| json!(person.name)),
+            "selected_initials": selected.map_or_else(|| labels["dashboard"]["person_selector"]["all_family_initials"].clone(), |person| json!(person.initials)),
+            "selected_avatar_key": selected.and_then(|person| person.avatar_key),
+            "selected_avatar": selected.is_some_and(|person| person.avatar),
+            "selected_gravatar_url": selected.and_then(|person| person.gravatar_url.as_deref()),
+            "inventory": inventory,
             "date": local_now.format("%A, %b %-d").to_string(),
             "next_action": next_action.map(render),
             "timeline_rows": timeline_rows.into_iter().map(render).collect::<Vec<_>>(),

@@ -4,6 +4,7 @@ use crate::models::{
     authorization,
     care::treatment_command::{AdministrationKind, DoseCycle, ScheduleType},
     entities::{membership, pause_period, person_medication},
+    ids::MedicationId as DatabaseMedicationId,
 };
 use crate::views::treatments::{
     Assignment, PauseSourceKind, PauseSummary, Schedule, TreatmentSource,
@@ -35,6 +36,78 @@ struct SourceContext {
     recordable_people: HashSet<i64>,
     eligible_stock: HashMap<i64, Vec<i64>>,
     pauses: HashMap<i64, PauseSummary>,
+}
+
+pub(crate) async fn dose_form_stock(
+    tenant: &AuthContext,
+    key: crate::models::care::dose_occurrences::SourceKey,
+    original: &medication::Model,
+    person_id: i64,
+) -> Result<(bool, Vec<DatabaseMedicationId>), OperationError> {
+    use crate::models::care::dose_occurrences::{SourceKey, schedule_as_needed};
+
+    let db = tenant.transaction();
+    let (as_needed, source) = match key {
+        SourceKey::Schedule(id) => {
+            let row = access::schedule_scope(tenant)
+                .filter(schedule::Column::Id.eq(id))
+                .filter(schedule::Column::MedicationId.eq(original.id))
+                .filter(schedule::Column::PersonId.eq(person_id))
+                .one(db)
+                .await?
+                .ok_or(OperationError::NotFound)?;
+            (
+                schedule_as_needed(&row),
+                SourceRef {
+                    id: row.id,
+                    person_id,
+                    medication_id: original.id,
+                    person_schedule_id: row.person_schedule_id,
+                    dosage_id: row.source_dosage_option_id,
+                    dose_amount: row.dose_amount,
+                    dose_unit: row.dose_unit,
+                    portable_id: row.portable_id,
+                },
+            )
+        }
+        SourceKey::Assignment(id) => {
+            let row = person_medication::Entity::find_by_id(id)
+                .in_tenant(tenant.scope().household_id)
+                .filter(person_medication::Column::MedicationId.eq(original.id))
+                .filter(person_medication::Column::PersonId.eq(person_id))
+                .filter(person_medication::Column::RetiredAt.is_null())
+                .one(db)
+                .await?
+                .ok_or(OperationError::NotFound)?;
+            (
+                row.administration_kind == AdministrationKind::AsNeeded.database(),
+                SourceRef {
+                    id: row.id,
+                    person_id,
+                    medication_id: original.id,
+                    person_schedule_id: None,
+                    dosage_id: row.source_dosage_option_id,
+                    dose_amount: row.dose_amount,
+                    dose_unit: row.dose_unit,
+                    portable_id: row.portable_id,
+                },
+            )
+        }
+    };
+    let stock = source_stock(
+        db,
+        tenant,
+        &[source],
+        &HashMap::from([(original.id, original)]),
+        &HashSet::from([person_id]),
+    )
+    .await?
+    .remove(&key.id())
+    .unwrap_or_default()
+    .into_iter()
+    .map(DatabaseMedicationId::from_database)
+    .collect();
+    Ok((as_needed, stock))
 }
 
 async fn source_context(
@@ -244,19 +317,7 @@ pub(crate) async fn serialize_schedules(
         .into_iter()
         .map(|state| (state.id, state.pause_started_at))
         .collect();
-    let sources: Vec<SourceRef> = records
-        .iter()
-        .map(|record| SourceRef {
-            id: record.id,
-            person_schedule_id: record.person_schedule_id.clone(),
-            person_id: record.person_id,
-            medication_id: record.medication_id,
-            dosage_id: record.source_dosage_option_id,
-            dose_amount: record.dose_amount,
-            dose_unit: record.dose_unit.clone(),
-            portable_id: record.portable_id.clone(),
-        })
-        .collect();
+    let sources: Vec<SourceRef> = records.iter().map(SourceRef::from).collect();
     let associations = source_context(db, context, &sources, PauseSourceKind::Schedule).await?;
     Ok(records
         .into_iter()
@@ -340,19 +401,7 @@ pub(crate) async fn serialize_assignments(
     context: &AuthContext,
     records: Vec<person_medication::Model>,
 ) -> Result<Vec<Assignment>, ApiError> {
-    let sources: Vec<SourceRef> = records
-        .iter()
-        .map(|record| SourceRef {
-            id: record.id,
-            person_schedule_id: None,
-            person_id: record.person_id,
-            medication_id: record.medication_id,
-            dosage_id: record.source_dosage_option_id,
-            dose_amount: record.dose_amount,
-            dose_unit: record.dose_unit.clone(),
-            portable_id: record.portable_id.clone(),
-        })
-        .collect();
+    let sources: Vec<SourceRef> = records.iter().map(SourceRef::from).collect();
     let associations =
         source_context(db, context, &sources, PauseSourceKind::PersonMedication).await?;
     Ok(records
@@ -399,6 +448,35 @@ fn assignment_row(record: person_medication::Model, associations: &SourceContext
             AdministrationKind::AsNeeded
         },
         position: record.position,
+    }
+}
+
+impl From<&schedule::Model> for SourceRef {
+    fn from(record: &schedule::Model) -> Self {
+        SourceRef {
+            id: record.id,
+            person_schedule_id: record.person_schedule_id.clone(),
+            person_id: record.person_id,
+            medication_id: record.medication_id,
+            dosage_id: record.source_dosage_option_id,
+            dose_amount: record.dose_amount,
+            dose_unit: record.dose_unit.clone(),
+            portable_id: record.portable_id.clone(),
+        }
+    }
+}
+impl From<&person_medication::Model> for SourceRef {
+    fn from(record: &person_medication::Model) -> Self {
+        SourceRef {
+            id: record.id,
+            person_schedule_id: None,
+            person_id: record.person_id,
+            medication_id: record.medication_id,
+            dosage_id: record.source_dosage_option_id,
+            dose_amount: record.dose_amount,
+            dose_unit: record.dose_unit.clone(),
+            portable_id: record.portable_id.clone(),
+        }
     }
 }
 
@@ -481,6 +559,33 @@ fn visible_dashboard_source(source: &TreatmentSource, plan: Option<&str>) -> Sou
         dose_unit: source.dose_unit.clone(),
         portable_id: String::new(),
     }
+}
+
+pub(crate) async fn dashboard_source_stock(
+    tenant: &TenantTransaction,
+    schedules: &[schedule::Model],
+    assignments: &[person_medication::Model],
+    medicines: &HashMap<i64, &medication::Model>,
+) -> Result<HashMap<crate::models::care::dose_occurrences::SourceKey, Vec<i64>>, OperationError> {
+    use crate::models::care::dose_occurrences::SourceKey;
+    access::recheck(tenant).await?;
+    let mut stock = HashMap::new();
+    for (sources, kind) in [
+        (
+            schedules.iter().map(SourceRef::from).collect::<Vec<_>>(),
+            SourceKey::Schedule as fn(i64) -> SourceKey,
+        ),
+        (
+            assignments.iter().map(SourceRef::from).collect::<Vec<_>>(),
+            SourceKey::Assignment,
+        ),
+    ] {
+        let visible = sources.iter().map(|source| source.person_id).collect();
+        let eligible =
+            source_stock(tenant.transaction(), tenant, &sources, medicines, &visible).await?;
+        stock.extend(eligible.into_iter().map(|(id, ids)| (kind(id), ids)));
+    }
+    Ok(stock)
 }
 
 #[cfg(test)]
