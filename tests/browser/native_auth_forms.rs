@@ -9,7 +9,11 @@ use crate::harness::{self, named};
 
 const NEW_PASSWORD: &str = "Native-browser-passphrase-42";
 
-async fn mail_link(journey: &harness::Journey, subject: &str, address: &str) -> url::Url {
+pub(super) async fn mail_link(
+    journey: &harness::Journey,
+    subject: &str,
+    address: &str,
+) -> url::Url {
     let mail: Value = journey.admin.query_one_raw(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT task_data FROM pg_loco_queue WHERE task_data->>'subject'=$1 AND task_data->>'to'=$2 ORDER BY created_at DESC LIMIT 1",
@@ -26,7 +30,7 @@ async fn mail_link(journey: &harness::Journey, subject: &str, address: &str) -> 
     .unwrap()
 }
 
-async fn visit_mail(page: &Page, origin: &str, link: &url::Url) {
+pub(super) async fn visit_mail(page: &Page, origin: &str, link: &url::Url) {
     page.goto(
         &format!(
             "{origin}{}{}",

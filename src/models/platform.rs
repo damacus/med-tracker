@@ -18,6 +18,7 @@ pub mod bootstrap;
 pub mod database_connection;
 pub mod database_setup;
 pub(crate) mod expiry;
+pub(crate) mod owner_invitation;
 pub(crate) mod recovery;
 pub(crate) mod support;
 
@@ -134,6 +135,8 @@ pub(crate) struct UsersQuery {
     pub lang: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub household: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_invited: Option<bool>,
 }
 
 impl UsersQuery {

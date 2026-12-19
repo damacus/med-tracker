@@ -39,6 +39,14 @@ pub async fn preview(db: &DatabaseConnection, token: &str) -> Result<Value, Oper
     transaction
         .execute_unprepared("SET LOCAL ROLE med_tracker_app")
         .await?;
+    if crate::models::platform::owner_invitation::matches(token) {
+        let (email, name) =
+            crate::models::platform::owner_invitation::preview_in(&transaction, token).await?;
+        transaction.commit().await?;
+        return Ok(
+            json!({"email":email,"membership_role":"owner","household_name":name,"dependent_sharing":false,"first_owner":true}),
+        );
+    }
     transaction.query_one_raw(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT set_config('med_tracker.current_account_id','',true),set_config('med_tracker.current_household_id','',true),set_config('med_tracker.current_membership_id','',true),set_config('med_tracker.current_invitation_token_digest',$1,true)",[tokens::digest(token).into()])).await?;
     let row = household_invitation::Entity::find()
         .filter(household_invitation::Column::TokenDigest.eq(tokens::digest(token)))

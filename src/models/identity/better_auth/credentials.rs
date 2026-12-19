@@ -19,6 +19,10 @@ use crate::models::errors::OperationError;
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Action {
     CloseAccount,
+    PlatformInviteOwner {
+        name: String,
+        email: String,
+    },
     PlatformAdministrator {
         account_id: i64,
         grant: bool,
@@ -54,6 +58,12 @@ pub(super) enum Action {
     },
 }
 
+impl Action {
+    pub(super) fn requires_fresh_totp(&self) -> bool {
+        matches!(self, Self::PlatformInviteOwner { .. })
+    }
+}
+
 pub(super) struct Credentials(pub Arc<IdentityPolicy>);
 
 pub(super) async fn validate_in(
@@ -63,6 +73,22 @@ pub(super) async fn validate_in(
     action: &Action,
 ) -> AuthResult<()> {
     match action {
+        Action::PlatformInviteOwner { name, email } => {
+            crate::models::platform::administrator(
+                transaction,
+                clinical_id(&user.id.display_string()?)?,
+            )
+            .await
+            .map_err(platform_error)?;
+            crate::models::platform::owner_invitation::validate(name, email)
+                .map_err(platform_error)?;
+            if !user.two_factor_enabled.typed()?.unwrap_or(false) {
+                return Err(AuthError::bad_request(
+                    "Enable an authenticator before inviting a household owner",
+                ));
+            }
+            Ok(())
+        }
         Action::PlatformAdministrator {
             account_id, grant, ..
         } => crate::models::platform::check_rights(
@@ -211,6 +237,14 @@ impl Credentials {
         let credential = accounts
             .iter()
             .find(|account| account.provider_id.as_str() == Some("credential"));
+        let fresh_totp = action.requires_fresh_totp();
+        let password_proof =
+            credential.is_some_and(|account| account.password.typed().is_ok_and(Option::is_some));
+        if fresh_totp && !password_proof {
+            return Err(AuthError::bad_request(
+                "Set a password before inviting a household owner",
+            ));
+        }
         let operation_id = uuid::Uuid::new_v4().to_string();
         let pending = PendingPassword {
             account_id: user.id.display_string()?.clone(),
@@ -230,7 +264,7 @@ impl Credentials {
             .await?;
         let response = AuthResponse::json(
             200,
-            &json!({"operation_id":operation_id,"password_proof":credential.is_some_and(|account| account.password.typed().is_ok_and(Option::is_some)),"passkey_proof":!ctx.database.list_passkeys_by_user(&user.id.display_string()?).await?.is_empty(),"oidc_proof":accounts.iter().any(|account| account.provider_id.as_str()==Some("oidc"))}),
+            &json!({"operation_id":operation_id,"password_proof":password_proof,"passkey_proof":!fresh_totp && !ctx.database.list_passkeys_by_user(&user.id.display_string()?).await?.is_empty(),"oidc_proof":!fresh_totp && accounts.iter().any(|account| account.provider_id.as_str()==Some("oidc"))}),
         )?;
         transaction.commit().await.map_err(database_error)?;
         Ok(response)
@@ -243,9 +277,46 @@ pub(super) async fn complete_in(
     request: &AuthRequest,
     user: &UserView,
     session: &SessionView,
-    pending: PendingPassword,
+    operation: (PendingPassword, &better_auth::AuthConfig),
 ) -> AuthResult<AuthResponse> {
+    let (pending, config) = operation;
     validate_in(store, transaction, user, &pending.action).await?;
+    if let Action::PlatformInviteOwner { name, email } = &pending.action {
+        let account_id = clinical_id(&user.id.display_string()?)?;
+        let meta = request_meta(session, request)?;
+        let invitation = crate::models::platform::owner_invitation::issue(
+            transaction,
+            account_id,
+            name,
+            email,
+            &meta,
+            store.settings(),
+        )
+        .await
+        .map_err(platform_error)?;
+        let queued = invitation.is_some();
+        if let Some(invite) = invitation {
+            let base_url = config
+                .base_url
+                .as_static()
+                .ok_or_else(|| AuthError::internal("Invitation URL unavailable"))?;
+            let mut url = url::Url::parse(base_url)
+                .and_then(|url| url.join("/create-account"))
+                .map_err(|_| AuthError::internal("Invitation URL unavailable"))?;
+            url.query_pairs_mut()
+                .append_pair("invitation_token", &invite.token);
+            super::mail::notice_address_in(
+                transaction,
+                &invite.email,
+                concat!(env!("MEDTRACKER_WORDMARK"), " household owner invitation"),
+                &format!("Set up your account to become the owner of your new household: {url}"),
+                store.settings(),
+            )
+            .await?;
+        }
+        let redirect = format!("/administration/users?owner_invited={queued}");
+        return AuthResponse::json(200, &json!({"status":true,"redirect":redirect}));
+    }
     if let Action::PlatformAdministrator {
         account_id,
         grant,

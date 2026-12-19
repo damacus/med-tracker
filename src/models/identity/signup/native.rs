@@ -1,4 +1,5 @@
 use super::*;
+use crate::models::platform::owner_invitation;
 
 pub(crate) async fn prepare_native_profile(
     transaction: &impl ConnectionTrait,
@@ -14,10 +15,17 @@ pub(crate) async fn prepare_native_profile(
         .as_deref()
         .filter(|t| !t.is_empty())
     {
-        invitations::signup_invitation(transaction, token)
-            .await
-            .map_err(invitation_error)?
-            .email
+        if owner_invitation::matches(token) {
+            owner_invitation::preview_in(transaction, token)
+                .await
+                .map_err(|error| invitation_error(error.into()))?
+                .0
+        } else {
+            invitations::signup_invitation(transaction, token)
+                .await
+                .map_err(invitation_error)?
+                .email
+        }
     } else {
         if !policy::open(transaction, settings).await? {
             return Err(SignupError::RegistrationClosed);
@@ -58,22 +66,24 @@ pub(crate) async fn complete_native_profile(
         .map_err(unavailable)?
         .ok_or(SignupError::Unavailable)?;
     let person_id: i64 = row.try_get("", "person_id").map_err(unavailable)?;
-    let invitation = if let Some(token) = profile
+    let token = profile
         .invitation_token
         .as_deref()
-        .filter(|t| !t.is_empty())
-    {
-        Some(
+        .filter(|t| !t.is_empty());
+    let first_owner = token.filter(|token| owner_invitation::matches(token));
+    let household_id = match (first_owner, token) {
+        (Some(token), _) => owner_invitation::accept(transaction, token, &profile.email)
+            .await
+            .map_err(|error| invitation_error(error.into()))?,
+        (None, Some(token)) => {
             invitations::signup_invitation(transaction, token)
                 .await
-                .map_err(invitation_error)?,
-        )
-    } else {
-        None
-    };
-    let household_id = match invitation {
-        Some(invitation) => invitation.household_id,
-        None => bootstrap::household(transaction, account_id, &profile.name, settings).await?,
+                .map_err(invitation_error)?
+                .household_id
+        }
+        (None, None) => {
+            bootstrap::household(transaction, account_id, &profile.name, settings).await?
+        }
     };
     transaction.execute_raw(sql(
         "INSERT INTO people(id,name,email,date_of_birth,person_type,has_capacity,created_at,updated_at) VALUES($1,$2,$3,$4,0,true,now(),now())",
@@ -84,11 +94,7 @@ pub(crate) async fn complete_native_profile(
         person_id,
         email: profile.email.clone(),
     };
-    if let Some(token) = profile
-        .invitation_token
-        .as_deref()
-        .filter(|t| !t.is_empty())
-    {
+    if let Some(token) = token.filter(|_| first_owner.is_none()) {
         invitations::accept_signup(transaction, &actor, token, request_id.unwrap_or(""))
             .await
             .map_err(invitation_error)?;
