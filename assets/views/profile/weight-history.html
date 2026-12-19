@@ -3,7 +3,10 @@
 {% set personal = labels.profiles.personal %}
 {% set history = personal.care_history %}
 <div class="grid max-w-4xl gap-6">
-  <a href="{{ care_history_url }}" class="link justify-self-start">{{ history.title }}</a>
+  {{ <Breadcrumb
+    parent={ {"label": history.title, "href": care_history_url} }
+    current={title} words={labels.breadcrumb | default(value={})}
+  /> }}
   <div>
     <h1 class="text-3xl font-semibold">{{ title }}</h1>
     <p class="text-lg break-words">{{ subject_name }}</p>

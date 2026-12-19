@@ -1,7 +1,10 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-2xl mx-auto">
-  <a class="link" href="/households/{{ slug }}/medications">{{ labels.medication_workflow.chooser.back }}</a>
+  {{ <Breadcrumb
+    parent={ {"label": labels.layouts.sidebar.inventory, "href": "/households/" ~ slug ~ "/medications"} }
+    current={labels.medication_workflow.chooser.title} words={labels.breadcrumb}
+  /> }}
   <h1 class="text-3xl font-semibold mt-4">{{ labels.medication_workflow.chooser.title }}</h1>
   <p class="mt-2">{{ labels.medication_workflow.chooser.subtitle }}</p>
   <ul class="grid gap-3 mt-6">

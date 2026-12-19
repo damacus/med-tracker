@@ -3,13 +3,11 @@
 <script src="/static/js/health-filters.js?v={{ asset_version }}" defer></script>
 <section class="max-w-5xl mx-auto space-y-6 pb-24 md:pb-0">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <nav class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold" aria-label="{{ health_labels.overview.title }}">
-      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health?locale={{ lang }}">{{ health_labels.overview.title }}</a>
-      <span aria-hidden="true">/</span>
-      <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events?locale={{ lang }}#event-{{ event.id }}">{{ health_labels.overview.all }}</a>
-      <span aria-hidden="true">/</span>
-      <span aria-current="page" class="break-words">{{ health_labels.episode.details }}</span>
-    </nav>
+    {{ <Breadcrumb
+      earlier={[{"label": labels.breadcrumb.health, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health?locale=" ~ lang}]}
+      parent={ {"label": health_labels.overview.all, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health_events?locale=" ~ lang ~ "#event-" ~ event.id} }
+      current={health_labels.episode.details} words={labels.breadcrumb | default(value={})}
+    /> }}
     <div class="flex items-center gap-2 text-sm text-base-content/80">
       {% set photo = "" %}{% if avatar_attached | default(value=false) %}{% set photo = "/households/" ~ slug ~ "/people/" ~ person.id ~ "/avatar" %}{% endif %}
       <span class="[--avatar-size:2rem] shrink-0">{{ <PersonAvatar key={avatar_key | default(value="")} initials={avatar_initials | default(value="")} photo={photo} gravatar={gravatar_url | default(value="")} /> }}</span>

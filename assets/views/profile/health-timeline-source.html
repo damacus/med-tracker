@@ -10,7 +10,10 @@
 <noscript><p>{{ words.unavailable }}</p></noscript>
 <template data-private-care-template>
 <article class="grid max-w-3xl gap-5">
-  <a class="link justify-self-start" href="{{ back_url }}">{{ words.back }}</a>
+  {{ <Breadcrumb
+    parent={ {"label": words.title, "href": back_url} }
+    current={words[row.kind]} words={labels.breadcrumb | default(value={})}
+  /> }}
   <header class="grid gap-1">
     <h1 class="text-3xl font-semibold wrap-anywhere">{{ record.title | default(value=words[row.kind]) }}</h1>
     <p class="font-semibold wrap-anywhere">{{ person_name }}</p>

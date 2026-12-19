@@ -7,7 +7,10 @@
 <noscript><p>{{ words.unavailable }}</p></noscript>
 <template data-private-care-template>
 <div class="grid max-w-3xl gap-5">
-  <a class="link justify-self-start" href="{{ care_history_url }}">{{ labels.profiles.personal.care_history.title }}</a>
+  {{ <Breadcrumb
+    parent={ {"label": labels.profiles.personal.care_history.title, "href": care_history_url} }
+    current={title} words={labels.breadcrumb | default(value={})}
+  /> }}
   <header class="sticky top-[var(--timeline-shell-height,0px)] z-10 grid gap-1 border-b border-base-300 bg-base-100 py-3" data-timeline-header>
     <h1 id="timeline-heading" class="text-3xl font-semibold" tabindex="-1">{{ title }}</h1>
     <p class="font-semibold wrap-anywhere">{{ person_name }}</p>

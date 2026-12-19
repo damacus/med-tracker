@@ -1193,6 +1193,10 @@ async fn dashboard_dose_network_recovery_distinguishes_confirmed_and_unknown_sav
             let take_count = || medication_takes::Entity::find().filter(medication_takes::Column::ScheduleId.eq(scheduled.id)).all(&journey.admin);
             assert!(take_count().await.unwrap().is_empty());
             unknown.locator("a").press("Enter", None).await.unwrap();
+            page.wait_for_function(
+                "() => document.readyState === 'complete' && typeof window.dosePosts === 'undefined'",
+                None,
+            ).await.unwrap();
             assert_eq!(page.url(), url);
 
             // A successful POST followed by a lost GET gives a confirmed save and a safe refresh.

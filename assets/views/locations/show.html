@@ -1,7 +1,11 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-3xl mx-auto">
-  <nav aria-label="Breadcrumb" class="breadcrumbs text-sm"><ol><li><a href="/households/{{ slug }}/medications">Medications</a></li><li><a href="/households/{{ slug }}/locations">Locations</a></li><li aria-current="page">{{ location.name }}</li></ol></nav>
+  {{ <Breadcrumb
+    earlier={[{"label": "Inventory", "href": "/households/" ~ slug ~ "/medications"}]}
+    parent={ {"label": "Locations", "href": "/households/" ~ slug ~ "/locations"} }
+    current="Location details"
+  /> }}
   <h1 class="text-3xl font-semibold mt-4">{{ location.name }}</h1>
   {% if location.description %}<p class="mt-4">{{ location.description }}</p>{% endif %}
   <div class="mt-6">{% include "components/form_errors.html" %}</div>

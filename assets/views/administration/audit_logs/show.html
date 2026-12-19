@@ -2,7 +2,12 @@
 {% block content %}
 <section class="admin-page">
   {% include "administration/context.html" %}
+  {{ <Breadcrumb
+    parent={ {"label": admin_labels.nav.audit, "href": "/households/" ~ slug ~ "/admin/audit_logs" ~ (language_suffix | default(value=""))} }
+    current={admin_labels.audit.details} words={labels.breadcrumb | default(value={})}
+  /> }}
   <h1 data-audit-detail-title class="text-3xl font-semibold mt-4">{{ detail.summary.event_label }}</h1>
+  {% set breadcrumb_parent_section = "audit" %}
   {% include "administration/navigation.html" %}
   <div class="card bg-base-100 border border-base-300 mt-6"><div class="card-body">
     <dl data-audit-detail-fields class="grid gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">

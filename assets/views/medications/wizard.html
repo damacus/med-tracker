@@ -2,7 +2,14 @@
 {% block content %}
 {% if wizard_variant != "fullpage" %}<dialog id="medication-wizard-dialog" class="modal" aria-labelledby="medication-wizard-heading" data-wizard-variant="{{ wizard_variant }}" data-dialog-auto-open><div class="modal-box w-[calc(100vw-1rem)] max-w-3xl max-h-[90dvh] overflow-y-auto {% if wizard_variant == "slideover" %}!fixed !inset-y-0 !right-0 !left-auto !m-0 !h-[100dvh] !max-h-[100dvh] !max-w-xl !rounded-none{% endif %}">{% endif %}
 <section class="max-w-3xl mx-auto" data-medication-wizard data-wizard-variant="{{ wizard_variant }}" data-review-required="{{ labels.forms.medications.wizard.dose.review_placeholder }}" data-frequency-weekly="{{ labels.forms.medications.wizard.browser.frequency_weekly }}" data-date-range="{{ labels.forms.medications.wizard.browser.date_range }}" data-extra-option-label="{{ labels.forms.medications.wizard.browser.dose_option }}" data-remove-dose-option="{{ labels.forms.medications.wizard.browser.remove_dose_option }}" data-extra-amount="{{ labels.forms.medications.wizard.dose.amount }}" data-extra-unit="{{ labels.forms.medications.unit }}" data-extra-frequency="{{ labels.forms.medications.wizard.browser.frequency }}" data-extra-current-supply="{{ labels.forms.medications.starting_supply }}" data-extra-reorder-threshold="{{ labels.forms.medications.reorder_threshold }}" data-as-directed="{{ labels.forms.medications.wizard.browser.as_directed }}">
+  {% if wizard_variant == "fullpage" %}
+  {{ <Breadcrumb
+    parent={ {"label": labels.layouts.sidebar.inventory, "href": "/households/" ~ slug ~ "/medications"} }
+    current={labels.medications.form.new_title} words={labels.breadcrumb}
+  /> }}
+  {% else %}
   <a class="link" href="/households/{{ slug }}/medications">{{ labels.forms.medications.wizard.browser.cancel }}</a>
+  {% endif %}
   <h1 id="medication-wizard-heading" class="text-3xl font-semibold mt-4">{{ labels.medications.form.new_title }}</h1>
   {% set form_error_focus = true %}<div class="mt-4">{% include "components/form_errors.html" %}</div>
   {% if error %}<div role="alert" tabindex="-1" data-dialog-error-focus class="alert alert-error mt-4">{{ error }}</div>{% endif %}

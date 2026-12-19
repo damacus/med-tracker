@@ -2,6 +2,10 @@
 {% block content %}
 {% set stock = labels.medications.stock_check %}
 <section class="mx-auto max-w-7xl px-4 py-8">
+  {{ <Breadcrumb
+    parent={ {"label": labels.layouts.sidebar.inventory, "href": "/households/" ~ slug ~ "/medications"} }
+    current={stock.title} words={labels.breadcrumb | default(value={})}
+  /> }}
   <header class="border-b border-base-300 pb-7">
     <p class="text-xs font-bold uppercase tracking-widest text-primary">{{ stock.mode }}</p>
     <h1 class="mt-2 text-4xl font-bold">{{ stock.title }}</h1>

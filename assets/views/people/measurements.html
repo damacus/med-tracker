@@ -7,9 +7,15 @@
 {% set action = base ~ "/measurements" %}
 <section class="mx-auto max-w-3xl space-y-6">
   {% if is_weight and not catalogue %}
-  <a class="btn btn-ghost btn-sm" href="{{ base }}/health?locale={{ lang }}"><span aria-hidden="true">←</span> {{ labels.health_events.overview.title }}</a>
+  {{ <Breadcrumb
+    parent={ {"label": labels.breadcrumb.health, "href": base ~ "/health?locale=" ~ lang} }
+    current={title} words={labels.breadcrumb | default(value={})}
+  /> }}
   {% else %}
-  <a class="btn btn-ghost btn-sm" href="{{ action }}?overview=true&amp;locale={{ lang }}"><span aria-hidden="true">←</span> {{ m.title }}</a>
+  {{ <Breadcrumb
+    parent={ {"label": m.title, "href": action ~ "?overview=true&locale=" ~ lang} }
+    current={title} words={labels.breadcrumb | default(value={})}
+  /> }}
   {% endif %}
   <header class="flex flex-wrap items-center justify-between gap-4">
     {% if is_weight and not catalogue %}

@@ -1,7 +1,11 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-3xl mx-auto space-y-6">
-  <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}">{{ health_labels.actions.back_to_episode }}</a>
+  {{ <Breadcrumb
+    earlier={[{"label": health_labels.overview.all, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health_events?locale=" ~ lang}]}
+    parent={ {"label": health_labels.episode.details, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health_events/" ~ event.id ~ "?locale=" ~ lang} }
+    current={title} words={labels.breadcrumb | default(value={})}
+  /> }}
   <h1 class="text-3xl font-semibold">{{ title }}</h1>
   <p>{{ person.name }} · {{ event.title }}</p>
   {% if error %}
