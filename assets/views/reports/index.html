@@ -31,6 +31,17 @@
     </div>
   </form>
   <div class="space-y-8" data-reports-content>
+  {% if report.due_follow_up_person %}
+    <p class="alert alert-info"><a class="link" href="/households/{{ slug }}/reports/follow-up/{{ report.due_follow_up_person }}/plan">You have a follow-up reminder</a></p>
+  {% endif %}
+  {% if report.has_shared_follow_up %}<a class="btn btn-outline" href="/households/{{ slug }}/reports/shared-follow-up">Tasks shared with me</a>{% endif %}
+  {% if report.follow_up %}
+    {% set follow_up_url = "/households/" ~ slug ~ "/reports/follow-up/" ~ report.follow_up.person_id %}
+    <div class="flex flex-wrap gap-2">
+      <a class="btn btn-outline" href="{{ follow_up_url }}">{% if report.follow_up.has_draft %}Resume draft{% else %}Make a follow-up plan{% endif %}</a>
+      {% if report.follow_up.has_plan %}<a class="btn btn-primary" href="{{ follow_up_url }}/plan">View plan</a>{% endif %}
+    </div>
+  {% endif %}
   {% if not report.error %}
   <section class="card bg-base-100 border border-base-300" aria-labelledby="today-title">
     <div class="card-body"><h2 class="card-title" id="today-title">{{ labels.reports.index.today.title }}</h2>

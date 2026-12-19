@@ -255,7 +255,11 @@ test('local font families ship woff2 assets and carry their licences', () => {
 test('browser template families share the application frame and keep document adapters separate', () => {
   const families = new Set(['administration', 'conditions', 'people', 'person_carers', 'locations', 'dashboard', 'medications', 'dosage_options', 'treatments', 'health_events', 'dose_occurrences', 'reviews', 'reports', 'searches', 'profile', 'auth', 'identity_onboarding', 'home', 'invitations', 'oauth']);
   const documents = new Set(['reports/pdf_base.html', 'oauth/form_post.html']);
-  const browserReports = new Set(['reports/index.html', 'reports/weekly-recap.html', 'reports/measurements.html']);
+  const browserReports = new Set([
+    'reports/index.html', 'reports/weekly-recap.html', 'reports/measurements.html',
+    'reports/follow_up_draft.html', 'reports/follow_up_plan.html',
+    'reports/follow_up_received.html', 'reports/follow_up_share.html',
+  ]);
   const seen = new Set();
   function visit(directory, prefix = '') {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {

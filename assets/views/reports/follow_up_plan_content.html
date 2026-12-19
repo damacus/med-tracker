@@ -1,0 +1,60 @@
+    <header>
+      <p>{{ person.name }}{% if plan.visit_on %} · {{ plan.visit_on }}{% endif %}{% if plan.practice %} · {{ plan.practice }}{% endif %}</p>
+      <h1 class="text-3xl font-semibold">My appointment plan</h1>
+    </header>
+    {% if plan.questions %}
+    <section aria-labelledby="questions-heading">
+      <h2 id="questions-heading" class="text-xl font-semibold">What I still need to ask</h2>
+      <ul class="space-y-4">
+        {% for item in plan.questions %}{% include "reports/follow_up_question.html" %}{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+    {% if plan.next_visit %}
+    <section aria-labelledby="next-visit-questions">
+      <h2 id="next-visit-questions" class="text-xl font-semibold">Questions for my next visit</h2>
+      <ul class="space-y-4">
+        {% for item in plan.next_visit %}{% include "reports/follow_up_question.html" %}{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+    {% if not preview and plan.answered %}
+    <section aria-labelledby="answered-follow-up-questions">
+      <h2 id="answered-follow-up-questions" class="text-xl font-semibold">Answered questions</h2>
+      <ul class="space-y-4">
+        {% for item in plan.answered %}{% include "reports/follow_up_question.html" %}{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+    {% if plan.personal %}
+    <section aria-labelledby="personal-heading">
+      <h2 id="personal-heading" class="text-xl font-semibold">What I agreed to do</h2>
+      {% for item in plan.personal %}
+        {% include "reports/follow_up_item.html" %}
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% if plan.practice_actions %}
+    <section aria-labelledby="practice-heading">
+      <h2 id="practice-heading" class="text-xl font-semibold">What the practice said it would do</h2>
+      {% for item in plan.practice_actions %}
+        <div class="follow-up-practice-entry">
+          {% set practice_entry = true %}
+          {% include "reports/follow_up_item.html" %}
+        </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% if not preview and plan.completed %}
+    <section aria-labelledby="follow-up-completed">
+      <h2 id="follow-up-completed" class="text-xl font-semibold">Completed</h2>
+      {% for item in plan.completed %}
+        {% include "reports/follow_up_item.html" %}
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% if preview %}
+      <h2 class="border-b border-current pb-6 text-xl font-semibold">What I need help with</h2>
+      <h2 class="border-b border-current pb-12 text-xl font-semibold">My notes</h2>
+    {% endif %}
+    <p class="text-sm">Personal notes · Not checked by the GP</p>

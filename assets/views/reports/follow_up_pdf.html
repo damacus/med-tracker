@@ -1,0 +1,32 @@
+{% extends "reports/pdf_base.html" %}
+{% block document_style %}
+@page {
+  size: A4;
+  margin: 17mm;
+  @top-left { content: "{{ person_css | safe }}"; font-size: 8pt; }
+  @bottom-right { content: counter(page) " of " counter(pages); font-size: 8pt; }
+}
+@page :first { @top-left { content: none; } }
+body { margin: 0; color: #111; font: 10pt/1.45 sans-serif; }
+h1, h2 { break-after: avoid; margin: 0 0 3mm; }
+h1 { font-size: 20pt; }
+h2 { font-size: 14pt; }
+p { margin: 0 0 2mm; }
+section { margin: 0 0 5mm; }
+li, .break-inside-avoid, .follow-up-practice-entry { break-inside: avoid; margin-bottom: 3mm; }
+.whitespace-pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.border-b { border-bottom: 0.3mm solid #333; padding-bottom: 7mm; }
+header p, .text-sm { font-size: 9pt; }
+table { width: 100%; border-collapse: collapse; }
+thead { display: table-header-group; }
+th { text-align: left; }
+.follow-up-tracking { margin: 3mm 0; table-layout: fixed; }
+.follow-up-tracking th, .follow-up-tracking td { border: 0.2mm solid #333; padding: 1.5mm; }
+.follow-up-tracking td { height: 7mm; }
+.follow-up-tracking tr { break-inside: avoid; }
+section { break-inside: auto; page-break-inside: auto; }
+h1, h2, h3 { color: #111; }
+.follow-up-tracking thead { background: #fff; color: #111; }
+{% endblock document_style %}
+{% block header %}{% endblock header %}
+{% block content %}{% set pdf_output = true %}{% include "reports/follow_up_plan_content.html" %}{% endblock content %}
