@@ -44,21 +44,21 @@ impl MigrationTrait for Migration {
              GRANT SELECT, INSERT ON public.first_owner_invitations TO med_tracker_app;
              GRANT UPDATE(accepted_at,token_digest,expires_at,issuer_id) ON public.first_owner_invitations TO med_tracker_app;
              CREATE POLICY first_owner_read ON public.first_owner_invitations FOR SELECT TO med_tracker_app
-             USING (EXISTS (SELECT 1 FROM public.platform_admins a WHERE a.account_id = public.current_account_id() AND a.status = 'active')
+             USING (EXISTS (SELECT 1 FROM public.platform_admins a WHERE a.account_id = med_tracker.current_account_id() AND a.status = 'active')
                  OR token_digest = current_setting('med_tracker.current_invitation_token_digest', true));
              CREATE POLICY first_owner_issue ON public.first_owner_invitations FOR INSERT TO med_tracker_app
-             WITH CHECK (issuer_id = public.current_account_id() AND accepted_at IS NULL AND EXISTS
+             WITH CHECK (issuer_id = med_tracker.current_account_id() AND accepted_at IS NULL AND EXISTS
                  (SELECT 1 FROM public.platform_admins a WHERE a.account_id = issuer_id AND a.status = 'active'));
              CREATE POLICY first_owner_accept ON public.first_owner_invitations FOR UPDATE TO med_tracker_app
              USING (accepted_at IS NULL AND expires_at > timezone('UTC',CURRENT_TIMESTAMP)
                  AND token_digest = current_setting('med_tracker.current_invitation_token_digest', true)
-                 AND EXISTS (SELECT 1 FROM public.accounts a WHERE a.id = public.current_account_id()
+                 AND EXISTS (SELECT 1 FROM public.accounts a WHERE a.id = med_tracker.current_account_id()
                      AND a.active AND a.status = 1 AND a.email = first_owner_invitations.email))
              WITH CHECK (accepted_at IS NOT NULL AND token_digest = current_setting('med_tracker.current_invitation_token_digest', true));
              CREATE POLICY first_owner_renew ON public.first_owner_invitations FOR UPDATE TO med_tracker_app
              USING (accepted_at IS NULL AND expires_at <= timezone('UTC',CURRENT_TIMESTAMP)
-                 AND EXISTS (SELECT 1 FROM public.platform_admins a WHERE a.account_id = public.current_account_id() AND a.status = 'active'))
-             WITH CHECK (accepted_at IS NULL AND issuer_id = public.current_account_id()
+                 AND EXISTS (SELECT 1 FROM public.platform_admins a WHERE a.account_id = med_tracker.current_account_id() AND a.status = 'active'))
+             WITH CHECK (accepted_at IS NULL AND issuer_id = med_tracker.current_account_id()
                  AND EXISTS (SELECT 1 FROM public.platform_admins a WHERE a.account_id = issuer_id AND a.status = 'active'));",
         ).await?;
         Ok(())

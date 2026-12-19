@@ -45,7 +45,11 @@ pub(crate) fn validate<'a>(
     if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
         return Err(invalid());
     }
-    Ok((name, validate_email(email).map_err(|_| invalid())?))
+    let email = validate_email(email).map_err(|_| invalid())?;
+    if email.len() > 254 {
+        return Err(invalid());
+    }
+    Ok((name, email))
 }
 
 pub(crate) async fn issue(

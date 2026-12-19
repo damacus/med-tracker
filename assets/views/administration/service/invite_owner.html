@@ -4,9 +4,10 @@
 {% set admin_section = "users" %}
 <section class="platform-page">
   {% include "administration/navigation.html" %}
-  <a class="link" href="/administration/users">Back to All accounts</a>
-  <h1>Invite new household owner</h1>
-  <p>We’ll email the first owner a single-use setup link after you confirm with your password and authenticator code.</p>
+  <header class="platform-page-header">
+    <h1>Invite new household owner</h1>
+    <p>We’ll email the first owner a single-use setup link after you confirm with your password and authenticator code.</p>
+  </header>
   <form method="post" action="/administration/users/invite-owner" class="platform-panel space-y-4">
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
     <div>
