@@ -41,6 +41,7 @@ impl MigrationTrait for Migration {
         manager.get_connection().execute_unprepared(
             "ALTER TABLE public.first_owner_invitations ENABLE ROW LEVEL SECURITY;
              ALTER TABLE public.first_owner_invitations FORCE ROW LEVEL SECURITY;
+             REVOKE ALL ON public.first_owner_invitations FROM PUBLIC, med_tracker_app;
              GRANT SELECT, INSERT ON public.first_owner_invitations TO med_tracker_app;
              GRANT UPDATE(accepted_at,token_digest,expires_at,issuer_id) ON public.first_owner_invitations TO med_tracker_app;
              CREATE POLICY first_owner_read ON public.first_owner_invitations FOR SELECT TO med_tracker_app

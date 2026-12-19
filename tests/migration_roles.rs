@@ -1,7 +1,7 @@
 #[path = "support/scenario.rs"]
 pub mod scenario;
 use migration::{MigratorTrait, sea_orm::ConnectionTrait};
-use sea_orm::sea_query::{Expr, ExprTrait, Query};
+use sea_orm::sea_query::{Expr, ExprTrait, Func, Query};
 
 #[tokio::test]
 async fn fresh_migration_rejects_inherited_privileges_without_changing_the_database() {
@@ -47,6 +47,35 @@ async fn fresh_migration_rejects_inherited_privileges_without_changing_the_datab
         .await
         .unwrap();
     migration::Migrator::up(&admin, None).await.unwrap();
+    let backend = admin.get_database_backend();
+    for (column, expected) in [
+        ("accepted_at", true),
+        ("household_id", false),
+        ("email", false),
+    ] {
+        let query = Query::select()
+            .expr_as(
+                Func::cust("has_column_privilege").args([
+                    Expr::val("med_tracker_app"),
+                    Expr::val("public.first_owner_invitations"),
+                    Expr::val(column),
+                    Expr::val("UPDATE"),
+                ]),
+                "allowed",
+            )
+            .to_owned();
+        let allowed: bool = admin
+            .query_one_raw(backend.build(&query))
+            .await
+            .unwrap()
+            .unwrap()
+            .try_get("", "allowed")
+            .unwrap();
+        assert_eq!(
+            allowed, expected,
+            "unexpected runtime update permission on {column}"
+        );
+    }
     admin.close().await.unwrap();
     assert!(
         result.is_err(),

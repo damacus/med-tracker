@@ -55,7 +55,7 @@ async fn platform_administrator_can_open_first_owner_invitation() {
                         .await
                         .unwrap();
                     harness::device_appearance(page, appearance).await;
-                    capture(page, &format!("invite-owner-{width}-{appearance}")).await;
+                    harness::capture(page, &format!("invite-owner-{width}-{appearance}")).await;
                 }
                 page.set_viewport_size(Viewport {
                     width: 390,
