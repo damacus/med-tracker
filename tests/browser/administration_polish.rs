@@ -14,12 +14,32 @@ async fn platform_administrator_can_open_first_owner_invitation() {
         },
         |journey| {
             Box::pin(async move {
+                use med_tracker::models::_entities::{
+                    accounts, app_settings, household_memberships, households,
+                };
+                use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder};
+                let now = chrono::Utc::now().naive_utc();
+                let mut registration = app_settings::Entity::find()
+                    .order_by_asc(app_settings::Column::Id)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .map_or_else(
+                        || app_settings::ActiveModel {
+                            created_at: Set(now),
+                            ..Default::default()
+                        },
+                        Into::into,
+                    );
+                registration.invite_only = Set(true);
+                registration.updated_at = Set(now);
+                registration.save(&journey.admin).await.unwrap();
+
                 harness::sign_in(journey).await;
                 let page = &journey.page;
                 let invite_path = format!("{}/administration/users/invite-owner", journey.origin);
                 let response = page.goto(&invite_path, None).await.unwrap().unwrap();
                 assert_eq!(response.status(), 403);
-                let now = chrono::Utc::now().naive_utc();
                 med_tracker::models::_entities::platform_admins::ActiveModel {
                     account_id: Set(71001),
                     status: Set("active".into()),
@@ -153,8 +173,6 @@ async fn platform_administrator_can_open_first_owner_invitation() {
                         .unwrap();
                 }
 
-                use med_tracker::models::_entities::{accounts, household_memberships, households};
-                use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
                 let homes = households::Entity::find()
                     .filter(households::Column::Name.eq("Test household"));
                 assert_eq!(homes.clone().count(&journey.admin).await.unwrap(), 1);
