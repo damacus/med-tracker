@@ -176,6 +176,10 @@ async fn platform_administrator_can_open_first_owner_invitation() {
                     .click(None)
                     .await
                     .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Welcome back")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
                 page.goto(&format!("{}/create-account", journey.origin), None)
                     .await
                     .unwrap();
@@ -184,6 +188,10 @@ async fn platform_administrator_can_open_first_owner_invitation() {
                     .await
                     .unwrap();
                 super::native_auth_forms::visit_mail(page, &journey.origin, &link).await;
+                expect(page.get_by_label("Email", true))
+                    .to_have_value("first-owner@example.test")
+                    .await
+                    .unwrap();
                 page.get_by_label("Name", true)
                     .fill("First Owner", None)
                     .await
@@ -200,8 +208,8 @@ async fn platform_administrator_can_open_first_owner_invitation() {
                     .click(None)
                     .await
                     .unwrap();
-                expect(page.locator("#signup-password"))
-                    .to_have_count(0)
+                expect(page.get_by_role(AriaRole::Heading, named("Verify Account")))
+                    .to_be_visible()
                     .await
                     .unwrap();
                 let recipient = accounts::Entity::find()
