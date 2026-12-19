@@ -25,15 +25,34 @@ pub(super) async fn show(
     if transaction.commit().await.is_err() {
         return unavailable();
     }
+    render_form(&view, token, None)
+}
+
+fn render_form(view: &TeraView, token: CsrfToken, rejected: Option<&InviteOwner>) -> Response {
     let Ok(authenticity_token) = token.authenticity_token() else {
         return unavailable();
     };
     match format::render().view(
-        &view,
+        view,
         "administration/service/invite_owner.html",
-        json!({"title":"Invite new household owner","authenticity_token":authenticity_token}),
+        json!({
+            "title":"Invite new household owner",
+            "authenticity_token":authenticity_token,
+            "rejected":rejected.is_some(),
+            "name":rejected.map_or("", |form| form.name.as_str()),
+            "email":rejected.map_or("", |form| form.email.as_str()),
+        }),
     ) {
-        Ok(response) => (token, response).into_response(),
+        Ok(response) => (
+            if rejected.is_some() {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::OK
+            },
+            token,
+            response,
+        )
+            .into_response(),
         Err(_) => unavailable(),
     }
 }
@@ -53,11 +72,11 @@ pub(super) async fn submit(
     ViewEngine(view): ViewEngine<TeraView>,
     Form(form): Form<InviteOwner>,
 ) -> Response {
-    proof(
+    let response = proof(
         &service,
         &headers,
         request_id,
-        token,
+        token.clone(),
         &view,
         &form.authenticity_token,
         (
@@ -65,5 +84,10 @@ pub(super) async fn submit(
             "new household invitation",
         ),
     )
-    .await
+    .await;
+    if response.status() == StatusCode::BAD_REQUEST {
+        render_form(&view, token, Some(&form))
+    } else {
+        response
+    }
 }
