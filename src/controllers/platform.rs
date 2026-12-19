@@ -22,6 +22,7 @@ use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder}
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+mod owner_invitation;
 mod recovery;
 mod support;
 
@@ -29,6 +30,10 @@ pub fn routes() -> Routes {
     Routes::new()
         .add("/administration", get(index))
         .add("/administration/users", get(users))
+        .add(
+            "/administration/users/invite-owner",
+            get(owner_invitation::show).post(owner_invitation::submit),
+        )
         .add(
             "/administration/users/administrator",
             post(administrator_form),
@@ -205,6 +210,7 @@ fn render(
     token: &CsrfToken,
     page: &platform::UsersPage,
     language: &str,
+    owner_invited: Option<bool>,
 ) -> Response {
     let Ok(authenticity) = token.authenticity_token() else {
         return unavailable();
@@ -213,6 +219,8 @@ fn render(
     data["standalone_navigation"] = json!(true);
     data["title"] = json!("Users");
     data["lang"] = json!(language);
+    data["owner_invited"] = json!(owner_invited == Some(true));
+    data["owner_invitation_exists"] = json!(owner_invited == Some(false));
     data["users"] = json!(
         page.users
             .iter()
@@ -304,7 +312,7 @@ async fn users(
                     .unwrap_or("en"),
             )
         });
-    let response = render(&view, &token, &page, language);
+    let response = render(&view, &token, &page, language, params.owner_invited);
     if transaction.commit().await.is_err() {
         return unavailable();
     }

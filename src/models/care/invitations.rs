@@ -13,7 +13,7 @@ mod reading;
 mod signup;
 mod state;
 use state::InvitationStatus;
-mod tokens;
+pub(crate) mod tokens;
 
 use super::administration;
 use crate::models::{

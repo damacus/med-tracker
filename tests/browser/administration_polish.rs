@@ -6,6 +6,234 @@ use sea_orm::{ActiveModelTrait, Set};
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn platform_administrator_can_open_first_owner_invitation() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let invite_path = format!("{}/administration/users/invite-owner", journey.origin);
+                let response = page.goto(&invite_path, None).await.unwrap().unwrap();
+                assert_eq!(response.status(), 403);
+                let now = chrono::Utc::now().naive_utc();
+                med_tracker::models::_entities::platform_admins::ActiveModel {
+                    account_id: Set(71001),
+                    status: Set("active".into()),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(&journey.admin)
+                .await
+                .unwrap();
+                page.goto(&format!("{}/administration/users", journey.origin), None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Invite new household owner"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Textbox, named("Household name")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Textbox, named("Owner email")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                for (width, appearance) in [
+                    (390, "light"),
+                    (390, "dark"),
+                    (1440, "light"),
+                    (1440, "dark"),
+                ] {
+                    page.set_viewport_size(Viewport { width, height: 844 })
+                        .await
+                        .unwrap();
+                    harness::device_appearance(page, appearance).await;
+                    capture(page, &format!("invite-owner-{width}-{appearance}")).await;
+                }
+                page.set_viewport_size(Viewport {
+                    width: 390,
+                    height: 844,
+                })
+                .await
+                .unwrap();
+                page.get_by_label("Household name", true)
+                    .fill("Test household", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Owner email", true)
+                    .fill("first-owner@example.test", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Continue to confirmation"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("[role=alert]"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+
+                page.goto(&format!("{}/account/security/totp", journey.origin), None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Current password", true)
+                    .fill("password", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Continue"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                let secret = page
+                    .get_by_label("Setup key", true)
+                    .input_value(None)
+                    .await
+                    .unwrap();
+                let secret = String::from_utf8(
+                    base32::decode(base32::Alphabet::Rfc4648 { padding: false }, &secret).unwrap(),
+                )
+                .unwrap();
+                let authenticator = better_auth::plugins::TwoFactorPlugin::new();
+                page.get_by_label("Authentication code", true)
+                    .fill(&authenticator.generate_totp(&secret).unwrap(), None)
+                    .await
+                    .unwrap();
+                page.get_by_label("I have saved my backup codes", true)
+                    .check(None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Enable authenticator app"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("#security form[action^='/account/security/totp/disable']"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+
+                for notice in [
+                    "Household invitation queued.",
+                    "An invitation already exists for this household and email address.",
+                ] {
+                    page.goto(&invite_path, None).await.unwrap();
+                    page.get_by_label("Household name", true)
+                        .fill("Test household", None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Owner email", true)
+                        .fill("first-owner@example.test", None)
+                        .await
+                        .unwrap();
+                    page.get_by_role(AriaRole::Button, named("Continue to confirmation"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Current password", true)
+                        .fill("password", None)
+                        .await
+                        .unwrap();
+                    page.get_by_label("Authentication code", true)
+                        .fill(&authenticator.generate_totp(&secret).unwrap(), None)
+                        .await
+                        .unwrap();
+                    page.get_by_role(AriaRole::Button, named("Confirm new household invitation"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    expect(page.get_by_role(AriaRole::Status, None))
+                        .to_contain_text(notice)
+                        .await
+                        .unwrap();
+                }
+
+                use med_tracker::models::_entities::{accounts, household_memberships, households};
+                use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
+                let homes = households::Entity::find()
+                    .filter(households::Column::Name.eq("Test household"));
+                assert_eq!(homes.clone().count(&journey.admin).await.unwrap(), 1);
+                let home = homes.one(&journey.admin).await.unwrap().unwrap();
+                let owners = household_memberships::Entity::find()
+                    .filter(household_memberships::Column::HouseholdId.eq(home.id))
+                    .filter(household_memberships::Column::Role.eq("owner"));
+                assert_eq!(owners.clone().count(&journey.admin).await.unwrap(), 0);
+                let link = super::native_auth_forms::mail_link(
+                    journey,
+                    concat!(env!("MEDTRACKER_WORDMARK"), " household owner invitation"),
+                    "first-owner@example.test",
+                )
+                .await;
+                page.goto(&format!("{}/account/security", journey.origin), None)
+                    .await
+                    .unwrap();
+                page.locator("#security form[action='/logout'] button")
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.goto(&format!("{}/create-account", journey.origin), None)
+                    .await
+                    .unwrap();
+                expect(page.locator("#signup-password"))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+                super::native_auth_forms::visit_mail(page, &journey.origin, &link).await;
+                page.get_by_label("Name", true)
+                    .fill("First Owner", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Date of birth", true)
+                    .fill("1990-01-01", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Password", true)
+                    .fill("Example-First-Owner-Password-42", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Create Account"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("#signup-password"))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+                let recipient = accounts::Entity::find()
+                    .filter(accounts::Column::Email.eq("first-owner@example.test"))
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let memberships = household_memberships::Entity::find()
+                    .filter(household_memberships::Column::HouseholdId.eq(home.id))
+                    .all(&journey.admin)
+                    .await
+                    .unwrap();
+                assert_eq!(memberships.len(), 1);
+                assert_eq!(memberships[0].person_id, recipient.person_id);
+                assert_eq!(memberships[0].role, "owner");
+                let replay_url = format!(
+                    "{}{}?{}",
+                    journey.origin,
+                    link.path(),
+                    link.query().unwrap()
+                );
+                let replay = page.goto(&replay_url, None).await.unwrap().unwrap();
+                assert_eq!(replay.status(), 404);
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn administration_tabs_system_controls_and_read_recovery() {
     harness::journey(Viewport { width: 1440, height: 1000 }, |journey| Box::pin(async move {
         let now = chrono::Utc::now().naive_utc();

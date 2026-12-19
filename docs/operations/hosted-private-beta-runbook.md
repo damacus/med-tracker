@@ -1,7 +1,7 @@
 # Hosted private beta
 
 The hosted beta is intended to serve separate households on a shared MedTracker
-installation. Onboarding new households is gated on the household-unspecific
+installation. Onboarding new households is gated on the first-owner
 invitation flow and a production-like restore rehearsal for the current release.
 
 For your own installation, use the [self-hosting guide](../self-hosting.md) or
@@ -9,32 +9,36 @@ the [Kubernetes deployment guide](../deployment.md).
 
 ## Invitation workflow
 
-This diagram records the approved onboarding design. The Rust app supports
-household-specific invitations today. The household-unspecific path still needs
-implementation before operators can use it
-([new-household onboarding](https://github.com/damacus/med-tracker/issues/1892)).
-
-In the intended hosted flow, people read the public documentation and receive
-their private link directly. Each link is single-use, tied to the recipient’s
-verified email address, and expires after seven days. The current
-household-specific invitation screen delivers its links by email.
+A household administrator can invite someone to an existing household. A system
+administrator can create a separate household and invite its first owner.
+Both links are sent by email, expire after seven days and can be redeemed once.
+Public signup stays closed.
 
 ```mermaid
 flowchart TD
-    A["Open private invitation link"] --> B{"Link valid and verified email matches?"}
-    B -->|No| C["Invitation cannot be redeemed"]
+    A["Open the private link from the email"] --> B{"Is the link valid and unused?"}
+    B -->|No| C["Ask the sender for a new invitation"]
     B -->|Yes| D{"Invitation type"}
-
-    D -->|"Household-specific"| E["Join the named household with the invited role"]
-    D -->|"Household-unspecific"| F["Welcome to MedTracker. You don’t belong to a household yet."]
-    F --> G["Create a household and become its first owner"]
-    F --> H["Leave setup for later"]
-    G --> I["Invite others to the new household"]
+    D -->|Existing household| E["Join the named household with the invited role"]
+    D -->|New household| F["Set up an account using the invited email address"]
+    F --> G["Become the new household’s first owner"]
+    G --> H["Invite other household members"]
 ```
 
-Joining an existing household requires a household-specific invitation for that
-household. The recipient joins after redeeming the link with the matching email,
-with no further approval step.
+### Invite the first owner
+
+1. Sign in as a system administrator with a password and authenticator app
+   enrolled.
+2. Open **Administration → Users → All accounts → Invite new household owner**.
+3. Enter the household name and the first owner’s email. Use an email address
+   that does not have a MedTracker account yet.
+4. Confirm with your password and a current authenticator code. MedTracker creates
+   the household and queues the setup email together.
+5. The recipient follows the emailed link, completes account setup and verifies
+   their email. They can then sign in to their new household as its owner.
+
+If the link has expired, repeat the steps with the same household name and email
+to renew the invitation for the existing new household.
 
 ## Release checks
 

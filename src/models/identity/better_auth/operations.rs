@@ -75,9 +75,19 @@ pub(super) async fn complete_password(
     user: &UserView,
     session: &SessionView,
     operation_id: &str,
+    fresh_totp: bool,
 ) -> AuthResult<AuthResponse> {
     let pending = pending_password(ctx, session, operation_id).await?;
-    complete_proven_operation(store, request, ctx, user, session, operation_id, pending).await
+    complete_proven_operation(
+        store,
+        request,
+        ctx,
+        user,
+        session,
+        operation_id,
+        (pending, fresh_totp),
+    )
+    .await
 }
 
 pub(super) async fn complete_proven_operation(
@@ -87,8 +97,14 @@ pub(super) async fn complete_proven_operation(
     user: &UserView,
     session: &SessionView,
     operation_id: &str,
-    pending: PendingPassword,
+    proof: (PendingPassword, bool),
 ) -> AuthResult<AuthResponse> {
+    let (pending, fresh_totp) = proof;
+    if pending.action.requires_fresh_totp() && !fresh_totp {
+        return Err(AuthError::forbidden(
+            "Fresh authenticator confirmation is required",
+        ));
+    }
     let user_id = user.id.display_string()?;
     if pending.account_id != user_id || session.user_id.display_string()? != user_id {
         return Err(AuthError::InvalidCredentials);
@@ -168,9 +184,15 @@ pub(super) async fn complete_proven_operation(
     if deleted.rows_affected != 1 {
         return Err(AuthError::InvalidCredentials);
     }
-    let response =
-        super::credentials::complete_in(store, &transaction, request, user, session, pending)
-            .await?;
+    let response = super::credentials::complete_in(
+        store,
+        &transaction,
+        request,
+        user,
+        session,
+        (pending, &ctx.config),
+    )
+    .await?;
     transaction.commit().await.map_err(database_error)?;
     Ok(response)
 }
@@ -240,5 +262,14 @@ pub(super) async fn handle(
             return Ok(rejected);
         }
     }
-    complete_password(policy, request, ctx, &user, &session, &input.operation_id).await
+    complete_password(
+        policy,
+        request,
+        ctx,
+        &user,
+        &session,
+        &input.operation_id,
+        factor_enabled,
+    )
+    .await
 }
