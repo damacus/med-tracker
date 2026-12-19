@@ -218,7 +218,7 @@ async fn platform_administrator_can_open_first_owner_invitation() {
                     .fill("1990-01-01", None)
                     .await
                     .unwrap();
-                page.get_by_label("Password", true)
+                page.locator("#signup-password")
                     .fill("Example-First-Owner-Password-42", None)
                     .await
                     .unwrap();
