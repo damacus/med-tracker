@@ -203,7 +203,7 @@ jobs:
         if: steps.reuse_host_archives.outputs.hit != 'true'
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
         with:
-          tool: cargo-nextest@0.9.152
+          tool: cargo-nextest@0.9.154
           fallback: cargo-binstall
         env:
           BINSTALL_STRATEGIES: crate-meta-data
@@ -292,7 +292,7 @@ jobs:
       - name: Install nextest
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
         with:
-          tool: cargo-nextest@0.9.152
+          tool: cargo-nextest@0.9.154
           fallback: cargo-binstall
         env:
           BINSTALL_STRATEGIES: crate-meta-data
@@ -372,7 +372,7 @@ jobs:
       - name: Install nextest
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
         with:
-          tool: cargo-nextest@0.9.152
+          tool: cargo-nextest@0.9.154
           fallback: cargo-binstall
         env:
           BINSTALL_STRATEGIES: crate-meta-data
@@ -441,7 +441,7 @@ jobs:
       - name: Install nextest
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
         with:
-          tool: cargo-nextest@0.9.152
+          tool: cargo-nextest@0.9.154
           fallback: cargo-binstall
         env:
           BINSTALL_STRATEGIES: crate-meta-data
@@ -515,7 +515,7 @@ jobs:
       - name: Install nextest
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
         with:
-          tool: cargo-nextest@0.9.152
+          tool: cargo-nextest@0.9.154
           fallback: cargo-binstall
         env:
           BINSTALL_STRATEGIES: crate-meta-data
