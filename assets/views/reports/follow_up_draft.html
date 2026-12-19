@@ -1,0 +1,102 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="mx-auto max-w-4xl space-y-6" data-private-follow-up>
+  <header>
+    <a class="link" href="/households/{{ slug }}/reports?person_id={{ person.id }}">Reports</a>
+    <h1 class="mt-2 text-3xl font-semibold">Make a follow-up plan</h1>
+    <p class="mt-1">{{ person.name }}</p>
+  </header>
+  <form class="space-y-4" action="/households/{{ slug }}/reports/follow-up/{{ person.id }}" method="post" data-follow-up-draft
+      data-draft-id="{{ draft.id }}" data-revision="{{ draft.revision }}" autocomplete="off">
+    <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+    <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
+    {% set content = draft.content %}
+    <fieldset class="fieldset rounded-box border border-base-300 bg-base-100 p-4">
+      <legend class="fieldset-legend">Visit details</legend>
+      {% if visits or content.visit_ref %}
+      <div class="mb-3 grid gap-1">
+        <label for="follow-up-visit">Link a recorded visit (optional)</label>
+        <select class="select w-full" id="follow-up-visit" name="visit_ref">
+          <option value="">No linked visit</option>
+          {% set_global found_visit = false %}
+          {% for visit in visits %}
+            {% if content.visit_ref == visit.portable_id %}{% set_global found_visit = true %}{% endif %}
+            <option value="{{ visit.portable_id }}"{% if content.visit_ref == visit.portable_id %} selected{% endif %}>{{ visit.occurred_on }} · {{ visit.title | default(value="Care visit") }}{% if visit.practice_name %} · {{ visit.practice_name }}{% endif %}</option>
+          {% endfor %}
+          {% if content.visit_ref and not found_visit %}<option value="{{ content.visit_ref }}" selected>Linked visit unavailable</option>{% endif %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label class="grid gap-1">Visit date (optional)
+          <input class="input w-full" type="date" name="visit_on" value="{{ content.visit_on | default(value='') }}">
+        </label>
+        <label class="grid gap-1">Practice (optional)
+          <input class="input w-full" name="practice" maxlength="200" value="{{ content.practice }}">
+        </label>
+      </div>
+    </fieldset>
+    <div class="grid items-start gap-4 md:grid-cols-2">
+      <fieldset class="fieldset rounded-box border border-base-300 bg-base-100 p-4">
+        <legend class="fieldset-legend">Private source</legend>
+        <div class="grid gap-1"><label for="follow-up-source">Source type</label>
+          <select class="select w-full" id="follow-up-source" name="source">
+            <option value="">Choose if known</option>
+            <option value="handwritten_notes"{% if content.source == "handwritten_notes" %} selected{% endif %}>Handwritten notes</option>
+            <option value="recollection"{% if content.source == "recollection" %} selected{% endif %}>Recollection</option>
+            <option value="other"{% if content.source == "other" %} selected{% endif %}>Other</option>
+          </select>
+        </div>
+        <label class="grid gap-1">Who gave you this information?
+          <input class="input w-full" name="supplied_by" maxlength="200" value="{{ content.supplied_by }}">
+        </label>
+        <div class="grid gap-1"><label for="follow-up-source-notes">Source notes</label>
+          <textarea class="textarea w-full" id="follow-up-source-notes" name="source_notes" rows="4" maxlength="4000">{{ content.source_notes }}</textarea>
+        </div>
+      </fieldset>
+      <fieldset class="fieldset rounded-box border border-base-300 bg-base-100 p-4">
+        <legend class="fieldset-legend">Draft action</legend>
+        <div class="grid gap-1"><label for="follow-up-wording">Action wording</label>
+          <textarea class="textarea w-full" id="follow-up-wording" name="wording" rows="4" maxlength="2000">{{ content.wording }}</textarea>
+        </div>
+        <div class="grid gap-1"><label for="follow-up-responsibility">Who will act?</label>
+          <select class="select w-full" id="follow-up-responsibility" name="responsibility">
+            <option value="">Unclear</option>
+            <option value="me"{% if content.responsibility == "me" %} selected{% endif %}>Me</option>
+            <option value="practice"{% if content.responsibility == "practice" %} selected{% endif %}>The practice</option>
+          </select>
+        </div>
+        <label class="grid gap-1">Timing as discussed (optional)
+          <input class="input w-full" name="timing" maxlength="200" value="{{ content.timing }}">
+        </label>
+        <label class="grid gap-1">Known date (optional)
+          <input class="input w-full" type="date" name="known_date" value="{{ content.known_date | default(value='') }}">
+        </label>
+        <details class="mt-2 space-y-2"{% if content.tracking_rows %} open{% endif %}>
+          <summary class="cursor-pointer text-sm font-semibold">Printable tracking rows</summary>
+          <label class="grid gap-1">Number of nights
+            <input class="input w-full" type="number" min="1" max="31" name="tracking_rows" value="{{ content.tracking_rows | default(value='') }}">
+          </label>
+          <label class="grid gap-1">First night (optional)
+            <input class="input w-full" type="date" name="tracking_from" value="{{ content.tracking_from | default(value='') }}">
+          </label>
+          <label class="grid gap-1">What to track
+            <input class="input w-full" name="tracking_label" maxlength="100" value="{{ content.tracking_label }}">
+          </label>
+        </details>
+      </fieldset>
+    </div>
+    <p data-draft-editing{% if not draft.editing %} hidden{% endif %}>Needs confirmation</p>
+    <div class="flex flex-wrap gap-2" data-draft-review>
+      <button class="btn btn-primary" type="button" value="confirm">Confirm action</button>
+      <button class="btn btn-outline" type="button" value="question">Keep as a question</button>
+      <button class="btn btn-ghost" type="button" value="discard">Discard</button>
+      <button class="btn btn-outline" type="button" value="restore_wording" data-restore-wording{% if not draft.editing %} hidden{% endif %}>Restore previous wording</button>
+    </div>
+    <p role="status" data-draft-status></p>
+    <button class="btn btn-outline" type="button" data-draft-retry hidden>Retry save</button>
+    <noscript><p class="alert alert-warning">Enable JavaScript to save a follow-up draft.</p></noscript>
+  </form>
+</section>
+<script src="/static/js/follow-up-draft.js?v={{ asset_version }}" defer></script>
+{% endblock content %}

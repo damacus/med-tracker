@@ -1,0 +1,38 @@
+<li class="mt-2">
+  <p class="whitespace-pre-wrap break-words">{{ item.wording }}</p>
+  {% if item.visit_on or item.practice %}<p class="text-sm">{% if item.visit_on %}{{ item.visit_on }} {% endif %}{{ item.practice }}</p>{% endif %}
+  <p class="text-sm">
+    Reviewed by {{ item.reviewed_by }} on {{ item.reviewed_on }}
+    {%- if item.source == "handwritten_notes" %} from handwritten notes
+    {%- elif item.source == "recollection" %} from recollection
+    {%- elif item.source == "other" %} from a manually entered source{% endif %}.
+  </p>
+  {% if not preview %}{% include "reports/follow_up_source.html" %}{% endif %}
+  {% if preview %}
+    <p class="mt-4 border-b border-current">Answer</p>
+  {% elif item.answered %}
+    {% if item.answer %}<p>{{ item.answer }}</p>{% endif %}
+  {% else %}
+    <form class="mt-2 flex flex-wrap gap-2" method="post" action="{{ base }}/tasks/{{ item.id }}">
+      <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+      <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
+      <input type="hidden" name="revision" value="{{ plan.revision }}">
+      {% if item.next_visit %}
+        <button class="btn btn-sm btn-outline" name="intent" value="remove_question_from_next_visit" aria-label="Remove from next visit: {{ item.wording }}">Remove from next visit</button>
+      {% else %}
+        <button class="btn btn-sm btn-outline" name="intent" value="bring_question" aria-label="Bring to next visit: {{ item.wording }}">Bring to next visit</button>
+      {% endif %}
+    </form>
+    <details class="mt-2">
+      <summary class="cursor-pointer text-sm font-semibold">Record an answer</summary>
+      <form class="mt-2 grid justify-items-start gap-2" method="post" action="{{ base }}/tasks/{{ item.id }}">
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
+        <input type="hidden" name="revision" value="{{ plan.revision }}">
+        <label for="follow-up-answer-{{ item.id }}">Answer (optional)</label>
+        <textarea class="textarea w-full" id="follow-up-answer-{{ item.id }}" name="note" maxlength="2000"></textarea>
+        <button class="btn btn-sm btn-outline" name="intent" value="answer_question" aria-label="Mark answered: {{ item.wording }}">Mark answered</button>
+      </form>
+    </details>
+  {% endif %}
+</li>

@@ -680,8 +680,6 @@ pub fn render(
         }
         _ => None,
     };
-    let font_directory = font_directory()?;
-    let font = font_directory.join("NotoSans-Regular.ttf");
     let html = view
         .render(
             kind.template(),
@@ -695,6 +693,44 @@ pub fn render(
             }),
         )
         .map_err(|_| RenderError::Template)?;
+    render_a4(&html, title, subject)
+}
+
+pub(crate) fn render_follow_up(
+    view: &TeraView,
+    plan: crate::models::care::follow_up_drafts::Plan,
+    person_name: String,
+) -> Result<Vec<u8>, RenderError> {
+    use std::fmt::Write;
+    let mut person_css = String::new();
+    for character in person_name.chars() {
+        write!(&mut person_css, "\\{:x} ", u32::from(character))
+            .expect("writing to a String cannot fail");
+    }
+    let html = view
+        .render(
+            "reports/follow_up_pdf.html",
+            json!({
+                "lang": "en",
+                "title": "My appointment plan",
+                "page_counter_css": "counter(page) \" of \" counter(pages)",
+                "person": {"name": person_name},
+                "plan": plan,
+                "preview": true,
+                "person_css": person_css,
+            }),
+        )
+        .map_err(|_| RenderError::Template)?;
+    render_a4(
+        &html,
+        "My appointment plan".into(),
+        "Personal follow-up plan".into(),
+    )
+}
+
+fn render_a4(html: &str, title: String, subject: String) -> Result<Vec<u8>, RenderError> {
+    let font_directory = font_directory()?;
+    let font = font_directory.join("NotoSans-Regular.ttf");
     let args = vec![
         "--page-size".to_owned(),
         "A4".to_owned(),

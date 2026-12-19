@@ -20,7 +20,7 @@ enum SourceKind {
     Assignment,
 }
 
-#[derive(Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Source {
     kind: SourceKind,
@@ -28,7 +28,7 @@ struct Source {
     portable_id: String,
 }
 
-#[derive(Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub(super) struct Epoch {
     sharing_approval_id: Option<i64>,
     subject_membership_id: i64,
@@ -191,6 +191,16 @@ pub(super) async fn capture(
         subject_permissions_version: member.permissions_version,
         sources,
     }))
+}
+
+pub(super) fn for_follow_up(tenant: &TenantTransaction) -> Epoch {
+    let member = tenant.membership();
+    Epoch {
+        sharing_approval_id: None,
+        subject_membership_id: member.id,
+        subject_permissions_version: member.permissions_version,
+        sources: BTreeSet::new(),
+    }
 }
 
 pub(super) async fn for_medication(

@@ -82,6 +82,8 @@ mod dashboard_timeline;
 #[path = "browser/dose_occurrences.rs"]
 mod dose_occurrences;
 
+#[path = "browser/follow_up_plans.rs"]
+mod follow_up_plans;
 #[path = "browser/report_clarity.rs"]
 mod report_clarity;
 

@@ -47,15 +47,18 @@ th { font-size: 8pt; letter-spacing: 0.04em; text-transform: uppercase; }
 .weekly-weight-x { position: absolute; top: 58mm; width: 52mm; margin-left: -26mm; text-align: center; white-space: nowrap; }
 .weekly-weight-x.chart-first { margin-left: 0; text-align: left; }
 .weekly-weight-x.chart-last { margin-left: -52mm; text-align: right; }
+{% block document_style %}{% endblock document_style %}
 </style>
 </head>
 <body>
+{% block header %}
 <header class="report-header">
 <p class="report-brand">{{ labels.app.name | upper }}</p>
 <h1>{{ title }}</h1>
 <p class="report-context">{% block context %}{% endblock context %}</p>
 <p class="report-generated">{{ report.generated_label | default(value=report.generated_at) }}</p>
 </header>
+{% endblock header %}
 <main>{% block content %}{% endblock content %}</main>
 </body>
 </html>
