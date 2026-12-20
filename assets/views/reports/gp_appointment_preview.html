@@ -1,0 +1,22 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set base = "/households/" ~ slug ~ "/reports/gp-appointment" %}
+<link rel="stylesheet" href="/static/css/gp-appointment.css?v={{ asset_version }}">
+<section class="mx-auto max-w-4xl space-y-5">
+  <a class="link" data-gp-back href="{{ base }}?person_id={{ person.id }}&amp;draft_id={{ draft.id }}">Back to editing</a>
+  <h1 class="text-3xl font-semibold">GP appointment preview</h1>
+  <p data-gp-access role="status" hidden>Checking access to GP appointment preparation…</p>
+  <div data-gp-private data-viewer="{{ viewer_id }}" class="space-y-6">
+    {% include "reports/gp_appointment_sheets.html" %}
+    {% if review_id %}
+    <form method="post" action="{{ base }}/publish" class="space-y-3" autocomplete="off" data-gp-review>
+      <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+      <input type="hidden" name="review_id" value="{{ review_id }}">
+      <label class="flex items-start gap-2"><input class="checkbox" name="patient_review" value="1" type="checkbox"> Confirm the patient reviewed this brief</label>
+      <button class="btn btn-primary" type="submit">Publish brief</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+<script src="/static/js/gp-appointment.js?v={{ asset_version }}" defer></script>
+{% endblock content %}

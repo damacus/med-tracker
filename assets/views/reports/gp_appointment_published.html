@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GP appointment brief</title>
+  <link rel="stylesheet" href="/static/css/compiled.css">
+  <link rel="stylesheet" href="/static/css/gp-appointment.css">
+  <script src="/static/js/gp-appointment.js" defer></script>
+</head>
+<body>
+  <main class="mx-auto max-w-4xl p-4 space-y-4">
+    <h1 class="text-3xl font-semibold">GP appointment brief</h1>
+    <p data-gp-access role="status" hidden>Checking access to the brief…</p>
+    <div data-gp-private data-viewer="{{ viewer_id }}" class="space-y-6">
+      <p>Published by {{ publication.publisher_name }}{% if publication.on_behalf %} on the patient’s behalf{% endif %}.</p>
+      {% if publication.review_confirmed %}<p>Patient review confirmed</p>{% endif %}
+      {% include "reports/gp_appointment_sheets.html" %}
+    </div>
+  </main>
+</body>
+</html>

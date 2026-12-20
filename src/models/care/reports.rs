@@ -95,23 +95,18 @@ pub async fn record_download(
     Ok(())
 }
 
-pub async fn gp_history(
+pub(crate) async fn gp_current_medicines(
     tenant: &TenantTransaction,
-    person: &person::Model,
-    start: NaiveDate,
-    end: NaiveDate,
-    include_takes: bool,
-    generated_at: DateTime<Utc>,
-    zone: Tz,
-) -> Result<GpHistoryReport, OperationError> {
+    person_id: crate::models::ids::PersonId,
+    today: NaiveDate,
+) -> Result<Vec<GpMedicine>, OperationError> {
     let household_id = tenant.scope().household_id;
     let db = tenant.transaction();
-    let today = generated_at.with_timezone(&zone).date_naive();
     let schedule_medicines = schedule::Entity::find()
         .in_tenant(household_id)
         .select_only()
         .column(schedule::Column::MedicationId)
-        .filter(schedule::Column::PersonId.eq(person.id))
+        .filter(schedule::Column::PersonId.eq(person_id.get()))
         .filter(schedule::Column::Active.eq(true))
         .filter(schedule::Column::RetiredAt.is_null())
         .filter(schedule::Column::StartDate.lte(today))
@@ -121,7 +116,7 @@ pub async fn gp_history(
         .in_tenant(household_id)
         .select_only()
         .column(person_medication::Column::MedicationId)
-        .filter(person_medication::Column::PersonId.eq(person.id))
+        .filter(person_medication::Column::PersonId.eq(person_id.get()))
         .filter(person_medication::Column::Active.eq(true))
         .filter(person_medication::Column::RetiredAt.is_null())
         .into_query();
@@ -139,7 +134,7 @@ pub async fn gp_history(
         .order_by_asc(medication::Column::Id)
         .all(db)
         .await?;
-    let current_medicines = current
+    Ok(current
         .into_iter()
         .map(|row| GpMedicine {
             id: row.id,
@@ -148,7 +143,27 @@ pub async fn gp_history(
                 .filter(|name| !name.is_empty())
                 .or(row.name),
         })
-        .collect();
+        .collect())
+}
+
+pub async fn gp_history(
+    tenant: &TenantTransaction,
+    person: &person::Model,
+    start: NaiveDate,
+    end: NaiveDate,
+    include_takes: bool,
+    generated_at: DateTime<Utc>,
+    zone: Tz,
+) -> Result<GpHistoryReport, OperationError> {
+    let household_id = tenant.scope().household_id;
+    let db = tenant.transaction();
+    let today = generated_at.with_timezone(&zone).date_naive();
+    let current_medicines = gp_current_medicines(
+        tenant,
+        crate::models::ids::PersonId::from_database(person.id),
+        today,
+    )
+    .await?;
     let events = health_event::Entity::find()
         .in_tenant(household_id)
         .filter(health_event::Column::PersonId.eq(person.id))
@@ -560,7 +575,7 @@ async fn gp_event_details(
     ))
 }
 
-async fn gp_takes(
+pub(crate) async fn gp_takes(
     tenant: &TenantTransaction,
     person_id: i64,
     start: NaiveDate,

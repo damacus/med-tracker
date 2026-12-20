@@ -1,0 +1,53 @@
+    <article class="gp-preview-sheet" aria-label="Appointment brief">
+      <header class="space-y-2">
+        <h2 class="text-2xl font-semibold">{{ brief.patient_name }}</h2>
+        <p>Prepared {{ brief.prepared_on }} by {{ brief.preparer_name }}</p>
+        {% if brief.content.appointment_date %}<p>Appointment {{ brief.content.appointment_date }}</p>{% endif %}
+      </header>
+      {% set sections = [
+        ["why_here", "Why I’m here"], ["help_today", "What I’d like help with today"],
+        ["communication", "Communication preferences"], ["questions", "Questions"],
+        ["impact", "Impact and changes"], ["worries", "Worries"],
+        ["history", "Relevant history"], ["allergies", "Allergies"]
+      ] %}
+      {% for section in sections %}
+        {% if brief.content[section[0]] | trim %}
+          <section>
+            <h3 class="font-semibold">{{ section[1] }}</h3>
+            <p class="gp-preview-prose">{{ brief.content[section[0]] }}</p>
+          </section>
+        {% endif %}
+      {% endfor %}
+      {% if brief.content.include_medicines %}
+        <section>
+          <h3 class="font-semibold">Current medicines</h3>
+          {% if brief.current_medicines | length > 0 %}
+            <ul class="list-disc ps-6">{% for medicine in brief.current_medicines %}<li>{{ medicine | default(value="Name unavailable") }}</li>{% endfor %}</ul>
+          {% else %}<p>No current medicines listed.</p>{% endif %}
+        </section>
+      {% endif %}
+      <section>
+        <h3 class="font-semibold">What we agreed today</h3>
+        <div class="gp-preview-write-space" aria-hidden="true"></div>
+      </section>
+    </article>
+    {% if brief.content.include_takes %}
+      <article class="gp-preview-sheet" aria-label="Recorded doses">
+        <h2 class="text-xl font-semibold">Recorded doses</h2>
+        <p>{{ brief.content.start_date }} to {{ brief.content.end_date }}</p>
+        {% if brief.medication_takes | length > 0 %}
+          <table class="table">
+            <thead><tr><th scope="col">Time</th><th scope="col">Medicine</th><th scope="col">Dose</th><th scope="col">Source</th></tr></thead>
+            <tbody>
+            {% for take in brief.medication_takes %}
+              <tr><td>{{ take.taken_at }}</td><td>{{ take.medication_name | default(value="Name unavailable") }}</td><td>{{ take.dose_amount | default(value="") }} {{ take.dose_unit | default(value="") }}</td><td>{{ take.source_label }}</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        {% else %}<p>No doses were recorded in this period.</p>{% endif %}
+        <section>
+          <h3 class="font-semibold">Follow-up</h3>
+          <div class="gp-preview-write-space" aria-hidden="true"></div>
+        </section>
+      </article>
+    {% endif %}

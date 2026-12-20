@@ -83,6 +83,7 @@
   </div>
   <section class="card bg-base-100 border border-base-300" aria-labelledby="gp-title" data-reports-gp>
     <div class="card-body space-y-4"><h2 class="card-title" id="gp-title">{{ labels.reports.index.export.health_history_title }}</h2><p>{{ labels.reports.browser.intro }}</p>
+      {% if report.manageable_people | length > 0 %}<p><a class="link" href="/households/{{ slug }}/reports/gp-appointment">Prepare for a GP appointment</a></p>{% endif %}
       {% set gp_draft = report.gp_draft | default(value=report, boolean=true) %}
       <form method="post" action="/households/{{ slug }}/reports/health-history" class="grid gap-4">
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">

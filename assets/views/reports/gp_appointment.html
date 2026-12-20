@@ -1,0 +1,84 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set base = "/households/" ~ slug ~ "/reports/gp-appointment" %}
+<section class="mx-auto max-w-3xl space-y-5">
+  <a class="link" href="/households/{{ slug }}/reports#gp-title">Reports</a>
+  <h1 class="text-3xl font-semibold">Prepare for a GP appointment</h1>
+  <p data-gp-access role="status" hidden>Checking access to GP appointment preparation…</p>
+  <section data-gp-private data-viewer="{{ viewer_id }}" class="space-y-4">
+  {% if draft %}
+      <h2 class="text-xl font-semibold">{{ person.name }}</h2>
+      <div class="flex flex-wrap gap-4">
+        <a class="link" href="{{ base }}">Change person</a>
+        {% if draft.revision > 0 %}<a class="link" href="{{ base }}?person_id={{ person.id }}&amp;new=true">Start another appointment</a>{% endif %}
+      </div>
+      <form data-gp-draft action="{{ base }}/save" method="post" autocomplete="off" class="space-y-5">
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
+        <input type="hidden" name="person_id" value="{{ person.id }}">
+        <input type="hidden" name="id" value="{{ draft.id }}">
+        <input type="hidden" name="revision" value="{{ draft.revision }}">
+        <div class="space-y-2">
+          <p>Write at your own pace. Your private draft saves as you type.</p>
+          <p role="status" class="min-h-6">{% if draft.revision > 0 %}Draft saved{% endif %}</p>
+          <button type="button" class="btn btn-outline" data-gp-retry hidden>Retry saving</button>
+          <noscript><p>Enable JavaScript to autosave this draft.</p></noscript>
+        </div>
+        <label class="form-control gap-2">
+          <span>Appointment date (optional)</span>
+          <input class="input" name="appointment_date" type="date" value="{{ draft.content.appointment_date | default(value="") }}">
+        </label>
+        {% set fields = [
+          ["why_here", "Why I’m here"], ["help_today", "What I’d like help with today"],
+          ["impact", "Impact and changes"], ["worries", "Worries"], ["questions", "Questions"],
+          ["communication", "Communication preferences"], ["history", "Relevant history"],
+          ["allergies", "Allergies"]
+        ] %}
+        {% for field in fields %}
+          <div class="form-control gap-2">
+            <label for="gp-field-{{ field[0] }}">{{ field[1] }}</label>
+            <textarea class="textarea w-full" id="gp-field-{{ field[0] }}" name="{{ field[0] }}" rows="{% if loop.first %}4{% else %}2{% endif %}">{{ draft.content[field[0]] }}</textarea>
+          </div>
+        {% endfor %}
+        <fieldset class="space-y-3">
+          <legend class="font-semibold">Supporting records</legend>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="form-control gap-2">
+              <span>From</span>
+              <input class="input w-full" name="start_date" type="date" value="{{ draft.content.start_date | default(value="") }}">
+            </label>
+            <label class="form-control gap-2">
+              <span>To</span>
+              <input class="input w-full" name="end_date" type="date" value="{{ draft.content.end_date | default(value="") }}">
+            </label>
+          </div>
+          <label class="flex items-start gap-3">
+            <input class="checkbox" type="checkbox" name="include_medicines"{% if draft.content.include_medicines %} checked{% endif %}>
+            <span>Include current medicines</span>
+          </label>
+          <label class="flex items-start gap-3">
+            <input class="checkbox" type="checkbox" name="include_takes"{% if draft.content.include_takes %} checked{% endif %}>
+            <span>Include recorded doses</span>
+          </label>
+        </fieldset>
+        <div class="space-y-2">
+          <p id="gp-preview-instruction">Add why you’re here to preview the saved brief.</p>
+          <button type="submit" class="btn btn-primary" data-gp-preview aria-describedby="gp-preview-instruction" disabled>Preview A4 brief</button>
+        </div>
+      </form>
+  {% else %}
+    <form method="get" action="{{ base }}" autocomplete="off" class="space-y-4">
+      <div class="form-control gap-2">
+        <label for="gp-appointment-person">Person for GP appointment</label>
+        <select id="gp-appointment-person" name="person_id" class="select w-full" required>
+          <option value="">Select a person</option>
+          {% for person in people %}<option value="{{ person.id }}">{{ person.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-primary" type="submit">Continue</button>
+    </form>
+  {% endif %}
+  </section>
+  <script src="/static/js/gp-appointment.js?v={{ asset_version }}" defer></script>
+</section>
+{% endblock content %}

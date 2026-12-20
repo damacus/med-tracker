@@ -12,6 +12,7 @@ pub mod dose_occurrences;
 pub mod doses;
 pub(crate) mod follow_up_drafts;
 pub mod global_search;
+pub(crate) mod gp_appointments;
 pub mod guardian_declarations;
 pub mod health_events;
 pub mod invitations;
