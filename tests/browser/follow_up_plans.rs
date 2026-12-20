@@ -184,6 +184,24 @@ async fn reports_opens_the_signed_in_persons_manual_follow_up_plan() {
                     .to_have_value(incomplete)
                     .await
                     .unwrap();
+                page.get_by_role(AriaRole::Button, harness::named("Discard"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_label("Action wording", true))
+                    .to_have_value("")
+                    .await
+                    .unwrap();
+                page.goto(&draft, None).await.unwrap();
+                expect(page.get_by_label("Action wording", true))
+                    .to_have_value("")
+                    .await
+                    .unwrap();
+                page.goto(&reports, None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Link, harness::named("View plan")))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
             })
         },
     )
@@ -233,33 +251,11 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                 .insert(&journey.admin)
                 .await
                 .unwrap();
-                let care = carer_relationships::ActiveModel {
-                    household_id: Set(72001),
-                    patient_id: Set(73001),
-                    carer_id: Set(73005),
-                    relationship_type: Set(Some("family_member".into())),
-                    active: Set(true),
-                    created_at: Set(now),
-                    updated_at: Set(now),
-                    ..Default::default()
-                }
-                .insert(&journey.admin)
-                .await
-                .unwrap();
-                let grant = person_access_grants::ActiveModel {
-                    household_id: Set(72001),
-                    person_id: Set(73001),
-                    household_membership_id: Set(recipient.id),
-                    carer_relationship_id: Set(Some(care.id)),
-                    access_level: Set("view".into()),
-                    relationship_type: Set("family_member".into()),
-                    created_at: Set(now),
-                    updated_at: Set(now),
-                    ..Default::default()
-                }
-                .insert(&journey.admin)
-                .await
-                .unwrap();
+                expect(page.get_by_label("Action wording", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                let draft_url = page.url();
                 let source = "Fictional notes from Bay Medical Centre";
                 let diary = "For the next week, I’ll note which nights pain wakes me up.";
                 let promise = "My GP said they would send a referral for a home assessment.";
@@ -319,6 +315,11 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                     .await
                     .unwrap();
 
+                expect(page.get_by_role(AriaRole::Link, harness::named("Print my plan")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                let plan_url = page.url();
                 page.get_by_role(
                     AriaRole::Button,
                     harness::named(&format!("Bring to next visit: {question}")),
@@ -383,56 +384,6 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                 let html = page.content().await.unwrap();
                 assert!(!html.contains(incomplete));
                 assert!(!html.contains(source));
-                let pdf: bool = page
-                    .evaluate(
-                        r#"async () => {
-                    const download = Array.from(document.links)
-                        .find(link => link.textContent.trim() === 'Download plan PDF');
-                    if (!download) return false;
-                    const response = await fetch(download.href);
-                    return response.ok
-                        && response.headers.get('content-type') === 'application/pdf'
-                        && response.headers.get('cache-control') === 'no-store'
-                        && (await response.text()).startsWith('%PDF-');
-                }"#,
-                        None::<()>,
-                    )
-                    .await
-                    .unwrap();
-                assert!(pdf, "the print preview should offer a private PDF download");
-                page.get_by_role(AriaRole::Link, harness::named("Back to my plan"))
-                    .click(None)
-                    .await
-                    .unwrap();
-                let plan_url = page.url();
-                page.get_by_role(
-                    AriaRole::Link,
-                    harness::named(&format!("Ask for help with: {diary}")),
-                )
-                .click(None)
-                .await
-                .unwrap();
-                expect(page.get_by_text(diary, true))
-                    .to_be_visible()
-                    .await
-                    .unwrap();
-                expect(page.get_by_label("Carer", true))
-                    .to_have_value("")
-                    .await
-                    .unwrap();
-                page.get_by_label("Carer", true)
-                    .select_option(recipient.id.to_string().as_str(), None)
-                    .await
-                    .unwrap();
-                page.get_by_role(AriaRole::Button, harness::named("Share task"))
-                    .click(None)
-                    .await
-                    .unwrap();
-                expect(page.get_by_text("Synthetic foreign adult", true))
-                    .to_be_visible()
-                    .await
-                    .unwrap();
-
                 let recipient_context = page
                     .context()
                     .unwrap()
@@ -450,6 +401,89 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                     .unwrap();
                 let received = recipient_context.new_page().await.unwrap();
                 sign_in_carer(&received, &journey.origin).await;
+                let shared_tasks = format!(
+                    "{}/households/persistence-fixture/reports/shared-follow-up",
+                    journey.origin
+                );
+                let ordinary_reports =
+                    format!("{}/households/persistence-fixture/reports", journey.origin);
+                assert_eq!(
+                    received
+                        .goto(&ordinary_reports, None)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .status(),
+                    200
+                );
+                assert_private_plan(page, &received, &draft_url, &plan_url).await;
+                assert_no_tasks(&received, &shared_tasks, diary).await;
+
+                let care = carer_relationships::ActiveModel {
+                    household_id: Set(72001),
+                    patient_id: Set(73001),
+                    carer_id: Set(73005),
+                    relationship_type: Set(Some("family_member".into())),
+                    active: Set(true),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(&journey.admin)
+                .await
+                .unwrap();
+                let grant = person_access_grants::ActiveModel {
+                    household_id: Set(72001),
+                    person_id: Set(73001),
+                    household_membership_id: Set(recipient.id),
+                    carer_relationship_id: Set(Some(care.id)),
+                    access_level: Set("view".into()),
+                    relationship_type: Set("family_member".into()),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(&journey.admin)
+                .await
+                .unwrap();
+                assert_no_tasks(&received, &shared_tasks, diary).await;
+                page.get_by_role(AriaRole::Link, harness::named("Back to my plan"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.get_by_role(
+                    AriaRole::Link,
+                    harness::named(&format!("Ask for help with: {diary}")),
+                )
+                .click(None)
+                .await
+                .unwrap();
+                expect(page.get_by_text(diary, true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.get_by_label("Carer", true))
+                    .to_have_value("")
+                    .await
+                    .unwrap();
+                let picker = page.url();
+                let preview_html = page.content().await.unwrap();
+                for private in [source, incomplete, promise, question] {
+                    assert!(!preview_html.contains(private));
+                }
+                page.get_by_label("Carer", true)
+                    .select_option(recipient.id.to_string().as_str(), None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, harness::named("Share task"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_text("Synthetic foreign adult", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+
                 received.goto(&reports, None).await.unwrap();
                 received
                     .get_by_role(AriaRole::Link, harness::named("Tasks shared with me"))
@@ -461,12 +495,117 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                     .await
                     .unwrap();
                 let shared_url = received.url();
+                let control = "Fictional ordinary episode";
+                health_events::ActiveModel {
+                    household_id: Set(72001),
+                    person_id: Set(73001),
+                    event_kind: Set(0),
+                    started_on: Set(now.date()),
+                    title: Set(control.into()),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(&journey.admin)
+                .await
+                .unwrap();
+                let token = "synthetic-follow-up-session";
+                crate::fixtures::browser::seed_api_session(
+                    &journey.admin,
+                    71001,
+                    74001,
+                    token,
+                    77002,
+                )
+                .await;
+                let private = [source, incomplete, promise, question, diary];
+                assert_api_exclusions(&journey.origin, token, control, &private).await;
+                page.goto(&reports, None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Link, harness::named("View plan")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                let report = page.content().await.unwrap();
+                let gp_url = format!("{ordinary_reports}/gp-appointment?person_id=73001");
+                page.goto(&gp_url, None).await.unwrap();
+                let reason = "Fictional reason for the separate appointment";
+                page.get_by_label("Why I’m here", true)
+                    .fill(reason, None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Status, None))
+                    .to_have_text("Draft saved")
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, harness::named("Preview A4 brief"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(
+                    page.get_by_role(AriaRole::Heading, harness::named("GP appointment preview")),
+                )
+                .to_be_visible()
+                .await
+                .unwrap();
+                expect(page.get_by_text(reason, true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                let brief = page.content().await.unwrap();
+                for marker in private {
+                    assert!(!report.contains(marker));
+                    assert!(!brief.contains(marker));
+                }
                 let html = received.content().await.unwrap();
                 for private in [source, incomplete, promise, question] {
                     assert!(!html.contains(private));
                 }
-                let denied = received.goto(&plan_url, None).await.unwrap().unwrap();
-                assert_eq!(denied.status(), 404);
+                page.goto(&plan_url, None).await.unwrap();
+                page.get_by_role(AriaRole::Link, harness::named("Print my plan"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                assert_private_plan(page, &received, &draft_url, &plan_url).await;
+                assert_eq!(
+                    received
+                        .goto(&picker, None)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .status(),
+                    404
+                );
+
+                page.goto(&picker, None).await.unwrap();
+                page.get_by_role(
+                    AriaRole::Button,
+                    harness::named("Stop sharing with Synthetic foreign adult"),
+                )
+                .click(None)
+                .await
+                .unwrap();
+                expect(page.get_by_label("Carer", true))
+                    .to_have_value("")
+                    .await
+                    .unwrap();
+                assert_no_tasks(&received, &shared_url, diary).await;
+                page.get_by_label("Carer", true)
+                    .select_option(recipient.id.to_string().as_str(), None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, harness::named("Share task"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_text("Synthetic foreign adult", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                received.goto(&shared_url, None).await.unwrap();
+                expect(received.get_by_text(diary, true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
 
                 page.goto(&plan_url, None).await.unwrap();
                 page.get_by_role(
@@ -480,6 +619,7 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                     .to_have_value(diary)
                     .await
                     .unwrap();
+                assert_no_tasks(&received, &shared_url, diary).await;
                 let edited = "Record how many nights pain wakes me.";
                 page.get_by_label("Action wording", true)
                     .fill(edited, None)
@@ -780,4 +920,68 @@ async fn follow_up_plan_links_a_recorded_visit_and_keeps_undated_tracking_rows_b
         },
     )
     .await;
+}
+
+async fn assert_no_tasks(page: &Page, url: &str, wording: &str) {
+    assert_eq!(page.goto(url, None).await.unwrap().unwrap().status(), 200);
+    expect(page.get_by_text("No tasks are available.", true))
+        .to_be_visible()
+        .await
+        .unwrap();
+    assert!(!page.content().await.unwrap().contains(wording));
+}
+
+async fn assert_private_plan(owner: &Page, other: &Page, draft: &str, plan: &str) {
+    let download = owner.get_by_role(AriaRole::Link, harness::named("Download plan PDF"));
+    expect(download.clone()).to_be_visible().await.unwrap();
+    let pdf_url = download
+        .evaluate::<String>("link => link.href", None::<()>)
+        .await
+        .unwrap();
+    let valid = owner
+        .evaluate::<bool>(
+            r#"async url => {
+            const response = await fetch(url);
+            return response.status === 200
+                && response.headers.get('content-type') === 'application/pdf'
+                && response.headers.get('cache-control') === 'no-store'
+                && (await response.text()).startsWith('%PDF-');
+        }"#,
+            Some(pdf_url.clone()),
+        )
+        .await
+        .unwrap();
+    assert!(valid, "owner should receive the current private PDF");
+    for url in [draft, plan, pdf_url.as_str()] {
+        assert_eq!(other.goto(url, None).await.unwrap().unwrap().status(), 404);
+    }
+}
+
+async fn assert_api_exclusions(origin: &str, token: &str, control: &str, private: &[&str]) {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for route in [
+        "health_events?include_entries=true",
+        "sync/snapshot",
+        "mobile_snapshot",
+    ] {
+        let response = client
+            .get(format!("{origin}/api/v1/households/72001/{route}"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK, "{route}");
+        let body = response
+            .json::<serde_json::Value>()
+            .await
+            .unwrap()
+            .to_string();
+        assert!(
+            body.contains(control),
+            "{route} omitted the ordinary episode"
+        );
+        for marker in private {
+            assert!(!body.contains(*marker), "{route} exposed follow-up content");
+        }
+    }
 }
