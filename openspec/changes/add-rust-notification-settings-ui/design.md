@@ -21,6 +21,12 @@ inspect synthetic records and revoke a fixture membership after the form loads.
 Exercise the existing permission check on submission and compare saved records
 after rejection to confirm atomicity.
 
+The sticky account header obscured the keyboard-focused validation message on
+desktop. Give only this message a scroll margin so the browser can reveal it
+when the existing focus handler runs. Check the message against the actual
+header edge and wait for the reminder disclosure to finish opening before
+checking the last field against the mobile navigation bar.
+
 ## Risks / Trade-offs
 
 Browser coverage relies on synthetic household memberships and a running

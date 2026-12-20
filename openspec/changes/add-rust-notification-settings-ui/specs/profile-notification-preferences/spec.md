@@ -45,5 +45,5 @@ Portuguese and SHALL support keyboard use at desktop and mobile widths.
 
 - **GIVEN** the form is usable by keyboard at the current viewport width
 - **WHEN** submission returns a validation failure
-- **THEN** focus moves to the visible error and remains within reach of the form
+- **THEN** focus moves to the visible error below the sticky header and remains within reach of the form
 - **AND** they can correct the time, resubmit and verify the saved correction

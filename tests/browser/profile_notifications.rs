@@ -168,10 +168,16 @@ async fn profile_notifications_save_and_recover_from_invalid_reminder_times() {
                     assert!(
                         form.locator("#profile-reminder-times")
                             .evaluate::<bool>(
-                                "element => {
+                                "async element => {
+                                    await new Promise(requestAnimationFrame);
+                                    await Promise.all(element.getAnimations({subtree: true}).map(a => a.finished));
                                     element.scrollIntoView({block: 'center', behavior: 'instant'});
                                     const rect = element.getBoundingClientRect();
-                                    return rect.top >= 0 && rect.bottom <= innerHeight;
+                                    const night = element.querySelector('[name=night_time]').getBoundingClientRect();
+                                    const dock = document.querySelector('[data-mobile-shortcuts]');
+                                    const bottom = dock?.offsetHeight ? dock.getBoundingClientRect().top : innerHeight;
+                                    return rect.top >= document.querySelector('.shell-header').getBoundingClientRect().bottom
+                                        && night.bottom <= Math.min(rect.bottom, bottom);
                                 }",
                                 None::<()>,
                             )
@@ -195,6 +201,13 @@ async fn profile_notifications_save_and_recover_from_invalid_reminder_times() {
                     let error = page.locator("#profile-notification-controls [role=alert]");
                     expect(error.clone()).to_be_visible().await.unwrap();
                     expect(error.clone()).to_be_focused().await.unwrap();
+                    assert!(
+                        error.evaluate::<bool>(
+                            "alert => alert.getBoundingClientRect().top >= document.querySelector('.shell-header').getBoundingClientRect().bottom",
+                            None::<()>,
+                        ).await.unwrap(),
+                        "focused notification error is hidden behind the {size} header"
+                    );
                     expect(enabled.clone()).to_be_checked().await.unwrap();
                     capture(page, "error", size).await;
                     error.press("Tab", None).await.unwrap();

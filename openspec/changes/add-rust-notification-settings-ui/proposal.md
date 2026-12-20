@@ -11,6 +11,7 @@ regression coverage for saved values, rejected saves and access changes. [Issue 
   Notifications tab.
 - Verify rejected submissions, current household access, person isolation,
   localisation and keyboard use at desktop and mobile widths.
+- Keep the focused validation message visible below the sticky account header.
 
 ## Capabilities
 
