@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocationOn
@@ -346,6 +347,7 @@ internal fun SidebarNavigation(
                     NavigationItem("Locations", Icons.Default.LocationOn, isSelected = activeSection == "Locations"),
                     NavigationItem("People", Icons.Default.Person, isSelected = activeSection == "Family" || activeSection == "People"),
                     NavigationItem("Medication Finder", Icons.Default.Search, isSelected = activeSection == "Finder" || activeSection == "Medication Finder"),
+                    NavigationItem("Health", Icons.Default.HealthAndSafety, isSelected = activeSection == "Health"),
                     NavigationItem("Medicine reviews", Icons.AutoMirrored.Filled.InsertDriveFile, isSelected = activeSection == "Reviews" || activeSection == "Medicine reviews"),
                     NavigationItem("Measurements", Icons.AutoMirrored.Filled.ShowChart, isSelected = activeSection == "Measurements"),
                     NavigationItem("Weight", Icons.AutoMirrored.Filled.ShowChart, isSelected = activeSection == "Weight"),

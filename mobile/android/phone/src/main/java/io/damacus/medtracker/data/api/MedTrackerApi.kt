@@ -889,7 +889,8 @@ private fun Me.toDomain() = UserDto(
     id = id.toLong(),
     emailAddress = emailAddress,
     name = person.name,
-    role = membershipRole?.value
+    role = membershipRole?.value,
+    personId = person.id.toLong()
 )
 private fun DoseOccurrence.toDomain() = DoseOccurrenceDto(
     key = key,

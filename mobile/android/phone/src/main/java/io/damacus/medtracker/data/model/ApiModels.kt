@@ -26,7 +26,8 @@ data class UserDto(
     val id: Long? = null,
     val emailAddress: String? = null,
     val name: String? = null,
-    val role: String? = null
+    val role: String? = null,
+    val personId: Long? = null
 )
 
 @Serializable

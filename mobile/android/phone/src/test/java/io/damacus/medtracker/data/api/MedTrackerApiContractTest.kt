@@ -364,6 +364,7 @@ class MedTrackerApiContractTest {
         assertTrue(result is ApiResult.Success)
         val user = (result as ApiResult.Success).data
         assertEquals(7L, user.id)
+        assertEquals(11L, user.personId)
         assertEquals("alex@example.com", user.emailAddress)
         assertEquals("Alex Care", user.name)
         assertEquals("owner", user.role)
