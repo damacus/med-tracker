@@ -10,6 +10,7 @@ use sea_orm::ActiveEnum;
 use serde::Deserialize;
 
 pub(super) mod measurements;
+pub(super) mod referrals;
 pub(super) mod timeline;
 
 #[derive(Default, Deserialize)]

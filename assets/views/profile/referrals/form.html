@@ -1,0 +1,88 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set r = labels.referrals %}
+{% set action = base %}
+{% set heading = r.add %}
+{% if referral %}
+  {% set action = base ~ "/" ~ referral.id %}
+  {% set heading = r.update %}
+{% endif %}
+<script src="/static/js/referrals.js?v={{ asset_version }}" defer></script>
+<section class="mx-auto max-w-2xl space-y-5 wrap-anywhere">
+  {{ <Breadcrumb parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={heading} words={labels.breadcrumb} /> }}
+  <header>
+    <h1 class="text-3xl font-semibold">{{ heading }}</h1>
+    <p class="mt-1 text-lg">{{ person_name }}{% if referral %} · {{ referral.title }} · {{ r.statuses[referral.status] }}{% endif %}</p>
+  </header>
+  {% if error %}<p role="alert" class="alert alert-error" tabindex="-1" autofocus>{{ r[error] }}</p>{% endif %}
+  <form class="card shell-panel" method="post" action="{{ action }}?locale={{ lang }}" autocomplete="off" data-referral-form>
+    <div class="card-body gap-4">
+      <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+      {% if referral %}
+      <div class="grid gap-1">
+        <label class="font-medium" for="kind">{{ r.kind }}</label>
+        <select class="select w-full" name="kind" id="kind" aria-describedby="kind-help" required>
+          {% for key in ["current", "historical", "correction"] %}
+          <option value="{{ key }}"{% if draft and draft.kind == key %} selected{% endif %}>{{ r.kinds[key] }}</option>
+          {% endfor %}
+        </select>
+        <p class="text-sm" id="kind-help">{{ r.kind_help }}</p>
+      </div>
+      {% else %}
+      <label class="grid gap-1 font-medium">{{ r.for_title }}
+        <input class="input w-full" name="title" required maxlength="250" value="{{ draft.title | default(value='', boolean=true) }}">
+      </label>
+      {% endif %}
+      <div class="grid gap-1">
+        <label class="font-medium" for="status">{{ r.status }}</label>
+        <select class="select w-full" id="status" name="status" required>
+          <option value="">{{ r.choose }}</option>
+          {% for key in ["discussed", "planned", "sent", "acknowledged", "booked", "attended", "closed"] %}
+          <option value="{{ key }}"{% if draft and draft.status == key %} selected{% endif %}>{{ r.statuses[key] }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <fieldset name="closure" class="min-w-0 space-y-3">
+        <div class="grid gap-1">
+          <label class="font-medium" for="closure-reason">{{ r.closure_reason }}</label>
+          <select class="select w-full" name="closure_reason" id="closure-reason">
+            <option value="">{{ r.optional }}</option>
+            {% for key in ["completed", "declined_by_provider", "withdrawn_by_patient", "no_longer_required", "other"] %}
+            <option value="{{ key }}"{% if draft and draft.closure_reason == key %} selected{% endif %}>{{ r.reasons[key] }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <label class="grid gap-1 font-medium">{{ r.closure_wording }}
+          <textarea class="textarea w-full" name="closure_wording" maxlength="4000">{{ draft.closure_wording | default(value='', boolean=true) }}</textarea>
+        </label>
+      </fieldset>
+      <div class="grid gap-1">
+        <label for="source" class="font-medium">{{ r.source }}</label>
+        <input class="input w-full" id="source" name="source" maxlength="250" required aria-describedby="source-help" value="{{ draft.source | default(value='', boolean=true) }}">
+        <p id="source-help" class="text-sm">{{ r.source_help }}</p>
+      </div>
+      <div class="grid gap-1">
+        <label class="font-medium" for="event-date">{{ r.date }}</label>
+        <input class="input w-full" id="event-date" name="event_date" maxlength="10" aria-describedby="date-help" value="{{ draft.event_date | default(value='', boolean=true) }}">
+        <p id="date-help" class="text-sm">{{ r.date_help }}</p>
+      </div>
+      <fieldset class="min-w-0 space-y-3">
+        <legend class="mb-2 font-semibold">{{ r.optional }}</legend>
+        {% for key in ["factual_update", "expected_window", "private_notes"] %}
+        <label class="grid gap-1 font-medium">{{ r[key] }}
+          {% if key == "expected_window" %}
+          <input class="input w-full" name="{{ key }}" maxlength="250" value="{{ draft.expected_window | default(value='', boolean=true) }}">
+          {% else %}
+          <textarea class="textarea w-full" name="{{ key }}" maxlength="4000">{{ draft[key] | default(value='', boolean=true) }}</textarea>
+          {% endif %}
+        </label>
+        {% endfor %}
+      </fieldset>
+      <div class="flex flex-wrap items-center gap-3">
+        <button class="btn btn-primary" type="submit">{{ r.save }}</button>
+        <a class="btn btn-ghost" href="{{ action }}?locale={{ lang }}">{{ r.cancel }}</a>
+      </div>
+    </div>
+  </form>
+</section>
+{% endblock content %}

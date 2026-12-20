@@ -9,6 +9,7 @@ use crate::models::{
     entities::account, errors::OperationError, ids::AccountId, profile::validation,
 };
 
+pub(crate) mod browser;
 mod persistence;
 use persistence::{entry, referral};
 
@@ -77,7 +78,7 @@ enum ClosureReason {
     Other,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum UpdateKind {
     Current,
@@ -87,7 +88,7 @@ pub(crate) enum UpdateKind {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Section {
+pub(crate) enum Section {
     Waiting,
     History,
 }
@@ -95,8 +96,8 @@ enum Section {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListQuery {
-    section: Option<Section>,
-    after: Option<Uuid>,
+    pub(crate) section: Option<Section>,
+    pub(crate) after: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -231,6 +232,12 @@ pub(crate) struct Detail {
     #[serde(flatten)]
     referral: Summary,
     evidence: Vec<EvidenceView>,
+}
+
+impl Detail {
+    pub(crate) fn id(&self) -> Uuid {
+        self.referral.id
+    }
 }
 
 #[derive(Serialize)]
