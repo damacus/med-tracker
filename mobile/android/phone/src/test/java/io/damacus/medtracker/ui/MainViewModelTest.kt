@@ -133,6 +133,20 @@ class MainViewModelTest {
     }
 
     @Test
+    fun startupRefreshesLegacyProfileWithoutItsPersonId() = runTest(dispatcher) {
+        val store = InMemoryCredentialStore()
+        SessionManager(store).saveSession(SessionPayload(
+            "fictional", refreshToken = "refresh", me = UserDto(id = 7), household = HouseholdDto(42)
+        ), "https://example.test/")
+        val api = FakeMainApi().apply {
+            meHandler = { _, _, _ -> ApiResult.Success(UserDto(id = 7, personId = 11)) }
+        }
+        MainViewModel(SessionManager(store), api)
+        runCurrent()
+        assertEquals(11L, SessionManager(store).sessionState.value.user?.personId)
+    }
+
+    @Test
     fun startupRestoresCurrentUserWhenSessionHasHouseholdButNullMe() = runTest(dispatcher) {
         val store = InMemoryCredentialStore()
         SessionManager(store).saveSession(

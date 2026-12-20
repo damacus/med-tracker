@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.damacus.medtracker.data.api.OwnerReferrals
 import io.damacus.medtracker.data.model.HouseholdAdminSettingsDto
 import io.damacus.medtracker.data.model.MedicationDto
 import io.damacus.medtracker.data.model.MedicationLookupResultDto
@@ -68,6 +69,7 @@ import io.damacus.medtracker.data.offline.OfflineQueueRepository
 import io.damacus.medtracker.notifications.ReminderScheduler
 import io.damacus.medtracker.notifications.ReminderTimes
 import io.damacus.medtracker.ui.MainViewModel
+import io.damacus.medtracker.ui.referrals.HealthRoute
 import io.damacus.medtracker.ui.admin.AdministrationScreen
 import io.damacus.medtracker.ui.admin.AdministrationViewModel
 import io.damacus.medtracker.ui.common.OfflineSyncBanner
@@ -125,6 +127,7 @@ enum class AppDestination(val label: String) {
     Locations("Locations"),
     Household("Family"),
     MedicationFinder("Finder"),
+    Health("Health"),
     HealthEvents("Reviews"),
     Weight("Weight"),
     Measurements("Measurements"),
@@ -393,6 +396,7 @@ fun MedTrackerApp(
     }
     var currentDestination by remember(sessionRevision) { mutableStateOf(AppDestination.Dashboard) }
 
+    var healthRefresh by remember(sessionRevision) { mutableStateOf(0) }
     var showAddMedicationForm by remember(sessionRevision) { mutableStateOf(false) }
     var pendingLookupPrefill by remember(sessionRevision) { mutableStateOf<MedicationLookupResultDto?>(null) }
     var selectedMedication by remember(sessionRevision) { mutableStateOf<MedicationDto?>(null) }
@@ -460,6 +464,7 @@ fun MedTrackerApp(
                                     "Locations" -> AppDestination.Locations
                                     "People" -> AppDestination.Household
                                     "Medication Finder" -> AppDestination.MedicationFinder
+                                    "Health" -> AppDestination.Health
                                     "Medicine reviews" -> AppDestination.HealthEvents
                                     "Weight" -> AppDestination.Weight
                                     "Measurements" -> AppDestination.Measurements
@@ -525,6 +530,13 @@ fun MedTrackerApp(
                                             householdViewModel.loadData(session)
                                             dashboardViewModel.refresh(sessionRevision)
                                         }
+                                        AppDestination.Health -> {
+                                            healthRefresh++
+                                            if (dashboardUiState.dashboardData.people.isEmpty()) {
+                                                dashboardViewModel.refresh(sessionRevision)
+                                            }
+                                            mainViewModel.loadCurrentUser(session)
+                                        }
                                         AppDestination.HealthEvents -> healthEventsViewModel.loadHealthEvents(session)
                                         AppDestination.Weight -> weightViewModel.retry()
                                         AppDestination.Measurements -> measurementTracking.refresh()
@@ -583,7 +595,20 @@ fun MedTrackerApp(
                             session.owner != null && it.owner == session.owner
                         })
 
-                        if (currentDestination == AppDestination.Measurements) {
+                        if (currentDestination == AppDestination.Health) {
+                            HealthRoute(
+                                session = session,
+                                dashboard = dashboardUiState.dashboardData,
+                                select = { dashboardViewModel.selectPerson(it, sessionRevision) },
+                                onMeasurements = { currentDestination = AppDestination.Measurements },
+                                onWeight = { currentDestination = AppDestination.Weight },
+                                onExit = { currentDestination = AppDestination.Dashboard },
+                                referrals = { OwnerReferrals(mainViewModel.sessionState, sessionRevision, it) },
+                                loadingPeople = dashboardUiState.isLoading || dashboardUiState.isRefreshing,
+                                refresh = healthRefresh,
+                                drawerOpen = drawerState.isOpen
+                            )
+                        } else if (currentDestination == AppDestination.Measurements) {
                             MeasurementsRoute(
                                 revision = sessionRevision,
                                 owner = session.owner,
@@ -607,7 +632,7 @@ fun MedTrackerApp(
                             label = "MainFlowCrossfade"
                         ) { destination ->
                             when (destination) {
-                                AppDestination.Weight, AppDestination.Measurements -> Unit
+                                AppDestination.Health, AppDestination.Weight, AppDestination.Measurements -> Unit
                                 AppDestination.Dashboard -> {
                                     DashboardScreen(
                                         session = session,

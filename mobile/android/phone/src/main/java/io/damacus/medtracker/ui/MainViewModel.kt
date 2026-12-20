@@ -42,7 +42,7 @@ class MainViewModel(
         val current = sessionState.value
         if (current.sessionPayload?.oauthState != null && current.household == null) {
             showHouseholds()
-        } else if (current.isLoggedIn && current.household != null && current.user == null) {
+        } else if (current.isLoggedIn && current.household != null && current.user?.personId == null) {
             loadCurrentUser(current)
         }
     }
