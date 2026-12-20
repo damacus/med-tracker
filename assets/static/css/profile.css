@@ -9,6 +9,7 @@
 .profile-setting summary [data-profile-avatar] { display: grid; margin-top: .75rem; color: var(--color-neutral-content); }
 .profile-panel-content [data-profile-push] { margin-top: 1rem; padding: 0; border: 0; }
 .profile-panel-content .profile-notifications { padding-top: 1rem; }
+.profile-notifications [data-dialog-error-focus] { scroll-margin-block-start: calc(5rem + env(safe-area-inset-top)); }
 .profile-section summary > span:not([data-profile-avatar]) { display: block; margin-top: .25rem; color: var(--on-surface-variant); }
 .profile-security-method + .profile-security-method { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color); }
 .profile-session-zone { color: var(--on-surface-variant); font-size: .8125rem; }

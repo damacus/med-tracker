@@ -98,6 +98,8 @@ mod health_timeline;
 mod person_owned_schedules;
 #[path = "browser/personal_profile.rs"]
 mod personal_profile;
+#[path = "browser/profile_notifications.rs"]
+mod profile_notifications;
 
 #[path = "browser/medication_location_move.rs"]
 mod medication_location_move;
