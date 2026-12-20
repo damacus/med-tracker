@@ -508,10 +508,11 @@ fn assignment_history(app: &Application) -> Value {
             ],
             "medication_pause_periods": [
                 {"portable_id": id("closed"), "source_type": "person_medication",
-                 "source_portable_id": retired, "reason": "clinician_advice",
+                 "source_portable_id": retired, "reason": "clinician_advice", "legacy_context": false,
                  "started_at": "2026-10-01T09:00:00.000000Z", "ended_at": "2026-10-04T09:00:00.000000Z"},
                 {"portable_id": id("open"), "source_type": "person_medication",
-                 "source_portable_id": as_needed, "reason": "side_effects", "note": "Synthetic private pause",
+                 "source_portable_id": as_needed, "reason": "side_effects", "legacy_context": false,
+                 "note": "Synthetic private pause",
                  "started_at": "2026-10-09T09:00:00.000000Z", "ended_at": null}
             ],
             "medication_takes": [
