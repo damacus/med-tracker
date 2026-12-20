@@ -426,7 +426,13 @@ fn revision(body: &str) -> String {
 }
 
 async fn appoint_successor(fixture: &RequestFixture, subject: i64) {
-    use med_tracker::models::_entities::{carer_relationships, household_memberships};
+    use med_tracker::models::{
+        _entities::household_memberships,
+        care::administration::recovery::{
+            self, RecoveryAction, RecoveryCommand, RecoveryGuardianId, RecoveryOutcome,
+            RecoverySubjectId,
+        },
+    };
     let second = &fixture.foreign;
     let now = chrono::Utc::now().naive_utc();
     let withdrawal = Query::update()
@@ -454,46 +460,29 @@ async fn appoint_successor(fixture: &RequestFixture, subject: i64) {
     .insert(&fixture.admin)
     .await
     .unwrap();
-    let declaration = Query::insert()
-        .into_table("guardian_declarations")
-        .columns([
-            "subject_person_id",
-            "guardian_person_id",
-            "origin_household_id",
-            "declared_by_account_id",
-            "subject_name_at_declaration",
-        ])
-        .values_panic([
-            Expr::val(subject),
-            Expr::val(second.account.person_id),
-            Expr::val(second.household.id),
-            Expr::val(second.account.id),
-            Expr::val("Fictional child"),
-        ])
-        .returning_col("id")
-        .to_owned();
-    let id = fixture
-        .admin
-        .query_one_raw(fixture.admin.get_database_backend().build(&declaration))
+    let tenant = access::begin(&second.runtime, &second.scope(), None)
         .await
-        .unwrap()
-        .unwrap()
-        .try_get::<i64>("", "id")
         .unwrap();
-    carer_relationships::ActiveModel {
-        household_id: Set(second.household.id),
-        carer_id: Set(second.account.person_id),
-        patient_id: Set(subject),
-        guardian_declaration_id: Set(Some(id)),
-        relationship_type: Set(Some("family_member".into())),
-        active: Set(true),
-        created_at: Set(now),
-        updated_at: Set(now),
-        ..Default::default()
-    }
-    .insert(&fixture.admin)
+    let options = recovery::options(&tenant).await.unwrap();
+    let selected = options
+        .subjects
+        .iter()
+        .find(|option| option.id.get() == subject)
+        .unwrap();
+    let appointment = recovery::execute(
+        &tenant,
+        RecoveryCommand {
+            subject: RecoverySubjectId::parse(subject).unwrap(),
+            guardian: RecoveryGuardianId::parse(second.account.person_id).unwrap(),
+            expected: selected.snapshot,
+            action: RecoveryAction::Appoint,
+            reason: "Fictional transfer to successor guardian".into(),
+        },
+    )
     .await
     .unwrap();
+    assert_eq!(appointment.outcome, RecoveryOutcome::Appointed);
+    tenant.commit().await.unwrap();
 }
 
 #[tokio::test]
