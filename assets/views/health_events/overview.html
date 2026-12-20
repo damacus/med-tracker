@@ -14,10 +14,10 @@
     <a class="btn btn-outline ml-auto" href="/households/{{ slug }}/health?lang={{ lang }}">{{ labels.dashboard.person_selector.change_person }}</a>
   </header>
   {% include "health_events/record_actions.html" %}
-  <div class="grid gap-4 {% if own_health %}sm:grid-cols-3{% else %}sm:grid-cols-2{% endif %}">
+  <div class="grid gap-4 {% if can_manage_referrals %}sm:grid-cols-3{% else %}sm:grid-cols-2{% endif %}">
   <a class="btn btn-soft btn-primary" href="{{ profile }}/measurements?overview=true&amp;locale={{ lang }}">{{ labels.measurements.title }} <span aria-hidden="true">→</span></a>
   <a class="btn btn-ghost" href="{{ profile }}/measurements/trend?locale={{ lang }}">{{ labels.weight.trends.link }} <span aria-hidden="true">→</span></a>
-  {% if own_health %}
+  {% if can_manage_referrals %}
   <a class="btn btn-ghost" href="/profile/care-history/{{ person.id }}/referrals?locale={{ lang }}">{{ labels.referrals.title }} <span aria-hidden="true">→</span></a>
   {% endif %}
   </div>

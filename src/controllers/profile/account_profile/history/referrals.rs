@@ -7,6 +7,7 @@ use axum::{
     extract::rejection::{FormRejection, PathRejection},
     response::Redirect,
 };
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -104,16 +105,10 @@ impl Destination {
     async fn denied(
         page: &AccountPage<'_>,
         actor: Option<&HistoryActor>,
+        scope: ReadScope,
         response: Response,
     ) -> Response {
-        match deny_history(
-            &page.ctx.db,
-            actor,
-            &page.request_id,
-            ReadScope::SelfReferrals,
-        )
-        .await
-        {
+        match deny_history(&page.ctx.db, actor, &page.request_id, scope).await {
             Ok(()) => response,
             Err(error) => operation_error(error),
         }
@@ -125,6 +120,12 @@ impl Destination {
         options: Options,
         form: Option<Submission>,
     ) -> Response {
+        let subject = PersonId::from_database(self.person_id);
+        let write = form.is_some();
+        let scope = || ReadScope::Referrals {
+            subject: Some(subject),
+            write,
+        };
         let principal = match browser::authenticate(
             &page.ctx.db,
             page.session,
@@ -133,7 +134,9 @@ impl Destination {
         .await
         {
             Ok(principal) => principal,
-            Err(error) => return Self::denied(page, None, authentication_error(error)).await,
+            Err(error) => {
+                return Self::denied(page, None, scope(), authentication_error(error)).await;
+            }
         };
         let actor = HistoryActor::browser(&principal);
         let health_url = if !options.check
@@ -162,110 +165,127 @@ impl Destination {
         {
             Ok(db) => db,
             Err(error) => {
-                return Self::denied(page, Some(&actor), authentication_error(error)).await;
+                return Self::denied(page, Some(&actor), scope(), authentication_error(error))
+                    .await;
             }
         };
         let result = async {
-            let person = access::person_queries::account_person(Actor {
-                account_id: principal.account_id(),
-            })
-            .one(&db)
-            .await?
-            .filter(|person| person.id == self.person_id)
-            .ok_or(OperationError::NotFound)?;
-            if options.check && form.is_none() {
-                return Ok(StatusCode::NO_CONTENT.into_response());
-            }
-            let locale = report_pdf::locale(
-                options
-                    .locale
-                    .as_deref()
-                    .or_else(|| page.headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok())
-                    .unwrap_or("en"),
-            );
-            let base = format!("/profile/care-history/{}/referrals", person.id);
-            let mut error = None;
-            if let Some(draft) = &form {
-                if page.token.verify(&draft.authenticity_token).is_err() {
-                    return Err(OperationError::Forbidden);
-                }
-                match draft.save(&db, actor.account_id(), self.id).await {
-                    Ok(id) => {
-                        return Ok(
-                            Redirect::to(&format!("{base}/{id}?locale={locale}")).into_response()
-                        );
+            let access = store::Access::begin(&db, &actor, Some(subject)).await?;
+            let viewer = hex::encode(Sha256::digest(format!(
+                "referral-view:{}:{}:{}",
+                principal.provenance().reference,
+                principal.account_id(),
+                subject.get()
+            )));
+            let response = async {
+                if options.check && form.is_none() {
+                    if page
+                        .headers
+                        .get("x-referral-viewer")
+                        .and_then(|value| value.to_str().ok())
+                        != Some(viewer.as_str())
+                    {
+                        return Err(OperationError::NotFound);
                     }
-                    Err(OperationError::Validation { details }) => {
-                        error = Some(if details.get("event_date").is_some() {
-                            "date_error"
-                        } else if details.get("status").is_some() {
-                            "status_error"
-                        } else {
-                            "form_error"
-                        });
-                    }
-                    Err(other) => return Err(other),
+                    return Ok(StatusCode::NO_CONTENT.into_response());
                 }
-            }
-            let labels =
-                report_pdf::translations(locale).map_err(|_| OperationError::Unavailable)?;
-            let mut data = crate::controllers::medications::rendering::appearance_context();
-            data["person_name"] = json!(person.name);
-            data["base"] = json!(base);
-            data["past"] = json!(options.past);
-            data["lang"] = json!(locale);
-            data["title"] = labels["referrals"]["title"].clone();
-            data["labels"] = labels;
-            if let Some(id) = self.id {
-                let detail = store::read(&db, actor.account_id(), id).await?;
-                data["revision"] = json!(detail.revision());
-                data["referral"] = json!(detail);
-            } else if options.form || form.is_some() {
-                data["revision"] = json!(
-                    form.as_ref()
-                        .map_or_else(Uuid::new_v4, |draft| draft.revision)
+                let locale = report_pdf::locale(
+                    options
+                        .locale
+                        .as_deref()
+                        .or_else(|| page.headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok())
+                        .unwrap_or("en"),
                 );
-            }
-            let template = if options.form || form.is_some() {
-                data["authenticity_token"] = json!(
-                    page.token
-                        .authenticity_token()
-                        .map_err(|_| OperationError::Unavailable)?
-                );
-                data["draft"] = json!(form);
-                data["error"] = json!(error);
-                "profile/referrals/form.html"
-            } else if self.id.is_some() {
-                "profile/referrals/detail.html"
-            } else {
-                let section = if options.past {
-                    Section::History
+                let base = format!("/profile/care-history/{}/referrals", subject.get());
+                let mut error = None;
+                if let Some(draft) = &form {
+                    if draft.viewer != viewer {
+                        return Err(OperationError::NotFound);
+                    }
+                    if page.token.verify(&draft.authenticity_token).is_err() {
+                        return Err(OperationError::Forbidden);
+                    }
+                    match draft.save(&db, &access, self.id).await {
+                        Ok(id) => {
+                            return Ok(Redirect::to(&format!("{base}/{id}?locale={locale}"))
+                                .into_response());
+                        }
+                        Err(OperationError::Validation { details }) => {
+                            error = Some(if details.get("event_date").is_some() {
+                                "date_error"
+                            } else if details.get("status").is_some() {
+                                "status_error"
+                            } else {
+                                "form_error"
+                            });
+                        }
+                        Err(other) => return Err(other),
+                    }
+                }
+                let labels =
+                    report_pdf::translations(locale).map_err(|_| OperationError::Unavailable)?;
+                let mut data = crate::controllers::medications::rendering::appearance_context();
+                data["person_name"] = json!(access.name(&db).await?);
+                data["viewer"] = json!(viewer);
+                data["base"] = json!(base);
+                data["past"] = json!(options.past);
+                data["lang"] = json!(locale);
+                data["title"] = labels["referrals"]["title"].clone();
+                data["labels"] = labels;
+                if let Some(id) = self.id {
+                    let detail = store::read(&db, &access, id).await?;
+                    data["revision"] = json!(detail.revision());
+                    data["referral"] = json!(detail);
+                } else if options.form || form.is_some() {
+                    data["revision"] = json!(
+                        form.as_ref()
+                            .map_or_else(Uuid::new_v4, |draft| draft.revision)
+                    );
+                }
+                let template = if options.form || form.is_some() {
+                    data["authenticity_token"] = json!(
+                        page.token
+                            .authenticity_token()
+                            .map_err(|_| OperationError::Unavailable)?
+                    );
+                    data["draft"] = json!(form);
+                    data["error"] = json!(error);
+                    "profile/referrals/form.html"
+                } else if self.id.is_some() {
+                    "profile/referrals/detail.html"
                 } else {
-                    Section::Waiting
+                    let section = if options.past {
+                        Section::History
+                    } else {
+                        Section::Waiting
+                    };
+                    let query = ListQuery {
+                        section: Some(section),
+                        after: options.after,
+                    };
+                    data["results"] = json!(store::list(&db, &access, query).await?);
+                    data["health_url"] = json!(health_url);
+                    "profile/referrals/list.html"
                 };
-                let query = ListQuery {
-                    section: Some(section),
-                    after: options.after,
-                };
-                data["results"] = json!(store::list(&db, actor.account_id(), query).await?);
-                data["health_url"] = json!(health_url);
-                "profile/referrals/list.html"
-            };
-            let mut response = format::render()
-                .view(page.view, template, data)
-                .map_err(|_| OperationError::unavailable("referrals_render"))?
-                .into_response();
-            if error.is_some() {
-                *response.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
+                let mut response = format::render()
+                    .view(page.view, template, data)
+                    .map_err(|_| OperationError::unavailable("referrals_render"))?
+                    .into_response();
+                if error.is_some() {
+                    *response.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
+                }
+                Ok::<_, OperationError>(response)
             }
-            record_scoped_access(
-                &db,
-                &actor,
-                &page.request_id,
-                AccessOutcome::Read,
-                ReadScope::SelfReferrals,
-            )
             .await?;
+            let outcome = if !write {
+                AccessOutcome::Read
+            } else if response.status().is_redirection() {
+                AccessOutcome::Write
+            } else {
+                AccessOutcome::Denied
+            };
+            record_scoped_access(&db, &actor, &page.request_id, outcome, scope()).await?;
+            access.recheck(&db).await?;
             Ok::<_, OperationError>(response)
         }
         .await;
@@ -276,6 +296,6 @@ impl Destination {
             },
             Err(error) => db.rollback().await.err().map_or(error, Into::into),
         };
-        Self::denied(page, Some(&actor), operation_error(error)).await
+        Self::denied(page, Some(&actor), scope(), operation_error(error)).await
     }
 }

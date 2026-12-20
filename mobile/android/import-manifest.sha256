@@ -1,4 +1,4 @@
-95cb34ec23f18cf8b9e34676428d77e489b1442383071fba95f7ed1b30719ea8  openapi.v1.yaml
+d38af1d839cb06f2b0e45fd36cc31dd2805f8dd66ee5e76f1a4ead6de2ae7914  openapi.v1.yaml
 b3848410eccdc287447c8b014bfd86a50184068a2a1ae6dca220c1bbeceea9e6  openapi-generator-config.yaml
 6090b34100714e5768860b756b11058b77b9bb40af63de50a0b83ddf6ad5cf62  openapi-generator-release.ignore
 668a18a52c43232bb1e8e45094419b7748e418a354a87f8eb9cc7c40b99cc522  scripts/api-generator-input.fish
@@ -30,7 +30,7 @@ f512a2d806a75cd59a8c5bdd3cfd2c60bc30205d14707ab9ed20e3d1cf06e3f3  phone/src/main
 393af6deeeebe412792b3221cbed0ec3733b806d5accfcbeba922646c03d68c1  phone/src/main/kotlin/io/medtracker/client/apis/PersonMedicationsApi.kt
 561ce598089e87ec3a5e2362583c890cf677315d453f08934cf3473a42449b38  phone/src/main/kotlin/io/medtracker/client/apis/PortabilityApi.kt
 4e6abd6e38c64e85a2ad040b66062ecbef2255e57b916cbc8a2fed755e91f12b  phone/src/main/kotlin/io/medtracker/client/apis/PublicApi.kt
-4b7257d23dcbe02d13e751efc4c23f8cad85cf7cd9e1f300bc625ed31fa40354  phone/src/main/kotlin/io/medtracker/client/apis/ReferralsApi.kt
+599133e5520cc46d5e557c6023538ca4e3cf3ebf8bf1bba86ce662b93e547de8  phone/src/main/kotlin/io/medtracker/client/apis/ReferralsApi.kt
 171b778e15bdaf40bdf7063fcf2cb56e8cf47fd4a5e8819c9d0f27c69431424e  phone/src/main/kotlin/io/medtracker/client/apis/ReportsApi.kt
 f3ffe350e957d6c4a65a854bb9d302021a47f61330b6f1f9017178bdc354a2aa  phone/src/main/kotlin/io/medtracker/client/apis/SchedulesApi.kt
 2d70a7ec0a1fe2f340c06dd9a1f3e937bd6f2690810abf51ce62a7c2810a6f76  phone/src/main/kotlin/io/medtracker/client/apis/SynchronizationApi.kt

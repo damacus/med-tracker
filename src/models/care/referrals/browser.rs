@@ -19,7 +19,7 @@ fn revision_id(hash: Sha256) -> Uuid {
     uuid::Builder::from_custom_bytes(bytes).into_uuid()
 }
 
-fn stale() -> OperationError {
+pub(super) fn stale() -> OperationError {
     OperationError::Conflict {
         code: "referral_changed".into(),
         details: serde_json::json!({}),
@@ -32,6 +32,8 @@ pub(crate) struct Submission {
     #[serde(skip_serializing)]
     pub(crate) authenticity_token: String,
     pub(crate) revision: Uuid,
+    #[serde(skip_serializing)]
+    pub(crate) viewer: String,
     title: Option<String>,
     kind: Option<UpdateKind>,
     status: Status,
@@ -48,7 +50,7 @@ impl Submission {
     pub(crate) async fn save(
         &self,
         db: &DatabaseTransaction,
-        actor: AccountId,
+        access: &Access<'_>,
         id: Option<Uuid>,
     ) -> Result<Uuid, OperationError> {
         let closure_reason = self
@@ -77,19 +79,24 @@ impl Submission {
                     evidence,
                 };
                 let mut digest = Sha256::new();
-                digest.update(actor.get().to_be_bytes());
+                digest.update(access.recorder.id.to_be_bytes());
+                digest.update(access.subject.get().to_be_bytes());
                 digest.update(self.revision.as_bytes());
                 let id = revision_id(digest);
                 if referral::Entity::find_by_id(id).one(db).await?.is_some() {
                     return Err(stale());
                 }
-                Ok(create_with_id(db, actor, input, id).await?.id())
+                Ok(create_with_id(db, access, input, id).await?.id())
             }
             (Some(id), Some(kind), None) => {
-                if read(db, actor, id).await?.revision() != self.revision {
-                    return Err(stale());
-                }
-                update(db, actor, id, UpdateInput { kind, evidence }).await?;
+                update(
+                    db,
+                    access,
+                    id,
+                    UpdateInput { kind, evidence },
+                    Some(self.revision),
+                )
+                .await?;
                 Ok(id)
             }
             _ => Err(validation("body", "invalid referral form")),

@@ -2,7 +2,7 @@ use super::*;
 use med_tracker::models::{_entities::versions, access};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set,
-    sea_query::{Expr, ExprTrait, Query},
+    sea_query::{Expr, ExprTrait, Func, LockType, Query},
 };
 
 async fn declared_minor(fixture: &RequestFixture, api: &TestServer, token: &str) -> i64 {
@@ -155,14 +155,408 @@ async fn guardian_referral_rechecks_saved_links_and_mobile_writes_after_withdraw
     close_request(fixture, boot).await;
 }
 
-fn revision(body: &str) -> String {
-    body.split("name=\"revision\" value=\"")
+async fn create_referral(api: &TestServer, token: &str, collection: &str) -> uuid::Uuid {
+    let response = api
+        .post(collection)
+        .add_header("authorization", format!("Bearer {token}"))
+        .json(&json!({
+            "title": "Fictional referral",
+            "evidence": {"status": "planned", "source": "Fictional letter"}
+        }))
+        .await;
+    assert_eq!(response.status_code(), 201, "{}", response.text());
+    uuid::Uuid::parse_str(response.json::<Value>()["data"]["id"].as_str().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn guardian_referral_requires_first_party_credentials_and_an_effective_declaration() {
+    let (fixture, boot) = boot_request_fixture().await;
+    let api = server(&boot);
+    let token = fixture.token().await;
+    let subject = declared_minor(&fixture, &api, &token).await;
+    let collection = format!("/api/v1/auth/people/{subject}/referrals");
+    let session = fixture.credential("referral-household-session");
+    fixture.session(&session).await;
+    let application = fixture.credential("referral-household-application");
+    fixture.app_token(&application).await;
+    for credential in [session, application] {
+        let response = api
+            .get(&collection)
+            .add_header("authorization", format!("Bearer {credential}"))
+            .await;
+        assert_eq!(response.status_code(), 403);
+    }
+    for denied in [
+        fixture.minor.id,
+        fixture.dependent.id,
+        fixture.foreign.account.person_id,
+    ] {
+        let path = format!("/api/v1/auth/people/{denied}/referrals");
+        let response = api.post(&path)
+            .add_header("authorization", format!("Bearer {token}"))
+            .json(&json!({"title": "Fictional referral", "evidence": {"status": "planned", "source": "Fictional letter"}}))
+            .await;
+        assert_eq!(response.status_code(), 404);
+        assert_referral_audit(
+            &fixture,
+            response.header("x-request-id").to_str().unwrap(),
+            denied,
+            "personal_history_denied",
+        )
+        .await;
+    }
+    let mine = format!(
+        "/api/v1/auth/people/{}/referrals",
+        fixture.account.person_id
+    );
+    let own = create_referral(&api, &token, &mine).await;
+    let cross = api
+        .get(&format!("{collection}/{own}"))
+        .add_header("authorization", format!("Bearer {token}"))
+        .await;
+    assert_eq!(cross.status_code(), 404);
+    let legacy = api
+        .get(&format!("/api/v1/auth/referrals/{own}"))
+        .add_header("authorization", format!("Bearer {token}"))
+        .await;
+    assert_eq!(legacy.status_code(), 200);
+    drop(api);
+    close_request(fixture, boot).await;
+}
+
+#[tokio::test]
+async fn guardian_referral_rls_selects_only_one_subject_and_never_falls_back_to_self() {
+    let (fixture, boot) = boot_request_fixture().await;
+    let api = server(&boot);
+    let token = fixture.token().await;
+    let subject = declared_minor(&fixture, &api, &token).await;
+    let own = create_referral(&api, &token, "/api/v1/auth/referrals").await;
+    let ward = create_referral(
+        &api,
+        &token,
+        &format!("/api/v1/auth/people/{subject}/referrals"),
+    )
+    .await;
+    let db = fixture.runtime.begin().await.unwrap();
+    let backend = db.get_database_backend();
+    let setting = |name: &'static str, value: String| {
+        backend.build(
+            &Query::select()
+                .expr(Func::cust("pg_catalog.set_config").args([
+                    Expr::val(name),
+                    Expr::val(value),
+                    Expr::val(true),
+                ]))
+                .to_owned(),
+        )
+    };
+    db.execute_raw(setting(
+        "med_tracker.current_account_id",
+        fixture.account.id.to_string(),
+    ))
+    .await
+    .unwrap();
+    db.execute_raw(setting(
+        "med_tracker.care_history_subject_id",
+        subject.to_string(),
+    ))
+    .await
+    .unwrap();
+    for (mode, visible) in [("", Some(own)), ("true", Some(ward)), ("true", None)] {
+        if visible.is_none() {
+            db.execute_raw(setting(
+                "med_tracker.care_history_subject_id",
+                fixture.foreign.account.person_id.to_string(),
+            ))
+            .await
+            .unwrap();
+        }
+        db.execute_raw(setting(
+            "med_tracker.referral_subject_access",
+            mode.to_string(),
+        ))
+        .await
+        .unwrap();
+        for (table, column) in [("referrals", "id"), ("referral_evidence", "referral_id")] {
+            for id in [own, ward] {
+                let query = Query::select()
+                    .column("id")
+                    .from(table)
+                    .and_where(Expr::col(column).eq(id))
+                    .to_owned();
+                let row = db.query_one_raw(backend.build(&query)).await.unwrap();
+                assert_eq!(row.is_some(), Some(id) == visible, "{table} with {mode}");
+            }
+        }
+    }
+    db.rollback().await.unwrap();
+    drop(api);
+    close_request(fixture, boot).await;
+}
+
+#[tokio::test]
+async fn guardian_referral_rechecks_link_after_waiting_for_the_referral_lock() {
+    let (fixture, boot) = boot_request_fixture().await;
+    let api = server(&boot);
+    let token = fixture.token().await;
+    let subject = declared_minor(&fixture, &api, &token).await;
+    let collection = format!("/api/v1/auth/people/{subject}/referrals");
+    let id = create_referral(&api, &token, &collection).await;
+    let blocker = fixture.admin.begin().await.unwrap();
+    let backend = blocker.get_database_backend();
+    let lock = Query::select()
+        .column("id")
+        .from("referrals")
+        .and_where(Expr::col("id").eq(id))
+        .lock(LockType::Update)
+        .to_owned();
+    assert!(
+        blocker
+            .query_one_raw(backend.build(&lock))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let save = async {
+        api.post(&format!("{collection}/{id}/evidence"))
+            .add_header("authorization", format!("Bearer {token}"))
+            .json(&json!({"kind": "current", "evidence": {"status": "sent", "source": "Fictional update"}}))
+            .await
+    };
+    let unlink = async {
+        let waited = account_profile::query_waits_for_held_lock(
+            &fixture,
+            "%referrals%FOR UPDATE%",
+            &blocker,
+        )
+        .await
+        .unwrap();
+        let unlink = Query::update()
+            .table("carer_relationships")
+            .value("active", false)
+            .and_where(Expr::col("patient_id").eq(subject))
+            .and_where(Expr::col("carer_id").eq(fixture.account.person_id))
+            .to_owned();
+        let count = blocker
+            .execute_raw(backend.build(&unlink))
+            .await
+            .unwrap()
+            .rows_affected();
+        blocker.commit().await.unwrap();
+        assert_eq!(count, 1);
+        assert!(waited);
+    };
+    let (denied, ()) = tokio::join!(save, unlink);
+    assert_eq!(denied.status_code(), 404, "{}", denied.text());
+    let entries = Query::select()
+        .column("id")
+        .from("referral_evidence")
+        .and_where(Expr::col("referral_id").eq(id))
+        .to_owned();
+    assert_eq!(
+        fixture
+            .admin
+            .query_all_raw(backend.build(&entries))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    drop(api);
+    close_request(fixture, boot).await;
+}
+
+fn hidden<'a>(body: &'a str, field: &str) -> &'a str {
+    body.split(&format!("name=\"{field}\" value=\""))
         .nth(1)
         .unwrap()
         .split('"')
         .next()
         .unwrap()
-        .to_owned()
+}
+
+fn revision(body: &str) -> String {
+    hidden(body, "revision").to_owned()
+}
+
+async fn appoint_successor(fixture: &RequestFixture, subject: i64) {
+    use med_tracker::models::_entities::{carer_relationships, household_memberships};
+    let second = &fixture.foreign;
+    let now = chrono::Utc::now().naive_utc();
+    let withdrawal = Query::update()
+        .table("guardian_declarations")
+        .value("withdrawn_at", now)
+        .value("revision", 2)
+        .and_where(Expr::col("subject_person_id").eq(subject))
+        .and_where(Expr::col("guardian_person_id").eq(fixture.account.person_id))
+        .to_owned();
+    fixture
+        .admin
+        .execute_raw(fixture.admin.get_database_backend().build(&withdrawal))
+        .await
+        .unwrap();
+    household_memberships::ActiveModel {
+        household_id: Set(second.household.id),
+        person_id: Set(subject),
+        role: Set("member".into()),
+        status: Set("active".into()),
+        joined_at: Set(now),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await
+    .unwrap();
+    let declaration = Query::insert()
+        .into_table("guardian_declarations")
+        .columns([
+            "subject_person_id",
+            "guardian_person_id",
+            "origin_household_id",
+            "declared_by_account_id",
+            "subject_name_at_declaration",
+        ])
+        .values_panic([
+            Expr::val(subject),
+            Expr::val(second.account.person_id),
+            Expr::val(second.household.id),
+            Expr::val(second.account.id),
+            Expr::val("Fictional child"),
+        ])
+        .returning_col("id")
+        .to_owned();
+    let id = fixture
+        .admin
+        .query_one_raw(fixture.admin.get_database_backend().build(&declaration))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get::<i64>("", "id")
+        .unwrap();
+    carer_relationships::ActiveModel {
+        household_id: Set(second.household.id),
+        carer_id: Set(second.account.person_id),
+        patient_id: Set(subject),
+        guardian_declaration_id: Set(Some(id)),
+        relationship_type: Set(Some("family_member".into())),
+        active: Set(true),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&fixture.admin)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn guardian_referral_preserves_attribution_and_rejects_another_guardians_page() {
+    let (fixture, boot) = boot_request_fixture().await;
+    let mut author = fixture.account.clone().into_active_model();
+    author.name = Set(Some("Fictional first guardian".into()));
+    author.update(&fixture.admin).await.unwrap();
+    let token = fixture.token().await;
+    let mut first = server(&boot);
+    let subject = declared_minor(&fixture, &first, &token).await;
+    let id = create_referral(
+        &first,
+        &token,
+        &format!("/api/v1/auth/people/{subject}/referrals"),
+    )
+    .await;
+    let mut first_name = fixture.account.clone().into_active_model();
+    first_name.name = Set(Some("Fictional later name".into()));
+    first_name.update(&fixture.admin).await.unwrap();
+    first.save_cookies();
+    install_browser_session(&mut first, &boot, fixture.account.id).await;
+    let mut second = server(&boot);
+    second.save_cookies();
+    install_browser_session(&mut second, &boot, fixture.foreign.account.id).await;
+    let base = format!("/profile/care-history/{subject}/referrals");
+    let detail = format!("{base}/{id}");
+    let edit = format!("{detail}?form=true");
+    assert_eq!(second.get(&detail).await.status_code(), 404);
+    let original = first.get(&edit).await.text();
+    let viewer = hidden(&original, "viewer");
+    let check = format!("{base}?check=true");
+    assert_eq!(
+        first
+            .get(&check)
+            .add_header("x-referral-viewer", viewer)
+            .await
+            .status_code(),
+        204
+    );
+    let submit = |browser: &TestServer, form: &str| {
+        browser
+            .post(&detail)
+            .add_header("sec-fetch-site", "same-origin")
+            .form(&[
+                (
+                    "authenticity_token",
+                    administration_overview::authenticity_token(form).unwrap(),
+                ),
+                ("viewer", hidden(form, "viewer")),
+                ("revision", hidden(form, "revision")),
+                ("status", "sent"),
+                ("kind", "current"),
+                ("source", "Fictional update"),
+                ("event_date", ""),
+                ("factual_update", ""),
+                ("private_notes", ""),
+                ("expected_window", ""),
+            ])
+    };
+    let revoked = Query::update()
+        .table("household_memberships")
+        .value("status", "revoked")
+        .value("revoked_at", chrono::Utc::now().naive_utc())
+        .and_where(Expr::col("household_id").eq(fixture.household.id))
+        .and_where(Expr::col("person_id").eq(subject))
+        .to_owned();
+    fixture
+        .admin
+        .execute_raw(fixture.admin.get_database_backend().build(&revoked))
+        .await
+        .unwrap();
+    assert_eq!(first.get(&detail).await.status_code(), 404);
+    assert_eq!(submit(&first, &original).await.status_code(), 404);
+    appoint_successor(&fixture, subject).await;
+    let successor = second.get(&edit).await.text();
+    assert_eq!(
+        second
+            .get(&check)
+            .add_header("x-referral-viewer", viewer)
+            .await
+            .status_code(),
+        404
+    );
+    let mut another_session = server(&boot);
+    another_session.save_cookies();
+    install_browser_session(&mut another_session, &boot, fixture.foreign.account.id).await;
+    let other_form = another_session.get(&edit).await.text();
+    assert_eq!(
+        another_session
+            .get(&check)
+            .add_header("x-referral-viewer", hidden(&successor, "viewer"))
+            .await
+            .status_code(),
+        404
+    );
+    let (a, b) = tokio::join!(
+        submit(&second, &successor),
+        submit(&another_session, &other_form)
+    );
+    let mut codes = [a.status_code().as_u16(), b.status_code().as_u16()];
+    codes.sort_unstable();
+    assert_eq!(codes, [303, 409]);
+    let retained = second.get(&detail).await;
+    assert_eq!(retained.status_code(), 200);
+    assert!(retained.text().contains("Fictional first guardian"));
+    assert!(!retained.text().contains("Fictional later name"));
+    drop((first, second, another_session));
+    close_request(fixture, boot).await;
 }
 
 #[tokio::test]
@@ -182,6 +576,7 @@ async fn guardian_referral_browser_form_cannot_be_retargeted_to_the_guardian() {
     assert_eq!(form.status_code(), 200);
     let html = form.text();
     let csrf = administration_overview::authenticity_token(&html).unwrap();
+    let viewer = hidden(&html, "viewer");
     let initial = revision(&html);
     let submit = |url: &str| {
         browser
@@ -189,6 +584,7 @@ async fn guardian_referral_browser_form_cannot_be_retargeted_to_the_guardian() {
             .add_header("sec-fetch-site", "same-origin")
             .form(&[
                 ("authenticity_token", csrf),
+                ("viewer", viewer),
                 ("revision", initial.as_str()),
                 ("title", "Fictional paediatric scan"),
                 ("status", "planned"),
@@ -351,6 +747,7 @@ async fn private_referral_browser_checks_owner_csrf_and_original_attribution() {
     assert_eq!(add.status_code(), 200);
     let html = add.text();
     let csrf = administration_overview::authenticity_token(&html).unwrap();
+    let viewer = hidden(&html, "viewer");
     let initial = revision(&html);
     let submit = |url: &str, token: &str| {
         browser
@@ -358,6 +755,7 @@ async fn private_referral_browser_checks_owner_csrf_and_original_attribution() {
             .add_header("sec-fetch-site", "same-origin")
             .form(&[
                 ("authenticity_token", token),
+                ("viewer", viewer),
                 ("revision", initial.as_str()),
                 ("title", "Fictional scan"),
                 ("status", "planned"),
@@ -383,6 +781,7 @@ async fn private_referral_browser_checks_owner_csrf_and_original_attribution() {
             .add_header("sec-fetch-site", "same-origin")
             .form(&[
                 ("authenticity_token", csrf),
+                ("viewer", viewer),
                 ("revision", rev),
                 ("status", status),
                 ("kind", "correction"),

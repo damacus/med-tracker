@@ -64,6 +64,7 @@ mod m20261219_000058_follow_up_shares;
 mod m20261219_000059_follow_up_reminders;
 mod m20261220_000060_gp_appointment_drafts;
 mod m20261220_000061_gp_appointment_publications;
+mod m20261220_000062_guardian_referrals;
 mod native_authentication;
 pub mod provision;
 pub use m20261006_000003_canonical_take_identity::CANONICAL_CLIENT_UUID_SQL;
@@ -137,6 +138,7 @@ impl MigratorTrait for StandardMigrator {
             Box::new(m20261219_000059_follow_up_reminders::Migration),
             Box::new(m20261220_000060_gp_appointment_drafts::Migration),
             Box::new(m20261220_000061_gp_appointment_publications::Migration),
+            Box::new(m20261220_000062_guardian_referrals::Migration),
         ]
     }
 }

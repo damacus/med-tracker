@@ -46,11 +46,15 @@ pub(crate) struct Page {
 
 pub(crate) enum AccessOutcome {
     Read,
+    Write,
     Denied,
 }
 
 pub(crate) enum ReadScope {
-    SelfReferrals,
+    Referrals {
+        subject: Option<PersonId>,
+        write: bool,
+    },
     SelfTakenDoses,
     CareHistory(Option<PersonId>),
 }
@@ -144,13 +148,23 @@ pub(crate) async fn record_scoped_access(
         .map(|account| account.person_id);
     let (event, outcome) = match outcome {
         AccessOutcome::Read => ("personal_history_read", "success"),
+        AccessOutcome::Write => ("personal_history_write", "success"),
         AccessOutcome::Denied => ("personal_history_denied", "denied"),
     };
     let provenance = actor.provenance();
     let mut audit_context = json!({"actor_account_id":account_id,"actor_person_id":person_id,"household_id":null,"request_id":request_id,"outcome":outcome,"authentication_method":provenance.method.label(),"session_reference":format!("{}:{}",provenance.method.reference_prefix(),provenance.reference),"policy_class":"PersonalClinicalAccess","policy_query":"read_self_taken_doses"});
     match scope {
         ReadScope::SelfTakenDoses => {}
-        ReadScope::SelfReferrals => audit_context["policy_query"] = json!("read_self_referrals"),
+        ReadScope::Referrals { subject, write } => {
+            let subject = subject.map(PersonId::get).or(person_id);
+            audit_context["subject_person_id"] = json!(subject);
+            audit_context["policy_query"] = json!(match (write, subject == person_id) {
+                (true, true) => "write_self_referrals",
+                (true, false) => "write_guardian_referrals",
+                (false, true) => "read_self_referrals",
+                (false, false) => "read_guardian_referrals",
+            });
+        }
         ReadScope::CareHistory(subject) => {
             audit_context["subject_person_id"] = json!(subject);
             audit_context["policy_query"] = json!("read_care_history");

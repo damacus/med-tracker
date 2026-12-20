@@ -426,7 +426,17 @@ pub(super) async fn index<const OVERVIEW: bool>(
         let mut data = super::super::medications::rendering::appearance_context();
         data["slug"] = json!(slug);
         data["person"] = json!(person);
-        data["own_health"] = json!(person_id == tenant.membership().person_id);
+        data["can_manage_referrals"] = json!(
+            OVERVIEW
+                && (person_id == tenant.membership().person_id
+                    || (matches!(person.person_type, people::PersonKind::Minor)
+                        && crate::models::care::person_schedules::sharing::guardian(
+                            tenant.transaction(),
+                            crate::models::ids::PersonId::from_database(person_id)
+                        )
+                        .await?
+                        .is_some()))
+        );
         rendering::attach_person_avatar(&tenant, &person, avatar_key, &mut data).await?;
         let mut events = event_cards;
         data["can_manage"] =

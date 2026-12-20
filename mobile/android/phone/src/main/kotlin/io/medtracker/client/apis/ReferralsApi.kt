@@ -51,6 +51,86 @@ open class ReferralsApi(basePath: kotlin.String = defaultBasePath, client: Call.
     }
 
     /**
+     * POST /auth/people/{personId}/referrals/{referralId}/evidence
+     * Append evidence to the selected person&#39;s referral.
+     * Requires first-party mobile OAuth for self or a current guardian of a minor. A historical entry requires an event date and preserves current status. A current update or explicit correction sets current status and retains all earlier entries. A change to an earlier status requires a correction. 
+     * @param personId 
+     * @param referralId 
+     * @param personalReferralEvidenceUpdate 
+     * @return PersonalReferralResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun addPersonReferralEvidence(personId: kotlin.Long, referralId: java.util.UUID, personalReferralEvidenceUpdate: PersonalReferralEvidenceUpdate) : PersonalReferralResponse {
+        val localVarResponse = addPersonReferralEvidenceWithHttpInfo(personId = personId, referralId = referralId, personalReferralEvidenceUpdate = personalReferralEvidenceUpdate)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PersonalReferralResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /auth/people/{personId}/referrals/{referralId}/evidence
+     * Append evidence to the selected person&#39;s referral.
+     * Requires first-party mobile OAuth for self or a current guardian of a minor. A historical entry requires an event date and preserves current status. A current update or explicit correction sets current status and retains all earlier entries. A change to an earlier status requires a correction. 
+     * @param personId 
+     * @param referralId 
+     * @param personalReferralEvidenceUpdate 
+     * @return ApiResponse<PersonalReferralResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun addPersonReferralEvidenceWithHttpInfo(personId: kotlin.Long, referralId: java.util.UUID, personalReferralEvidenceUpdate: PersonalReferralEvidenceUpdate) : ApiResponse<PersonalReferralResponse?> {
+        val localVariableConfig = addPersonReferralEvidenceRequestConfig(personId = personId, referralId = referralId, personalReferralEvidenceUpdate = personalReferralEvidenceUpdate)
+
+        return request<PersonalReferralEvidenceUpdate, PersonalReferralResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation addPersonReferralEvidence
+     *
+     * @param personId 
+     * @param referralId 
+     * @param personalReferralEvidenceUpdate 
+     * @return RequestConfig
+     */
+    fun addPersonReferralEvidenceRequestConfig(personId: kotlin.Long, referralId: java.util.UUID, personalReferralEvidenceUpdate: PersonalReferralEvidenceUpdate) : RequestConfig<PersonalReferralEvidenceUpdate> {
+        val localVariableBody = personalReferralEvidenceUpdate
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/auth/people/{personId}/referrals/{referralId}/evidence".replace("{"+"personId"+"}", encodeURIComponent(personId.toString())).replace("{"+"referralId"+"}", encodeURIComponent(referralId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * POST /auth/referrals/{referralId}/evidence
      * Append evidence to the authenticated person&#39;s referral.
      * Requires first-party mobile OAuth. A historical entry requires an event date and preserves current status. A current update or explicit correction sets current status and retains all earlier entries. A change to an earlier status requires a correction. 
@@ -120,6 +200,83 @@ open class ReferralsApi(basePath: kotlin.String = defaultBasePath, client: Call.
         return RequestConfig(
             method = RequestMethod.POST,
             path = "/auth/referrals/{referralId}/evidence".replace("{"+"referralId"+"}", encodeURIComponent(referralId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * POST /auth/people/{personId}/referrals
+     * Create a private referral with its first evidence entry.
+     * Requires first-party mobile OAuth for self or a currently authorised guardian.
+     * @param personId 
+     * @param personalReferralInput 
+     * @return PersonalReferralResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun createPersonReferral(personId: kotlin.Long, personalReferralInput: PersonalReferralInput) : PersonalReferralResponse {
+        val localVarResponse = createPersonReferralWithHttpInfo(personId = personId, personalReferralInput = personalReferralInput)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PersonalReferralResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * POST /auth/people/{personId}/referrals
+     * Create a private referral with its first evidence entry.
+     * Requires first-party mobile OAuth for self or a currently authorised guardian.
+     * @param personId 
+     * @param personalReferralInput 
+     * @return ApiResponse<PersonalReferralResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun createPersonReferralWithHttpInfo(personId: kotlin.Long, personalReferralInput: PersonalReferralInput) : ApiResponse<PersonalReferralResponse?> {
+        val localVariableConfig = createPersonReferralRequestConfig(personId = personId, personalReferralInput = personalReferralInput)
+
+        return request<PersonalReferralInput, PersonalReferralResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation createPersonReferral
+     *
+     * @param personId 
+     * @param personalReferralInput 
+     * @return RequestConfig
+     */
+    fun createPersonReferralRequestConfig(personId: kotlin.Long, personalReferralInput: PersonalReferralInput) : RequestConfig<PersonalReferralInput> {
+        val localVariableBody = personalReferralInput
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.POST,
+            path = "/auth/people/{personId}/referrals".replace("{"+"personId"+"}", encodeURIComponent(personId.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
@@ -202,6 +359,82 @@ open class ReferralsApi(basePath: kotlin.String = defaultBasePath, client: Call.
     }
 
     /**
+     * GET /auth/people/{personId}/referrals/{referralId}
+     * Read the selected person&#39;s referral and evidence.
+     * Requires first-party mobile OAuth for self or a currently authorised guardian.
+     * @param personId 
+     * @param referralId 
+     * @return PersonalReferralResponse
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun getPersonReferral(personId: kotlin.Long, referralId: java.util.UUID) : PersonalReferralResponse {
+        val localVarResponse = getPersonReferralWithHttpInfo(personId = personId, referralId = referralId)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PersonalReferralResponse
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /auth/people/{personId}/referrals/{referralId}
+     * Read the selected person&#39;s referral and evidence.
+     * Requires first-party mobile OAuth for self or a currently authorised guardian.
+     * @param personId 
+     * @param referralId 
+     * @return ApiResponse<PersonalReferralResponse?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun getPersonReferralWithHttpInfo(personId: kotlin.Long, referralId: java.util.UUID) : ApiResponse<PersonalReferralResponse?> {
+        val localVariableConfig = getPersonReferralRequestConfig(personId = personId, referralId = referralId)
+
+        return request<Unit, PersonalReferralResponse>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getPersonReferral
+     *
+     * @param personId 
+     * @param referralId 
+     * @return RequestConfig
+     */
+    fun getPersonReferralRequestConfig(personId: kotlin.Long, referralId: java.util.UUID) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/auth/people/{personId}/referrals/{referralId}".replace("{"+"personId"+"}", encodeURIComponent(personId.toString())).replace("{"+"referralId"+"}", encodeURIComponent(referralId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * GET /auth/referrals/{referralId}
      * Read the authenticated person&#39;s referral and evidence.
      * Requires first-party mobile OAuth.
@@ -267,6 +500,111 @@ open class ReferralsApi(basePath: kotlin.String = defaultBasePath, client: Call.
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/auth/referrals/{referralId}".replace("{"+"referralId"+"}", encodeURIComponent(referralId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * enum for parameter section
+     */
+     enum class SectionListPersonReferrals(val value: kotlin.String) {
+         @Json(name = "waiting") waiting("waiting"),
+         @Json(name = "history") history("history"),
+         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+
+        /**
+         * Override [toString()] to avoid using the enum variable name as the value, and instead use
+         * the actual value defined in the API spec file.
+         *
+         * This solves a problem when the variable name and its value are different, and ensures that
+         * the client sends the correct enum values to the server always.
+         */
+        override fun toString(): kotlin.String = "$value"
+     }
+
+    /**
+     * GET /auth/people/{personId}/referrals
+     * List the selected person&#39;s private referrals.
+     * Requires first-party mobile OAuth. The selected person must be the account holder or a minor under their current guardianship. Every request rechecks access. Results contain up to 25 summaries ordered by ID. Clients must never retry a failed request on the self-only routes. 
+     * @param personId 
+     * @param section  (optional)
+     * @param after  (optional)
+     * @return PersonalReferralCollection
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun listPersonReferrals(personId: kotlin.Long, section: SectionListPersonReferrals? = null, after: java.util.UUID? = null) : PersonalReferralCollection {
+        val localVarResponse = listPersonReferralsWithHttpInfo(personId = personId, section = section, after = after)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as PersonalReferralCollection
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /auth/people/{personId}/referrals
+     * List the selected person&#39;s private referrals.
+     * Requires first-party mobile OAuth. The selected person must be the account holder or a minor under their current guardianship. Every request rechecks access. Results contain up to 25 summaries ordered by ID. Clients must never retry a failed request on the self-only routes. 
+     * @param personId 
+     * @param section  (optional)
+     * @param after  (optional)
+     * @return ApiResponse<PersonalReferralCollection?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun listPersonReferralsWithHttpInfo(personId: kotlin.Long, section: SectionListPersonReferrals?, after: java.util.UUID?) : ApiResponse<PersonalReferralCollection?> {
+        val localVariableConfig = listPersonReferralsRequestConfig(personId = personId, section = section, after = after)
+
+        return request<Unit, PersonalReferralCollection>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation listPersonReferrals
+     *
+     * @param personId 
+     * @param section  (optional)
+     * @param after  (optional)
+     * @return RequestConfig
+     */
+    fun listPersonReferralsRequestConfig(personId: kotlin.Long, section: SectionListPersonReferrals?, after: java.util.UUID?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (section != null) {
+                    put("section", listOf(section.value))
+                }
+                if (after != null) {
+                    put("after", listOf(after.toString()))
+                }
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/auth/people/{personId}/referrals".replace("{"+"personId"+"}", encodeURIComponent(personId.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
