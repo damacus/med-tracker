@@ -251,6 +251,10 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                 .insert(&journey.admin)
                 .await
                 .unwrap();
+                expect(page.get_by_label("Action wording", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
                 let draft_url = page.url();
                 let source = "Fictional notes from Bay Medical Centre";
                 let diary = "For the next week, I’ll note which nights pain wakes me up.";
@@ -311,6 +315,10 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                     .await
                     .unwrap();
 
+                expect(page.get_by_role(AriaRole::Link, harness::named("Print my plan")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
                 let plan_url = page.url();
                 page.get_by_role(
                     AriaRole::Button,
@@ -450,11 +458,6 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                 .click(None)
                 .await
                 .unwrap();
-                let picker = page.url();
-                let preview_html = page.content().await.unwrap();
-                for private in [source, incomplete, promise, question] {
-                    assert!(!preview_html.contains(private));
-                }
                 expect(page.get_by_text(diary, true))
                     .to_be_visible()
                     .await
@@ -463,6 +466,11 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                     .to_have_value("")
                     .await
                     .unwrap();
+                let picker = page.url();
+                let preview_html = page.content().await.unwrap();
+                for private in [source, incomplete, promise, question] {
+                    assert!(!preview_html.contains(private));
+                }
                 page.get_by_label("Carer", true)
                     .select_option(recipient.id.to_string().as_str(), None)
                     .await
@@ -924,8 +932,9 @@ async fn assert_no_tasks(page: &Page, url: &str, wording: &str) {
 }
 
 async fn assert_private_plan(owner: &Page, other: &Page, draft: &str, plan: &str) {
-    let pdf_url = owner
-        .get_by_role(AriaRole::Link, harness::named("Download plan PDF"))
+    let download = owner.get_by_role(AriaRole::Link, harness::named("Download plan PDF"));
+    expect(download.clone()).to_be_visible().await.unwrap();
+    let pdf_url = download
         .evaluate::<String>("link => link.href", None::<()>)
         .await
         .unwrap();
