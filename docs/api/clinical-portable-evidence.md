@@ -73,12 +73,12 @@ all values or export-selection completeness.
 | `medications` | `location_portable_id`, `name`, `friendly_name`, `category`, `description`, `dose_amount`, `dose_unit`, `default_schedule_type`, `current_supply`, `reorder_threshold`, `barcode`, `dmd_code`, `dmd_system`, `dmd_concept_class` | Location portable reference resolves locally; recorded stock is restored without administering a dose. |
 | `dosage_options` | `medication_portable_id`, `amount`, `unit`, `frequency`, `description`, `default_for_adults`, `default_for_children`, `default_max_daily_doses`, `default_min_hours_between_doses`, `default_dose_cycle`, `current_supply`, `reorder_threshold` | Parent portable reference resolves locally; stock and defaults retained. |
 | `schedules` | `source_dosage_option_portable_id`, `retired_at`, `person_portable_id`, `medication_portable_id`, `dose_amount`, `dose_unit`, `frequency`, `dose_cycle`, `max_daily_doses`, `min_hours_between_doses`, `schedule_type`, `schedule_config`, `start_date`, `end_date`, `active`, `notes` | References resolve within imported graph/destination; pause history determines final active state. This fixture exercises one daily configuration, not every scheduling variant. |
-| `person_medications` | `source_dosage_option_portable_id`, `retired_at`, `person_portable_id`, `medication_portable_id`, `dose_amount`, `dose_unit`, `dose_cycle`, `max_daily_doses`, `min_hours_between_doses`, `administration_kind`, `active`, `notes`, `position` | Routine assignment and source dosage reference retained; as-needed/retired variants need separate evidence. |
+| `person_medications` | `source_dosage_option_portable_id`, `retired_at`, `person_portable_id`, `medication_portable_id`, `dose_amount`, `dose_unit`, `dose_cycle`, `max_daily_doses`, `min_hours_between_doses`, `administration_kind`, `active`, `notes`, `position` | The Rails fixture retains the routine assignment and source dosage reference. The Rust v3 test distinguishes a retired routine assignment from a paused as-needed assignment. |
 | `medication_takes` | `client_uuid`, `source_type`, `source_portable_id`, `taken_at`, `dose_amount`, `dose_unit`, `taken_from_medication_portable_id`, `taken_from_location_portable_id`, `historical_entry` | Original source/time and same-location provenance restore without stock deduction. `historical_entry` identifies an explicit past-dose entry; older packages without it default to false. V1/v2 reject a taken-from label different from current medicine storage; Rust v3 allows that distinction. No automatic conversion is provided. |
 | `notification_preferences` | `person_portable_id`, `enabled`, `dose_due_enabled`, `missed_dose_enabled`, `low_stock_enabled`, `private_text_enabled`, `morning_time`, `afternoon_time`, `evening_time`, `night_time` | Preference flags/times and person link restored; restore creates no reminders or mail jobs. |
-| `medication_pause_periods` (v2+) | `source_type`, `source_portable_id`, `reason`, `note`, `started_at`, `ended_at`, `created_at`, `legacy_context`, `imported_context`, `recorded_by_person_portable_id`, `resumed_by_person_portable_id` | Original timing/context and unresolved actor portable references retained; `imported_context` becomes true. The importer has separate local audit attribution. |
-| `dose_occurrences` (v2+) | `source_type`, `source_portable_id`, `window_starts_on`, `window_ends_on`, `position`, `scheduled_at`, `outcome`, `reason`, `note`, `resolved_at`, `medication_take_portable_id` | Saved outcome identity, window and resolution retained. Newly imported outcomes attribute the local restore to the importer; no administration is replayed. |
-| `health_events` (v2+) | `person_portable_id`, `event_kind`, `severity`, `title`, `notes`, `started_on`, `ended_on`, `medication_portable_ids` | Household payload includes these; encrypted migration payload omits them. Do not claim a migration bundle is complete health-history backup. |
+| `medication_pause_periods` (v2+) | `source_type`, `source_portable_id`, `reason`, `note`, `started_at`, `ended_at`, `created_at`, `legacy_context`, `imported_context`, `recorded_by_person_portable_id`, `resumed_by_person_portable_id` | Original timing and unresolved actor portable references are retained. Rust v3 replays open and closed pauses with the exported `legacy_context` flag. The importer sets `imported_context` and records local audit attribution. |
+| `dose_occurrences` (v2+) | `source_type`, `source_portable_id`, `window_starts_on`, `window_ends_on`, `position`, `scheduled_at`, `outcome`, `reason`, `note`, `resolved_at`, `medication_take_portable_id` | The saved outcome keeps its window and resolution. In Rust v3 the routine taken outcome points to the original take. The recorded as-needed take creates no expected occurrence. |
+| `health_events` (v2+) | `person_portable_id`, `event_kind`, `severity`, `title`, `notes`, `started_on`, `ended_on`, `medication_portable_ids` | The retained Rails household export includes health events. The encrypted Rails migration export omits them, so it cannot serve as a complete health-history backup. |
 
 ## Acceptance and remaining work
 
@@ -104,7 +104,29 @@ v1/v2. V3 forbids the obsolete person-location field entirely. Do not relabel ol
 payloads or strip relationships automatically. Existing focused Rust tests cover
 v3 export/import and obsolete-link rejection; they do not turn Rails v2 into v3.
 
-**#2702 remains open** for the following evidence/decisions:
+### Rust restore evidence
+
+In `tests/care_api/portable_imports/history_indexing.rs`,
+`portable_assignment_history_preserves_retirement_pauses_and_original_doses`
+checks a synthetic encrypted v3 household bundle through dry run, apply,
+replay of the same envelope and replay after fresh encryption. Sync preserves
+source and take identities, times, retirement, pause state, stock quantities
+and the original cupboard after stock moves. Neither replay adds takes,
+notifications, deliveries or queue jobs. A foreign assignment or a taken
+outcome linked to the wrong dose rejects the bundle without writing its
+valid siblings or returning the tested private values.
+
+The same module checks self and current guardian access for linked schedule
+history. In `restore_requires_current_person_or_guardian_authority_for_linked_source_history`,
+withdrawing the declaration after preview blocks both apply and another
+preview of that envelope. Neither the dose nor its accompanying location
+is saved.
+
+The Rust exporter writes `legacy_context` on each pause. A synthetic bundle
+that omitted it applied once but failed on replay with a history conflict.
+The passing case covers the exported form only.
+
+### Limits of the evidence
 
 - A reviewed operator path for complete clinical transfer when Rails person-location
   links are non-empty, historical taken-from labels differ from current stock,
@@ -118,9 +140,8 @@ v3 export/import and obsolete-link rejection; they do not turn Rails v2 into v3.
   in-memory fixture establishes serializer/envelope interoperability only.
 - Integration with the ongoing person-owned care-sharing and protected restore
   provenance work. This slice changes no restore, sharing or schema implementation.
-- Full access-denial/conflict coverage across existing/self/guardian subjects,
-  open/legacy/retired history and taken outcomes with linked takes. Existing Rust
-  tests are useful evidence but are not the same as Rails-produced fixtures.
+- The Rust cases above do not establish every combination of guardian access,
+  legacy pause actors and treatment history in a Rails-produced fixture.
 
 Fresh accounts and authentication are configured separately. No Rails database
 adoption, credential migration, reverse migration, live export or deployment is
