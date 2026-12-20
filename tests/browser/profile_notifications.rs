@@ -2,7 +2,7 @@ use crate::harness::{self, named};
 use med_tracker::models::_entities::{household_memberships, notification_preferences};
 use playwright_rs::{
     expect,
-    protocol::{Animations, AriaRole, Page, ScreenshotOptions, Viewport},
+    protocol::{Animations, AriaRole, BrowserContextOptions, Page, ScreenshotOptions, Viewport},
 };
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Set,
@@ -165,6 +165,13 @@ async fn profile_notifications_save_and_recover_from_invalid_reminder_times() {
                         .unwrap(),
                         "notification settings overflow at {size} width"
                     );
+                    form.locator("#profile-reminder-times")
+                        .evaluate::<()>(
+                            "element => element.scrollIntoView({block: 'center', behavior: 'instant'})",
+                            None::<()>,
+                        )
+                        .await
+                        .unwrap();
                     capture(page, "saved", size).await;
 
                     let enabled = form.locator("input[name=enabled]");
@@ -282,6 +289,10 @@ async fn profile_notifications_reject_untrusted_and_stale_submissions() {
                     .press("Enter", None)
                     .await
                     .unwrap();
+                page.get_by_text("Record not found", true)
+                    .wait_for(None)
+                    .await
+                    .unwrap();
                 expect(page.locator(FORM)).to_have_count(0).await.unwrap();
                 assert_eq!(preferences(&journey.admin).await, persisted);
             })
@@ -319,7 +330,6 @@ async fn capture(page: &Page, state: &str, size: &str) {
             &directory.join(format!("{state}-{size}-{theme}.png")),
             ScreenshotOptions::builder()
                 .animations(Animations::Disabled)
-                .full_page(true)
                 .build(),
         )
         .await
@@ -338,8 +348,13 @@ async fn profile_notifications_renders_five_locales() {
         |journey| {
             Box::pin(async move {
                 harness::sign_in(journey).await;
-                let page = &journey.page;
-                let profile = format!("{}/profile?household=persistence-fixture", journey.origin);
+                let signed_in = journey.page.context().unwrap();
+                let cookies = signed_in.cookies(None).await.unwrap();
+                let browser = signed_in.browser().unwrap();
+                let profile = format!(
+                    "{}/profile?household=persistence-fixture#notifications",
+                    journey.origin
+                );
                 for (locale, reminders, privacy, save) in [
                     (
                         "en",
@@ -372,13 +387,21 @@ async fn profile_notifications_renders_five_locales() {
                         "Guardar",
                     ),
                 ] {
-                    page.set_extra_http_headers(
-                        [("Accept-Language".to_owned(), locale.to_owned())].into(),
-                    )
-                    .await
-                    .unwrap();
-                    let url = format!("{profile}&lang={locale}#notifications");
-                    page.goto(&url, None).await.unwrap();
+                    let context = browser
+                        .new_context_with_options(
+                            BrowserContextOptions::builder()
+                                .locale(locale.into())
+                                .viewport(Viewport {
+                                    width: 390,
+                                    height: 844,
+                                })
+                                .build(),
+                        )
+                        .await
+                        .unwrap();
+                    context.add_cookies(&cookies).await.unwrap();
+                    let page = context.new_page().await.unwrap();
+                    page.goto(&profile, None).await.unwrap();
                     expect(page.locator("html"))
                         .to_have_attribute("lang", locale)
                         .await
@@ -396,6 +419,7 @@ async fn profile_notifications_renders_five_locales() {
                         .to_be_visible()
                         .await
                         .unwrap();
+                    context.close().await.unwrap();
                 }
             })
         },
