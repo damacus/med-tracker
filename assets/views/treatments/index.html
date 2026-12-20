@@ -1,7 +1,10 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-4xl mx-auto">
-  <a class="link" href="/households/{{ slug }}/people/{{ person_id }}">Back to Person</a>
+  {{ <Breadcrumb
+    parent={ {"label": "Profile details", "href": "/households/" ~ slug ~ "/people/" ~ person_id} }
+    current="Treatments"
+  /> }}
   <h1 class="text-3xl font-semibold mt-4">{{ title }}</h1>
   {% if can_manage %}<nav class="flex flex-wrap gap-4 mt-6" aria-label="Add treatment">
     <a class="btn btn-primary" href="/households/{{ slug }}/people/{{ person_id }}/treatments/schedules/new">Add schedule</a>

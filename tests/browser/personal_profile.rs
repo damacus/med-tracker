@@ -214,6 +214,7 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                 let health = breadcrumb.get_by_role(AriaRole::Link, named("Health"));
                 let destination = format!("/households/persistence-fixture/people/{}/health", account.person_id);
                 expect(health.clone()).to_have_attribute("href", &destination).await.unwrap();
+                expect(breadcrumb.locator("[aria-current=page]")).to_have_text("Care history").await.unwrap();
                 expect(breadcrumb.locator("[aria-hidden=true]")).to_have_text("/").await.unwrap();
                 let directory = std::path::Path::new("docs/screenshots/care-history");
                 std::fs::create_dir_all(directory).unwrap();
@@ -260,6 +261,11 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                 page.reload(None).await.unwrap();
                 expect(breadcrumb.locator("a")).to_have_count(0).await.unwrap();
                 expect(breadcrumb).to_contain_text("Health").await.unwrap();
+                page.goto(&format!("{}{destination}", journey.origin), None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Health overview")))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
                 page.goto(&format!("{}/households/choose", journey.origin), None)
                     .await
                     .unwrap();

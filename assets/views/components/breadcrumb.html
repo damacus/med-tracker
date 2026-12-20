@@ -1,31 +1,34 @@
-<nav aria-label="{{ labels.breadcrumb.label }}" class="mb-2 text-sm">
-  <ol class="flex flex-wrap items-center gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
-    {% if breadcrumb.earlier %}
-      {% for item in breadcrumb.earlier %}
-        <li class="hidden min-w-0 items-center gap-3 sm:flex">
+{% component Breadcrumb(parent, current, earlier = [], words = {}) %}
+<nav aria-label="{{ words.label | default(value="Breadcrumb") }}" class="breadcrumbs mb-2 overflow-visible text-sm">
+  <ol role="list" class="flex-wrap gap-x-3 gap-y-1 whitespace-normal wrap-anywhere [&>li+li]:before:content-none">
+    {% if earlier %}
+      {% for item in earlier %}
+        <li class="hidden min-w-0 gap-3 sm:flex">
           <a class="link link-primary py-3" href="{{ item.href }}">{{ item.label }}</a>
-          <span aria-hidden="true">/</span>
+          <span aria-hidden="true" class="pointer-events-none">/</span>
         </li>
       {% endfor %}
-      <li class="min-w-0 sm:hidden has-[details[open]]:basis-full">
-        <details>
-          <summary class="min-h-11 min-w-11 cursor-pointer py-3" aria-label="{{ labels.breadcrumb.earlier }}">…</summary>
-          <ol>
-            {% for item in breadcrumb.earlier %}
+      <li class="group min-w-0 gap-3 sm:hidden has-[details[open]]:basis-full">
+        <details class="block min-w-0">
+          <summary class="min-h-11 min-w-11 cursor-pointer list-none py-3 [&::-webkit-details-marker]:hidden" aria-label="{{ words.earlier | default(value="Show earlier pages") }}">…</summary>
+          <ol role="list">
+            {% for item in earlier %}
               <li><a class="link link-primary block py-3" href="{{ item.href }}">{{ item.label }}</a></li>
             {% endfor %}
           </ol>
         </details>
+        <span aria-hidden="true" class="pointer-events-none group-has-[details[open]]:hidden">/</span>
       </li>
     {% endif %}
-    <li class="flex min-w-0 items-center gap-3">
-      {% if breadcrumb.parent.href %}
-        <a class="link link-primary py-3" href="{{ breadcrumb.parent.href }}">{{ breadcrumb.parent.label }}</a>
+    <li class="min-w-0 gap-3">
+      {% if parent.href %}
+        <a class="link link-primary py-3" href="{{ parent.href }}">{{ parent.label }}</a>
       {% else %}
-        <span>{{ breadcrumb.parent.label }}</span>
+        <span class="pointer-events-none">{{ parent.label }}</span>
       {% endif %}
-      <span aria-hidden="true">/</span>
+      <span aria-hidden="true" class="pointer-events-none">/</span>
     </li>
-    <li class="min-w-0" aria-current="page">{{ breadcrumb.current }}</li>
+    <li class="min-w-0" aria-current="page">{{ current }}</li>
   </ol>
 </nav>
+{% endcomponent Breadcrumb %}

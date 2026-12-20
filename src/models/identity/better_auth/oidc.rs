@@ -256,7 +256,7 @@ impl Provider {
             &user,
             &session,
             operation_id,
-            pending,
+            (pending, false),
         )
         .await
     }

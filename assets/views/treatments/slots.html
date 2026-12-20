@@ -1,7 +1,10 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-xl mx-auto">
-  <a class="link" href="/households/{{ slug }}/people/{{ person_id }}/treatments">Back to treatments</a>
+  {{ <Breadcrumb
+    parent={ {"label": "Treatments", "href": "/households/" ~ slug ~ "/people/" ~ person_id ~ "/treatments"} }
+    current={labels.dose_slots.edit} words={labels.breadcrumb}
+  /> }}
   <h1 class="text-3xl font-semibold mt-4">{{ labels.dose_slots.edit }} · {{ person_name }}</h1>
   <p class="mt-2">{{ labels.dose_slots.effect }}</p>
   <form class="card shell-card mt-6" method="post" action="/households/{{ slug }}/people/{{ person_id }}/dose-slots"><div class="card-body gap-4">

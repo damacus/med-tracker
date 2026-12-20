@@ -5,9 +5,18 @@
 {% set history = personal.care_history %}
 {% set m = labels.measurements %}
 <section class="grid max-w-4xl gap-6" data-private-care-history>
-  <a class="btn btn-ghost btn-sm justify-self-start" href="{% if overview %}{{ care_history_url }}{% else %}{{ catalogue_url }}{% endif %}">
-    <span aria-hidden="true">←</span> {% if overview %}{{ history.title }}{% else %}{{ m.title }}{% endif %}
-  </a>
+  {% if overview %}
+  {{ <Breadcrumb
+    parent={ {"label": history.title, "href": care_history_url} }
+    current={title} words={labels.breadcrumb | default(value={})}
+  /> }}
+  {% else %}
+  {{ <Breadcrumb
+    earlier={[{"label": history.title, "href": care_history_url}]}
+    parent={ {"label": m.title, "href": catalogue_url} }
+    current={title} words={labels.breadcrumb | default(value={})}
+  /> }}
+  {% endif %}
   <header>
     <h1 class="text-3xl font-semibold">{{ title }}</h1>
     <p class="mt-1 break-words text-lg">{{ subject_name }}</p>

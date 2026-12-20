@@ -1,8 +1,14 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-3xl mx-auto space-y-6">
-  <a class="link" href="/households/{{ slug }}/people/{{ person.id }}">{{ back_label }}: {{ person.name }}</a>
-  <header><h1 class="text-3xl font-semibold">{{ title }}</h1>{% if can_assign | default(value=false) %}<p class="mt-2">{{ carer_labels.new_subtitle | replace(from="%{name}",to=person.name) }}</p>{% endif %}</header>
+  {{ <Breadcrumb
+    parent={ {"label": labels.people.show.browser.profile_details, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "?lang=" ~ lang} }
+    current={title} words={labels.breadcrumb}
+  /> }}
+  <header>
+    <h1 class="text-3xl font-semibold">{{ title }}</h1>
+    <p class="mt-2 wrap-anywhere">{% if can_assign | default(value=false) %}{{ carer_labels.new_subtitle | replace(from="%{name}",to=person.name) }}{% else %}{{ person.name }}{% endif %}</p>
+  </header>
   {% include "components/care_warning.html" %}
   {% if error %}<div class="alert alert-error" id="person-carer-error" role="alert">{{ error }}</div>{% endif %}
   {% if can_assign | default(value=false) %}<div class="card bg-base-100 border border-base-300"><div class="card-body">

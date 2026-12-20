@@ -1044,7 +1044,7 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                     .press("Enter", None)
                     .await
                     .unwrap();
-                expect(page.locator("main ol"))
+                expect(page.locator("section[aria-labelledby=readings] ol"))
                     .to_contain_text("73.24")
                     .await
                     .unwrap();
@@ -1237,7 +1237,7 @@ async fn measurements_show_figures_only_in_detail_views() {
                             .unwrap();
                         capture(page, &format!("weight-history-{theme}-{size}")).await;
                     }
-                    let ratios = page.locator("main li").first().evaluate::<Vec<f64>>(r#"row => {
+                    let ratios = page.locator("section[aria-labelledby=readings] li").first().evaluate::<Vec<f64>>(r#"row => {
                         const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
                         const luminance = colour => {
                             canvas.fillStyle = colour;
@@ -1287,7 +1287,7 @@ async fn measurements_show_figures_only_in_detail_views() {
                     .unwrap();
                 show_weight_history(page).await;
                 for reading in ["72.35 kg", "73.68 kg"] {
-                    expect(page.locator("main ol"))
+                    expect(page.locator("section[aria-labelledby=readings] ol"))
                         .to_contain_text(reading)
                         .await
                         .unwrap();
@@ -1764,10 +1764,22 @@ async fn typed_health_event_browser_reference() {
                         .await
                         .unwrap();
                 }
-                page.get_by_role(AriaRole::Link, named("Health overview"))
-                    .click(None)
+                page.set_viewport_size(Viewport {
+                    width: 1440,
+                    height: 1000,
+                })
+                .await
+                .unwrap();
+                let breadcrumb = page.get_by_role(AriaRole::Navigation, named("Breadcrumb"));
+                let ancestor = breadcrumb.get_by_role(AriaRole::Link, named("Health"));
+                expect(ancestor.clone())
+                    .to_have_attribute(
+                        "href",
+                        "/households/persistence-fixture/people/73001/health?locale=en",
+                    )
                     .await
                     .unwrap();
+                ancestor.click(None).await.unwrap();
                 expect(page.locator("main"))
                     .to_contain_text("Synthetic edited reaction")
                     .await
@@ -1817,7 +1829,8 @@ async fn typed_health_event_browser_reference() {
                     .to_contain_text("Ongoing since 1 October 2026")
                     .await
                     .unwrap();
-                page.get_by_role(AriaRole::Link, named("Health overview"))
+                breadcrumb
+                    .get_by_role(AriaRole::Link, named("Health"))
                     .click(None)
                     .await
                     .unwrap();

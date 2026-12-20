@@ -1,7 +1,10 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-3xl mx-auto px-4 py-10" data-review-editor data-renew-url="/households/{{ slug }}/medicine-reviews/{{ review.id }}/renew" data-expired-message="{{ labels.medication_reviews.browser.expired }}" data-expires-at="{{ lease.expires_at }}">
-  <a class="link" href="/households/{{ slug }}/medicine-reviews">{{ labels.medication_reviews.title }}</a>
+  {{ <Breadcrumb
+    parent={ {"label": labels.medication_reviews.title, "href": "/households/" ~ slug ~ "/medicine-reviews"} }
+    current={labels.medication_reviews.form.title} words={labels.breadcrumb}
+  /> }}
   <h1 class="text-3xl font-bold mt-5">{{ labels.medication_reviews.form.title }}</h1>
   <p class="mt-2">{{ review.primary_medication_name }} + {{ review.interacting_medication_name }}</p>
   <p class="text-sm text-base-content/70">{{ labels.medication_reviews.boundary }}</p>

@@ -1,0 +1,26 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set system_administration = true %}
+{% set admin_section = "users" %}
+<section class="platform-page">
+  {% include "administration/navigation.html" %}
+  <header class="platform-page-header">
+    <h1>Invite new household owner</h1>
+    <p>We’ll email the first owner a single-use setup link after you confirm with your password and authenticator code.</p>
+  </header>
+  {% if rejected %}<p role="alert" class="alert alert-error">Check the household name and owner email. You need a password and an authenticator app set up in Security to send this invitation.</p>{% endif %}
+
+  <form method="post" action="/administration/users/invite-owner" class="platform-panel space-y-4">
+    <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+    <div>
+      <label class="label" for="new-household-name">Household name</label>
+      <input class="input input-bordered w-full" id="new-household-name" name="name" value="{{ name }}" maxlength="100" required>
+    </div>
+    <div>
+      <label class="label" for="new-owner-email">Owner email</label>
+      <input class="input input-bordered w-full" id="new-owner-email" name="email" value="{{ email }}" type="email" maxlength="254" required>
+    </div>
+    <button class="btn btn-primary" type="submit">Continue to confirmation</button>
+  </form>
+</section>
+{% endblock content %}

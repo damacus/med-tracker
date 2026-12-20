@@ -1,9 +1,11 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-4xl mx-auto space-y-6">
+  {{ <Breadcrumb
+    parent={ {"label": labels.breadcrumb.health, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health?locale=" ~ lang} }
+    current={health_labels.overview.all} words={labels.breadcrumb | default(value={})}
+  /> }}
   <div class="flex flex-wrap gap-4">
-    <a class="btn btn-ghost btn-sm" href="/households/{{ slug }}/people/{{ person.id }}?lang={{ lang }}"><span aria-hidden="true">←</span> {{ labels.people.show.browser.profile_details }}</a>
-    <a class="btn btn-outline btn-sm" href="/households/{{ slug }}/people/{{ person.id }}/health?locale={{ lang }}">{{ health_labels.overview.title }}</a>
     <a class="btn btn-outline btn-sm" href="/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }}</a>
   </div>
   <header class="space-y-2">

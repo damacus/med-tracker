@@ -295,12 +295,17 @@ async fn health_timeline_browser_restores_keyboard_position_without_cached_notes
                     .to_have_count(0)
                     .await
                     .unwrap();
+                expect(page.get_by_role(AriaRole::Navigation, named("Breadcrumb")))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
                 context.set_offline(false).await.unwrap();
                 page.goto(&format!("{history}/timeline?kind=notes"), None)
                     .await
                     .unwrap();
                 entry.press("Enter", None).await.unwrap();
-                page.get_by_role(AriaRole::Link, named("Back to health timeline"))
+                page.get_by_role(AriaRole::Navigation, named("Breadcrumb"))
+                    .get_by_role(AriaRole::Link, named("Health timeline"))
                     .press("Enter", None)
                     .await
                     .unwrap();
@@ -374,6 +379,11 @@ async fn health_timeline_browser_restores_keyboard_position_without_cached_notes
                     .to_be_visible()
                     .await
                     .unwrap();
+                expect(routed_page.get_by_role(AriaRole::Navigation, named("Breadcrumb"))
+                    .get_by_role(AriaRole::Link, named("Care history")))
+                    .to_have_attribute("href", &format!("/profile/care-history/{}", child.id))
+                    .await
+                    .unwrap();
                 expect(routed_page.get_by_text("Journal entry", true))
                     .to_have_count(0)
                     .await
@@ -409,6 +419,10 @@ async fn health_timeline_browser_restores_keyboard_position_without_cached_notes
                     expect(page.get_by_role(AriaRole::Heading, named("Welcome back"))).to_be_visible().await.unwrap();
                 }).await;
                 expect(routed_page.locator("#timeline-unavailable")).to_be_visible().await.unwrap();
+                expect(routed_page.get_by_role(AriaRole::Navigation, named("Breadcrumb")))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
                 assert!(!routed_page.content().await.unwrap().contains("Journal entry"));
                 routed_context.close().await.unwrap();
             })

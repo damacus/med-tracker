@@ -4,7 +4,10 @@
 <section class="mx-auto max-w-6xl space-y-5"
   {% if not confirm_history %}data-weight-trend data-stamp="{{ stamp }}" data-display="{{ choices.display }}"
   data-chart-url="{{ fragment_url }}" data-state-url="{{ state_url }}"{% if updated %} data-notify{% endif %}{% endif %}>
-  <a class="btn btn-ghost btn-sm" href="{{ health_url }}"><span aria-hidden="true">←</span> {{ labels.health_events.overview.title }}</a>
+  {{ <Breadcrumb
+    parent={ {"label": labels.breadcrumb.health, "href": health_url} }
+    current={t.title} words={labels.breadcrumb}
+  /> }}
   <header class="flex flex-wrap items-end justify-between gap-4">
     <div>
       <h1 class="text-3xl font-semibold">{{ t.title }}</h1>

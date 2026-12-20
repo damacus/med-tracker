@@ -28,6 +28,7 @@ Access](user-management.md#household-roles).
 - [Explicit household permission for AI suggestions](adrs/0021-household-ai-consent.md): default off, manager-controlled and rechecked before each outbound step
 - [Personal care history follows the person](adrs/0023-personal-care-history-and-guardian-access.md). This decision covers history after household deletion and a minor’s guardian’s access across households.
 - [Daily schedules follow the person’s named dose slots](adrs/0024-person-owned-dose-slots.md).
+- [Invite-only household onboarding](adrs/0029-invite-only-household-onboarding.md).
 - [Weekly recap delivery](adrs/0027-weekly-recap-delivery.md).
 - [The household owns the care time zone](adrs/0028-household-time-zone.md).
 

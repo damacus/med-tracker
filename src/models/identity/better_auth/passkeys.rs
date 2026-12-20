@@ -103,7 +103,7 @@ pub(super) async fn confirm(
         &target,
         &session,
         &input.operation_id,
-        pending,
+        (pending, false),
     )
     .await?;
     let domain_headers = std::mem::replace(&mut response.headers, native.headers);

@@ -4,7 +4,10 @@
 {% set r = m.report_labels %}
 <section class="mx-auto max-w-5xl space-y-6">
   <header class="space-y-2">
-    <a href="/households/{{ slug }}/reports" class="link">{{ labels.reports.index.title }}</a>
+    {{ <Breadcrumb
+      parent={ {"label": labels.reports.index.title, "href": "/households/" ~ slug ~ "/reports"} }
+      current={m.measurement_report} words={labels.breadcrumb | default(value={})}
+    /> }}
     <h1 class="text-2xl font-semibold">{{ m.measurement_report }}</h1>
   </header>
   <form action="/households/{{ slug }}/reports/measurements" method="post" class="card shell-panel">

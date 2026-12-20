@@ -38,7 +38,6 @@ fn person_carer_pages_render_in_every_supported_locale() {
                     "slug":"synthetic-household","person":{"id":73002,"name":"Synthetic minor"},
                     "lang":locale,"title":labels["people"]["carer_relationships"]["new_title"],
                     "labels":labels,"carer_labels":labels["people"]["carer_relationships"],
-                    "back_label":labels["people"]["show"]["back"],
                     "care_warning_labels":labels["care_warning"],
                     "care_warning":{"person_id":73002,"person_name":"Synthetic minor","can_assign":true},
                     "manager":manager,"draft":{"carer_id":"","email":"","relationship_type":"parent"},
@@ -55,6 +54,23 @@ fn person_carer_pages_render_in_every_supported_locale() {
                 assert!(!rendered.contains("class=\"app-household\""));
                 assert!(!rendered.contains("data-global-search-trigger"));
                 assert!(!rendered.contains("data-household-selector"));
+                let document = scraper::Html::parse_document(&rendered);
+                let navigation = scraper::Selector::parse("nav[aria-label]").unwrap();
+                let link = scraper::Selector::parse("a").unwrap();
+                let trail = document
+                    .select(&navigation)
+                    .find(|nav| {
+                        nav.value().attr("aria-label") == labels["breadcrumb"]["label"].as_str()
+                    })
+                    .unwrap();
+                assert!(!trail.text().any(|text| text.contains("Synthetic minor")));
+                assert_eq!(
+                    trail.select(&link).next().unwrap().value().attr("href"),
+                    Some(
+                        format!("/households/synthetic-household/people/73002?lang={locale}")
+                            .as_str()
+                    )
+                );
                 assert!(
                     rendered.contains(
                         labels["people"]["carer_relationships"]["new_title"]
