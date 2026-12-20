@@ -154,7 +154,7 @@ impl Destination {
             .await
             {
                 Ok(url) => url,
-                Err(response) => return response,
+                Err(response) => return Self::denied(page, Some(&actor), scope(), response).await,
             }
         } else {
             None
@@ -285,6 +285,9 @@ impl Destination {
                 AccessOutcome::Denied
             };
             record_scoped_access(&db, &actor, &page.request_id, outcome, scope()).await?;
+            principal
+                .revalidate_account_person(&db, access.recorder_person())
+                .await?;
             access.recheck(&db).await?;
             Ok::<_, OperationError>(response)
         }

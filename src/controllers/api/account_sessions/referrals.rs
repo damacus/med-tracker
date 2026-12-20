@@ -74,9 +74,12 @@ pub(super) async fn person_index(
     State(ctx): State<AppContext>,
     headers: HeaderMap,
     request: Option<axum::Extension<LocoRequestId>>,
-    Path(person_id): Path<i64>,
+    path: std::result::Result<Path<i64>, PathRejection>,
     query: std::result::Result<Query<referrals::ListQuery>, QueryRejection>,
 ) -> Response {
+    let Ok(Path(person_id)) = path else {
+        return operation(OperationError::NotFound, &request_id(request));
+    };
     let action = query
         .map(|Query(query)| Action::List(query))
         .map_err(|_| validation("query", "invalid referral filters"));
@@ -95,8 +98,11 @@ pub(super) async fn person_show(
     State(ctx): State<AppContext>,
     headers: HeaderMap,
     request: Option<axum::Extension<LocoRequestId>>,
-    Path((person_id, id)): Path<(i64, Uuid)>,
+    path: std::result::Result<Path<(i64, Uuid)>, PathRejection>,
 ) -> Response {
+    let Ok(Path((person_id, id))) = path else {
+        return operation(OperationError::NotFound, &request_id(request));
+    };
     let action = Ok(Action::Read(id));
     run(
         &ctx,
@@ -113,9 +119,12 @@ pub(super) async fn person_create(
     State(ctx): State<AppContext>,
     headers: HeaderMap,
     request: Option<axum::Extension<LocoRequestId>>,
-    Path(person_id): Path<i64>,
+    path: std::result::Result<Path<i64>, PathRejection>,
     body: std::result::Result<Json<referrals::CreateInput>, JsonRejection>,
 ) -> Response {
+    let Ok(Path(person_id)) = path else {
+        return operation(OperationError::NotFound, &request_id(request));
+    };
     let action = body
         .map(|Json(input)| Action::Create(input))
         .map_err(|_| validation("body", "invalid referral"));
@@ -134,9 +143,12 @@ pub(super) async fn person_update(
     State(ctx): State<AppContext>,
     headers: HeaderMap,
     request: Option<axum::Extension<LocoRequestId>>,
-    Path((person_id, id)): Path<(i64, Uuid)>,
+    path: std::result::Result<Path<(i64, Uuid)>, PathRejection>,
     body: std::result::Result<Json<referrals::UpdateInput>, JsonRejection>,
 ) -> Response {
+    let Ok(Path((person_id, id))) = path else {
+        return operation(OperationError::NotFound, &request_id(request));
+    };
     let action = body
         .map(|Json(input)| Action::Update(id, input))
         .map_err(|_| validation("body", "invalid referral evidence"));
@@ -228,6 +240,14 @@ async fn run(
             ReadScope::Referrals { subject, write },
         )
         .await?;
+        principal
+            .revalidate_account(&db, ctx.config.settings.as_ref())
+            .await
+            .map_err(|error| match error {
+                AuthenticationError::Unauthenticated => OperationError::Unauthenticated,
+                AuthenticationError::Unavailable => OperationError::Unavailable,
+                _ => OperationError::Forbidden,
+            })?;
         access.recheck(&db).await?;
         Ok::<_, OperationError>(response)
     }

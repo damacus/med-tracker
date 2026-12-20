@@ -175,6 +175,18 @@ async fn guardian_referral_requires_first_party_credentials_and_an_effective_dec
     let token = fixture.token().await;
     let subject = declared_minor(&fixture, &api, &token).await;
     let collection = format!("/api/v1/auth/people/{subject}/referrals");
+    for bad_path in [
+        "/api/v1/auth/people/not-a-person/referrals".to_string(),
+        format!("{collection}/not-a-referral"),
+    ] {
+        let invalid = api
+            .get(&bad_path)
+            .add_header("authorization", format!("Bearer {token}"))
+            .await;
+        assert_eq!(invalid.status_code(), 404);
+        assert_eq!(invalid.header("cache-control"), "no-store");
+        assert!(!invalid.text().contains("not-a-"));
+    }
     let session = fixture.credential("referral-household-session");
     fixture.session(&session).await;
     let application = fixture.credential("referral-household-application");

@@ -341,6 +341,10 @@ impl<'a> Access<'a> {
         Ok(access)
     }
 
+    pub(crate) fn recorder_person(&self) -> PersonId {
+        PersonId::from_database(self.recorder.person_id)
+    }
+
     pub(crate) async fn recheck(&self, db: &DatabaseTransaction) -> Result<(), OperationError> {
         care_history::authorize_subject(db, self.actor, self.subject)
             .await
