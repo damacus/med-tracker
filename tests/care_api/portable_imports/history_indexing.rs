@@ -593,14 +593,14 @@ async fn portable_assignment_history_preserves_retirement_pauses_and_original_do
             let response = import(&app, &token, &invalid, dry).await;
             assert_eq!(response.status().as_u16(), if dry { 200 } else { 422 });
             let body = response.text().await.unwrap();
-            assert!(body.contains(reason));
+            assert!(str::contains(&body, reason));
             for sensitive in [
                 "Synthetic private pause",
                 "Synthetic teal tablets",
                 "2026-10-06T10:15",
                 &foreign.assignment.portable_id,
             ] {
-                assert!(!body.contains(sensitive));
+                assert!(!str::contains(&body, sensitive));
             }
             assert_eq!(import_effects(&app).await, before);
         }
@@ -976,7 +976,7 @@ async fn restore_requires_current_person_or_guardian_authority_for_linked_source
             &source.portable_id,
             "Synthetic private cupboard",
         ] {
-            assert!(!body.contains(sensitive));
+            assert!(!str::contains(&body, sensitive));
         }
         assert_eq!(table_count(&app, "locations").await, locations);
     }
