@@ -1,0 +1,43 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set r = labels.referrals %}
+{% include "profile/referrals/privacy.html" %}
+<template data-referrals-template>
+<section class="mx-auto max-w-3xl space-y-6 wrap-anywhere">
+  {{ <Breadcrumb parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={r.history} words={labels.breadcrumb} /> }}
+  <header class="flex flex-wrap items-center justify-between gap-4">
+    <div class="min-w-0">
+      <p class="font-medium">{{ person_name }}</p>
+      <h1 class="my-1 text-3xl font-semibold">{{ referral.title }}</h1>
+      <p>{{ r.status }} · <strong data-current-status>{{ r.statuses[referral.status] }}</strong></p>
+    </div>
+    <a class="btn btn-primary" href="{{ base }}/{{ referral.id }}?form=true&amp;locale={{ lang }}">{{ r.update }}</a>
+  </header>
+  <section class="card shell-panel">
+    <div class="card-body">
+      <h2 class="card-title">{{ r.history }}</h2>
+      <ol class="divide-y divide-base-300" data-evidence>
+        {% for entry in referral.evidence %}
+        <li class="space-y-2 py-4">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 class="text-lg font-semibold">{{ r.statuses[entry.status] }} <span class="text-sm font-normal">· {{ r.kinds[entry.kind] }}</span></h3>
+            {% if entry.event_date %}<time datetime="{{ entry.event_date }}">{{ entry.event_date }}</time>{% else %}<span>{{ r.unknown }}</span>{% endif %}
+          </div>
+          <dl class="grid gap-1 sm:grid-cols-[minmax(8rem,1fr)_3fr] sm:gap-2">
+            <dt class="font-medium">{{ r.source }}</dt><dd>{{ entry.source }}</dd>
+            {% for key in ["factual_update", "expected_window", "closure_reason", "closure_wording", "private_notes"] %}
+            {% if entry[key] %}
+            <dt class="font-medium">{{ r[key] }}</dt>
+            <dd class="whitespace-pre-wrap">{% if key == "closure_reason" %}{{ r.reasons[entry.closure_reason] }}{% else %}{{ entry[key] }}{% endif %}</dd>
+            {% endif %}
+            {% endfor %}
+          </dl>
+          <p class="text-sm text-base-content/75">{{ r.recorded }} {% if entry.recorded_by.name %}{{ entry.recorded_by.name }}{% else %}{{ r.owner }}{% endif %} · <time datetime="{{ entry.recorded_at }}">{{ entry.recorded_at | replace(from="T", to=" ") | truncate(length=16, end="") }} UTC</time></p>
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+  </section>
+</section>
+</template>
+{% endblock content %}

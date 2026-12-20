@@ -249,6 +249,12 @@ pub(super) async fn load_authorized(
         .and_then(|tail| tail.split('/').nth(1))
     {
         Some("health" | "health_events" | "measurements" | "conditions") => Some("health"),
+        _ if path
+            .strip_prefix("/profile/care-history/")
+            .is_some_and(|tail| tail.split('/').nth(1) == Some("referrals")) =>
+        {
+            Some("health")
+        }
         _ => selected_section,
     };
     let sidebar_collapsed = headers

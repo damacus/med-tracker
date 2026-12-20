@@ -430,3 +430,55 @@ async fn health_timeline_browser_restores_keyboard_position_without_cached_notes
     )
     .await;
 }
+
+pub(super) async fn check_delayed_referral_after_logout(page: &Page, origin: &str, detail: &str) {
+    let context = page.context().unwrap();
+    let isolated = context
+        .browser()
+        .unwrap()
+        .new_context_with_options(
+            BrowserContextOptions::builder()
+                .service_workers("block".into())
+                .build(),
+        )
+        .await
+        .unwrap();
+    isolated
+        .add_cookies(&context.cookies(None).await.unwrap())
+        .await
+        .unwrap();
+    let delayed = isolated.new_page().await.unwrap();
+    page.goto(&format!("{origin}/account/security"), None)
+        .await
+        .unwrap();
+    release_timeline_after(
+        &delayed,
+        detail,
+        detail,
+        "My fictional note",
+        Navigation::Delivered,
+        async {
+            page.locator("#security form[action='/logout'] button")
+                .click(None)
+                .await
+                .unwrap();
+            expect(page.get_by_role(AriaRole::Heading, named("Welcome back")))
+                .to_be_visible()
+                .await
+                .unwrap();
+        },
+    )
+    .await;
+    expect(delayed.locator("#referrals-unavailable"))
+        .to_be_visible()
+        .await
+        .unwrap();
+    assert!(
+        !delayed
+            .content()
+            .await
+            .unwrap()
+            .contains("My fictional note")
+    );
+    isolated.close().await.unwrap();
+}

@@ -312,3 +312,13 @@ test('Appearance controls belong only to Profile settings', () => {
   }
   assert.match(readFileSync('assets/views/profile/show.html', 'utf8'), /data-appearance-choice/);
 });
+
+test('private referral pages stay in Health while personal history stays in Profile', () => {
+  const context = { document: { addEventListener() {} } };
+  runInNewContext(readFileSync('assets/static/js/mobile-shortcuts.js', 'utf8'), context);
+  const choices = [{ id: 'profile', href: '/profile' }, { id: 'health', href: '/households/example/health' }];
+  const base = '/profile/care-history/123';
+  assert.equal(context.navigationSection(base, choices), 'profile');
+  assert.equal(context.navigationSection(base + '/referrals', choices), 'health');
+  assert.equal(context.navigationSection(base + '/referrals/example', choices), 'health');
+});

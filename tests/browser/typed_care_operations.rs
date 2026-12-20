@@ -4025,3 +4025,255 @@ async fn standalone_measurement_catalogue_chart_covers_readings_beyond_first_pag
     )
     .await;
 }
+
+async fn referral_capture(page: &Page, state: &str) {
+    assert_no_violations(&[audit(page, &format!("referrals-{state}")).await]);
+    for theme in ["light", "dark"] {
+        harness::device_appearance(page, theme).await;
+        page.evaluate::<Value>("() => window.scrollTo(0, 0)", None::<()>)
+            .await
+            .unwrap();
+        capture_sizes(
+            page,
+            &format!("referrals-{state}-{theme}"),
+            if matches!(state, "empty" | "waiting") {
+                844
+            } else {
+                1650
+            },
+        )
+        .await;
+        assert!(
+            page.evaluate::<bool>(
+                "() => document.documentElement.scrollWidth <= innerWidth",
+                None::<()>
+            )
+            .await
+            .unwrap()
+        );
+    }
+}
+
+async fn referral_link(page: &Page, label: &str) {
+    let link = page.get_by_role(AriaRole::Link, named(label));
+    link.focus().await.unwrap();
+    expect(link.clone()).to_be_focused().await.unwrap();
+    link.press("Enter", None).await.unwrap();
+}
+
+async fn referral_update(page: &Page, kind: &str, status: &str, date: &str, source: &str) {
+    referral_link(page, "Record update").await;
+    page.get_by_label("Update type", true)
+        .select_option(kind, None)
+        .await
+        .unwrap();
+    page.get_by_label("Status", true)
+        .select_option(status, None)
+        .await
+        .unwrap();
+    page.get_by_label("Event date", true)
+        .fill(date, None)
+        .await
+        .unwrap();
+    page.get_by_label("Source", true)
+        .fill(source, None)
+        .await
+        .unwrap();
+}
+
+async fn save_referral(page: &Page) {
+    page.get_by_role(AriaRole::Button, named("Save"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn private_referrals_preserve_evidence_and_quiet_waiting() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let people = format!("{}/households/persistence-fixture/people", journey.origin);
+                page.goto(&format!("{people}/73002/health"), None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Synthetic minor")
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Referrals")))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+                page.goto(&format!("{people}/73001/health"), None)
+                    .await
+                    .unwrap();
+                referral_link(page, "Referrals").await;
+                let main = page.locator("main");
+                for text in [
+                    "Things I’m waiting for",
+                    "Synthetic adult",
+                    "No current referrals",
+                ] {
+                    expect(main.clone()).to_contain_text(text).await.unwrap();
+                }
+                referral_capture(page, "empty").await;
+                referral_link(page, "Add referral").await;
+                page.get_by_label("What is the referral for?", true)
+                    .fill("Fictional MRI", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Status", true)
+                    .select_option("planned", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Source", true)
+                    .fill("Personal recollection", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Factual update", true)
+                    .fill("GP agreed to arrange a scan.", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Private notes", true)
+                    .fill("My fictional note", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Expected window", true)
+                    .fill("Around twelve weeks", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Event date", true)
+                    .fill("2025", None)
+                    .await
+                    .unwrap();
+                save_referral(page).await;
+                expect(page.get_by_role(AriaRole::Alert, None))
+                    .to_be_focused()
+                    .await
+                    .unwrap();
+                page.get_by_label("Event date", true)
+                    .fill("", None)
+                    .await
+                    .unwrap();
+                save_referral(page).await;
+                for text in [
+                    "Date unknown",
+                    "Personal recollection",
+                    "GP agreed to arrange a scan.",
+                    "My fictional note",
+                    "Around twelve weeks",
+                    "Recorded by",
+                ] {
+                    expect(main.clone()).to_contain_text(text).await.unwrap();
+                }
+                referral_update(page, "current", "booked", "2025-06", "Clinic letter").await;
+                save_referral(page).await;
+                referral_update(page, "historical", "sent", "2025-04-15", "GP message").await;
+                save_referral(page).await;
+                expect(page.locator("[data-current-status]"))
+                    .to_have_text("Booked")
+                    .await
+                    .unwrap();
+                let entries = page.locator("[data-evidence] > li");
+                expect(entries.nth(0))
+                    .to_contain_text("2025-04-15")
+                    .await
+                    .unwrap();
+                expect(entries.nth(1))
+                    .to_contain_text("2025-06")
+                    .await
+                    .unwrap();
+                expect(entries.nth(2))
+                    .to_contain_text("Date unknown")
+                    .await
+                    .unwrap();
+                referral_update(
+                    page,
+                    "correction",
+                    "acknowledged",
+                    "2025-06",
+                    "Corrected letter",
+                )
+                .await;
+                save_referral(page).await;
+                expect(page.locator("[data-current-status]"))
+                    .to_have_text("Acknowledged")
+                    .await
+                    .unwrap();
+                expect(main.clone())
+                    .to_contain_text("Clinic letter")
+                    .await
+                    .unwrap();
+                referral_capture(page, "history").await;
+                referral_link(page, "Referrals").await;
+                expect(main.clone())
+                    .to_contain_text("Acknowledged")
+                    .await
+                    .unwrap();
+                referral_capture(page, "waiting").await;
+                let waiting = main.inner_text().await.unwrap().to_lowercase();
+                for absent in [
+                    "overdue",
+                    "weeks",
+                    "reminder",
+                    "days",
+                    "fictional note",
+                    "clinic letter",
+                ] {
+                    assert!(!waiting.contains(absent));
+                }
+                referral_link(page, "Fictional MRI Acknowledged").await;
+                referral_update(page, "current", "closed", "", "GP call").await;
+                page.get_by_label("Closure reason", true)
+                    .select_option("no_longer_required", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Original wording", true)
+                    .fill("Scan no longer needed.", None)
+                    .await
+                    .unwrap();
+                referral_capture(page, "update").await;
+                save_referral(page).await;
+                expect(main.clone())
+                    .to_contain_text("Scan no longer needed.")
+                    .await
+                    .unwrap();
+                referral_link(page, "Referrals").await;
+                expect(main.clone())
+                    .to_contain_text("No current referrals")
+                    .await
+                    .unwrap();
+                referral_link(page, "Past referrals").await;
+                expect(main.clone())
+                    .to_contain_text("Closed")
+                    .await
+                    .unwrap();
+                referral_link(page, "Fictional MRI Closed").await;
+                expect(main.clone())
+                    .to_contain_text("No longer required")
+                    .await
+                    .unwrap();
+                let detail = page.url();
+                let wrong = detail.replace("/73001/", "/73002/");
+                let response = page.goto(&wrong, None).await.unwrap().unwrap();
+                assert_eq!(response.status(), 404);
+                assert!(!page.content().await.unwrap().contains("Fictional MRI"));
+                crate::health_timeline::check_delayed_referral_after_logout(
+                    page,
+                    &journey.origin,
+                    &detail,
+                )
+                .await;
+            })
+        },
+    )
+    .await;
+}

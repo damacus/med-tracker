@@ -26,6 +26,14 @@ pub fn routes() -> Routes {
         .add("/history", get(history::index))
         .add("/care-history/{person_id}", get(history::care_history))
         .add(
+            "/care-history/{person_id}/referrals",
+            get(history::referrals::show).post(history::referrals::save),
+        )
+        .add(
+            "/care-history/{person_id}/referrals/{id}",
+            get(history::referrals::show).post(history::referrals::save),
+        )
+        .add(
             "/care-history/{person_id}/timeline",
             get(history::timeline::index),
         )

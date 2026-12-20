@@ -426,6 +426,7 @@ pub(super) async fn index<const OVERVIEW: bool>(
         let mut data = super::super::medications::rendering::appearance_context();
         data["slug"] = json!(slug);
         data["person"] = json!(person);
+        data["own_health"] = json!(person_id == tenant.membership().person_id);
         rendering::attach_person_avatar(&tenant, &person, avatar_key, &mut data).await?;
         let mut events = event_cards;
         data["can_manage"] =
