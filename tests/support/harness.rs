@@ -465,7 +465,7 @@ pub async fn open_care_section(page: &Page, name: &str) {
                 .await
                 .unwrap();
         } else {
-            page.get_by_role(AriaRole::Button, named("Open menu"))
+            page.get_by_label("Open menu", true)
                 .click(None)
                 .await
                 .unwrap();
