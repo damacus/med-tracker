@@ -2,7 +2,7 @@ use crate::harness::{self, Journey};
 use med_tracker::models::_entities::{medication_takes, security_audit_events as audit};
 use playwright_rs::{
     expect,
-    protocol::{Download, ResponseObject, Viewport},
+    protocol::{BrowserContextOptions, Download, Page, ResponseObject, Viewport},
 };
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, prelude::Decimal};
 use serde_json::{Value, json};
@@ -82,11 +82,7 @@ async fn seed_history(journey: &Journey) {
     harness::sign_in(journey).await;
 }
 
-async fn open_report(journey: &Journey, locale: &str) {
-    let page = &journey.page;
-    page.set_extra_http_headers(HashMap::from([("Accept-Language".into(), locale.into())]))
-        .await
-        .unwrap();
+async fn open_report(journey: &Journey, page: &Page, locale: &str) {
     page.goto(&format!("{}{REPORTS}", journey.origin), None)
         .await
         .unwrap();
@@ -193,28 +189,41 @@ async fn check_file(download: Download, locale: &Locale, include: bool) {
 
 async fn downloads(journey: &Journey, size: &str) {
     seed_history(journey).await;
-    let page = &journey.page;
-    let (methods, mut requests) = tokio::sync::mpsc::unbounded_channel();
-    page.on_request(move |request| {
-        if request.url().ends_with("/reports/health-history") {
-            methods.send(request.method()).unwrap();
-        }
-        async { Ok(()) }
-    })
-    .await
-    .unwrap();
-    let (send, mut responses) = tokio::sync::mpsc::unbounded_channel();
-    page.on_response(move |response| {
-        if response.url().ends_with("/reports/health-history") {
-            send.send(response).unwrap();
-        }
-        async { Ok(()) }
-    })
-    .await
-    .unwrap();
+    let signed_in = journey.page.context().unwrap();
+    let cookies = signed_in.cookies(None).await.unwrap();
+    let browser = signed_in.browser().unwrap();
     let mut count = 0;
     for locale in LOCALES {
-        open_report(journey, locale.code).await;
+        let context = browser
+            .new_context_with_options(
+                BrowserContextOptions::builder()
+                    .locale(locale.code.into())
+                    .viewport(journey.page.viewport_size().unwrap())
+                    .build(),
+            )
+            .await
+            .unwrap();
+        context.add_cookies(&cookies).await.unwrap();
+        let page = &context.new_page().await.unwrap();
+        let (methods, mut requests) = tokio::sync::mpsc::unbounded_channel();
+        page.on_request(move |request| {
+            if request.url().ends_with("/reports/health-history") {
+                methods.send(request.method()).unwrap();
+            }
+            async { Ok(()) }
+        })
+        .await
+        .unwrap();
+        let (send, mut responses) = tokio::sync::mpsc::unbounded_channel();
+        page.on_response(move |response| {
+            if response.url().ends_with("/reports/health-history") {
+                send.send(response).unwrap();
+            }
+            async { Ok(()) }
+        })
+        .await
+        .unwrap();
+        open_report(journey, page, locale.code).await;
         let form = page.locator(FORM);
         let log = form.locator("[name=include_medication_takes]");
         expect(log.clone()).not().to_be_checked().await.unwrap();
@@ -252,6 +261,7 @@ async fn downloads(journey: &Journey, size: &str) {
             check_response(journey, response, include, count).await;
             check_file(download, &locale, include).await;
         }
+        context.close().await.unwrap();
     }
 }
 
@@ -321,7 +331,7 @@ async fn health_history_pdf_rejects_invalid_dates_and_lost_access() {
         |journey| {
             Box::pin(async move {
                 seed_history(journey).await;
-                open_report(journey, "en").await;
+                open_report(journey, &journey.page, "en").await;
                 let page = &journey.page;
                 page.locator(FORM)
                     .locator("[name=include_medication_takes]")
