@@ -265,7 +265,11 @@ async fn gp_appointment_preview_uses_the_latest_saved_words() {
 
             page.get_by_role(AriaRole::Link, harness::named("Back to editing"))
                 .click(None).await.unwrap();
-            page.get_by_label("Include current medicines", true).press("Space", None).await.unwrap();
+            let medicines = page.get_by_label("Include current medicines", true);
+            expect(medicines.clone()).to_be_enabled().await.unwrap();
+            expect(medicines.clone()).not().to_be_checked().await.unwrap();
+            medicines.press("Space", None).await.unwrap();
+            expect(medicines).to_be_checked().await.unwrap();
             expect(page.get_by_role(AriaRole::Status, None))
                 .to_have_text("Draft saved").await.unwrap();
             page.get_by_role(AriaRole::Button, harness::named("Preview A4 brief"))
