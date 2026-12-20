@@ -1,4 +1,5 @@
 use chrono::{NaiveDate, Utc};
+use sea_orm::sea_query::{Expr, Func, Query};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseTransaction, EntityTrait, IntoActiveModel, QueryFilter,
     QueryOrder, QuerySelect, Set, entity::prelude::*,
@@ -6,7 +7,11 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 
 use crate::models::{
-    entities::account, errors::OperationError, ids::AccountId, profile::validation,
+    entities::account,
+    errors::OperationError,
+    identity::resource::HistoryActor,
+    ids::PersonId,
+    profile::{care_history, validation},
 };
 
 pub(crate) mod browser;
@@ -294,24 +299,73 @@ struct Page {
     next_cursor: Option<Uuid>,
 }
 
-async fn owner(
-    db: &DatabaseTransaction,
-    actor: AccountId,
-) -> Result<account::Model, OperationError> {
-    account::Entity::find_by_id(actor.get())
-        .one(db)
-        .await?
-        .ok_or(OperationError::Unauthenticated)
+pub(crate) struct Access<'a> {
+    actor: &'a HistoryActor,
+    recorder: account::Model,
+    subject: PersonId,
+}
+
+fn unavailable_subject(error: OperationError) -> OperationError {
+    match error {
+        OperationError::Forbidden => OperationError::NotFound,
+        error => error,
+    }
+}
+
+impl<'a> Access<'a> {
+    pub(crate) async fn begin(
+        db: &DatabaseTransaction,
+        actor: &'a HistoryActor,
+        requested: Option<PersonId>,
+    ) -> Result<Self, OperationError> {
+        let recorder = account::Entity::find_by_id(actor.account_id().get())
+            .one(db)
+            .await?
+            .ok_or(OperationError::Unauthenticated)?;
+        let subject = requested.unwrap_or_else(|| PersonId::from_database(recorder.person_id));
+        let access = Self {
+            actor,
+            recorder,
+            subject,
+        };
+        access.recheck(db).await?;
+        let setting = Query::select()
+            .expr(Func::cust("pg_catalog.set_config").args([
+                Expr::val("med_tracker.referral_subject_access"),
+                Expr::val("true"),
+                Expr::val(true),
+            ]))
+            .to_owned();
+        db.execute_raw(db.get_database_backend().build(&setting))
+            .await?;
+        Ok(access)
+    }
+
+    pub(crate) fn recorder_person(&self) -> PersonId {
+        PersonId::from_database(self.recorder.person_id)
+    }
+
+    pub(crate) async fn recheck(&self, db: &DatabaseTransaction) -> Result<(), OperationError> {
+        care_history::authorize_subject(db, self.actor, self.subject)
+            .await
+            .map_err(unavailable_subject)
+    }
+
+    pub(crate) async fn name(&self, db: &DatabaseTransaction) -> Result<String, OperationError> {
+        care_history::subject_name(db, self.actor, self.subject)
+            .await
+            .map_err(unavailable_subject)
+    }
 }
 
 pub(crate) async fn list(
     db: &DatabaseTransaction,
-    actor: AccountId,
+    access: &Access<'_>,
     query: ListQuery,
 ) -> Result<Collection, OperationError> {
     const PAGE: usize = 25;
-    let actor = owner(db, actor).await?;
-    let mut rows = referral::Entity::find().filter(referral::Column::PersonId.eq(actor.person_id));
+    let mut rows =
+        referral::Entity::find().filter(referral::Column::PersonId.eq(access.subject.get()));
     rows = match query.section {
         Some(Section::Waiting) => rows.filter(referral::Column::Status.is_in(WAITING)),
         Some(Section::History) => rows.filter(referral::Column::Status.is_not_in(WAITING)),
@@ -339,24 +393,29 @@ pub(crate) async fn list(
 
 pub(crate) async fn read(
     db: &DatabaseTransaction,
-    actor: AccountId,
+    access: &Access<'_>,
     id: Uuid,
 ) -> Result<Detail, OperationError> {
-    let actor = owner(db, actor).await?;
-    let row = find(db, &actor, id).await?;
+    let row = find(db, access, id, false).await?;
     detail(db, row).await
 }
 
 async fn find(
     db: &DatabaseTransaction,
-    actor: &account::Model,
+    access: &Access<'_>,
     id: Uuid,
+    lock: bool,
 ) -> Result<referral::Model, OperationError> {
-    referral::Entity::find_by_id(id)
-        .filter(referral::Column::PersonId.eq(actor.person_id))
+    let query = referral::Entity::find_by_id(id)
+        .filter(referral::Column::PersonId.eq(access.subject.get()));
+    let row = if lock { query.lock_exclusive() } else { query }
         .one(db)
         .await?
-        .ok_or(OperationError::NotFound)
+        .ok_or(OperationError::NotFound)?;
+    if lock {
+        access.recheck(db).await?;
+    }
+    Ok(row)
 }
 
 async fn detail(db: &DatabaseTransaction, row: referral::Model) -> Result<Detail, OperationError> {
@@ -378,30 +437,29 @@ async fn detail(db: &DatabaseTransaction, row: referral::Model) -> Result<Detail
 
 pub(crate) async fn create(
     db: &DatabaseTransaction,
-    actor: AccountId,
+    access: &Access<'_>,
     input: CreateInput,
 ) -> Result<Detail, OperationError> {
-    create_with_id(db, actor, input, Uuid::new_v4()).await
+    create_with_id(db, access, input, Uuid::new_v4()).await
 }
 
 async fn create_with_id(
     db: &DatabaseTransaction,
-    actor: AccountId,
+    access: &Access<'_>,
     input: CreateInput,
     id: Uuid,
 ) -> Result<Detail, OperationError> {
     let title = required_text(input.title, "title")?;
     let evidence = Evidence::try_from(input.evidence)?;
-    let actor = owner(db, actor).await?;
     let row = referral::ActiveModel {
         id: Set(id),
-        person_id: Set(actor.person_id),
+        person_id: Set(access.subject.get()),
         title: Set(title),
         status: Set(evidence.status),
     }
     .insert(db)
     .await?;
-    let entry = record(db, &actor, row.id, Kind::Initial, evidence).await?;
+    let entry = record(db, &access.recorder, row.id, Kind::Initial, evidence).await?;
     Ok(Detail {
         referral: row.into(),
         evidence: vec![entry.into()],
@@ -410,12 +468,17 @@ async fn create_with_id(
 
 pub(crate) async fn update(
     db: &DatabaseTransaction,
-    actor: AccountId,
+    access: &Access<'_>,
     id: Uuid,
     input: UpdateInput,
+    revision: Option<Uuid>,
 ) -> Result<Detail, OperationError> {
-    let actor = owner(db, actor).await?;
-    let mut row = find(db, &actor, id).await?;
+    let mut row = find(db, access, id, true).await?;
+    if let Some(expected) = revision
+        && detail(db, row.clone()).await?.revision() != expected
+    {
+        return Err(browser::stale());
+    }
     let evidence = Evidence::try_from(input.evidence)?;
     let kind = match input.kind {
         UpdateKind::Historical if evidence.event_date.is_none() => {
@@ -435,7 +498,7 @@ pub(crate) async fn update(
         UpdateKind::Correction => Kind::Correction,
     };
     let status = evidence.status;
-    record(db, &actor, id, kind, evidence).await?;
+    record(db, &access.recorder, id, kind, evidence).await?;
     if kind != Kind::Historical && status != row.status {
         let mut active = row.into_active_model();
         active.status = Set(status);

@@ -28,6 +28,22 @@ Medication stock stays with the household that owns it. Moving a person and
 preserving their history leaves that stock in place. Any separately authorised
 stock transfer remains governed by ADR 0014.
 
+### Private referrals
+
+The account holder can manage their own referrals. A minor’s current
+guardian can also read and add evidence to that minor’s referrals, including
+entries from a previous household. Each entry keeps its original author,
+recorded name and dates. Household management and ordinary care access do
+not confer this permission.
+
+Existing mobile referral routes always use the account holder. The separate
+person routes require first-party mobile OAuth and an explicit subject.
+Clients must never fall back to an owner write if a server lacks those routes.
+The browser checks the original account, session and person before revealing
+a page again or accepting its form. Each read and update requires current
+authority, including after lock waits, and a clinical audit without referral
+text. A change of guardian ends access through old links and forms.
+
 ## Acceptance
 
 Verify a move where a minor has two weeks of care history and a different

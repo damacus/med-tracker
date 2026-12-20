@@ -49,7 +49,7 @@ tags:
   - name: Account profiles
     description: Account-owned profile information, preferences and avatars outside a selected household.
   - name: Referrals
-    description: Private referral evidence for the authenticated person.
+    description: Private referral evidence for self or a minor under current guardianship.
   - name: Capabilities
     description: API capability discovery.
   - name: Authentication
@@ -342,6 +342,121 @@ paths:
       summary: Append evidence to the authenticated person's referral.
       description: |
         Requires first-party mobile OAuth. A historical entry requires an event
+        date and preserves current status. A current update or explicit correction
+        sets current status and retains all earlier entries. A change to an earlier
+        status requires a correction.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PersonalReferralEvidenceUpdate"}
+      responses:
+        "201":
+          description: The referral and its evidence.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PersonalReferralResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/AccountForbidden"}
+        "404": {description: Referral unavailable.}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+  /auth/people/{personId}/referrals:
+    parameters:
+      - name: personId
+        in: path
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
+    get:
+      operationId: listPersonReferrals
+      tags: [Referrals]
+      summary: List the selected person's private referrals.
+      description: |
+        Requires first-party mobile OAuth. The selected person must be the
+        account holder or a minor under their current guardianship. Every request
+        rechecks access. Results contain up to 25 summaries ordered by ID.
+        Clients must never retry a failed request on the self-only routes.
+      parameters:
+        - name: section
+          in: query
+          schema: {type: string, enum: [waiting, history]}
+        - name: after
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Referral summaries and the next exclusive cursor.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PersonalReferralCollection"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/AccountForbidden"}
+        "404": {description: Person unavailable.}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+    post:
+      operationId: createPersonReferral
+      tags: [Referrals]
+      summary: Create a private referral with its first evidence entry.
+      description: Requires first-party mobile OAuth for self or a currently authorised guardian.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PersonalReferralInput"}
+      responses:
+        "201":
+          description: The referral and its evidence.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PersonalReferralResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/AccountForbidden"}
+        "404": {description: Person unavailable.}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+  /auth/people/{personId}/referrals/{referralId}:
+    parameters:
+      - name: personId
+        in: path
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
+      - name: referralId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getPersonReferral
+      tags: [Referrals]
+      summary: Read the selected person's referral and evidence.
+      description: Requires first-party mobile OAuth for self or a currently authorised guardian.
+      responses:
+        "200":
+          description: The referral and its evidence.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PersonalReferralResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/AccountForbidden"}
+        "404": {description: Referral unavailable.}
+        "429": {$ref: "#/components/responses/RateLimited"}
+  /auth/people/{personId}/referrals/{referralId}/evidence:
+    parameters:
+      - name: personId
+        in: path
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
+      - name: referralId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: addPersonReferralEvidence
+      tags: [Referrals]
+      summary: Append evidence to the selected person's referral.
+      description: |
+        Requires first-party mobile OAuth for self or a current guardian of a minor.
+        A historical entry requires an event
         date and preserves current status. A current update or explicit correction
         sets current status and retains all earlier entries. A change to an earlier
         status requires a correction.

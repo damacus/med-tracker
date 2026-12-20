@@ -18,6 +18,7 @@
   {% if error %}<p role="alert" class="alert alert-error" tabindex="-1" autofocus>{{ r[error] }}</p>{% endif %}
   <form class="card shell-panel" method="post" action="{{ action }}?locale={{ lang }}" autocomplete="off" data-referral-form>
     <div class="card-body gap-4">
+      <input type="hidden" name="viewer" value="{{ viewer }}">
       <input type="hidden" name="revision" value="{{ revision }}">
       <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
       {% if referral %}

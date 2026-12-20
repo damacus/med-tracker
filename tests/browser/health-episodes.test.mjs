@@ -30,7 +30,7 @@ function referralPage() {
   const message = { hidden: true };
   const template = { content: { replaceChildren() { template.empty = true; } }, remove() {} };
   const content = {
-    hidden: true, dataset: { check: '/owner-check', fresh: '/add?form=true' },
+    hidden: true, dataset: { check: '/owner-check', fresh: '/add?form=true', viewer: 'opaque-viewer' },
     replaceChildren(fragment) { this.visible = !!fragment; },
     querySelector(selector) { return selector === 'form' ? form : null; },
   };
@@ -51,11 +51,16 @@ function referralPage() {
       assert.equal(url, '/owner-check');
       assert.equal(options.cache, 'no-store');
       assert.equal(options.redirect, 'error');
+      checks.viewer = options.headers?.['X-Referral-Viewer'];
       return new Promise(resolve => checks.push(status => resolve({ status })));
     },
   });
   return { document, listeners, checks, visits, closure, status, content, message, template };
 }
+
+test('the referral privacy check carries the viewer of the original page', () => {
+  assert.equal(referralPage().checks.viewer, 'opaque-viewer');
+});
 
 test('only closed referrals submit a closure reason and wording', async () => {
   const { closure, status, checks } = referralPage();

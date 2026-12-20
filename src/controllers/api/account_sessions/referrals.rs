@@ -2,6 +2,7 @@ use super::*;
 use crate::models::{
     care::referrals,
     identity::resource::{HistoryActor, deny_history},
+    ids::PersonId,
     profile::{
         personal_history::{self, AccessOutcome, ReadScope},
         validation,
@@ -26,7 +27,7 @@ pub(super) async fn index(
     let action = query
         .map(|Query(query)| Action::List(query))
         .map_err(|_| validation("query", "invalid referral filters"));
-    run(&ctx, &headers, &request_id(request), action, false).await
+    run(&ctx, &headers, &request_id(request), None, action, false).await
 }
 
 pub(super) async fn show(
@@ -38,7 +39,7 @@ pub(super) async fn show(
     let action = id
         .map(|Path(id)| Action::Read(id))
         .map_err(|_| OperationError::NotFound);
-    run(&ctx, &headers, &request_id(request), action, false).await
+    run(&ctx, &headers, &request_id(request), None, action, false).await
 }
 
 pub(super) async fn create(
@@ -50,7 +51,7 @@ pub(super) async fn create(
     let action = body
         .map(|Json(input)| Action::Create(input))
         .map_err(|_| validation("body", "invalid referral"));
-    run(&ctx, &headers, &request_id(request), action, true).await
+    run(&ctx, &headers, &request_id(request), None, action, true).await
 }
 
 pub(super) async fn update(
@@ -66,16 +67,111 @@ pub(super) async fn update(
             body.map(|Json(input)| Action::Update(id, input))
                 .map_err(|_| validation("body", "invalid referral evidence"))
         });
-    run(&ctx, &headers, &request_id(request), action, true).await
+    run(&ctx, &headers, &request_id(request), None, action, true).await
+}
+
+pub(super) async fn person_index(
+    State(ctx): State<AppContext>,
+    headers: HeaderMap,
+    request: Option<axum::Extension<LocoRequestId>>,
+    path: std::result::Result<Path<i64>, PathRejection>,
+    query: std::result::Result<Query<referrals::ListQuery>, QueryRejection>,
+) -> Response {
+    let Ok(Path(person_id)) = path else {
+        return operation(OperationError::NotFound, &request_id(request));
+    };
+    let action = query
+        .map(|Query(query)| Action::List(query))
+        .map_err(|_| validation("query", "invalid referral filters"));
+    run(
+        &ctx,
+        &headers,
+        &request_id(request),
+        Some(PersonId::from_database(person_id)),
+        action,
+        false,
+    )
+    .await
+}
+
+pub(super) async fn person_show(
+    State(ctx): State<AppContext>,
+    headers: HeaderMap,
+    request: Option<axum::Extension<LocoRequestId>>,
+    path: std::result::Result<Path<(i64, Uuid)>, PathRejection>,
+) -> Response {
+    let Ok(Path((person_id, id))) = path else {
+        return operation(OperationError::NotFound, &request_id(request));
+    };
+    let action = Ok(Action::Read(id));
+    run(
+        &ctx,
+        &headers,
+        &request_id(request),
+        Some(PersonId::from_database(person_id)),
+        action,
+        false,
+    )
+    .await
+}
+
+pub(super) async fn person_create(
+    State(ctx): State<AppContext>,
+    headers: HeaderMap,
+    request: Option<axum::Extension<LocoRequestId>>,
+    path: std::result::Result<Path<i64>, PathRejection>,
+    body: std::result::Result<Json<referrals::CreateInput>, JsonRejection>,
+) -> Response {
+    let Ok(Path(person_id)) = path else {
+        return operation(OperationError::NotFound, &request_id(request));
+    };
+    let action = body
+        .map(|Json(input)| Action::Create(input))
+        .map_err(|_| validation("body", "invalid referral"));
+    run(
+        &ctx,
+        &headers,
+        &request_id(request),
+        Some(PersonId::from_database(person_id)),
+        action,
+        true,
+    )
+    .await
+}
+
+pub(super) async fn person_update(
+    State(ctx): State<AppContext>,
+    headers: HeaderMap,
+    request: Option<axum::Extension<LocoRequestId>>,
+    path: std::result::Result<Path<(i64, Uuid)>, PathRejection>,
+    body: std::result::Result<Json<referrals::UpdateInput>, JsonRejection>,
+) -> Response {
+    let Ok(Path((person_id, id))) = path else {
+        return operation(OperationError::NotFound, &request_id(request));
+    };
+    let action = body
+        .map(|Json(input)| Action::Update(id, input))
+        .map_err(|_| validation("body", "invalid referral evidence"));
+    run(
+        &ctx,
+        &headers,
+        &request_id(request),
+        Some(PersonId::from_database(person_id)),
+        action,
+        true,
+    )
+    .await
 }
 
 async fn run(
     ctx: &AppContext,
     headers: &HeaderMap,
     request_id: &str,
+    subject: Option<PersonId>,
     action: std::result::Result<Action, OperationError>,
     write: bool,
 ) -> Response {
+    let scope = ReadScope::Referrals { subject, write };
     let principal =
         match resource::authenticate(&ctx.db, headers, ctx.config.settings.as_ref()).await {
             Ok(principal) => principal,
@@ -85,7 +181,7 @@ async fn run(
                     None,
                     request_id,
                     authentication(error, request_id),
-                    write,
+                    scope,
                 )
                 .await;
             }
@@ -102,44 +198,57 @@ async fn run(
                 Some(&history_actor),
                 request_id,
                 authentication(error, request_id),
-                write,
+                scope,
             )
             .await;
         }
     };
-    let actor = AccountId::from_database(principal.account_id());
     let response = async {
+        let access = referrals::Access::begin(&db, &history_actor, subject).await?;
         let response = match action? {
-            Action::List(query) => Json(referrals::list(&db, actor, query).await?).into_response(),
+            Action::List(query) => {
+                Json(referrals::list(&db, &access, query).await?).into_response()
+            }
             Action::Read(id) => Json(DataResponse {
-                data: referrals::read(&db, actor, id).await?,
+                data: referrals::read(&db, &access, id).await?,
             })
             .into_response(),
             Action::Create(input) => (
                 StatusCode::CREATED,
                 Json(DataResponse {
-                    data: referrals::create(&db, actor, input).await?,
+                    data: referrals::create(&db, &access, input).await?,
                 }),
             )
                 .into_response(),
             Action::Update(id, input) => (
                 StatusCode::CREATED,
                 Json(DataResponse {
-                    data: referrals::update(&db, actor, id, input).await?,
+                    data: referrals::update(&db, &access, id, input, None).await?,
                 }),
             )
                 .into_response(),
         };
-        if !write {
-            personal_history::record_scoped_access(
-                &db,
-                &history_actor,
-                request_id,
-                AccessOutcome::Read,
-                ReadScope::SelfReferrals,
-            )
-            .await?;
-        }
+        personal_history::record_scoped_access(
+            &db,
+            &history_actor,
+            request_id,
+            if write {
+                AccessOutcome::Write
+            } else {
+                AccessOutcome::Read
+            },
+            ReadScope::Referrals { subject, write },
+        )
+        .await?;
+        principal
+            .revalidate_account(&db, ctx.config.settings.as_ref())
+            .await
+            .map_err(|error| match error {
+                AuthenticationError::Unauthenticated => OperationError::Unauthenticated,
+                AuthenticationError::Unavailable => OperationError::Unavailable,
+                _ => OperationError::Forbidden,
+            })?;
+        access.recheck(&db).await?;
         Ok::<_, OperationError>(response)
     }
     .await;
@@ -155,7 +264,7 @@ async fn run(
         Some(&history_actor),
         request_id,
         operation(error, request_id),
-        write,
+        scope,
     )
     .await
 }
@@ -165,11 +274,9 @@ async fn refused(
     actor: Option<&HistoryActor>,
     request_id: &str,
     response: Response,
-    write: bool,
+    scope: ReadScope,
 ) -> Response {
-    if !write
-        && let Err(error) = deny_history(&ctx.db, actor, request_id, ReadScope::SelfReferrals).await
-    {
+    if let Err(error) = deny_history(&ctx.db, actor, request_id, scope).await {
         return operation(error, request_id);
     }
     response

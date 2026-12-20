@@ -34,7 +34,10 @@
     if (discarded || document.visibilityState !== 'visible') return;
     const current = ++generation;
     try {
-      const response = await fetch(content.dataset.check, { cache: 'no-store', redirect: 'error' });
+      const response = await fetch(content.dataset.check, {
+        cache: 'no-store', redirect: 'error',
+        headers: { 'X-Referral-Viewer': content.dataset.viewer },
+      });
       if (current !== generation || document.visibilityState !== 'visible') return;
       if (response.status === 204) {
         if (!restored) {

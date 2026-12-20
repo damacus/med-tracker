@@ -179,7 +179,7 @@ pub(crate) async fn authorize_subject(
     Ok(())
 }
 
-pub(super) async fn subject_name(
+pub(crate) async fn subject_name(
     db: &DatabaseTransaction,
     actor: &HistoryActor,
     subject: PersonId,
