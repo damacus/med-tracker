@@ -270,25 +270,7 @@ pub async fn seed_dependent_sharing(db: &DatabaseConnection) {
         (71002_i64, 74002_i64, FOREIGN_BIND_TOKEN, 77001_i64),
         (71001, 74001, GUARDIAN_SESSION_TOKEN, 77002),
     ] {
-        api_sessions::ActiveModel {
-            id: Set(id),
-            account_id: Set(account),
-            household_membership_id: Set(Some(membership)),
-            access_token_digest: Set(hex::encode(Sha256::digest(token.as_bytes()))),
-            refresh_token_digest: Set(hex::encode(Sha256::digest(
-                format!("{token}-refresh").as_bytes(),
-            ))),
-            access_expires_at: Set(now() + Duration::hours(1)),
-            refresh_expires_at: Set(now() + Duration::days(30)),
-            last_used_at: Set(now()),
-            permissions_version: Set(1),
-            created_at: Set(now()),
-            updated_at: Set(now()),
-            ..Default::default()
-        }
-        .insert(db)
-        .await
-        .expect("stored api session");
+        seed_api_session(db, account, membership, token, id).await;
     }
     let scope = access::HouseholdScope {
         actor: access::Actor { account_id: 71001 },
@@ -516,4 +498,32 @@ pub async fn detached_invitation_attempts(
         .unwrap()
         .try_get("", "count")
         .unwrap()
+}
+
+pub async fn seed_api_session(
+    db: &DatabaseConnection,
+    account: i64,
+    membership: i64,
+    token: &str,
+    id: i64,
+) {
+    api_sessions::ActiveModel {
+        id: Set(id),
+        account_id: Set(account),
+        household_membership_id: Set(Some(membership)),
+        access_token_digest: Set(hex::encode(Sha256::digest(token.as_bytes()))),
+        refresh_token_digest: Set(hex::encode(Sha256::digest(
+            format!("{token}-refresh").as_bytes(),
+        ))),
+        access_expires_at: Set(now() + Duration::hours(1)),
+        refresh_expires_at: Set(now() + Duration::days(30)),
+        last_used_at: Set(now()),
+        permissions_version: Set(1),
+        created_at: Set(now()),
+        updated_at: Set(now()),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .expect("stored api session");
 }
