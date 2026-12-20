@@ -19,6 +19,16 @@ async fn import(
     payload: &Value,
     dry_run: bool,
 ) -> reqwest::Response {
+    let bundle = portable_crypto::encrypt(payload, PASSPHRASE).unwrap();
+    submit_bundle(app, token, &bundle, dry_run).await
+}
+
+async fn submit_bundle(
+    app: &Application,
+    token: &str,
+    bundle: &Value,
+    dry_run: bool,
+) -> reqwest::Response {
     app.client
         .post(import_url(
             app,
@@ -30,7 +40,7 @@ async fn import(
         ))
         .bearer_auth(token)
         .header(PASSPHRASE_HEADER, PASSPHRASE)
-        .json(&json!({"bundle":portable_crypto::encrypt(payload,PASSPHRASE).unwrap()}))
+        .json(&json!({"bundle":bundle}))
         .send()
         .await
         .unwrap()
@@ -466,6 +476,160 @@ async fn portable_import_attributes_supported_assignment_sources_and_rejects_unk
     app.close().await;
 }
 
+fn assignment_history(app: &Application) -> Value {
+    let id = |prefix: &str| format!("{prefix}-{}", app.fixture.client_uuid);
+    let retired = id("retired");
+    let as_needed = id("as-needed");
+    let original = id("original");
+    let current = id("current");
+    let taken = id("routine-take");
+    let person = &app.fixture.adult.portable_id;
+    json!({
+        "format": "medtracker.portable.v3", "scope": "household",
+        "records": {
+            "locations": [
+                {"portable_id": original, "name": "Original cupboard"},
+                {"portable_id": current, "name": "Current cupboard"}
+            ],
+            "medications": [
+                {"portable_id": id("regular"), "name": "Synthetic teal tablets",
+                 "current_supply": "31.0", "location_portable_id": current},
+                {"portable_id": id("occasional"), "name": "Synthetic violet tablets",
+                 "current_supply": "17.0", "location_portable_id": current}
+            ],
+            "person_medications": [
+                {"portable_id": retired, "person_portable_id": person,
+                 "medication_portable_id": id("regular"), "administration_kind": "routine",
+                 "active": false, "retired_at": "2026-10-10T10:00:00.000000Z",
+                 "dose_amount": "1.0", "dose_unit": "tablet", "position": 2},
+                {"portable_id": as_needed, "person_portable_id": person,
+                 "medication_portable_id": id("occasional"), "administration_kind": "as_needed",
+                 "active": false, "retired_at": null, "dose_amount": "2.0", "dose_unit": "tablet", "position": 3}
+            ],
+            "medication_pause_periods": [
+                {"portable_id": id("closed"), "source_type": "person_medication",
+                 "source_portable_id": retired, "reason": "clinician_advice", "legacy_context": false,
+                 "started_at": "2026-10-01T09:00:00.000000Z", "ended_at": "2026-10-04T09:00:00.000000Z"},
+                {"portable_id": id("open"), "source_type": "person_medication",
+                 "source_portable_id": as_needed, "reason": "side_effects", "legacy_context": false,
+                 "note": "Synthetic private pause",
+                 "started_at": "2026-10-09T09:00:00.000000Z", "ended_at": null}
+            ],
+            "medication_takes": [
+                {"portable_id": taken, "source_type": "person_medication", "source_portable_id": retired,
+                 "taken_at": "2026-10-05T08:00:00.000000Z", "dose_amount": "1.0", "dose_unit": "tablet",
+                 "taken_from_medication_portable_id": id("regular"), "taken_from_location_portable_id": original},
+                {"portable_id": id("occasional-take"), "source_type": "person_medication", "source_portable_id": as_needed,
+                 "taken_at": "2026-10-06T10:15:00.000000Z", "dose_amount": "2.0", "dose_unit": "tablet",
+                 "taken_from_medication_portable_id": id("occasional"), "taken_from_location_portable_id": original}
+            ],
+            "dose_occurrences": [{
+                "portable_id": id("outcome"), "source_type": "person_medication", "source_portable_id": retired,
+                "window_starts_on": "2026-10-05", "window_ends_on": "2026-10-05", "position": 1,
+                "outcome": "taken", "resolved_at": "2026-10-05T08:00:00.000000Z", "medication_take_portable_id": taken
+            }]
+        }
+    })
+}
+
+async fn assert_assignment_history(app: &Application, token: &str, payload: &Value) {
+    let response = app
+        .client
+        .get(import_url(app, "sync/snapshot"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap();
+    let snapshot = Application::assert_status(response, 200).await;
+    let saved = &snapshot["data"]["records"];
+    for (kind, expected) in payload["records"].as_object().unwrap() {
+        let records = saved[kind].as_array().unwrap();
+        for entry in expected.as_array().unwrap() {
+            let row = records
+                .iter()
+                .find(|row| row["portable_id"] == entry["portable_id"])
+                .unwrap_or_else(|| panic!("missing restored {kind}"));
+            for (field, value) in entry.as_object().unwrap() {
+                assert_eq!(row.get(field), Some(value), "{kind}.{field}");
+            }
+        }
+    }
+    let assignments = &payload["records"]["person_medications"];
+    let outcomes = saved["dose_occurrences"].as_array().unwrap();
+    for (index, count) in [(0, 1), (1, 0)] {
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|row| row["source_portable_id"] == assignments[index]["portable_id"])
+                .count(),
+            count
+        );
+    }
+}
+
+#[tokio::test]
+async fn portable_assignment_history_preserves_retirement_pauses_and_original_doses() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let foreign = Fixture::new().await;
+    let payload = assignment_history(&app);
+    let before = import_effects(&app).await;
+    let mut wrong_link = payload.clone();
+    wrong_link["records"]["dose_occurrences"][0]["medication_take_portable_id"] =
+        payload["records"]["medication_takes"][1]["portable_id"].clone();
+    let mut foreign_source = payload.clone();
+    foreign_source["records"]["medication_takes"][1]["source_portable_id"] =
+        json!(foreign.assignment.portable_id);
+    for (invalid, reason) in [
+        (
+            wrong_link,
+            "medication_take_portable_id does not match source",
+        ),
+        (
+            foreign_source,
+            "source_portable_id references unknown person_medications",
+        ),
+    ] {
+        for dry in [true, false] {
+            let response = import(&app, &token, &invalid, dry).await;
+            assert_eq!(response.status().as_u16(), if dry { 200 } else { 422 });
+            let body = response.text().await.unwrap();
+            assert!(str::contains(&body, reason));
+            for sensitive in [
+                "Synthetic private pause",
+                "Synthetic teal tablets",
+                "2026-10-06T10:15",
+                &foreign.assignment.portable_id,
+            ] {
+                assert!(!str::contains(&body, sensitive));
+            }
+            assert_eq!(import_effects(&app).await, before);
+        }
+    }
+    let preview = Application::assert_status(import(&app, &token, &payload, true).await, 200).await;
+    assert_eq!(preview["data"]["errors"], json!([]));
+    assert_eq!(preview["data"]["conflicts"], json!([]));
+    assert_eq!(preview["data"]["counts"]["person_medications"], 2);
+    assert_eq!(preview["data"]["counts"]["dose_occurrences"], 1);
+    assert_eq!(import_effects(&app).await, before);
+    let bundle = portable_crypto::encrypt(&payload, PASSPHRASE).unwrap();
+    let reencrypted = portable_crypto::encrypt(&payload, PASSPHRASE).unwrap();
+    for envelope in [&bundle, &bundle, &reencrypted] {
+        let result =
+            Application::assert_status(submit_bundle(&app, &token, envelope, false).await, 201)
+                .await;
+        assert_eq!(result["data"]["applied"], true);
+        assert_assignment_history(&app, &token, &payload).await;
+        let after = import_effects(&app).await;
+        assert_eq!(after["takes"], before["takes"].as_u64().unwrap() + 2);
+        for field in ["stock", "notifications", "deliveries", "jobs"] {
+            assert_eq!(after[field], before[field], "{field}");
+        }
+    }
+    foreign.close().await;
+    app.close().await;
+}
+
 async fn take_row(
     app: &Application,
     take_portable_id: &str,
@@ -776,6 +940,22 @@ async fn restore_requires_current_person_or_guardian_authority_for_linked_source
         "guardian capture records the exact current declaration"
     );
     assert_eq!(index_rows(&app, take.id).await.len(), 1);
+    let withdrawn_take = uuid::Uuid::new_v4().to_string();
+    let mut pending = take_bundle(
+        &source,
+        &withdrawn_take,
+        &(chrono::Utc::now() - chrono::Duration::minutes(10)).to_rfc3339(),
+        "2",
+    );
+    pending["records"]["locations"] = json!([{
+        "portable_id": uuid::Uuid::new_v4().to_string(), "name": "Synthetic private cupboard"
+    }]);
+    let locations = table_count(&app, "locations").await;
+    let envelope = portable_crypto::encrypt(&pending, PASSPHRASE).unwrap();
+    let preview =
+        Application::assert_status(submit_bundle(&app, &token, &envelope, true).await, 200).await;
+    assert_eq!(preview["data"]["errors"], json!([]));
+    assert_eq!(preview["data"]["conflicts"], json!([]));
     let withdraw = sea_orm::sea_query::Query::update()
         .table("guardian_declarations")
         .value("withdrawn_at", Expr::expr(Func::cust("clock_timestamp")))
@@ -788,25 +968,19 @@ async fn restore_requires_current_person_or_guardian_authority_for_linked_source
         .execute_raw(app.fixture.admin.get_database_backend().build(&withdraw))
         .await
         .unwrap();
-    let withdrawn_take = uuid::Uuid::new_v4().to_string();
-    let denied = import(
-        &app,
-        &token,
-        &take_bundle(
-            &source,
-            &withdrawn_take,
-            &(chrono::Utc::now() - chrono::Duration::minutes(10)).to_rfc3339(),
-            "2",
-        ),
-        false,
-    )
-    .await;
-    assert_eq!(
-        denied.status().as_u16(),
-        403,
-        "a withdrawn guardian declaration must fail closed: {}",
-        denied.text().await.unwrap()
-    );
+    for dry in [false, true] {
+        let denied = submit_bundle(&app, &token, &envelope, dry).await;
+        assert_eq!(denied.status().as_u16(), 403);
+        let body = denied.text().await.unwrap();
+        for sensitive in [
+            &withdrawn_take[..],
+            &source.portable_id,
+            "Synthetic private cupboard",
+        ] {
+            assert!(!str::contains(&body, sensitive));
+        }
+        assert_eq!(table_count(&app, "locations").await, locations);
+    }
     assert!(
         take_row(&app, &withdrawn_take).await.is_none(),
         "denied history leaves no take behind"
