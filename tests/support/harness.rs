@@ -16,6 +16,9 @@ use sea_orm::DatabaseConnection;
 use crate::db::OwnedDatabase;
 use crate::{fixtures, template};
 
+#[path = "browser_failure.rs"]
+mod browser_failure;
+
 /// `Buffer.alloc(64, 7).toString('base64')` — the same fixed 64-byte test key
 /// the old JS harness generated.
 const SESSION_KEY: &str =
@@ -335,12 +338,40 @@ async fn run_journey<F>(viewport: Viewport, smtp_port: Option<u16>, body: F)
 where
     F: FnOnce(&mut Journey) -> std::pin::Pin<Box<dyn Future<Output = ()> + '_>>,
 {
-    let mut journey = Journey::start(viewport, smtp_port).await;
-    let result = tokio::time::timeout(
+    let journey = Journey::start(viewport, smtp_port).await;
+    let diagnostics = std::env::var_os("MEDTRACKER_BROWSER_FAILURE_DIR")
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from);
+    run_started_journey(
+        journey,
+        diagnostics.as_deref(),
         Duration::from_secs(60),
-        AssertUnwindSafe(body(&mut journey)).catch_unwind(),
+        body,
     )
     .await;
+}
+
+async fn run_started_journey<F>(
+    mut journey: Journey,
+    diagnostics: Option<&std::path::Path>,
+    deadline: Duration,
+    body: F,
+) where
+    F: FnOnce(&mut Journey) -> std::pin::Pin<Box<dyn Future<Output = ()> + '_>>,
+{
+    let result = tokio::time::timeout(
+        deadline,
+        AssertUnwindSafe(async { body(&mut journey).await }).catch_unwind(),
+    )
+    .await;
+    if let Some(directory) = diagnostics
+        && !matches!(result, Ok(Ok(())))
+    {
+        let failure = if result.is_err() { "timeout" } else { "panic" };
+        let _ = AssertUnwindSafe(browser_failure::record(&journey, directory, failure))
+            .catch_unwind()
+            .await;
+    }
     match result {
         Ok(Ok(())) => journey.close().await,
         Ok(Err(payload)) => {
@@ -356,7 +387,7 @@ where
             let tail = journey.log_tail();
             journey.close().await;
             panic!(
-                "journey timed out after 60s
+                "journey timed out after {deadline:?}
 --- server log tail ---
 {tail}"
             );
