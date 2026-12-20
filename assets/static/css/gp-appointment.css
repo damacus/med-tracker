@@ -1,0 +1,23 @@
+.gp-preview-sheet {
+  box-sizing: border-box;
+  background: #fff;
+  color: #181818;
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  max-inline-size: 210mm;
+  margin-inline: auto;
+  min-block-size: min(297mm, 125vw);
+  padding: clamp(1rem, 4vw, 16mm);
+  overflow-wrap: anywhere;
+}
+
+.gp-preview-prose {
+  white-space: pre-wrap;
+}
+
+.gp-preview-write-space {
+  min-block-size: 32mm;
+  margin-block-start: 0.5rem;
+  border: 1px solid #a3a3a3;
+}

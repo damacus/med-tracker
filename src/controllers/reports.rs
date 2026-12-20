@@ -31,6 +31,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+mod appointments;
 mod follow_up;
 mod measurements;
 pub(crate) mod weekly;
@@ -55,6 +56,19 @@ pub fn routes() -> Routes {
     Routes::new()
         .prefix("/households")
         .add("/{slug}/reports", get(index))
+        .add("/{slug}/reports/gp-appointment", get(appointments::index))
+        .add(
+            "/{slug}/reports/gp-appointment/publish",
+            axum::routing::post(appointments::publish),
+        )
+        .add(
+            "/{slug}/reports/gp-appointment/published/{person_id}/{id}",
+            get(appointments::published),
+        )
+        .add(
+            "/{slug}/reports/gp-appointment/save",
+            axum::routing::post(appointments::save),
+        )
         .add(
             "/{slug}/reports/measurements",
             get(measurements::index).post(measurements::submit),
