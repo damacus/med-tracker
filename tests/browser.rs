@@ -87,6 +87,8 @@ mod dose_occurrences;
 
 #[path = "browser/follow_up_plans.rs"]
 mod follow_up_plans;
+#[path = "browser/health_history_pdf.rs"]
+mod health_history_pdf;
 #[path = "browser/report_clarity.rs"]
 mod report_clarity;
 

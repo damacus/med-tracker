@@ -27,6 +27,13 @@ Journeys are marked `#[ignore]` so the shared integration lanes skip them;
 `task test:browser` selects them with nextest `--run-ignored only`. Both
 integration and browser tasks fail when a filter selects no tests.
 
+The health history browser tests use Poppler’s `pdftotext` to read the PDF
+downloaded by Chromium. Install `poppler` with Homebrew on macOS or
+`poppler-utils` on Debian or Ubuntu. Run
+`task test:browser FILTER=health_history_pdf` for the desktop, mobile and
+access checks. The tests use fictional records and delete the downloaded files
+after text extraction.
+
 The Rust browser lane is deliberately smaller than the retired JavaScript suite;
 it does not claim test-for-test parity. Each journey chooses its viewport rather
 than inheriting an automatic desktop/mobile matrix. Retained journeys now include
