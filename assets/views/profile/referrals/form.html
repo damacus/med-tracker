@@ -7,7 +7,8 @@
   {% set action = base ~ "/" ~ referral.id %}
   {% set heading = r.update %}
 {% endif %}
-<script src="/static/js/referrals.js?v={{ asset_version }}" defer></script>
+{% include "profile/referrals/privacy.html" %}
+<template data-referrals-template>
 <section class="mx-auto max-w-2xl space-y-5 wrap-anywhere">
   {{ <Breadcrumb parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={heading} words={labels.breadcrumb} /> }}
   <header>
@@ -17,6 +18,7 @@
   {% if error %}<p role="alert" class="alert alert-error" tabindex="-1" autofocus>{{ r[error] }}</p>{% endif %}
   <form class="card shell-panel" method="post" action="{{ action }}?locale={{ lang }}" autocomplete="off" data-referral-form>
     <div class="card-body gap-4">
+      <input type="hidden" name="revision" value="{{ revision }}">
       <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
       {% if referral %}
       <div class="grid gap-1">
@@ -85,4 +87,5 @@
     </div>
   </form>
 </section>
+</template>
 {% endblock content %}

@@ -1,11 +1,37 @@
 use super::*;
 use sea_orm::ActiveEnum;
+use sha2::{Digest, Sha256};
+
+impl Detail {
+    pub(crate) fn revision(&self) -> Uuid {
+        let mut digest = Sha256::new();
+        digest.update(self.id().as_bytes());
+        for entry in &self.evidence {
+            digest.update(entry.id.as_bytes());
+        }
+        revision_id(digest)
+    }
+}
+
+fn revision_id(hash: Sha256) -> Uuid {
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&hash.finalize()[..16]);
+    uuid::Builder::from_custom_bytes(bytes).into_uuid()
+}
+
+fn stale() -> OperationError {
+    OperationError::Conflict {
+        code: "referral_changed".into(),
+        details: serde_json::json!({}),
+    }
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Submission {
     #[serde(skip_serializing)]
     pub(crate) authenticity_token: String,
+    pub(crate) revision: Uuid,
     title: Option<String>,
     kind: Option<UpdateKind>,
     status: Status,
@@ -50,9 +76,19 @@ impl Submission {
                     title: title.clone(),
                     evidence,
                 };
-                Ok(create(db, actor, input).await?.id())
+                let mut digest = Sha256::new();
+                digest.update(actor.get().to_be_bytes());
+                digest.update(self.revision.as_bytes());
+                let id = revision_id(digest);
+                if referral::Entity::find_by_id(id).one(db).await?.is_some() {
+                    return Err(stale());
+                }
+                Ok(create_with_id(db, actor, input, id).await?.id())
             }
             (Some(id), Some(kind), None) => {
+                if read(db, actor, id).await?.revision() != self.revision {
+                    return Err(stale());
+                }
                 update(db, actor, id, UpdateInput { kind, evidence }).await?;
                 Ok(id)
             }

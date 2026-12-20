@@ -1,8 +1,9 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 {% set r = labels.referrals %}
-<script src="/static/js/care-history-restore.js?v={{ asset_version }}" defer></script>
-<section class="mx-auto max-w-3xl space-y-6 wrap-anywhere" data-private-care-history>
+{% include "profile/referrals/privacy.html" %}
+<template data-referrals-template>
+<section class="mx-auto max-w-3xl space-y-6 wrap-anywhere">
   {% if past %}
     {{ <Breadcrumb parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={r.past} words={labels.breadcrumb} /> }}
   {% elif health_url %}
@@ -21,9 +22,9 @@
       {% for item in results.data %}
       <li>
         <a class="flex items-center justify-between gap-3 rounded-box p-5 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-primary"
-           href="{{ base }}/{{ item.id }}?locale={{ lang }}" aria-labelledby="name-{{ item.id }}" aria-describedby="status-{{ item.id }}">
-          <div><p class="text-lg font-semibold" id="name-{{ item.id }}">{{ item.title }}</p>
-          <p id="status-{{ item.id }}">{{ r.statuses[item.status] }}</p></div>
+           href="{{ base }}/{{ item.id }}?locale={{ lang }}">
+          <div><p class="text-lg font-semibold">{{ item.title }}</p>
+          <p>{{ r.statuses[item.status] }}</p></div>
           <span aria-hidden="true" class="text-primary">→</span>
         </a>
       </li>
@@ -38,4 +39,5 @@
     {% if results.meta.next_cursor %}<a class="btn btn-outline" href="{{ base }}?locale={{ lang }}&amp;past={{ past }}&amp;after={{ results.meta.next_cursor }}">{{ r.more }}</a>{% endif %}
   </nav>
 </section>
+</template>
 {% endblock content %}

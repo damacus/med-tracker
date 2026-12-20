@@ -4019,6 +4019,7 @@ cy:
         membership_changed: "Newidiwyd aelodaeth yr aelwyd"
         membership_created: "Crëwyd aelodaeth yr aelwyd"
   referrals:
+    unavailable: "Nid yw atgyfeiriadau ar gael. Adnewyddwch y dudalen i roi cynnig arall arni."
     title: "Atgyfeiriadau"
     waiting: "Pethau rwy’n aros amdanynt"
     past: "Atgyfeiriadau blaenorol"

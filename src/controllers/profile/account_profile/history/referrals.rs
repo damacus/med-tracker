@@ -3,7 +3,10 @@ use crate::models::{
     care::referrals::{self as store, ListQuery, Section, browser::Submission},
     profile::personal_history::{AccessOutcome, record_scoped_access},
 };
-use axum::response::Redirect;
+use axum::{
+    extract::rejection::{FormRejection, PathRejection},
+    response::Redirect,
+};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -17,18 +20,19 @@ pub(in crate::controllers::profile::account_profile) struct Destination {
 pub(in crate::controllers::profile::account_profile) struct Options {
     locale: Option<String>,
     past: bool,
+    check: bool,
     form: bool,
     after: Option<Uuid>,
 }
 
 pub(in crate::controllers::profile::account_profile) async fn show(
     State(ctx): State<AppContext>,
-    Path(path): Path<Destination>,
+    path: Result<Path<Destination>, PathRejection>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
     ViewEngine(view): ViewEngine<TeraView>,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
-    Query(options): Query<Options>,
+    options: Result<Query<Options>, QueryRejection>,
 ) -> Response {
     let page = AccountPage {
         ctx: &ctx,
@@ -39,13 +43,13 @@ pub(in crate::controllers::profile::account_profile) async fn show(
         request_id: request_id(request),
         household: None,
     };
-    let response = path.run(&page, options, None).await;
+    let response = Destination::run(&page, path, options, None).await;
     (token, response).into_response()
 }
 
 pub(in crate::controllers::profile::account_profile) async fn save(
     State(ctx): State<AppContext>,
-    Path(path): Path<Destination>,
+    path: Result<Path<Destination>, PathRejection>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
     (ViewEngine(view), request, headers): (
@@ -53,8 +57,8 @@ pub(in crate::controllers::profile::account_profile) async fn save(
         Option<Extension<LocoRequestId>>,
         HeaderMap,
     ),
-    Query(options): Query<Options>,
-    Form(form): Form<Submission>,
+    options: Result<Query<Options>, QueryRejection>,
+    form: Result<Form<Submission>, FormRejection>,
 ) -> Response {
     let page = AccountPage {
         ctx: &ctx,
@@ -65,18 +69,24 @@ pub(in crate::controllers::profile::account_profile) async fn save(
         request_id: request_id(request),
         household: None,
     };
-    let response = path.run(&page, options, Some(form)).await;
+    let response = Destination::run(&page, path, options, Some(form)).await;
     (token, response).into_response()
 }
 
 impl Destination {
     async fn run(
-        &self,
         page: &AccountPage<'_>,
-        options: Options,
-        form: Option<Submission>,
+        path: Result<Path<Self>, PathRejection>,
+        options: Result<Query<Options>, QueryRejection>,
+        form: Option<Result<Form<Submission>, FormRejection>>,
     ) -> Response {
-        let mut response = self.request(page, options, form).await;
+        let mut response = match (path, options, form.transpose()) {
+            (Ok(Path(path)), Ok(Query(options)), Ok(form)) => {
+                path.request(page, options, form.map(|Form(value)| value))
+                    .await
+            }
+            _ => StatusCode::BAD_REQUEST.into_response(),
+        };
         response.headers_mut().insert(
             header::CACHE_CONTROL,
             header::HeaderValue::from_static("no-store"),
@@ -89,6 +99,24 @@ impl Destination {
             response.headers_mut().insert("x-request-id", id);
         }
         response
+    }
+
+    async fn denied(
+        page: &AccountPage<'_>,
+        actor: Option<&HistoryActor>,
+        response: Response,
+    ) -> Response {
+        match deny_history(
+            &page.ctx.db,
+            actor,
+            &page.request_id,
+            ReadScope::SelfReferrals,
+        )
+        .await
+        {
+            Ok(()) => response,
+            Err(error) => operation_error(error),
+        }
     }
 
     async fn request(
@@ -105,9 +133,15 @@ impl Destination {
         .await
         {
             Ok(principal) => principal,
-            Err(error) => return authentication_error(error),
+            Err(error) => return Self::denied(page, None, authentication_error(error)).await,
         };
-        let health_url = if self.id.is_none() && !options.form && form.is_none() && !options.past {
+        let actor = HistoryActor::browser(&principal);
+        let health_url = if !options.check
+            && self.id.is_none()
+            && !options.form
+            && form.is_none()
+            && !options.past
+        {
             match health_destination(
                 page.ctx,
                 &principal,
@@ -127,9 +161,10 @@ impl Destination {
             .await
         {
             Ok(db) => db,
-            Err(error) => return authentication_error(error),
+            Err(error) => {
+                return Self::denied(page, Some(&actor), authentication_error(error)).await;
+            }
         };
-        let actor = HistoryActor::browser(&principal);
         let result = async {
             let person = access::person_queries::account_person(Actor {
                 account_id: principal.account_id(),
@@ -138,6 +173,9 @@ impl Destination {
             .await?
             .filter(|person| person.id == self.person_id)
             .ok_or(OperationError::NotFound)?;
+            if options.check && form.is_none() {
+                return Ok(StatusCode::NO_CONTENT.into_response());
+            }
             let locale = report_pdf::locale(
                 options
                     .locale
@@ -179,7 +217,14 @@ impl Destination {
             data["title"] = labels["referrals"]["title"].clone();
             data["labels"] = labels;
             if let Some(id) = self.id {
-                data["referral"] = json!(store::read(&db, actor.account_id(), id).await?);
+                let detail = store::read(&db, actor.account_id(), id).await?;
+                data["revision"] = json!(detail.revision());
+                data["referral"] = json!(detail);
+            } else if options.form || form.is_some() {
+                data["revision"] = json!(
+                    form.as_ref()
+                        .map_or_else(Uuid::new_v4, |draft| draft.revision)
+                );
             }
             let template = if options.form || form.is_some() {
                 data["authenticity_token"] = json!(
@@ -231,16 +276,6 @@ impl Destination {
             },
             Err(error) => db.rollback().await.err().map_or(error, Into::into),
         };
-        if let Err(audit) = deny_history(
-            &page.ctx.db,
-            Some(&actor),
-            &page.request_id,
-            ReadScope::SelfReferrals,
-        )
-        .await
-        {
-            return operation_error(audit);
-        }
-        operation_error(error)
+        Self::denied(page, Some(&actor), operation_error(error)).await
     }
 }

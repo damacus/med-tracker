@@ -4027,6 +4027,7 @@ ga:
         membership_changed: "Athraíodh ballraíocht an teaghlaigh"
         membership_created: "Cruthaíodh ballraíocht an teaghlaigh"
   referrals:
+    unavailable: "Níl atreoruithe ar fáil. Athlódáil an leathanach chun triail eile a bhaint as."
     title: "Atreoruithe"
     waiting: "Rudaí a bhfuilim ag fanacht leo"
     past: "Atreoruithe roimhe seo"

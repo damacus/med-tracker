@@ -381,11 +381,20 @@ pub(crate) async fn create(
     actor: AccountId,
     input: CreateInput,
 ) -> Result<Detail, OperationError> {
+    create_with_id(db, actor, input, Uuid::new_v4()).await
+}
+
+async fn create_with_id(
+    db: &DatabaseTransaction,
+    actor: AccountId,
+    input: CreateInput,
+    id: Uuid,
+) -> Result<Detail, OperationError> {
     let title = required_text(input.title, "title")?;
     let evidence = Evidence::try_from(input.evidence)?;
     let actor = owner(db, actor).await?;
     let row = referral::ActiveModel {
-        id: Set(Uuid::new_v4()),
+        id: Set(id),
         person_id: Set(actor.person_id),
         title: Set(title),
         status: Set(evidence.status),

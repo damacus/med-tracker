@@ -1,8 +1,9 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 {% set r = labels.referrals %}
-<script src="/static/js/care-history-restore.js?v={{ asset_version }}" defer></script>
-<section class="mx-auto max-w-3xl space-y-6 wrap-anywhere" data-private-care-history>
+{% include "profile/referrals/privacy.html" %}
+<template data-referrals-template>
+<section class="mx-auto max-w-3xl space-y-6 wrap-anywhere">
   {{ <Breadcrumb parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={r.history} words={labels.breadcrumb} /> }}
   <header class="flex flex-wrap items-center justify-between gap-4">
     <div class="min-w-0">
@@ -38,4 +39,5 @@
     </div>
   </section>
 </section>
+</template>
 {% endblock content %}

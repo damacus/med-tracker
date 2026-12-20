@@ -20,14 +20,47 @@ test('only the selected entry kind contributes its fields', () => {
   assert.equal(contact.disabled, false);
 });
 
-test('only closed referrals submit a closure reason and wording', () => {
-  const closure = { hidden: false, disabled: false };
+function referralPage() {
+  const listeners = {};
+  const visits = [];
+  const checks = [];
+  const closure = {};
   const status = { value: 'planned', addEventListener(_, listener) { this.change = listener; } };
   const form = { elements: { status, closure } };
+  const message = { hidden: true };
+  const template = { content: { replaceChildren() { template.empty = true; } }, remove() {} };
+  const content = {
+    hidden: true, dataset: { check: '/owner-check', fresh: '/add?form=true' },
+    replaceChildren(fragment) { this.visible = !!fragment; },
+    querySelector(selector) { return selector === 'form' ? form : null; },
+  };
+  const document = {
+    visibilityState: 'visible',
+    querySelector(selector) {
+      if (selector === '[data-referral-form]') return form;
+      if (selector === '[data-referrals]') return content;
+      if (selector === 'template[data-referrals-template]') return template;
+      return message;
+    },
+    addEventListener(event, callback) { listeners[event] = callback; },
+  };
   runInNewContext(readFileSync('assets/static/js/referrals.js', 'utf8'), {
-    document: { querySelector: () => form },
-    window: { addEventListener() {} },
+    document, window: { addEventListener(event, callback) { listeners[event] = callback; } },
+    location: { replace(url) { visits.push(url); } },
+    fetch(url, options) {
+      assert.equal(url, '/owner-check');
+      assert.equal(options.cache, 'no-store');
+      assert.equal(options.redirect, 'error');
+      return new Promise(resolve => checks.push(status => resolve({ status })));
+    },
   });
+  return { document, listeners, checks, visits, closure, status, content, message, template };
+}
+
+test('only closed referrals submit a closure reason and wording', async () => {
+  const { closure, status, checks } = referralPage();
+  checks.shift()(204);
+  await new Promise(setImmediate);
   assert.ok(closure.hidden && closure.disabled);
   status.value = 'closed';
   status.change();
@@ -37,24 +70,34 @@ test('only closed referrals submit a closure reason and wording', () => {
   assert.ok(closure.hidden && closure.disabled);
 });
 
-test('returning to a private referral form requests a fresh page without replaying a submission', () => {
-  const listeners = {};
-  const visits = [];
-  let cleared = false;
-  const form = {
-    elements: { status: { addEventListener() {} }, closure: {} },
-    action: 'https://example.test/referrals?locale=en',
-    closest: () => ({ replaceChildren() { cleared = true; } }),
-  };
-  runInNewContext(readFileSync('assets/static/js/referrals.js', 'utf8'), {
-    document: { querySelector: () => form },
-    window: { addEventListener(event, callback) { listeners[event] = callback; } },
-    location: { replace(url) { visits.push(url); } },
-  });
-  listeners.pageshow({ persisted: false });
-  assert.deepEqual(visits, []);
+test('a late check cannot reveal an old owner’s evidence or form', async () => {
+  const { document, listeners, checks, content, message, template } = referralPage();
+  assert.ok(content.hidden);
+  document.visibilityState = 'hidden';
+  listeners.visibilitychange();
+  document.visibilityState = 'visible';
+  listeners.visibilitychange();
+  checks[1](403);
+  checks[0](204);
+  await new Promise(setImmediate);
+  assert.ok(content.hidden && template.empty && !message.hidden);
+});
+
+test('private drafts hide on tab switch and browser history never replays a POST', async () => {
+  const { document, listeners, checks, visits, content } = referralPage();
+  checks.shift()(204);
+  await new Promise(setImmediate);
+  assert.ok(content.visible && !content.hidden);
+  document.visibilityState = 'hidden';
+  listeners.visibilitychange();
+  assert.ok(content.hidden);
+  document.visibilityState = 'visible';
+  listeners.visibilitychange();
+  assert.ok(content.hidden);
+  checks.shift()(401);
+  await new Promise(setImmediate);
+  assert.ok(!content.visible);
   listeners.pagehide();
-  assert.ok(cleared);
   listeners.pageshow({ persisted: true });
-  assert.deepEqual(visits, ['https://example.test/referrals?locale=en&form=true']);
+  assert.deepEqual(visits, ['/add?form=true']);
 });

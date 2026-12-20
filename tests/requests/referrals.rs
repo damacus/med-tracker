@@ -124,12 +124,23 @@ async fn private_referral_browser_checks_owner_csrf_and_original_attribution() {
     assert_eq!(add.status_code(), 200);
     let html = add.text();
     let csrf = administration_overview::authenticity_token(&html).unwrap();
+    let revision = |body: &str| {
+        body.split("name=\"revision\" value=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    let initial = revision(&html);
     let submit = |url: &str, token: &str| {
         browser
             .post(url)
             .add_header("sec-fetch-site", "same-origin")
             .form(&[
                 ("authenticity_token", token),
+                ("revision", initial.as_str()),
                 ("title", "Fictional scan"),
                 ("status", "planned"),
                 ("source", "Fictional call"),
@@ -145,6 +156,43 @@ async fn private_referral_browser_checks_owner_csrf_and_original_attribution() {
     let saved = submit(&base, csrf).await;
     assert_eq!(saved.status_code(), 303);
     let detail = saved.header("location").to_str().unwrap().to_owned();
+    assert_eq!(submit(&base, csrf).await.status_code(), 409);
+    let edit = format!("{detail}&form=true");
+    let previous = revision(&browser.get(&edit).await.text());
+    let correct = |rev: &str, status: &str| {
+        browser
+            .post(&detail)
+            .add_header("sec-fetch-site", "same-origin")
+            .form(&[
+                ("authenticity_token", csrf),
+                ("revision", rev),
+                ("status", status),
+                ("kind", "correction"),
+                ("source", "Fictional update"),
+                ("event_date", ""),
+                ("factual_update", ""),
+                ("private_notes", ""),
+                ("expected_window", ""),
+            ])
+    };
+    let (a, b) = tokio::join!(correct(&previous, "sent"), correct(&previous, "sent"));
+    let mut statuses = [a.status_code().as_u16(), b.status_code().as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [303, 409]);
+    let current = revision(&browser.get(&edit).await.text());
+    assert_eq!(correct(&current, "closed").await.status_code(), 303);
+    assert_eq!(correct(&previous, "sent").await.status_code(), 409);
+    assert!(
+        browser
+            .get(&format!("{base}?past=true"))
+            .await
+            .text()
+            .contains("Fictional scan")
+    );
+    let invalid = browser.get(&format!("{base}?after=private-example")).await;
+    assert_eq!(invalid.status_code(), 400);
+    assert_eq!(invalid.header("cache-control"), "no-store");
+    assert!(!invalid.text().contains("private-example"));
     let mut changed = account.into_active_model();
     changed.name = Set(Some("Later fictional name".into()));
     changed.update(&fixture.admin).await.unwrap();

@@ -4030,7 +4030,19 @@ async fn referral_capture(page: &Page, state: &str) {
     assert_no_violations(&[audit(page, &format!("referrals-{state}")).await]);
     for theme in ["light", "dark"] {
         harness::device_appearance(page, theme).await;
-        capture_both(page, &format!("referrals-{state}-{theme}")).await;
+        page.evaluate::<Value>("() => window.scrollTo(0, 0)", None::<()>)
+            .await
+            .unwrap();
+        capture_sizes(
+            page,
+            &format!("referrals-{state}-{theme}"),
+            if matches!(state, "empty" | "waiting") {
+                844
+            } else {
+                1650
+            },
+        )
+        .await;
         assert!(
             page.evaluate::<bool>(
                 "() => document.documentElement.scrollWidth <= innerWidth",
@@ -4206,6 +4218,7 @@ async fn private_referrals_preserve_evidence_and_quiet_waiting() {
                     .to_contain_text("Acknowledged")
                     .await
                     .unwrap();
+                referral_capture(page, "waiting").await;
                 let waiting = main.inner_text().await.unwrap().to_lowercase();
                 for absent in [
                     "overdue",
@@ -4217,7 +4230,7 @@ async fn private_referrals_preserve_evidence_and_quiet_waiting() {
                 ] {
                     assert!(!waiting.contains(absent));
                 }
-                referral_link(page, "Fictional MRI").await;
+                referral_link(page, "Fictional MRI Acknowledged").await;
                 referral_update(page, "current", "closed", "", "GP call").await;
                 page.get_by_label("Closure reason", true)
                     .select_option("no_longer_required", None)
@@ -4243,15 +4256,22 @@ async fn private_referrals_preserve_evidence_and_quiet_waiting() {
                     .to_contain_text("Closed")
                     .await
                     .unwrap();
-                referral_link(page, "Fictional MRI").await;
+                referral_link(page, "Fictional MRI Closed").await;
                 expect(main.clone())
                     .to_contain_text("No longer required")
                     .await
                     .unwrap();
-                let wrong = page.url().replace("/73001/", "/73002/");
+                let detail = page.url();
+                let wrong = detail.replace("/73001/", "/73002/");
                 let response = page.goto(&wrong, None).await.unwrap().unwrap();
                 assert_eq!(response.status(), 404);
                 assert!(!page.content().await.unwrap().contains("Fictional MRI"));
+                crate::health_timeline::check_delayed_referral_after_logout(
+                    page,
+                    &journey.origin,
+                    &detail,
+                )
+                .await;
             })
         },
     )

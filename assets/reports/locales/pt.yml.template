@@ -4025,6 +4025,7 @@ pt:
         membership_changed: "Adesão ao agregado familiar alterada"
         membership_created: "Adesão ao agregado familiar criada"
   referrals:
+    unavailable: "Os encaminhamentos estão indisponíveis. Atualize a página para tentar novamente."
     title: "Encaminhamentos"
     waiting: "O que estou a aguardar"
     past: "Encaminhamentos anteriores"

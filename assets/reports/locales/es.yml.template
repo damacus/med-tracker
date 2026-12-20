@@ -4028,6 +4028,7 @@ es:
         membership_changed: "Se cambió la membresía del hogar"
         membership_created: "Se creó la membresía del hogar"
   referrals:
+    unavailable: "Las derivaciones no están disponibles. Actualiza la página para volver a intentarlo."
     title: "Derivaciones"
     waiting: "Lo que estoy esperando"
     past: "Derivaciones anteriores"

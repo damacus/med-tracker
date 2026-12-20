@@ -3994,6 +3994,7 @@ en:
         membership_changed: "Household membership changed"
         membership_created: "Household membership created"
   referrals:
+    unavailable: "Referrals are unavailable. Refresh the page to try again."
     title: "Referrals"
     waiting: "Things I’m waiting for"
     past: "Past referrals"
