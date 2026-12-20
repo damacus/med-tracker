@@ -21,7 +21,7 @@
   <p class="text-sm">
     Reviewed by {{ item.reviewed_by }} on {{ item.reviewed_on }}
     {%- if item.source == "handwritten_notes" %} from handwritten notes
-    {%- elif item.source == "recollection" %} from recollection
+    {%- elif item.source == "recollection" %} from a personal recap
     {%- elif item.source == "other" %} from a manually entered source{% endif %}.
   </p>
   {% if not preview %}

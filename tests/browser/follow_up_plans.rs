@@ -93,6 +93,15 @@ async fn personal_recap_resumes_privately_without_creating_an_action() {
                     .to_have_value("")
                     .await
                     .unwrap();
+                for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    for theme in ["light", "dark"] {
+                        harness::device_appearance(page, theme).await;
+                        harness::capture(page, &format!("personal-recap-{size}-{theme}")).await;
+                    }
+                }
             })
         },
     )
