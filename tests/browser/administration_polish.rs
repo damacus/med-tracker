@@ -167,7 +167,7 @@ async fn platform_administrator_can_open_first_owner_invitation() {
                         .click(None)
                         .await
                         .unwrap();
-                    expect(page.get_by_role(AriaRole::Status, None))
+                    expect(page.locator("main").get_by_role(AriaRole::Status, None))
                         .to_contain_text(notice)
                         .await
                         .unwrap();

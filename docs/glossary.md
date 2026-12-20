@@ -205,7 +205,8 @@ medication.
 ### Medication schedule
 
 A person’s instructions for when and how much medication to take. A daily
-schedule can run indefinitely or have a last day.
+schedule can run indefinitely or include an end date. The end date is the
+last day with scheduled doses.
 
 - A `Schedule` carries dose and timing snapshots for its active period and
   supports scheduled types plus the retained `prn` type.
@@ -214,6 +215,12 @@ schedule can run indefinitely or have a last day.
 ### Dose amount
 
 The quantity to take for one dose, expressed with its unit, such as one tablet.
+
+### Daily dose slot
+
+A named time in a person’s day, such as Breakfast or Bedtime. Several
+medication schedules can use the same slot. Changing its time affects those
+schedules together.
 
 ### Scheduled dose
 
@@ -242,7 +249,10 @@ A dose recorded as taken, with the amount and time of administration.
 
 ### Reminder
 
-A notification that a dose is due or may have been missed.
+An optional notification that a scheduled dose is due or may have been missed.
+**Schedule reminders** sets one default for all doses on a medication schedule.
+Each eligible recipient can override it for themselves in **Notifications**.
+Changing reminders leaves the dose times and recorded doses unchanged.
 
 ### PersonMedication
 
