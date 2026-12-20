@@ -296,6 +296,15 @@ async fn guardian_referral_rls_selects_only_one_subject_and_never_falls_back_to_
 
 #[tokio::test]
 async fn guardian_referral_rechecks_link_after_waiting_for_the_referral_lock() {
+    assert_guardian_authority_after_lock(false).await;
+}
+
+#[tokio::test]
+async fn guardian_referral_rechecks_oauth_expiry_after_waiting_for_the_referral_lock() {
+    assert_guardian_authority_after_lock(true).await;
+}
+
+async fn assert_guardian_authority_after_lock(expire_token: bool) {
     let (fixture, boot) = boot_request_fixture().await;
     let api = server(&boot);
     let token = fixture.token().await;
@@ -317,6 +326,25 @@ async fn guardian_referral_rechecks_link_after_waiting_for_the_referral_lock() {
             .unwrap()
             .is_some()
     );
+    if expire_token {
+        let expire = Query::update()
+            .table("oauth_grants")
+            .value(
+                "expires_in",
+                (chrono::Utc::now() + chrono::Duration::seconds(2)).naive_utc(),
+            )
+            .and_where(Expr::col("id").eq(fixture.authorization.id))
+            .to_owned();
+        assert_eq!(
+            fixture
+                .admin
+                .execute_raw(backend.build(&expire))
+                .await
+                .unwrap()
+                .rows_affected(),
+            1
+        );
+    }
     let save = async {
         api.post(&format!("{collection}/{id}/evidence"))
             .add_header("authorization", format!("Bearer {token}"))
@@ -331,6 +359,12 @@ async fn guardian_referral_rechecks_link_after_waiting_for_the_referral_lock() {
         )
         .await
         .unwrap();
+        if expire_token {
+            tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+            blocker.commit().await.unwrap();
+            assert!(waited);
+            return;
+        }
         let unlink = Query::update()
             .table("carer_relationships")
             .value("active", false)
@@ -347,7 +381,19 @@ async fn guardian_referral_rechecks_link_after_waiting_for_the_referral_lock() {
         assert!(waited);
     };
     let (denied, ()) = tokio::join!(save, unlink);
-    assert_eq!(denied.status_code(), 404, "{}", denied.text());
+    assert_eq!(
+        denied.status_code(),
+        if expire_token { 401 } else { 404 },
+        "{}",
+        denied.text()
+    );
+    assert_referral_audit(
+        &fixture,
+        denied.header("x-request-id").to_str().unwrap(),
+        subject,
+        "personal_history_denied",
+    )
+    .await;
     let entries = Query::select()
         .column("id")
         .from("referral_evidence")
@@ -532,6 +578,8 @@ async fn guardian_referral_preserves_attribution_and_rejects_another_guardians_p
             .status_code(),
         404
     );
+    let crossed = successor.replace(hidden(&successor, "viewer"), viewer);
+    assert_eq!(submit(&second, &crossed).await.status_code(), 404);
     let mut another_session = server(&boot);
     another_session.save_cookies();
     install_browser_session(&mut another_session, &boot, fixture.foreign.account.id).await;

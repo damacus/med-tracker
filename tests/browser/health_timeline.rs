@@ -351,6 +351,11 @@ async fn health_timeline_browser_restores_keyboard_position_without_cached_notes
                     .unwrap()
                     .unwrap();
 
+                page.goto(&format!("{}/households/persistence-fixture/people/{}/health", journey.origin, child.id), None).await.unwrap();
+                page.get_by_role(AriaRole::Link, named("Referrals")).press("Enter", None).await.unwrap();
+                expect(page.locator("main")).to_contain_text("Synthetic timeline child").await.unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Add referral"))).to_be_visible().await.unwrap();
+
                 let old_path = format!("{history}/timeline?kind=notes");
                 let new_path = format!(
                     "{}/profile/care-history/{}/timeline",
