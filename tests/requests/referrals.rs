@@ -204,7 +204,8 @@ async fn guardian_referral_browser_form_cannot_be_retargeted_to_the_guardian() {
     assert!(!crossed.text().contains("Fictional paediatric scan"));
     let saved = submit(&ward).await;
     assert_eq!(saved.status_code(), 303);
-    let location = saved.header("location").to_str().unwrap();
+    let location = saved.header("location");
+    let location = location.to_str().unwrap();
     assert!(location.starts_with(&format!("{ward}/")));
     assert_eq!(
         browser
