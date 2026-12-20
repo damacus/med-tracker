@@ -459,6 +459,12 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: loco-playwright-${{ hashFiles('Cargo.lock') }}
+      - name: Install the PDF text extractor for browser downloads
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends poppler-utils
+          fi
       - name: Verify isolated demo seed and reset gate
         run: task host:test:canary PREBUILT=1
         env:
