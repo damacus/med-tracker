@@ -37,8 +37,8 @@ async fn medication_onboarding_saves_daily_slot_dates_and_reminders() {
                 let end =
                     (chrono::Utc::now().date_naive() + chrono::Duration::days(10)).to_string();
                 for (name, cadence, end_date, reminders) in [
-                    ("Ongoing synthetic tablets", "multiple_daily", "", "false"),
-                    ("Fixed synthetic tablets", "daily", end.as_str(), "true"),
+                    ("Ongoing synthetic tablets", "multiple_daily", "", false),
+                    ("Fixed synthetic tablets", "daily", end.as_str(), true),
                 ] {
                     page.goto(
                         &format!(
@@ -89,7 +89,7 @@ async fn medication_onboarding_saves_daily_slot_dates_and_reminders() {
                         .fill(end_date, None)
                         .await
                         .unwrap();
-                    if reminders == "false" {
+                    if !reminders {
                         page.get_by_role(AriaRole::Switch, named("Schedule reminders")).click(None).await.unwrap();
                     }
                     page.get_by_role(AriaRole::Button, named("Review medication schedule"))
@@ -184,6 +184,7 @@ async fn medication_onboarding_saves_daily_slot_dates_and_reminders() {
                         .await
                         .unwrap()
                         .unwrap();
+                    assert!(medicine.default_schedule_config.get("reminders_enabled").is_none());
                     let schedule = schedules::Entity::find()
                         .filter(schedules::Column::MedicationId.eq(medicine.id))
                         .one(&journey.admin)
@@ -194,16 +195,41 @@ async fn medication_onboarding_saves_daily_slot_dates_and_reminders() {
                         schedule.end_date.map(|date| date.to_string()).as_deref(),
                         (!end_date.is_empty()).then_some(end_date)
                     );
-                    assert_eq!(
-                        schedule.schedule_config["reminders_enabled"],
-                        reminders == "true"
-                    );
+                    assert_eq!(schedule.schedule_config["reminders_enabled"], reminders);
                     let selected = if cadence == "daily" {
                         serde_json::json!(["breakfast"])
                     } else {
                         serde_json::json!(["breakfast", "bedtime"])
                     };
                     assert_eq!(schedule.schedule_config["dose_slots"], selected);
+
+                    let edit = format!(
+                        "{}/households/persistence-fixture/people/73001/treatments/schedules/{}/edit",
+                        journey.origin, schedule.id
+                    );
+                    page.goto(&edit, None).await.unwrap();
+                    let toggle = page.get_by_role(AriaRole::Switch, named("Schedule reminders"));
+                    assert_eq!(toggle.is_checked().await.unwrap(), reminders);
+                    toggle.focus().await.unwrap();
+                    page.keyboard().press("Space", None).await.unwrap();
+                    page.get_by_role(AriaRole::Button, named("Edit schedule"))
+                        .click(None)
+                        .await
+                        .unwrap();
+                    let saved = page.locator(format!("a[href$='/schedules/{}/edit']", schedule.id));
+                    saved.click(None).await.unwrap();
+                    assert_eq!(toggle.is_checked().await.unwrap(), !reminders);
+
+                    let updated = schedules::Entity::find_by_id(schedule.id)
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(updated.schedule_config["reminders_enabled"], !reminders);
+                    assert_eq!(updated.schedule_config["dose_slots"], selected);
+                    assert_eq!(updated.schedule_config["times"], schedule.schedule_config["times"]);
+                    assert_eq!(updated.start_date, schedule.start_date);
+                    assert_eq!(updated.end_date, schedule.end_date);
                 }
             })
         },
