@@ -165,13 +165,20 @@ async fn profile_notifications_save_and_recover_from_invalid_reminder_times() {
                         .unwrap(),
                         "notification settings overflow at {size} width"
                     );
-                    form.locator("#profile-reminder-times")
-                        .evaluate::<()>(
-                            "element => element.scrollIntoView({block: 'center', behavior: 'instant'})",
-                            None::<()>,
-                        )
-                        .await
-                        .unwrap();
+                    assert!(
+                        form.locator("#profile-reminder-times")
+                            .evaluate::<bool>(
+                                "element => {
+                                    element.scrollIntoView({block: 'center', behavior: 'instant'});
+                                    const rect = element.getBoundingClientRect();
+                                    return rect.top >= 0 && rect.bottom <= innerHeight;
+                                }",
+                                None::<()>,
+                            )
+                            .await
+                            .unwrap(),
+                        "reminder times are outside the {size} viewport"
+                    );
                     capture(page, "saved", size).await;
 
                     let enabled = form.locator("input[name=enabled]");
