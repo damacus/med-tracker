@@ -1,0 +1,50 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="mx-auto max-w-xl space-y-6" data-private-follow-up>
+  <a class="link" href="/households/{{ slug }}/reports/follow-up/{{ person_id }}/plan">Back to my plan</a>
+  <h1 class="text-3xl font-semibold">Ask for help</h1>
+  <div class="card border border-base-300 bg-base-100">
+    <div class="card-body space-y-3">
+      <h2 class="card-title">What your carer will see</h2>
+      <p class="font-semibold">{{ person_name }}</p>
+      <p class="whitespace-pre-wrap break-words">{{ share.wording }}</p>
+      {% if share.carers %}
+      <form method="post" class="space-y-3">
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
+        <input type="hidden" name="revision" value="{{ share.revision }}">
+        <label class="block" for="follow-up-carer">Carer</label>
+        <select class="select w-full" id="follow-up-carer" name="recipient" required>
+          <option value="">Choose an authorised carer</option>
+          {% for carer in share.carers %}<option value="{{ carer.id }}">{{ carer.name }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-primary" name="intent" value="share">Share task</button>
+      </form>
+      {% elif not share.shared_with %}
+      <p>No currently authorised carers are available for this task.</p>
+      {% endif %}
+    </div>
+  </div>
+  {% if share.shared_with %}
+  <section aria-labelledby="follow-up-shared-with">
+    <h2 class="text-xl font-semibold" id="follow-up-shared-with">Shared with</h2>
+    <ul class="divide-y divide-base-300">
+      {% for carer in share.shared_with %}
+      <li class="flex flex-wrap items-center justify-between gap-2 py-2">
+        <span>{{ carer.name }}</span>
+        <form method="post">
+          <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+          <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
+          <input type="hidden" name="revision" value="{{ share.revision }}">
+          <input type="hidden" name="recipient" value="{{ carer.id }}">
+          <button class="btn btn-outline" name="intent" value="stop" aria-label="Stop sharing with {{ carer.name }}">Stop sharing</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="mt-2 text-sm">Stopping access cannot recall paper or copies already made.</p>
+  </section>
+  {% endif %}
+</section>
+<script src="/static/js/follow-up-draft.js?v={{ asset_version }}" defer></script>
+{% endblock content %}

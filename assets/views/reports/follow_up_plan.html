@@ -1,0 +1,20 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+{% set base = "/households/" ~ slug ~ "/reports/follow-up/" ~ person.id %}
+<section class="mx-auto max-w-4xl space-y-6" data-private-follow-up>
+  <nav class="flex flex-wrap items-center gap-3 print:hidden" aria-label="Follow-up plan">
+    {% if preview %}
+      <a class="link" href="{{ base }}/plan">Back to my plan</a>
+      <a class="btn btn-primary" href="{{ base }}/plan.pdf?revision={{ plan.revision }}">Download plan PDF</a>
+      <a class="link" href="{{ base }}/plan.pdf?revision={{ plan.revision }}&amp;inline=true">Open paginated PDF preview</a>
+    {% else %}
+      <a class="link" href="{{ base }}">Resume draft</a>
+      <a class="btn btn-primary" href="{{ base }}/print">Print my plan</a>
+    {% endif %}
+  </nav>
+  <div class="space-y-6 rounded-box border border-base-300 bg-base-100 p-4 sm:p-8 print:border-0 print:bg-white print:text-black">
+    {% include "reports/follow_up_plan_content.html" %}
+  </div>
+</section>
+<script src="/static/js/follow-up-draft.js?v={{ asset_version }}" defer></script>
+{% endblock content %}

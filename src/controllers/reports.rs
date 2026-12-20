@@ -5,9 +5,12 @@ use super::medications::{
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
-    care::{measurements::trends, person_selector, report_pdf, reports as report_data},
+    care::{
+        follow_up_drafts, measurements::trends, person_selector, report_pdf, reports as report_data,
+    },
     entities::person,
     errors::OperationError,
+    ids::PersonId,
 };
 use axum::{
     Extension,
@@ -28,6 +31,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+mod follow_up;
 mod measurements;
 pub(crate) mod weekly;
 
@@ -54,6 +58,30 @@ pub fn routes() -> Routes {
         .add(
             "/{slug}/reports/measurements",
             get(measurements::index).post(measurements::submit),
+        )
+        .add(
+            "/{slug}/reports/follow-up/{person_id}",
+            get(follow_up::edit).post(follow_up::save),
+        )
+        .add(
+            "/{slug}/reports/follow-up/{person_id}/{surface}",
+            get(follow_up::plan),
+        )
+        .add(
+            "/{slug}/reports/follow-up/{person_id}/plan.pdf",
+            get(follow_up::pdf),
+        )
+        .add(
+            "/{slug}/reports/shared-follow-up",
+            get(follow_up::share::received),
+        )
+        .add(
+            "/{slug}/reports/follow-up/{person_id}/shares/{task}",
+            get(follow_up::share::picker).post(follow_up::share::change),
+        )
+        .add(
+            "/{slug}/reports/follow-up/{person_id}/tasks/{task}",
+            post(follow_up::change_task),
         )
         .add("/{slug}/reports/weekly/{week}", get(weekly::show))
         .add(
@@ -333,6 +361,21 @@ async fn index(
         page["viewer"] = json!(viewer);
         page["viewer_id"] = json!(principal.account_id());
         page["household_report_zone"] = json!(filters.report_zone.is_some());
+        page["has_shared_follow_up"] =
+            json!(follow_up_drafts::shares::has_received(&tenant).await?);
+        if follow_up_drafts::reminders::has_due(&tenant, now).await? {
+            page["due_follow_up_person"] = json!(membership.person_id);
+        }
+        if let Some(subject) = selected.map(|person| PersonId::from_database(person.id))
+            && follow_up_drafts::can_edit(&tenant, subject).await?
+        {
+            let state = follow_up_drafts::entry_state(&tenant, subject).await?;
+            page["follow_up"] = json!({
+                "person_id": subject.get(),
+                "has_draft": state.is_some(),
+                "has_plan": state.unwrap_or(false),
+            });
+        }
         Ok::<_, OperationError>(page)
     }
     .await;

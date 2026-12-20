@@ -388,6 +388,30 @@ async fn plans(
             intents.push(Intent { kind: "low_stock", person_id: person.id, key: format!("{base_key}:care:{}",epoch.identity()?), base_key,epoch,legacy_key, payload: json!({"title":"Stock reminder","body":"A medication may be running low.","path":format!("/households/{}/dashboard", household.slug),"account_id":owner.id.to_string()}), intended_at, expires_at: intended_at + chrono::Duration::hours(24) });
         }
     }
+    let follow_up = super::super::follow_up_drafts::reminders::due(tenant, now).await?;
+    if !follow_up.is_empty() {
+        let epoch = authority::for_follow_up(tenant);
+        for (task, intended_at) in follow_up {
+            let legacy_key = format!("follow-up:{task}:{}", intended_at.timestamp());
+            let base_key = format!("browser:{}:{legacy_key}", owner.id);
+            intents.push(Intent {
+                kind: "follow_up",
+                person_id: person.id,
+                key: format!("{base_key}:care:{}", epoch.identity()?),
+                base_key,
+                legacy_key,
+                epoch: epoch.clone(),
+                payload: json!({
+                    "title": "MedTracker reminder",
+                    "body": "You have a follow-up task reminder.",
+                    "path": format!("/households/{}/reports/follow-up/{}/plan", household.slug, person.id),
+                    "account_id": owner.id.to_string(),
+                }),
+                intended_at,
+                expires_at: intended_at + chrono::Duration::hours(1),
+            });
+        }
+    }
     Ok(intents)
 }
 

@@ -1,0 +1,18 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="mx-auto max-w-3xl space-y-4" data-private-follow-up>
+  <a class="link" href="/households/{{ slug }}/reports">Reports</a>
+  <h1 class="text-3xl font-semibold">Tasks shared with me</h1>
+  {% for task in tasks %}
+  <article class="card border border-base-300 bg-base-100">
+    <div class="card-body">
+      <h2 class="card-title">{{ task.person }}</h2>
+      <p class="whitespace-pre-wrap break-words">{{ task.wording }}</p>
+    </div>
+  </article>
+  {% else %}
+  <p>No tasks are available.</p>
+  {% endfor %}
+</section>
+<script src="/static/js/follow-up-draft.js?v={{ asset_version }}" defer></script>
+{% endblock content %}

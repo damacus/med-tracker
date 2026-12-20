@@ -1,0 +1,11 @@
+{% if item.visit or item.source_notes or item.supplied_by %}
+<details class="mt-2">
+  <summary class="cursor-pointer text-sm font-semibold">Source information</summary>
+  {% if item.visit %}
+    <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ item.visit.health_event_id }}">{{ item.visit.title | default(value="Recorded visit") }}</a>
+    <p class="text-sm">{{ item.visit.occurred_on }}</p>
+  {% endif %}
+  {% if item.supplied_by %}<p class="text-sm">Information from {{ item.supplied_by }}</p>{% endif %}
+  {% if item.source_notes %}<p class="whitespace-pre-wrap break-words">{{ item.source_notes }}</p>{% endif %}
+</details>
+{% endif %}

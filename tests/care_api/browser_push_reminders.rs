@@ -5687,3 +5687,92 @@ fn authority_query(app: &Application, change: AuthorityChange) -> Statement {
         }
     }
 }
+
+#[derive(Default)]
+struct FollowUpDelivery(Mutex<Vec<serde_json::Value>>);
+
+#[async_trait::async_trait]
+impl Transport for FollowUpDelivery {
+    async fn send(&self, _subscription: &push_subscription::Model, payload: &[u8]) -> Delivery {
+        self.0
+            .lock()
+            .unwrap()
+            .push(serde_json::from_slice(payload).unwrap());
+        Delivery::Accepted
+    }
+}
+
+#[tokio::test]
+async fn follow_up_browser_reminder_delivers_once_without_clinical_text_and_skips_cancelled_task() {
+    let app = Application::new().await;
+    let (now, scope) = prepare_due_delivery(&app, "synthetic-follow-up").await;
+    let admin = &app.fixture.admin;
+    for column in [
+        "dose_due_enabled",
+        "missed_dose_enabled",
+        "low_stock_enabled",
+    ] {
+        admin
+            .execute_raw(update_preference(&app, column, Expr::val(false)))
+            .await
+            .unwrap();
+    }
+    let active_task = uuid::Uuid::new_v4();
+    let cancelled_task = uuid::Uuid::new_v4();
+    let due_at = now - chrono::Duration::minutes(1);
+    let mut insert = Query::insert();
+    insert.into_table("follow_up_reminders").columns([
+        "task_id",
+        "owner_account_id",
+        "person_id",
+        "household_id",
+        "due_at",
+    ]);
+    for task in [active_task, cancelled_task] {
+        insert.values_panic([
+            Expr::val(task),
+            Expr::val(scope.actor.account_id),
+            Expr::val(app.fixture.adult.id),
+            Expr::val(scope.household_id),
+            Expr::val(due_at),
+        ]);
+    }
+    admin
+        .execute_raw(admin.get_database_backend().build(&insert))
+        .await
+        .unwrap();
+    let cancel = Query::delete()
+        .from_table("follow_up_reminders")
+        .and_where(Expr::col("task_id").eq(cancelled_task))
+        .to_owned();
+    admin
+        .execute_raw(admin.get_database_backend().build(&cancel))
+        .await
+        .unwrap();
+
+    let transport = Arc::new(FollowUpDelivery::default());
+    app.context.shared_store.insert(Service {
+        public_key: String::new(),
+        transport: transport.clone(),
+    });
+    for _ in 0..2 {
+        browser_push::reminders::deliver_account(&app.context, &scope, now)
+            .await
+            .unwrap();
+    }
+    let messages = transport.0.lock().unwrap();
+    assert_eq!(
+        messages.len(),
+        1,
+        "delivery should ignore cancelled and previously sent reminders"
+    );
+    assert_eq!(
+        messages[0],
+        json!({
+            "title":"MedTracker reminder",
+            "body":"You have a follow-up task reminder.",
+            "path":format!("/households/{}/reports/follow-up/{}/plan", app.fixture.household.slug, app.fixture.adult.id),
+            "account_id":app.fixture.account.id.to_string(),
+        })
+    );
+}

@@ -59,6 +59,9 @@ mod m20261217_000053_referrals;
 mod m20261217_000054_personal_health_timeline;
 mod m20261217_000055_vital_measurements;
 mod m20261219_000056_first_owner_invitations;
+mod m20261219_000057_follow_up_drafts;
+mod m20261219_000058_follow_up_shares;
+mod m20261219_000059_follow_up_reminders;
 mod native_authentication;
 pub mod provision;
 pub use m20261006_000003_canonical_take_identity::CANONICAL_CLIENT_UUID_SQL;
@@ -127,6 +130,9 @@ impl MigratorTrait for StandardMigrator {
             Box::new(m20261217_000054_personal_health_timeline::Migration),
             Box::new(m20261217_000055_vital_measurements::Migration),
             Box::new(m20261219_000056_first_owner_invitations::Migration),
+            Box::new(m20261219_000057_follow_up_drafts::Migration),
+            Box::new(m20261219_000058_follow_up_shares::Migration),
+            Box::new(m20261219_000059_follow_up_reminders::Migration),
         ]
     }
 }
