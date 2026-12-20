@@ -552,6 +552,7 @@ fn schedule_defaults(draft: &HashMap<String, String>) -> Result<Value, Operation
     let mut config = crate::controllers::treatments::forms::configuration(draft, None)?;
     if let Some(fields) = config.as_object_mut() {
         fields.remove("dose_slots");
+        fields.remove("reminders_enabled");
     }
     for (field, format) in [("times", "%H:%M"), ("dates", "%Y-%m-%d")] {
         if config[field].as_array().is_some_and(|values| {
