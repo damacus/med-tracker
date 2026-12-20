@@ -224,6 +224,7 @@ jobs:
         with:
           ruby-version: "4.0.10"
       - run: task host:test:artifacts
+      - run: ruby tests/support/browser_runner_test.rb
       - run: task host:build:tests
         if: steps.reuse_host_archives.outputs.hit != 'true'
       - name: Package executables by test job
@@ -472,13 +473,36 @@ jobs:
           echo "S3_ENDPOINT=http://127.0.0.1:${STORAGE_PORT}" >> "$GITHUB_ENV"
           echo "ACTIVE_STORAGE_S3_ENDPOINT=http://127.0.0.1:${STORAGE_PORT}" >> "$GITHUB_ENV"
           task foundation:storage-init STORAGE_ENDPOINT="http://127.0.0.1:${STORAGE_PORT}"
-      - run: task host:test:browser:prebuilt PARTITION=${{ matrix.partition }}
+      - name: Run browser journeys
+        id: journeys
+        shell: bash
+        run: |
+          diagnostics=$(mktemp -d "$RUNNER_TEMP/browser-failures.XXXXXXXX") || diagnostics=
+          export MEDTRACKER_BROWSER_FAILURE_DIR="$diagnostics"
+          result=0
+          task host:test:browser:prebuilt PARTITION=${{ matrix.partition }} || result=$?
+          if [[ $result != 0 && -d "$diagnostics" && ! -L "$diagnostics" ]] &&
+            links=$(find "$diagnostics" -type l -print -quit) && [[ -z "$links" ]]; then
+            printf 'task_exit=%s\n' "$result" > "$diagnostics/runner.txt" || true
+            printf 'diagnostics=%s\n' "$diagnostics" >> "$GITHUB_OUTPUT" || true
+          fi
+          exit "$result"
         env:
           S3_BUCKET: scanner-fixture
           AWS_REGION: us-east-1
           AWS_ACCESS_KEY_ID: storage-smoke-access
           AWS_SECRET_ACCESS_KEY: storage-smoke-secret
           NEXTEST_PROFILE: browser-ci
+      - name: Preserve browser failure diagnostics
+        if: failure() && steps.journeys.outcome == 'failure' && steps.journeys.outputs.diagnostics != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: browser-failures-${{ matrix.partition }}-${{ github.run_attempt }}
+          retention-days: 3
+          path: |
+            ${{ steps.journeys.outputs.diagnostics }}/runner.txt
+            ${{ steps.journeys.outputs.diagnostics }}/failure-?/receipt.txt
+            ${{ steps.journeys.outputs.diagnostics }}/failure-?/layout.png
       - name: Preserve browser screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
