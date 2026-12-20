@@ -1,6 +1,7 @@
 {% extends "layouts/base.html" %}
 {% block content %}
-<section class="mx-auto max-w-4xl space-y-6" data-private-follow-up>
+<p class="hidden print:block">Private drafts are excluded from printing. Open your reviewed plan and choose “Print my plan”.</p>
+<section class="mx-auto max-w-4xl space-y-6 print:hidden" data-private-follow-up>
   <header>
     <a class="link" href="/households/{{ slug }}/reports?person_id={{ person.id }}">Reports</a>
     <h1 class="mt-2 text-3xl font-semibold">Make a follow-up plan</h1>
@@ -40,12 +41,13 @@
       <fieldset class="fieldset rounded-box border border-base-300 bg-base-100 p-4">
         <legend class="fieldset-legend">Private source</legend>
         <div class="grid gap-1"><label for="follow-up-source">Source type</label>
-          <select class="select w-full" id="follow-up-source" name="source">
+          <select class="select w-full" id="follow-up-source" name="source" aria-describedby="follow-up-recap-help">
             <option value="">Choose if known</option>
             <option value="handwritten_notes"{% if content.source == "handwritten_notes" %} selected{% endif %}>Handwritten notes</option>
-            <option value="recollection"{% if content.source == "recollection" %} selected{% endif %}>Recollection</option>
+            <option value="recollection"{% if content.source == "recollection" %} selected{% endif %}>Personal recap</option>
             <option value="other"{% if content.source == "other" %} selected{% endif %}>Other</option>
           </select>
+          <p id="follow-up-recap-help" class="text-sm">Choose Personal recap to write your own recollection of the visit. You can save and correct private notes without adding an action.</p>
         </div>
         <label class="grid gap-1">Who gave you this information?
           <input class="input w-full" name="supplied_by" maxlength="200" value="{{ content.supplied_by }}">

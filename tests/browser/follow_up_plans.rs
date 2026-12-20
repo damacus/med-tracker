@@ -4,12 +4,109 @@ use med_tracker::models::_entities::{
 };
 use playwright_rs::{
     expect,
-    protocol::{AriaRole, BrowserContextOptions, Page, Viewport},
+    protocol::{AriaRole, BrowserContextOptions, EmulateMediaOptions, Media, Page, Viewport},
 };
 
 use sea_orm::{ActiveModelTrait, EntityTrait, Set};
 
 use crate::harness;
+
+async fn set_media(page: &Page, media: Media) {
+    page.emulate_media(EmulateMediaOptions::builder().media(media).build())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn personal_recap_resumes_privately_without_creating_an_action() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let reports = format!(
+                    "{}/households/persistence-fixture/reports?person_id=73001",
+                    journey.origin
+                );
+                page.goto(&reports, None).await.unwrap();
+                page.get_by_role(AriaRole::Link, harness::named("Make a follow-up plan"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                let source = page.get_by_label("Source type", true);
+                source.select_option("recollection", None).await.unwrap();
+                let notes = page.get_by_label("Source notes", true);
+                let corrected = "I remember the fictional clinic mentioning Wednesday.";
+                notes.fill("I remember Tuesday.", None).await.unwrap();
+                expect(page.get_by_text("Saved", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                notes.fill(corrected, None).await.unwrap();
+                expect(page.get_by_text("Saved", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                set_media(page, Media::Print).await;
+                expect(notes.clone()).to_be_hidden().await.unwrap();
+                set_media(page, Media::Screen).await;
+                expect(notes.clone()).to_be_visible().await.unwrap();
+                let draft = page.url();
+                page.goto(&format!("{}/account/security", journey.origin), None)
+                    .await
+                    .unwrap();
+                page.locator("#security form[action='/logout'] button")
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, harness::named("Welcome back")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.goto(&draft, None).await.unwrap();
+                assert!(!page.content().await.unwrap().contains(corrected));
+                harness::sign_in(journey).await;
+                page.goto(&reports, None).await.unwrap();
+                page.get_by_role(AriaRole::Link, harness::named("Resume draft"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(source.clone())
+                    .to_have_value("recollection")
+                    .await
+                    .unwrap();
+                expect(source)
+                    .to_contain_text("Personal recap")
+                    .await
+                    .unwrap();
+                expect(page.get_by_text("your own recollection", false))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(notes).to_have_value(corrected).await.unwrap();
+                expect(page.get_by_label("Action wording", true))
+                    .to_have_value("")
+                    .await
+                    .unwrap();
+                for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    for theme in ["light", "dark"] {
+                        harness::device_appearance(page, theme).await;
+                        harness::capture(page, &format!("personal-recap-{size}-{theme}")).await;
+                    }
+                }
+            })
+        },
+    )
+    .await;
+}
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
@@ -173,7 +270,7 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                 let confirm = page.get_by_role(AriaRole::Button, harness::named("Confirm action"));
 
                 page.get_by_label("Source type", true)
-                    .select_option("handwritten_notes", None)
+                    .select_option("recollection", None)
                     .await
                     .unwrap();
                 page.get_by_label("Source notes", true)
@@ -209,6 +306,13 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                     .to_be_visible()
                     .await
                     .unwrap();
+                set_media(page, Media::Print).await;
+                expect(wording.clone()).to_be_hidden().await.unwrap();
+                expect(page.get_by_label("Source type", true))
+                    .to_be_hidden()
+                    .await
+                    .unwrap();
+                set_media(page, Media::Screen).await;
                 page.goto(&reports, None).await.unwrap();
                 page.get_by_role(AriaRole::Link, harness::named("View plan"))
                     .click(None)
@@ -240,11 +344,39 @@ async fn follow_up_plan_print_preview_keeps_unfinished_and_private_details_out()
                         .unwrap();
                 }
                 assert!(!page.content().await.unwrap().contains(incomplete));
+                expect(page.get_by_text("from a personal recap", false).first())
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.get_by_text("Source information", true)
+                    .first()
+                    .click(None)
+                    .await
+                    .unwrap();
+                let private_source = page.get_by_text(source, true).first();
+                expect(private_source.clone())
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                set_media(page, Media::Print).await;
+                expect(private_source.clone()).to_be_hidden().await.unwrap();
+                expect(page.get_by_text("Source information", true).first())
+                    .to_be_hidden()
+                    .await
+                    .unwrap();
+                set_media(page, Media::Screen).await;
+                expect(private_source).to_be_visible().await.unwrap();
                 page.get_by_role(AriaRole::Link, harness::named("Print my plan"))
                     .click(None)
                     .await
                     .unwrap();
                 let preview = page.locator("main");
+                set_media(page, Media::Print).await;
+                expect(page.get_by_text(diary, true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                set_media(page, Media::Screen).await;
                 for text in [diary, promise, question, "Awaiting confirmation"] {
                     expect(preview.clone()).to_contain_text(text).await.unwrap();
                 }

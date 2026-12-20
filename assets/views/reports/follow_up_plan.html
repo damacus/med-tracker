@@ -1,7 +1,8 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 {% set base = "/households/" ~ slug ~ "/reports/follow-up/" ~ person.id %}
-<section class="mx-auto max-w-4xl space-y-6" data-private-follow-up>
+{% if not preview %}<p class="hidden print:block">Choose “Print my plan” to print the reviewed plan without private notes.</p>{% endif %}
+<section class="mx-auto max-w-4xl space-y-6{% if not preview %} print:hidden{% endif %}" data-private-follow-up>
   <nav class="flex flex-wrap items-center gap-3 print:hidden" aria-label="Follow-up plan">
     {% if preview %}
       <a class="link" href="{{ base }}/plan">Back to my plan</a>
