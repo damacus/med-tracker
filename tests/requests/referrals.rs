@@ -5,6 +5,232 @@ use sea_orm::{
     sea_query::{Expr, ExprTrait, Query},
 };
 
+async fn declared_minor(fixture: &RequestFixture, api: &TestServer, token: &str) -> i64 {
+    let created = api
+        .post(&format!(
+            "/api/v1/households/{}/people",
+            fixture.household.id
+        ))
+        .add_header("authorization", format!("Bearer {token}"))
+        .json(&json!({"person": {
+            "name": "Fictional child",
+            "date_of_birth": "2016-01-01",
+            "person_type": "minor",
+            "has_capacity": false,
+            "initial_guardian_declaration": true
+        }}))
+        .await;
+    assert_eq!(created.status_code(), 201, "{}", created.text());
+    created.json::<Value>()["data"]["id"].as_i64().unwrap()
+}
+
+async fn assert_referral_audit(
+    fixture: &RequestFixture,
+    request_id: &str,
+    subject: i64,
+    event: &str,
+) {
+    let audit = versions::Entity::find()
+        .filter(versions::Column::RequestId.eq(request_id))
+        .filter(versions::Column::ItemType.eq("AccountClinicalAccess"))
+        .filter(versions::Column::Event.eq(event))
+        .one(&fixture.admin)
+        .await
+        .unwrap()
+        .expect("clinical audit event");
+    assert_eq!(audit.item_id, fixture.account.id);
+    assert_eq!(audit.audit_context["subject_person_id"], subject);
+    assert_eq!(
+        audit.audit_context["actor_person_id"],
+        fixture.account.person_id
+    );
+    assert!(!audit.audit_context.to_string().contains("Fictional"));
+}
+
+#[tokio::test]
+async fn guardian_referral_rechecks_saved_links_and_mobile_writes_after_withdrawal() {
+    let (fixture, boot) = boot_request_fixture().await;
+    let token = fixture.token().await;
+    let api = server(&boot);
+    let subject = declared_minor(&fixture, &api, &token).await;
+    let collection = format!("/api/v1/auth/people/{subject}/referrals");
+    let created = api
+        .post(&collection)
+        .add_header("authorization", format!("Bearer {token}"))
+        .json(&json!({
+            "title": "Fictional paediatric assessment",
+            "evidence": {"status": "planned", "source": "Fictional letter", "event_date": "2025-03"}
+        }))
+        .await;
+    assert_eq!(created.status_code(), 201, "{}", created.text());
+    assert_referral_audit(
+        &fixture,
+        created.header("x-request-id").to_str().unwrap(),
+        subject,
+        "personal_history_write",
+    )
+    .await;
+    let record = created.json::<Value>();
+    let id = record["data"]["id"].as_str().unwrap();
+    let entry = &record["data"]["evidence"][0];
+    assert_eq!(entry["recorded_by"]["name"], json!(fixture.account.name));
+    assert_eq!(entry["event_date"], "2025-03");
+    let get = |url: &str| {
+        api.get(url)
+            .add_header("authorization", format!("Bearer {token}"))
+    };
+    assert_eq!(get(&collection).await.json::<Value>()["data"][0]["id"], id);
+    assert_eq!(
+        get("/api/v1/auth/referrals").await.json::<Value>()["data"],
+        json!([])
+    );
+    let detail = format!("{collection}/{id}");
+    assert_eq!(get(&detail).await.json::<Value>(), record);
+    assert_eq!(
+        get(&format!("/api/v1/auth/referrals/{id}"))
+            .await
+            .status_code(),
+        404
+    );
+    let update = || {
+        api.post(&format!("{detail}/evidence"))
+            .add_header("authorization", format!("Bearer {token}"))
+            .json(&json!({"kind": "current", "evidence": {"status": "sent", "source": "Fictional call"}}))
+    };
+    let updated = update().await;
+    assert_eq!(updated.status_code(), 201);
+    assert_referral_audit(
+        &fixture,
+        updated.header("x-request-id").to_str().unwrap(),
+        subject,
+        "personal_history_write",
+    )
+    .await;
+    let mut browser = server(&boot);
+    browser.save_cookies();
+    install_browser_session(&mut browser, &boot, fixture.account.id).await;
+    let saved = format!("/profile/care-history/{subject}/referrals/{id}");
+    let response = browser.get(&saved).await;
+    assert_eq!(response.status_code(), 200);
+    assert!(response.text().contains("Fictional paediatric assessment"));
+    assert_referral_audit(
+        &fixture,
+        response.header("x-request-id").to_str().unwrap(),
+        subject,
+        "personal_history_read",
+    )
+    .await;
+    let withdrawal = Query::update()
+        .table("guardian_declarations")
+        .value("withdrawn_at", chrono::Utc::now())
+        .value("revision", 2)
+        .and_where(Expr::col("subject_person_id").eq(subject))
+        .and_where(Expr::col("guardian_person_id").eq(fixture.account.person_id))
+        .to_owned();
+    let withdrawn = fixture
+        .admin
+        .execute_raw(fixture.admin.get_database_backend().build(&withdrawal))
+        .await
+        .unwrap();
+    assert_eq!(withdrawn.rows_affected(), 1);
+    for response in [
+        get(&collection).await,
+        get(&detail).await,
+        update().await,
+        browser.get(&saved).await,
+    ] {
+        assert_eq!(response.status_code(), 404);
+        assert!(!response.text().contains("Fictional paediatric assessment"));
+        assert_eq!(response.header("cache-control"), "no-store");
+        assert_referral_audit(
+            &fixture,
+            response.header("x-request-id").to_str().unwrap(),
+            subject,
+            "personal_history_denied",
+        )
+        .await;
+    }
+    drop(browser);
+    drop(api);
+    close_request(fixture, boot).await;
+}
+
+fn revision(body: &str) -> String {
+    body.split("name=\"revision\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn guardian_referral_browser_form_cannot_be_retargeted_to_the_guardian() {
+    let (fixture, boot) = boot_request_fixture().await;
+    let token = fixture.token().await;
+    let mut browser = server(&boot);
+    let subject = declared_minor(&fixture, &browser, &token).await;
+    browser.save_cookies();
+    install_browser_session(&mut browser, &boot, fixture.account.id).await;
+    let ward = format!("/profile/care-history/{subject}/referrals");
+    let own = format!(
+        "/profile/care-history/{}/referrals",
+        fixture.account.person_id
+    );
+    let form = browser.get(&format!("{ward}?form=true")).await;
+    assert_eq!(form.status_code(), 200);
+    let html = form.text();
+    let csrf = administration_overview::authenticity_token(&html).unwrap();
+    let initial = revision(&html);
+    let submit = |url: &str| {
+        browser
+            .post(url)
+            .add_header("sec-fetch-site", "same-origin")
+            .form(&[
+                ("authenticity_token", csrf),
+                ("revision", initial.as_str()),
+                ("title", "Fictional paediatric scan"),
+                ("status", "planned"),
+                ("source", "Fictional letter"),
+                ("event_date", ""),
+                ("private_notes", ""),
+                ("expected_window", ""),
+                ("factual_update", ""),
+            ])
+    };
+    let crossed = submit(&own).await;
+    assert!(matches!(crossed.status_code().as_u16(), 403 | 404 | 409));
+    assert!(!crossed.text().contains("Fictional paediatric scan"));
+    let saved = submit(&ward).await;
+    assert_eq!(saved.status_code(), 303);
+    let location = saved.header("location").to_str().unwrap();
+    assert!(location.starts_with(&format!("{ward}/")));
+    assert_eq!(
+        browser
+            .get(&location.replacen(&ward, &own, 1))
+            .await
+            .status_code(),
+        404
+    );
+    assert!(
+        !browser
+            .get(&own)
+            .await
+            .text()
+            .contains("Fictional paediatric scan")
+    );
+    assert!(
+        browser
+            .get(location)
+            .await
+            .text()
+            .contains("Fictional paediatric scan")
+    );
+    drop(browser);
+    close_request(fixture, boot).await;
+}
+
 #[tokio::test]
 async fn private_referral_access_rejects_other_accounts_and_household_credentials() {
     let (fixture, boot) = boot_request_fixture().await;
@@ -124,15 +350,6 @@ async fn private_referral_browser_checks_owner_csrf_and_original_attribution() {
     assert_eq!(add.status_code(), 200);
     let html = add.text();
     let csrf = administration_overview::authenticity_token(&html).unwrap();
-    let revision = |body: &str| {
-        body.split("name=\"revision\" value=\"")
-            .nth(1)
-            .unwrap()
-            .split('"')
-            .next()
-            .unwrap()
-            .to_owned()
-    };
     let initial = revision(&html);
     let submit = |url: &str, token: &str| {
         browser
