@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.6.18](https://github.com/damacus/med-tracker/compare/v0.6.17...v0.6.18) (2026-12-19)
+
+
+### Features
+
+* add Health breadcrumbs to Care history ([#3384](https://github.com/damacus/med-tracker/issues/3384)) ([384ed39](https://github.com/damacus/med-tracker/commit/384ed39ca18a59912f1311f2c02403b91bd90753))
+* add private referral API ([#3376](https://github.com/damacus/med-tracker/issues/3376)) ([41c9014](https://github.com/damacus/med-tracker/commit/41c9014c26a03883bd89c41396072e7b484ecce3))
+* deliver standalone health measurements ([#3380](https://github.com/damacus/med-tracker/issues/3380)) ([bf167fc](https://github.com/damacus/med-tracker/commit/bf167fc26eb76ec4e1127afbe3d6325d070282bb))
+* **health:** add a personal health timeline ([#3375](https://github.com/damacus/med-tracker/issues/3375)) ([c7b48e2](https://github.com/damacus/med-tracker/commit/c7b48e274db28a734b2acf68ffe1f83ae0bc9ff6))
+* invite the first owner of a household ([#3389](https://github.com/damacus/med-tracker/issues/3389)) ([0687289](https://github.com/damacus/med-tracker/commit/0687289ad079be2d9af861a56027487d1d1a99e4))
+* make Health a primary destination with person selection ([deec0ce](https://github.com/damacus/med-tracker/commit/deec0cef9361d49d3647c0d8aaa0af40a1839bb3))
+* record episodes, visits and conditions ([#3372](https://github.com/damacus/med-tracker/issues/3372)) ([d6b8277](https://github.com/damacus/med-tracker/commit/d6b827755c7ffeed27052197a815dbefa453997f))
+* **web:** use DaisyUI breadcrumbs ([#3387](https://github.com/damacus/med-tracker/issues/3387)) ([5e4f3fc](https://github.com/damacus/med-tracker/commit/5e4f3fc430755dd81935685393f5a8912561287b))
+
+
+### Bug Fixes
+
+* **deps:** update tokio-tracing monorepo ([#3370](https://github.com/damacus/med-tracker/issues/3370)) ([19d38fd](https://github.com/damacus/med-tracker/commit/19d38fdafb1ffef66e5c532607b62cae5035fd3a))
+* preserve legacy weight observation dates ([#3383](https://github.com/damacus/med-tracker/issues/3383)) ([959c71d](https://github.com/damacus/med-tracker/commit/959c71dcc7d2d942cdafa9f300e305e93ced5620))
+* **reports:** use the care calendar for GP downloads ([82f42e8](https://github.com/damacus/med-tracker/commit/82f42e8bdd694bc9b648e297294c9396cad07473))
+
+
+### Performance Improvements
+
+* speed up dashboard dose recording ([#3382](https://github.com/damacus/med-tracker/issues/3382)) ([909b22f](https://github.com/damacus/med-tracker/commit/909b22fe4fec22d597269d88963dda7417fd43c7))
+
 ## [0.6.17](https://github.com/damacus/med-tracker/compare/v0.6.16...v0.6.17) (2026-12-16)
 
 
