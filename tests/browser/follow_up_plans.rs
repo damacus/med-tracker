@@ -184,6 +184,24 @@ async fn reports_opens_the_signed_in_persons_manual_follow_up_plan() {
                     .to_have_value(incomplete)
                     .await
                     .unwrap();
+                page.get_by_role(AriaRole::Button, harness::named("Discard"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_label("Action wording", true))
+                    .to_have_value("")
+                    .await
+                    .unwrap();
+                page.goto(&draft, None).await.unwrap();
+                expect(page.get_by_label("Action wording", true))
+                    .to_have_value("")
+                    .await
+                    .unwrap();
+                page.goto(&reports, None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Link, harness::named("View plan")))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
             })
         },
     )
