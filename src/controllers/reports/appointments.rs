@@ -153,6 +153,16 @@ pub(super) async fn index(
                 data["brief"] = json!(brief);
                 data["title"] = json!("GP appointment preview");
                 template = "reports/gp_appointment_preview.html";
+            } else {
+                data["other_appointments"] = json!(
+                    gp_appointments::other_appointments(
+                        &tenant,
+                        PersonId::from_database(person.id),
+                        draft.id,
+                        zone,
+                    )
+                    .await?
+                );
             }
             data["person"] = json!({"id": person.id, "name": person.name});
             data["draft"] = json!(draft);

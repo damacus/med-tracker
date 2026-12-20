@@ -85,6 +85,48 @@ fn scoped(tenant: &TenantTransaction, subject: PersonId) -> sea_orm::Select<draf
         .filter(draft::Column::PersonId.eq(subject.get()))
 }
 
+#[derive(Serialize)]
+pub(crate) struct AppointmentLink {
+    id: Uuid,
+    appointment_date: Option<String>,
+    saved_at: String,
+}
+
+pub(crate) async fn other_appointments(
+    tenant: &TenantTransaction,
+    subject: PersonId,
+    current: Uuid,
+    zone: chrono_tz::Tz,
+) -> Result<Vec<AppointmentLink>, OperationError> {
+    use sea_orm::{QuerySelect, sea_query::extension::postgres::PgExpr};
+
+    let rows = scoped(tenant, subject)
+        .filter(draft::Column::Id.ne(current))
+        .select_only()
+        .column(draft::Column::Id)
+        .column_as(
+            Expr::col(draft::Column::Content).cast_json_field("appointment_date"),
+            "appointment_date",
+        )
+        .column(draft::Column::SavedAt)
+        .order_by_desc(draft::Column::SavedAt)
+        .order_by_desc(draft::Column::Id)
+        .into_tuple::<(Uuid, Option<String>, chrono::DateTime<Utc>)>()
+        .all(tenant.transaction())
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, appointment_date, saved_at)| AppointmentLink {
+            id,
+            appointment_date,
+            saved_at: saved_at
+                .with_timezone(&zone)
+                .format("%d %b %Y, %H:%M")
+                .to_string(),
+        })
+        .collect())
+}
+
 pub(crate) async fn open(
     tenant: &TenantTransaction,
     subject: PersonId,

@@ -10,8 +10,23 @@
       <h2 class="text-xl font-semibold">{{ person.name }}</h2>
       <div class="flex flex-wrap gap-4">
         <a class="link" href="{{ base }}">Change person</a>
-        {% if draft.revision > 0 %}<a class="link" href="{{ base }}?person_id={{ person.id }}&amp;new=true">Start another appointment</a>{% endif %}
+        <a class="link" data-gp-new href="{{ base }}?person_id={{ person.id }}&amp;new=true"{% if draft.revision == 0 %} hidden{% endif %}>Start another appointment</a>
       </div>
+      {% if other_appointments | length > 0 %}
+        <details data-gp-appointments>
+          <summary class="cursor-pointer link">Other appointments</summary>
+          <ul class="space-y-2 py-2">
+            {% for other in other_appointments %}
+              <li>
+                <a class="link" href="{{ base }}?person_id={{ person.id }}&amp;draft_id={{ other.id }}">
+                  <span class="sr-only">Draft {{ loop.index }}. </span>
+                  {% if other.appointment_date %}{{ other.appointment_date }}{% else %}Undated appointment{% endif %} · Saved {{ other.saved_at }}
+                </a>
+              </li>
+            {% endfor %}
+          </ul>
+        </details>
+      {% endif %}
       <form data-gp-draft action="{{ base }}/save" method="post" autocomplete="off" class="space-y-5">
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
         <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
@@ -22,8 +37,11 @@
           <p>Write at your own pace. Your private draft saves as you type.</p>
           <p role="status" class="min-h-6">{% if draft.revision > 0 %}Draft saved{% endif %}</p>
           <button type="button" class="btn btn-outline" data-gp-retry hidden>Retry saving</button>
+          <p data-gp-loading>Starting autosave… If editing stays unavailable, <a class="link" href="">reload this page</a>.</p>
           <noscript><p>Enable JavaScript to autosave this draft.</p></noscript>
         </div>
+        <fieldset disabled data-gp-fields class="space-y-5 min-w-0">
+        <legend class="sr-only">Appointment details</legend>
         <label class="form-control gap-2">
           <span>Appointment date (optional)</span>
           <input class="input" name="appointment_date" type="date" value="{{ draft.content.appointment_date | default(value="") }}">
@@ -45,13 +63,14 @@
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="form-control gap-2">
               <span>From</span>
-              <input class="input w-full" name="start_date" type="date" value="{{ draft.content.start_date | default(value="") }}">
+              <input class="input w-full" name="start_date" type="date" aria-describedby="gp-date-guidance" value="{{ draft.content.start_date | default(value="") }}">
             </label>
             <label class="form-control gap-2">
               <span>To</span>
-              <input class="input w-full" name="end_date" type="date" value="{{ draft.content.end_date | default(value="") }}">
+              <input class="input w-full" name="end_date" type="date" aria-describedby="gp-date-guidance" value="{{ draft.content.end_date | default(value="") }}">
             </label>
           </div>
+          <p id="gp-date-guidance" aria-live="polite" class="font-medium text-base-content"></p>
           <label class="flex items-start gap-3">
             <input class="checkbox" type="checkbox" name="include_medicines"{% if draft.content.include_medicines %} checked{% endif %}>
             <span>Include current medicines</span>
@@ -62,9 +81,10 @@
           </label>
         </fieldset>
         <div class="space-y-2">
-          <p id="gp-preview-instruction">Add why you’re here to preview the saved brief.</p>
-          <button type="submit" class="btn btn-primary" data-gp-preview aria-describedby="gp-preview-instruction" disabled>Preview A4 brief</button>
+          <p id="gp-preview-instruction"></p>
+          <button type="submit" class="btn btn-primary" data-gp-preview aria-describedby="gp-preview-instruction gp-date-guidance" disabled>Preview A4 brief</button>
         </div>
+        </fieldset>
       </form>
   {% else %}
     <form method="get" action="{{ base }}" autocomplete="off" class="space-y-4">

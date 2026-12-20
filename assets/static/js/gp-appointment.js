@@ -6,6 +6,9 @@
   if (confirmation) confirmation.checked = false;
   const form = document.querySelector('[data-gp-draft]');
   const fields = form?.elements;
+  const controls = form?.querySelector('[data-gp-fields]');
+  const guidance = form?.querySelector('#gp-date-guidance');
+  const instruction = form?.querySelector('#gp-preview-instruction');
   const status = form?.querySelector('[role="status"]');
   const retry = form?.querySelector('[data-gp-retry]');
   const preview = form?.querySelector('[data-gp-preview]');
@@ -18,18 +21,36 @@
   let invalid = false;
   let check = 0;
 
+  function doseDateError() {
+    if (!fields.include_takes.checked) return '';
+    const start = fields.start_date;
+    const end = fields.end_date;
+    if (!start.value || !end.value) return 'Choose both dates to include recorded doses.';
+    if (start.value.length !== 10 || end.value.length !== 10) return 'Use years from 0001 to 9999.';
+    const days = (end.valueAsNumber - start.valueAsNumber) / 86400000;
+    if (days < 0) return 'Choose an end date on or after the start date.';
+    if (days > 366) return 'Choose an end date within 366 days of the start date.';
+    return '';
+  }
+
   function refreshPreview() {
-    if (preview) preview.disabled = revoked || dirty || saving || Boolean(pending)
-      || fields.revision.value === '0' || !fields.why_here.value.trim();
+    if (!preview) return;
+    const error = doseDateError();
+    if (guidance.textContent !== error) guidance.textContent = error;
+    const reasonMissing = !fields.why_here.value.trim();
+    instruction.textContent = reasonMissing ? 'Add why you’re here to preview the saved brief.' : '';
+    preview.disabled = revoked || dirty || saving || Boolean(pending) || Boolean(error)
+      || fields.revision.value === '0' || reasonMissing;
   }
 
   function hide() {
     check += 1;
+    if (controls) controls.disabled = true;
     privateSection.hidden = true;
   }
 
   async function recheck() {
-    if (revoked || document.hidden) return;
+    if (revoked || document.hidden || !navigator.onLine) return;
     hide();
     checkingAccess = true;
     const current = check;
@@ -59,6 +80,7 @@
         return;
       }
       access.hidden = true;
+      controls.disabled = false;
       privateSection.hidden = false;
     } catch {
       if (current === check && !revoked) access.textContent = 'Access could not be checked. Reconnect to continue.';
@@ -134,6 +156,7 @@
       if (!response.ok) throw new Error('Draft unavailable');
       const saved = await response.json();
       fields.revision.value = saved.revision;
+      privateSection.querySelector('[data-gp-new]').hidden = false;
       pending = null;
       const url = new URL(location.href);
       url.searchParams.delete('new');
@@ -187,4 +210,9 @@
     if (event.persisted) recheck();
   });
   refreshPreview();
+  if (form) {
+    form.querySelector('[data-gp-loading]').hidden = true;
+    if (document.hidden || !navigator.onLine) hide();
+    else controls.disabled = false;
+  }
 })();

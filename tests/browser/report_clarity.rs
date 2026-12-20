@@ -1,12 +1,159 @@
 use med_tracker::models::_entities::{medication_takes, people, schedules};
 use playwright_rs::{
     expect,
-    protocol::{AriaRole, FulfillOptions, Viewport},
+    protocol::{AriaRole, FulfillOptions, GetByRoleOptions, Viewport},
 };
 use sea_orm::{ActiveModelTrait, Set};
 use serde_json::{Value, json};
 
 use crate::harness;
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn gp_appointment_waits_for_autosave_before_accepting_input() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let url = format!(
+                    "{}/households/persistence-fixture/reports/gp-appointment?person_id=73001",
+                    journey.origin
+                );
+                let ready = std::sync::Arc::new(tokio::sync::Notify::new());
+                let requested = std::sync::Arc::new(tokio::sync::Notify::new());
+                let signal = requested.clone();
+                let release = ready.clone();
+                page.route("**/static/js/gp-appointment.js*", move |route| {
+                    signal.notify_one();
+                    let release = release.clone();
+                    async move {
+                        let _ = tokio::time::timeout(
+                            std::time::Duration::from_secs(10),
+                            release.notified(),
+                        )
+                        .await;
+                        route.continue_(None).await
+                    }
+                })
+                .await
+                .unwrap();
+                let reason = page.get_by_label("Why I’m here", true);
+                let (navigation, disabled) = tokio::join!(page.goto(&url, None), async {
+                    tokio::time::timeout(std::time::Duration::from_secs(10), requested.notified())
+                        .await
+                        .expect("the editor must load the autosave script");
+                    let result = reason
+                        .evaluate::<bool>("element => element.matches(':disabled')", None::<()>)
+                        .await;
+                    ready.notify_one();
+                    result
+                });
+                navigation.unwrap();
+                assert!(
+                    disabled.unwrap(),
+                    "editing must wait for the autosave listener"
+                );
+                page.unroute("**/static/js/gp-appointment.js*")
+                    .await
+                    .unwrap();
+                reason.fill("Fictional early input", None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Status, None))
+                    .to_have_text("Draft saved")
+                    .await
+                    .unwrap();
+                page.reload(None).await.unwrap();
+                expect(reason)
+                    .to_have_value("Fictional early input")
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn gp_appointment_saves_incomplete_dose_dates_and_explains_preview_limits() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/reports/gp-appointment?person_id=73001",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                page.get_by_label("Why I’m here", true)
+                    .fill("A fictional review", None)
+                    .await
+                    .unwrap();
+                let doses = page.get_by_label("Include recorded doses", true);
+                let start = page.get_by_label("From", true);
+                let end = page.get_by_label("To", true);
+                let preview =
+                    page.get_by_role(AriaRole::Button, harness::named("Preview A4 brief"));
+                let saved = page.get_by_role(AriaRole::Status, None);
+                doses.press("Space", None).await.unwrap();
+                start.fill("", None).await.unwrap();
+                expect(saved.clone())
+                    .to_have_text("Draft saved")
+                    .await
+                    .unwrap();
+                expect(preview.clone()).to_be_disabled().await.unwrap();
+                page.reload(None).await.unwrap();
+                expect(start.clone()).to_have_value("").await.unwrap();
+                expect(doses.clone()).to_be_checked().await.unwrap();
+                expect(page.get_by_text("Choose both dates to include recorded doses.", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.locator("#gp-preview-instruction"))
+                    .to_have_text("")
+                    .await
+                    .unwrap();
+                harness::capture(page, "gp-appointment-dose-dates-mobile").await;
+                start.fill("2024-01-01", None).await.unwrap();
+                end.fill("2023-12-31", None).await.unwrap();
+                expect(saved.clone())
+                    .to_have_text("Draft saved")
+                    .await
+                    .unwrap();
+                expect(preview.clone()).to_be_disabled().await.unwrap();
+                end.fill("2025-01-01", None).await.unwrap();
+                expect(saved.clone())
+                    .to_have_text("Draft saved")
+                    .await
+                    .unwrap();
+                expect(preview.clone()).to_be_enabled().await.unwrap();
+                end.fill("2025-01-02", None).await.unwrap();
+                expect(saved.clone())
+                    .to_have_text("Draft saved")
+                    .await
+                    .unwrap();
+                expect(preview.clone()).to_be_disabled().await.unwrap();
+                doses.press("Space", None).await.unwrap();
+                expect(saved).to_have_text("Draft saved").await.unwrap();
+                expect(preview).to_be_enabled().await.unwrap();
+            })
+        },
+    )
+    .await;
+}
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
@@ -193,6 +340,8 @@ async fn gp_appointment_resumes_an_incomplete_private_draft() {
                 .to_have_text("Draft saved")
                 .await
                 .unwrap();
+            expect(page.get_by_role(AriaRole::Link, harness::named("Start another appointment")))
+                .to_be_visible().await.unwrap();
             let wrong_person = page.evaluate::<Value>(
                 r#"async (phrase) => {
                     const url = new URL(location.href);
@@ -213,6 +362,9 @@ async fn gp_appointment_resumes_an_incomplete_private_draft() {
             select("73003").await;
             expect(questions()).to_have_value("").await.unwrap();
             expect(medicines()).not().to_be_checked().await.unwrap();
+            page.get_by_label("Appointment date (optional)", true)
+                .fill("2028-05-14", None).await.unwrap();
+            expect(page.get_by_role(AriaRole::Status, None)).to_have_text("Draft saved").await.unwrap();
 
             page.goto(&reports, None).await.unwrap();
             select("73001").await;
@@ -222,6 +374,23 @@ async fn gp_appointment_resumes_an_incomplete_private_draft() {
                 harness::device_appearance(page, theme).await;
                 harness::capture(page, &format!("gp-appointment-draft-desktop-{theme}")).await;
             }
+            page.get_by_role(AriaRole::Link, harness::named("Start another appointment")).click(None).await.unwrap();
+            questions().fill("Second fictional appointment", None).await.unwrap();
+            expect(page.get_by_role(AriaRole::Status, None)).to_have_text("Draft saved").await.unwrap();
+            page.goto(&reports, None).await.unwrap();
+            select("73001").await;
+            expect(questions()).to_have_value("Second fictional appointment").await.unwrap();
+            page.get_by_text("Other appointments", true).press("Enter", None).await.unwrap();
+            expect(page.locator("[data-gp-appointments] a")).to_have_count(1).await.unwrap();
+            expect(page.get_by_role(AriaRole::Link, Some(GetByRoleOptions::default().name("Undated appointment").exact(false))))
+                .to_be_visible().await.unwrap();
+            harness::capture(page, "gp-appointment-older-drafts-desktop").await;
+            page.locator("[data-gp-appointments] a").press("Enter", None).await.unwrap();
+            expect(questions()).to_have_value(question).await.unwrap();
+            expect(medicines()).to_be_checked().await.unwrap();
+            page.goto(&reports, None).await.unwrap();
+            select("73003").await;
+            expect(page.locator("[data-gp-appointments] a")).to_have_count(0).await.unwrap();
         })
     })
     .await;
