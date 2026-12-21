@@ -12,7 +12,7 @@ use crate::models::{
 };
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{
-    ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait,
+    ColumnTrait, Condition, EntityTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, QueryTrait,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -230,12 +230,17 @@ pub async fn index(tenant: &TenantTransaction) -> Result<Vec<MedicationCard>, Op
 
 pub struct DoseStockCards {
     pub original_name: Option<String>,
-    pub choices: Vec<MedicationCard>,
+    pub choices: Vec<DoseStockChoice>,
+}
+
+pub struct DoseStockChoice {
+    pub medication: MedicationCard,
+    pub location_name: String,
 }
 
 pub async fn dose_stock_cards(
     tenant: &TenantTransaction,
-    original: Option<i64>,
+    original: i64,
     eligible: &[i64],
 ) -> Result<DoseStockCards, OperationError> {
     use super::stock_identity::{ExactProductIdentity, NHS_DMD_SYSTEM};
@@ -243,14 +248,26 @@ pub async fn dose_stock_cards(
 
     access::recheck(tenant).await?;
     let records = access::medication_scope(tenant)
-        .filter(medication::Column::Id.is_in(eligible.iter().copied().chain(original)))
+        .filter(medication::Column::Id.is_in(eligible.iter().copied().chain([original])))
+        .join(
+            JoinType::LeftJoin,
+            medication::Entity::belongs_to(location::Entity)
+                .from((
+                    medication::Column::LocationId,
+                    medication::Column::HouseholdId,
+                ))
+                .to((location::Column::Id, location::Column::HouseholdId))
+                .into(),
+        )
         .order_by_asc(medication::Column::Name)
         .order_by_asc(medication::Column::Id)
+        .select_also(location::Entity)
         .all(tenant.transaction())
         .await?;
+    let ineligible_original = (!eligible.contains(&original)).then_some(original);
     let mut identities = HashMap::new();
-    for record in &records {
-        if eligible.contains(&record.id)
+    for (record, _) in &records {
+        if Some(record.id) != ineligible_original
             && ExactProductIdentity::from_stock(record).is_some()
             && let (Some(code), Some(class)) = (&record.dmd_code, &record.dmd_concept_class)
         {
@@ -290,13 +307,13 @@ pub async fn dose_stock_cards(
     let mut original_name = None;
     let choices = records
         .into_iter()
-        .filter_map(|record| {
+        .filter_map(|(record, location)| {
             let stored = record.name.clone();
             let mut card = medication_card(record);
-            if Some(card.id) == original {
+            if card.id == original {
                 original_name = Some(card.name.clone());
             }
-            if !eligible.contains(&card.id) {
+            if Some(card.id) == ineligible_original {
                 return None;
             }
             let product = identities
@@ -310,7 +327,10 @@ pub async fn dose_stock_cards(
                 card.name.push_str(" · ");
                 card.name.push_str(name);
             }
-            Some(card)
+            Some(DoseStockChoice {
+                medication: card,
+                location_name: location.map(|location| location.name).unwrap_or_default(),
+            })
         })
         .collect();
     Ok(DoseStockCards {

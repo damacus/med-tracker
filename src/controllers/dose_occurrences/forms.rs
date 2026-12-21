@@ -59,24 +59,24 @@ pub(super) fn payload(
 }
 
 pub(super) fn defaults(
-    row: &Value,
-    source: &Value,
+    row: &BrowserDoseOccurrence,
+    source_medication_id: &str,
     zone: chrono_tz::Tz,
 ) -> HashMap<String, String> {
     HashMap::from([
-        ("key".into(), row["key"].as_str().unwrap_or_default().into()),
+        ("key".into(), row.occurrence.key.clone()),
         (
             "etag".into(),
-            row["etag"].as_str().unwrap_or_default().into(),
+            row.occurrence.etag.clone().unwrap_or_default(),
         ),
         ("client_uuid".into(), uuid::Uuid::new_v4().to_string()),
         (
             "dose_amount".into(),
-            row["prescribed_amount"].as_str().unwrap_or_default().into(),
+            row.prescribed_amount.clone().unwrap_or_default(),
         ),
         (
             "taken_from_medication_id".into(),
-            source["medication_id"].to_string(),
+            source_medication_id.into(),
         ),
         (
             "taken_at".into(),
