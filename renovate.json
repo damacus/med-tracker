@@ -29,6 +29,21 @@
       "ignoreTests": false,
       "minimumReleaseAge": "48 hours",
       "minimumReleaseAgeBehaviour": "timestamp-required"
+    },
+    {
+      "description": "Require passing checks and an aged upstream release before squash-merging",
+      "matchPackageNames": [
+        "*"
+      ],
+      "automergeType": "pr",
+      "automergeStrategy": "squash",
+      "platformAutomerge": false,
+      "ignoreTests": false,
+      "internalChecksAsSuccess": false,
+      "internalChecksFilter": "flexible",
+      "prCreation": "immediate",
+      "minimumReleaseAge": "48 hours",
+      "minimumReleaseAgeBehaviour": "timestamp-required"
     }
   ],
   "lockFileMaintenance": {
