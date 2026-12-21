@@ -5,7 +5,7 @@
   {% include "administration/navigation.html" %}
   {% include "administration/user_scope.html" %}
   <p class="mt-4 flex flex-wrap items-center gap-4"><a class="btn btn-primary" href="#invitation-form">{{ labels.admin.invitations.index.form.submit }}</a>
-    <a class="link" href="/households/{{ slug }}/admin/shared-plans">{{ labels.care_sharing.plans }}</a>
+    <a class="link" href="/households/{{ slug }}/admin/shared-plans{{ language_suffix }}">{{ labels.care_sharing.plans }}</a>
   </p>
   {% if member_notice %}<div role="status" class="alert alert-success mt-4">{{ member_labels.changed }} {{ member_labels[member_notice] }}.</div>{% endif %}
   <div class="mt-4">{% include "components/form_errors.html" %}</div>

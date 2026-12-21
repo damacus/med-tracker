@@ -1,4 +1,5 @@
 use super::{
+    administration,
     medications::{authentication_error, begin, operation_error, request_id, unavailable},
     shell::{ShellView as TeraView, ShellViewEngine as ViewEngine},
 };
@@ -15,7 +16,7 @@ use crate::models::{
 };
 use axum::{
     Extension,
-    extract::{Form, Query},
+    extract::{Form, Query, Request},
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Redirect},
 };
@@ -49,8 +50,13 @@ async fn plans(
     token: CsrfToken,
     request: Option<Extension<LocoRequestId>>,
     ViewEngine(view): ViewEngine<TeraView>,
-    headers: HeaderMap,
+    incoming: Request,
 ) -> Response {
+    let query = incoming.uri().query();
+    let language = match administration::presentation_language(query, incoming.headers()) {
+        Ok(value) => value,
+        Err(_) => return administration::presentation_invalid_link(&view, incoming.headers()),
+    };
     let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
         Ok(value) => value,
         Err(error) => return authentication_error(error),
@@ -66,10 +72,11 @@ async fn plans(
     if let Err(error) = tenant.commit().await {
         return private(operation_error(error));
     }
-    let (Some(mut data), Ok(csrf)) = (labels(&headers), token.authenticity_token()) else {
+    let (Some(mut data), Ok(csrf)) = (labels(language), token.authenticity_token()) else {
         return unavailable();
     };
     data["title"] = data["sharing"]["plans"].clone();
+    data["language_suffix"] = json!(administration::language_suffix(language, query.is_some()));
     data["authenticity_token"] = json!(csrf);
     data["account_id"] = json!(principal.account_id());
     data["slug"] = json!(slug);
@@ -83,6 +90,7 @@ async fn plans(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Binding {
+    lang: Option<String>,
     authenticity_token: String,
     account_id: i64,
     approval_id: i64,
@@ -101,6 +109,13 @@ async fn bind(
     if token.verify(&form.authenticity_token).is_err() {
         return private(operation_error(OperationError::Forbidden));
     }
+    let suffix = match form.lang.as_deref() {
+        Some(value) => match administration::supported_language(value) {
+            Some(language) => administration::language_suffix(language, true),
+            None => return private(operation_error(OperationError::NotFound)),
+        },
+        None => String::new(),
+    };
     let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
         Ok(value) => value,
         Err(error) => return authentication_error(error),
@@ -124,9 +139,9 @@ async fn bind(
         ));
     }
     match tenant.commit().await {
-        Ok(()) => {
-            private(Redirect::to(&format!("/households/{slug}/admin/shared-plans")).into_response())
-        }
+        Ok(()) => private(
+            Redirect::to(&format!("/households/{slug}/admin/shared-plans{suffix}")).into_response(),
+        ),
         Err(error) => private(operation_error(error)),
     }
 }
@@ -138,13 +153,7 @@ fn private(mut response: Response) -> Response {
     response
 }
 
-fn labels(headers: &HeaderMap) -> Option<serde_json::Value> {
-    let locale = report_pdf::locale(
-        headers
-            .get(header::ACCEPT_LANGUAGE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("en"),
-    );
+fn labels(locale: &str) -> Option<serde_json::Value> {
     let labels = report_pdf::translations(locale).ok()?;
     let mut data = super::medications::rendering::appearance_context();
     data["lang"] = json!(locale);
@@ -188,7 +197,10 @@ async fn index(
     {
         return private(operation_error(OperationError::NotFound));
     }
-    let (Some(mut data), Ok(csrf)) = (labels(&headers), token.authenticity_token()) else {
+    let (Some(mut data), Ok(csrf)) = (
+        labels(administration::fallback_language(&headers)),
+        token.authenticity_token(),
+    ) else {
         return unavailable();
     };
     data["title"] = data["sharing"]["title"].clone();

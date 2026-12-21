@@ -540,22 +540,29 @@ async fn guardian_discovery_manager_binds_only_eligible_household_stock() {
                 );
                 page.goto(
                     &format!(
-                        "{}/households/foreign-fixture/admin/shared-plans",
+                        "{}/households/foreign-fixture/admin/shared-plans?lang=es",
                         journey.origin
                     ),
                     None,
                 )
                 .await
                 .unwrap();
-                stock.press("Space", None).await.unwrap();
-                binding_button(2)
-                    .press("Enter", None)
-                    .await
-                    .unwrap();
+                let spanish_button = page.get_by_role(
+                    AriaRole::Button,
+                    named("Usar estas existencias Synthetic dependent adult · Synthetic tablets 2 tablet · 2026-01-01 – 2027-12-31"),
+                );
+                let spanish_stock = spanish_button.locator("xpath=..").get_by_role(
+                    AriaRole::Radio,
+                    named("Synthetic foreign medicine (Synthetic foreign cabinet)"),
+                );
+                spanish_stock.press("Space", None).await.unwrap();
+                expect(spanish_stock).to_be_checked().await.unwrap();
+                spanish_button.press("Enter", None).await.unwrap();
                 expect(page.locator("main"))
-                    .to_contain_text("Stock linked")
+                    .to_contain_text("Existencias vinculadas")
                     .await
                     .unwrap();
+                assert!(page.url().ends_with("/admin/shared-plans?lang=es"));
                 let bound = schedules::Entity::find()
                     .filter(schedules::Column::HouseholdId.eq(72002))
                     .filter(schedules::Column::PersonScheduleId.eq(plan.id))

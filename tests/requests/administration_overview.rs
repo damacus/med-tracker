@@ -1475,6 +1475,7 @@ async fn administration_locale_selection_survives_shared_links_and_forms() -> Te
     for language in ["en", "cy", "ga", "pt", "es"] {
         for path in [
             "users",
+            "shared-plans",
             user_edit_path.as_str(),
             "carer_relationships",
             "carer_relationships/new",
