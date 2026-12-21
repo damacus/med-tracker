@@ -108,12 +108,13 @@ class HostArtifactsTest < Minitest::Test
     Dir.mktmpdir do |dir|
       root = File.join(dir, "target/playwright-driver")
       env = {"PLAYWRIGHT_DRIVER_CACHE_DIR" => root, "RUNNER_TEMP" => dir}
-      stub = "cargo() { echo \"$*\"; }\n"
+      stub = "cargo() { echo 'Restored target lacks CACHEDIR.TAG'; return 101; }\n"
+      FileUtils.mkdir_p(File.join(dir, "target/debug"))
       [false, true].each do |warm|
         FileUtils.mkdir_p(File.join(root, "stale")) if warm
         output, status = Open3.capture2e(env, "bash", "-ec", stub + prepare.fetch("run"), chdir: dir)
         assert status.success?, output
-        assert_includes output, "clean --locked -p playwright-rs --target-dir target"
+        assert File.directory?(File.join(dir, "target/debug"))
         refute File.exist?(root)
       end
     end

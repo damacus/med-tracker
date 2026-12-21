@@ -235,7 +235,6 @@ jobs:
             previous=$(mktemp -d "$RUNNER_TEMP/old-driver.XXXXXXXX")
             mv -- "$PLAYWRIGHT_DRIVER_CACHE_DIR" "$previous/"
           fi
-          cargo clean --locked -p playwright-rs --target-dir target
       - run: task host:build:tests
         if: steps.reuse_host_archives.outputs.hit != 'true'
       - name: Verify the assembled Playwright driver
