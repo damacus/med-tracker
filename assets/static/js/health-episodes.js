@@ -1,4 +1,14 @@
 (() => {
+  for (const form of document.querySelectorAll('[data-dose-form]')) {
+    const select = form.querySelector('select');
+    const summary = form.querySelector('output');
+    const showSelection = () => {
+      summary.textContent = select.selectedOptions[0]?.textContent ?? '';
+    };
+    select.addEventListener('change', showSelection);
+    window.addEventListener('pageshow', showSelection);
+    showSelection();
+  }
   for (const form of document.querySelectorAll('[data-entry-form]')) {
     const select = form.querySelector('[data-entry-kind-select]');
     if (!select) continue;

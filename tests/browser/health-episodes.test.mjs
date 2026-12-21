@@ -10,7 +10,7 @@ test('only the selected entry kind contributes its fields', () => {
   const select = { value: 'note', addEventListener(_, listener) { this.change = listener; } };
   const form = { querySelector: () => select, querySelectorAll: () => [observation, contact] };
   runInNewContext(readFileSync('assets/static/js/health-episodes.js', 'utf8'), {
-    document: { querySelectorAll: () => [form] },
+    document: { querySelectorAll: selector => selector === '[data-entry-form]' ? [form] : [] },
   });
   assert.equal(observation.disabled, true);
   assert.equal(contact.disabled, true);
@@ -18,6 +18,25 @@ test('only the selected entry kind contributes its fields', () => {
   select.change();
   assert.equal(observation.disabled, true);
   assert.equal(contact.disabled, false);
+});
+
+test('the dose summary follows the current selection on load, change and history restoration', () => {
+  const events = {};
+  const listen = (event, callback) => { events[event] = callback; };
+  const select = { selectedOptions: [{ textContent: 'First <dose>' }], addEventListener: listen };
+  const output = {};
+  const form = { querySelector: selector => selector === 'select' ? select : output };
+  runInNewContext(readFileSync('assets/static/js/health-episodes.js', 'utf8'), {
+    document: { querySelectorAll: selector => selector === '[data-dose-form]' ? [form] : [] },
+    window: { addEventListener: listen },
+  });
+  assert.equal(output.textContent, 'First <dose>');
+  select.selectedOptions = [{ textContent: 'Second dose' }];
+  events.change();
+  assert.equal(output.textContent, 'Second dose');
+  select.selectedOptions = [];
+  events.pageshow();
+  assert.equal(output.textContent, '');
 });
 
 function referralPage() {

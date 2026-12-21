@@ -1,6 +1,7 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <script src="/static/js/health-filters.js?v={{ asset_version }}" defer></script>
+{% if can_record %}<script src="/static/js/health-episodes.js?v={{ asset_version }}" defer></script>{% endif %}
 <section class="max-w-5xl mx-auto space-y-6 pb-24 md:pb-0">
   <div class="flex flex-wrap items-center justify-between gap-3">
     {{ <Breadcrumb
@@ -271,22 +272,35 @@
       {% if can_record %}
       <section class="card bg-base-100 border border-base-300" aria-labelledby="link-dose-heading">
         <div class="card-body gap-3">
-          <h2 id="link-dose-heading" class="card-title text-lg">{{ health_labels.show.linked_doses }}</h2>
+          <h2 id="link-dose-heading" tabindex="-1" class="card-title text-lg">{{ health_labels.show.linked_doses }}</h2>
+          <div class="flex flex-wrap items-center gap-3 text-sm">
+            {% if other_dates %}
+            <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}#link-dose-heading">{{ health_labels.show.episode_dates }}</a>
+            <strong>{{ health_labels.show.other_dates }}</strong>
+            {% else %}
+            <strong>{{ health_labels.show.episode_dates }}</strong>
+            <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}&amp;other_dates=true#link-dose-heading">{{ health_labels.show.other_dates }}</a>
+            {% endif %}
+            {% if older_doses_before %}
+            <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}&amp;other_dates={{ other_dates }}&amp;before_dose={{ older_doses_before }}#link-dose-heading">{{ health_labels.show.older_doses }}</a>
+            {% endif %}
+          </div>
           {% if available_doses | default(value=[]) | length == 0 %}
           <p class="text-sm text-base-content/70">{{ health_labels.show.doses_empty }}</p>
           {% else %}
-          <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/dose_links" class="grid gap-2">
+          <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/dose_links" class="grid gap-2" data-dose-form>
             <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
             <input type="hidden" name="etag" value="{{ event.api_etag }}">
             <input type="hidden" name="locale" value="{{ lang }}">
             <label class="grid gap-1 text-sm">
               <span>{{ health_labels.show.select_dose }}</span>
-              <select name="medication_take_id" class="select select-sm w-full" required>
+              <select id="episode-dose" name="medication_take_id" class="select select-sm block w-full appearance-auto! bg-none! truncate pe-10" required>
                 {% for take in available_doses %}
-                <option value="{{ take.id }}">{{ take.medication_name }} · {{ take.dose_label }} ({{ take.taken_at_display }})</option>
+                <option value="{{ take.id }}">{{ take.taken_at_display }} · {{ take.medication_name }}{% if take.dose_label %} · {{ take.dose_label }}{% endif %}</option>
                 {% endfor %}
               </select>
             </label>
+            <output for="episode-dose" class="block text-sm wrap-anywhere"></output>
             <label class="grid gap-1 text-sm">
               <span>{{ health_labels.show.dose_reason }}</span>
               <input name="reason" type="text" class="input input-sm w-full">
@@ -407,7 +421,6 @@
       </form>
     </div>
   </dialog>
-  <script src="/static/js/health-episodes.js?v={{ asset_version }}" defer></script>
   {% endif %}
 
   {% if can_manage and can_end %}

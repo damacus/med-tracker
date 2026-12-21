@@ -17,6 +17,8 @@ use std::cmp::Ordering;
 
 #[derive(Default, Deserialize)]
 pub(super) struct Filters {
+    other_dates: Option<bool>,
+    before_dose: Option<i64>,
     locale: Option<String>,
     event_kind: Option<String>,
     q: Option<String>,
@@ -509,6 +511,7 @@ impl ShowContext<'_> {
         error_for_status: Option<&OperationError>,
         entry_draft: Option<&HashMap<String, String>>,
         entry_error_message: Option<Value>,
+        page: browser::DosePage,
     ) -> Response {
         let (principal, tenant) =
             match begin(self.ctx, self.session, self.slug, &self.request_id).await {
@@ -519,7 +522,7 @@ impl ShowContext<'_> {
             let (person, avatar_key) =
                 people::browser::detail(&tenant, self.person_id, principal.time_zone()).await?;
             let pid = person.id;
-            let detail = browser::show(self.ctx, &tenant, pid, self.event_id).await?;
+            let detail = browser::show(self.ctx, &tenant, pid, self.event_id, page).await?;
             let language = report_pdf::locale(locale);
             let labels =
                 report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
@@ -671,6 +674,8 @@ impl ShowContext<'_> {
             data["linked_conditions"] = json!(detail.conditions);
             data["available_conditions"] = json!(detail.condition_options);
             data["available_doses"] = json!(available_doses);
+            data["other_dates"] = json!(page.other_dates);
+            data["older_doses_before"] = json!(detail.older_doses_before);
             data["ai_summary_enabled"] = json!(detail.ai_summary_enabled);
             data["ai_summary"] = ai_summary.unwrap_or(Value::Null);
             data["today"] = json!(today);
@@ -734,6 +739,10 @@ pub(super) async fn show(
         None,
         None,
         None,
+        browser::DosePage {
+            other_dates: filters.other_dates.unwrap_or(false),
+            before: filters.before_dose,
+        },
     )
     .await
 }
@@ -1276,7 +1285,14 @@ pub(super) async fn close(
                     event_id: &event_id,
                     request_id: req_id,
                 }
-                .render(language, Some(msg), Some(&error), None, None)
+                .render(
+                    language,
+                    Some(msg),
+                    Some(&error),
+                    None,
+                    None,
+                    browser::DosePage::default(),
+                )
                 .await
             } else {
                 operation_error(error)
@@ -1340,7 +1356,14 @@ pub(super) async fn create_entry(
                     event_id: &event_id,
                     request_id: req_id,
                 }
-                .render(language, None, Some(&error), Some(&draft), Some(msg))
+                .render(
+                    language,
+                    None,
+                    Some(&error),
+                    Some(&draft),
+                    Some(msg),
+                    browser::DosePage::default(),
+                )
                 .await
             } else {
                 operation_error(error)
@@ -1366,7 +1389,14 @@ impl ShowContext<'_> {
             let (person, _) = people::read(&tenant, self.person_id, principal.time_zone()).await?;
             let pid = person.data.id;
             access::require_person_access(&tenant, pid, PersonAccess::Manage).await?;
-            let detail = browser::show(self.ctx, &tenant, pid, self.event_id).await?;
+            let detail = browser::show(
+                self.ctx,
+                &tenant,
+                pid,
+                self.event_id,
+                browser::DosePage::default(),
+            )
+            .await?;
             let entry = detail
                 .entries
                 .iter()
@@ -1651,7 +1681,14 @@ macro_rules! episode_link_action {
                             event_id: &event_id,
                             request_id: req_id,
                         }
-                        .render(language, Some(msg), Some(&error), None, None)
+                        .render(
+                            language,
+                            Some(msg),
+                            Some(&error),
+                            None,
+                            None,
+                            browser::DosePage::default(),
+                        )
                         .await
                     } else {
                         operation_error(error)
@@ -1784,6 +1821,7 @@ pub(super) async fn refresh_ai_summary(
                 Some(&OperationError::Unavailable),
                 None,
                 None,
+                browser::DosePage::default(),
             )
             .await
         }
