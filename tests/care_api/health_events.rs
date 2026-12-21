@@ -2550,6 +2550,33 @@ async fn med2_cross_person_cross_household_and_non_prn_take_link_rejected() {
     let event_id = created_body["data"]["id"].as_i64().unwrap();
 
     let dose_links_url = format!("{events_url}/{event_id}/dose_links");
+    let eligible = medication_takes::ActiveModel {
+        id: Default::default(),
+        portable_id: Default::default(),
+        taken_at: Set(Some(now)),
+        ..uncompleted_prn_take.clone().into_active_model()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    for anchor in [foreign_prn_take.id, minor_prn_take.id, routine_take.id] {
+        let path = format!(
+            "/households/{}/people/{adult_id}/health_events/{event_id}?before_dose={anchor}",
+            app.fixture.household.slug
+        );
+        let (_, html) = platform::form_page(&app, &cookie, &path).await;
+        let picker = html
+            .split_once("name=\"medication_take_id\"")
+            .unwrap()
+            .1
+            .split_once("</select>")
+            .unwrap()
+            .0;
+        assert!(picker.contains(&format!("value=\"{}\"", eligible.id)));
+        assert_eq!(picker.matches("<option").count(), 1);
+        assert!(!html.contains("Foreign PRN"));
+    }
     for (label, take_id, expected_statuses) in [
         ("cross_person_prn_take", minor_prn_take.id, vec![404, 422]),
         (
@@ -3133,10 +3160,19 @@ async fn med2_close_episode_preserves_linked_takes_stock_and_conditions() {
         taken_from_medication_id: Set(Some(medication_id)),
         dose_amount: Set(Some(sea_orm::prelude::Decimal::new(2, 0))),
         dose_unit: Set(Some("tablet".into())),
-        taken_at: Set(Some(now)),
+        taken_at: Set(Some("2026-09-28T10:00:00".parse().unwrap())),
         created_at: Set(now),
         updated_at: Set(now),
         ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let second = medication_takes::ActiveModel {
+        id: Default::default(),
+        portable_id: Default::default(),
+        taken_at: Set(Some("2026-10-03T10:00:00".parse().unwrap())),
+        ..prn_take.clone().into_active_model()
     }
     .insert(&app.fixture.admin)
     .await
@@ -3181,7 +3217,7 @@ async fn med2_close_episode_preserves_linked_takes_stock_and_conditions() {
                 "title": "Wheeze flare",
                 "started_on": "2026-10-01",
                 "condition_ids": [condition_id.to_string()],
-                "medication_take_ids": [prn_take.id.to_string()]
+                "medication_take_ids": [prn_take.id.to_string(), second.id.to_string()]
             }
         }))
         .send()
@@ -3205,7 +3241,32 @@ async fn med2_close_episode_preserves_linked_takes_stock_and_conditions() {
         .json::<Value>()
         .await
         .unwrap();
-    let dose_link_id = ev_body["data"]["dose_links"][0]["id"].as_i64().unwrap();
+    let links = ev_body["data"]["dose_links"].as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    let dose_link_id = links
+        .iter()
+        .find(|link| link["medication_take_id"] == prn_take.id)
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let other = app
+        .client
+        .post(format!("{base}/health_events"))
+        .bearer_auth(&token)
+        .json(&json!({"health_event": {
+            "person_id": adult_id.to_string(), "event_kind":"illness",
+            "title":"Earlier episode", "started_on":"2026-09-27",
+            "medication_take_ids":[prn_take.id.to_string()]
+        }}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let other_id = other["data"]["id"].as_i64().unwrap();
 
     let closed = app
         .client
@@ -3253,15 +3314,33 @@ async fn med2_close_episode_preserves_linked_takes_stock_and_conditions() {
         .unwrap();
     assert_eq!(unlinked.status().as_u16(), 200);
 
-    assert_eq!(
-        medication_takes::Entity::find_by_id(prn_take.id)
-            .one(&app.fixture.admin)
+    for (episode, take) in [(event_id, second), (other_id, prn_take)] {
+        let detail = app
+            .client
+            .get(format!(
+                "{base}/health_events/{episode}?include_details=true"
+            ))
+            .bearer_auth(&token)
+            .send()
             .await
             .unwrap()
-            .as_ref()
-            .map(|t| t.taken_at),
-        Some(prn_take.taken_at)
-    );
+            .error_for_status()
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        let links = detail["data"]["dose_links"].as_array().unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0]["medication_take_id"], take.id);
+        assert_eq!(
+            medication_takes::Entity::find_by_id(take.id)
+                .one(&app.fixture.admin)
+                .await
+                .unwrap()
+                .unwrap(),
+            take
+        );
+    }
     assert_eq!(
         medications::Entity::find_by_id(medication_id)
             .one(&app.fixture.admin)

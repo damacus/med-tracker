@@ -4,7 +4,7 @@ use crate::models::{
     entities::{health_event_medication, medication, medication_take, person_medication, schedule},
 };
 use crate::views::health_events::{HealthEventEntryKind, HealthEventRelationKind};
-use chrono::Utc;
+use chrono::{TimeZone, Utc};
 use loco_rs::app::AppContext;
 use loco_rs::model::TenantQueryExt;
 use serde::Serialize;
@@ -119,6 +119,12 @@ pub struct BrowserAiSummaryView {
     pub generated_at: String,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct DosePage {
+    pub other_dates: bool,
+    pub before: Option<i64>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct BrowserPrnTakeOption {
     pub id: i64,
@@ -149,6 +155,7 @@ pub struct BrowserHealthEventDetail {
     pub ai_summary_enabled: bool,
     pub condition_options: Vec<conditions::browser::BrowserConditionOption>,
     pub prn_take_options: Vec<BrowserPrnTakeOption>,
+    pub older_doses_before: Option<i64>,
     pub related_episode_options: Vec<BrowserRelatedEpisodeOption>,
 }
 
@@ -311,11 +318,28 @@ pub async fn event(
     Ok((row, links, etag))
 }
 
+fn dose_day_start(
+    date: chrono::NaiveDate,
+    zone: chrono_tz::Tz,
+) -> Result<chrono::NaiveDateTime, OperationError> {
+    let midnight = date.and_time(chrono::NaiveTime::MIN);
+    zone.from_local_datetime(&midnight)
+        .earliest()
+        .or_else(|| chrono_tz::GapInfo::new(&midnight, &zone).and_then(|gap| gap.end))
+        .map(|time| time.naive_utc())
+        .ok_or(OperationError::Unavailable)
+}
+
 async fn prn_take_options_for_event(
     tenant: &TenantTransaction,
-    person_id: i64,
+    event: &health_event::Model,
     linked_take_ids: &HashSet<i64>,
-) -> Result<Vec<BrowserPrnTakeOption>, OperationError> {
+    page: DosePage,
+) -> Result<(Vec<BrowserPrnTakeOption>, Option<i64>), OperationError> {
+    let person_id = event.person_id;
+    if !access::can_access_person(tenant, person_id, PersonAccess::Record).await? {
+        return Ok((Vec::new(), None));
+    }
     let household_id = tenant.scope().household_id;
     let db = tenant.transaction();
     let scheds = schedule::Entity::find()
@@ -343,26 +367,64 @@ async fn prn_take_options_for_event(
     let pm_meds: HashMap<i64, i64> = pms.into_iter().map(|p| (p.id, p.medication_id)).collect();
 
     if prn_sched_ids.is_empty() && prn_pm_ids.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     }
     let mut source_cond = Condition::any();
     if !prn_sched_ids.is_empty() {
-        source_cond = source_cond.add(medication_take::Column::ScheduleId.is_in(prn_sched_ids));
+        source_cond = source_cond.add(
+            Condition::all()
+                .add(medication_take::Column::ScheduleId.is_in(prn_sched_ids))
+                .add(medication_take::Column::PersonMedicationId.is_null()),
+        );
     }
     if !prn_pm_ids.is_empty() {
-        source_cond =
-            source_cond.add(medication_take::Column::PersonMedicationId.is_in(prn_pm_ids));
+        source_cond = source_cond.add(
+            Condition::all()
+                .add(medication_take::Column::PersonMedicationId.is_in(prn_pm_ids))
+                .add(medication_take::Column::ScheduleId.is_null()),
+        );
     }
 
-    let takes = medication_take::Entity::find()
+    let zone = care_zone(tenant).await?;
+    let start = dose_day_start(event.started_on, zone)?;
+    let end = event
+        .ended_on
+        .unwrap_or_else(|| Utc::now().with_timezone(&zone).date_naive());
+    let until = dose_day_start(end.succ_opt().ok_or(OperationError::Unavailable)?, zone)?;
+    use medication_take::Column::{Id, TakenAt};
+    let dates = Condition::all()
+        .add(TakenAt.gte(start))
+        .add(TakenAt.lt(until));
+    let mut query = medication_take::Entity::find()
         .in_tenant(household_id)
         .filter(source_cond)
         .filter(medication_take::Column::TakenAt.is_not_null())
+        .filter(if page.other_dates { dates.not() } else { dates });
+    if !linked_take_ids.is_empty() {
+        query = query.filter(Id.is_not_in(linked_take_ids.iter().copied()));
+    }
+    if let Some(id) = page.before
+        && let Some(anchor) = query.clone().filter(Id.eq(id)).one(db).await?
+        && let Some(time) = anchor.taken_at
+    {
+        query = query.filter(
+            Condition::any()
+                .add(TakenAt.lt(time))
+                .add(Condition::all().add(TakenAt.eq(time)).add(Id.lt(id))),
+        );
+    }
+    let mut takes = query
         .order_by_desc(medication_take::Column::TakenAt)
         .order_by_desc(medication_take::Column::Id)
-        .limit(50)
+        .limit(51)
         .all(db)
         .await?;
+    let older = if takes.len() > 50 {
+        takes.pop();
+        takes.last().map(|take| take.id)
+    } else {
+        None
+    };
 
     let mut med_ids = Vec::new();
     for take in &takes {
@@ -398,9 +460,8 @@ async fn prn_take_options_for_event(
             .collect()
     };
 
-    Ok(takes
+    let options = takes
         .into_iter()
-        .filter(|t| !linked_take_ids.contains(&t.id))
         .filter_map(|t| {
             let taken_at = t.taken_at?;
             let med_id = t
@@ -419,10 +480,15 @@ async fn prn_take_options_for_event(
                 medication_name: med_name,
                 dose_amount: t.dose_amount.map(|d| d.normalize().to_string()),
                 dose_unit: t.dose_unit,
-                taken_at: taken_at.format("%Y-%m-%d %H:%M").to_string(),
+                taken_at: taken_at
+                    .and_utc()
+                    .with_timezone(&zone)
+                    .format("%Y-%m-%d %H:%M UTC%:z")
+                    .to_string(),
             })
         })
-        .collect())
+        .collect();
+    Ok((options, older))
 }
 
 pub async fn show(
@@ -430,6 +496,7 @@ pub async fn show(
     tenant: &TenantTransaction,
     person_id: i64,
     id: &str,
+    page: DosePage,
 ) -> Result<BrowserHealthEventDetail, OperationError> {
     let row = super::selected(tenant, id).await?;
     if row.person_id != person_id {
@@ -561,7 +628,8 @@ pub async fn show(
         .filter(|c| !linked_cond_ids.contains(&c.id))
         .collect();
 
-    let prn_take_options = prn_take_options_for_event(tenant, person_id, &linked_take_ids).await?;
+    let (prn_take_options, older_doses_before) =
+        prn_take_options_for_event(tenant, &row, &linked_take_ids, page).await?;
 
     let other_events = health_event::Entity::find()
         .in_tenant(household_id)
@@ -594,6 +662,7 @@ pub async fn show(
         ai_summary_enabled,
         condition_options,
         prn_take_options,
+        older_doses_before,
         related_episode_options,
     })
 }

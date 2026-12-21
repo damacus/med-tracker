@@ -1883,6 +1883,129 @@ struct Med2Seed {
     second_prn_take_id: i64,
 }
 
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn episode_dose_picker_prioritises_episode_dates_and_reaches_older_takes() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                let db = &journey.admin;
+                let seed = seed_med2_fixtures(db).await;
+                let source = medication_takes::Entity::find_by_id(seed.first_prn_take_id)
+                    .one(db)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let mut ids = Vec::new();
+                for index in 0..53 {
+                    let (month, day, hour) = match index {
+                        0 => (3, 3, 9),
+                        1 => (4, 1, 23),
+                        _ => (5, 3, 9),
+                    };
+                    let instant = NaiveDate::from_ymd_opt(2026, month, day)
+                        .unwrap()
+                        .and_hms_micro_opt(hour, 30, 0, 123_456)
+                        .unwrap();
+                    let take = medication_takes::ActiveModel {
+                        id: Default::default(),
+                        portable_id: Set(format!("episode-picker-{index}")),
+                        taken_at: Set(Some(instant)),
+                        ..source.clone().into_active_model()
+                    }
+                    .insert(db)
+                    .await
+                    .unwrap();
+                    ids.push(take.id);
+                }
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let url = format!(
+                    "{}/households/persistence-fixture/people/73001/health_events/{}?locale=en",
+                    journey.origin, seed.legacy_event_id
+                );
+                page.goto(&url, None).await.unwrap();
+                let picker = page.locator("section[aria-labelledby='link-dose-heading']");
+                let options = picker.locator("select[name=medication_take_id] option");
+                assert_eq!(
+                    options.first().get_attribute("value").await.unwrap(),
+                    Some(ids[1].to_string()),
+                    "the April episode must suggest the April dose ahead of 53 newer doses"
+                );
+                let selected = picker.locator("output[for='episode-dose']");
+                expect(selected.clone()).to_be_visible().await.unwrap();
+                expect(selected.clone()).to_contain_text("2026-04-02 00:30 UTC+01:00").await.unwrap();
+                expect(selected.clone()).to_contain_text("Synthetic PRN relief").await.unwrap();
+                expect(selected.clone()).to_contain_text("2 tablet").await.unwrap();
+                assert!(page.evaluate::<bool>(
+                    "() => { const summary = document.querySelector('output[for=episode-dose]'); return summary.scrollWidth <= summary.clientWidth && summary.scrollHeight <= summary.clientHeight && summary.getBoundingClientRect().right <= innerWidth; }",
+                    None::<()>,
+                ).await.unwrap(), "the full selected dose must fit the mobile card");
+                assert!(page.evaluate::<bool>(
+                    "() => { const style = getComputedStyle(document.querySelector('#episode-dose')); return style.appearance === 'auto' && style.backgroundImage === 'none' && parseFloat(style.paddingInlineEnd) >= 36 && style.textOverflow === 'ellipsis'; }",
+                    None::<()>,
+                ).await.unwrap(), "the picker must reserve space for its arrow when text overflows");
+                picker
+                    .get_by_role(AriaRole::Link, named("Other dates"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(options.clone()).to_have_count(50).await.unwrap();
+                picker
+                    .get_by_role(AriaRole::Link, named("Older doses"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(options.clone()).to_have_count(4).await.unwrap();
+                expect(selected.clone()).to_contain_text("2026-05-03 10:30 UTC+01:00").await.unwrap();
+                picker.locator("select[name=medication_take_id]").select_option(ids[0].to_string(), None).await.unwrap();
+                expect(selected.clone()).to_contain_text("2026-03-03 09:30 UTC+00:00").await.unwrap();
+                expect(selected).not().to_contain_text("2026-05-03").await.unwrap();
+                for (position, id) in (0..).zip([ids[4], ids[3], ids[2], ids[0]]) {
+                    assert_eq!(
+                        options
+                            .nth(position)
+                            .get_attribute("value")
+                            .await
+                            .unwrap(),
+                        Some(id.to_string())
+                    );
+                }
+                let now = chrono::Utc::now().naive_utc();
+                let episode = health_events::ActiveModel {
+                    household_id: Set(72001),
+                    person_id: Set(73001),
+                    event_kind: Set(0),
+                    title: Set("Ongoing episode".into()),
+                    started_on: Set(NaiveDate::from_ymd_opt(2026, 4, 2).unwrap()),
+                    medical_help_sought: Set(false),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }.insert(db).await.unwrap();
+                let linked = ids[2..].iter().copied().chain([seed.first_prn_take_id, seed.second_prn_take_id]);
+                health_event_dose_links::Entity::insert_many(linked.map(|id| health_event_dose_links::ActiveModel {
+                    household_id: Set(72001),
+                    person_id: Set(73001),
+                    health_event_id: Set(episode.id),
+                    medication_take_id: Set(id),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                })).exec(db).await.unwrap();
+                page.goto(&format!("{}/households/persistence-fixture/people/73001/health_events/{}?locale=en&before_dose={}", journey.origin, episode.id, ids[0]), None).await.unwrap();
+                expect(options.clone()).to_have_count(1).await.unwrap();
+                assert_eq!(options.first().get_attribute("value").await.unwrap(), Some(ids[1].to_string()));
+            })
+        },
+    )
+    .await;
+}
+
 async fn capture_med2_matrix(page: &Page, name: &str) {
     expect(page.locator("body[data-navigation-ready]"))
         .to_be_visible()
