@@ -1,6 +1,51 @@
 use super::*;
 
 #[tokio::test]
+async fn condition_provenance_is_independent_of_certainty_and_activity() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let household = app.fixture.household.id;
+    let url = format!("{}/api/v1/households/{household}/conditions", app.origin);
+    for certainty in ["suspected", "reported", "confirmed"] {
+        for status in ["active", "in_remission", "resolved", "ruled_out"] {
+            let created = app
+                .client
+                .post(&url)
+                .bearer_auth(&token)
+                .json(&json!({"condition": {
+                    "person_id": app.fixture.adult.id.to_string(),
+                    "title": format!("Synthetic condition {certainty} {status}"),
+                    "activity_status": status,
+                    "certainty": certainty,
+                    "provenance": "carer_reported",
+                    "diagnostic_source": "unknown"
+                }}))
+                .send()
+                .await
+                .unwrap();
+            let created = Application::assert_status(created, 201).await;
+            let id = created["data"]["id"].as_i64().unwrap();
+            let read = app
+                .client
+                .get(format!("{url}/{id}"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap();
+            let read = Application::assert_status(read, 200).await;
+            for data in [&created["data"], &read["data"]] {
+                assert_eq!(data["id"], id);
+                assert_eq!(data["certainty"], certainty);
+                assert_eq!(data["activity_status"], status);
+                assert_eq!(data["provenance"], "carer_reported");
+                assert_eq!(data["diagnostic_source"], "unknown");
+            }
+        }
+    }
+    app.close().await;
+}
+
+#[tokio::test]
 async fn condition_provenance_distinguishes_unknown_diagnosis_source_from_unrecorded_details() {
     let app = Application::new().await;
     let token = app.token().await;
