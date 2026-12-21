@@ -59,13 +59,24 @@ Release and manual runs always build amd64 and arm64, boot each image and test
 the restricted upgrade from a published version. Scheduler acceptance uses the
 tested amd64 image. Publication verifies the saved images and reuses them.
 
-Only release and manual runs on main save Cargo mounts and BuildKit layers.
-PRs can restore them but skip export to avoid evicting shared caches with
-PR-specific copies. A cache miss falls back to a clean build.
+Pushes to main that change Docker inputs, dependency manifests, lockfiles or
+the image workflow warm both architectures on native runners. These jobs
+export BuildKit layers to `ghcr.io/damacus/med-tracker-buildcache` under
+separate `amd64` and `arm64` tags. They do not publish application images.
+PR, release and manual builds only read these caches and can build from
+scratch on a miss.
 
-The Cargo cache key uses the runner OS, architecture and a hash of Cargo.lock.
-Cargo checks restored dependencies for compatibility. Each revision builds
-its own executable.
+GitHub Actions stores Cargo's registry, Git and target mounts separately
+from the layers. Keys include the runner OS, architecture, Dockerfile and
+Cargo.lock. A lockfile change can reuse dependencies from the same Dockerfile.
+Cargo checks compatibility and builds the current executable. Each image
+job reports mount restoration and build times, with BuildKit step reuse
+and Cargo compilation time when available.
+
+For native tests, only the host build on main saves the shared Rust dependency
+cache. The unit, integration and browser jobs verify and unpack their own
+test archives from the same run. GitHub retains these artefacts for one day.
+A fresh workflow run rebuilds them instead of caching a second copy.
 
 Run `task image:check image:release:check` for Ruby Minitest checks.
 `task image:test` uses cnspec 14.17.0 with the OS provider 13.53.0 to scan
