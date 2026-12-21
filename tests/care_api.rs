@@ -129,6 +129,8 @@ mod push_subscriptions;
 mod referrals;
 #[path = "care_api/reports.rs"]
 mod reports;
+#[path = "support/request_trace_capture.rs"]
+mod request_trace_capture;
 #[path = "care_api/resource_credentials.rs"]
 mod resource_credentials;
 #[path = "care_api/review_prompts.rs"]

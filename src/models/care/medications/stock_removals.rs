@@ -25,21 +25,12 @@ struct RemovalFacts {
 }
 
 impl RemovalFacts {
-    fn from_history(value: &Value) -> Option<Self> {
-        Some(Self {
-            quantity: value.get("quantity")?.as_str()?.to_owned(),
-            reason: value.get("reason")?.as_str()?.to_owned(),
-            note: value.get("note")?.as_str()?.to_owned(),
-            submission_id: value.get("submission_id")?.as_str()?.to_owned(),
-            dosage_id: value.get("dosage_id")?.as_str()?.to_owned(),
-        })
-    }
-
     fn audit_payload(&self) -> Value {
         json!({"quantity":self.quantity,"reason":self.reason,"note":self.note,"submission_id":self.submission_id,"dosage_id":self.dosage_id})
     }
 }
 
+mod history;
 mod mutation;
 use sea_orm::{PaginatorTrait, QueryOrder, QuerySelect};
 
@@ -66,30 +57,8 @@ pub async fn create(
             return Err(invalid());
         }
     }
-    let prior_id = tenant.transaction().query_one_raw(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT id FROM versions WHERE household_id=$1 AND item_type='MedicationStockRemoval' AND item_id=$2 AND event='stock_removal' AND CASE WHEN item_type='MedicationStockRemoval' THEN object::jsonb->>'submission_id' END=$3 ORDER BY id DESC LIMIT 1",[tenant.scope().household_id.into(),found.id.into(),input.submission_id.clone().into()])).await.map_err(database_error)?;
-    let prior = match prior_id {
-        Some(row) => {
-            let id: i64 = row
-                .try_get("", "id")
-                .map_err(|_| OperationError::Unavailable)?;
-            history_query(tenant, found.id)
-                .filter(version::Column::Id.eq(id))
-                .one(tenant.transaction())
-                .await
-                .map_err(database_error)?
-        }
-        None => None,
-    };
-    if let Some(prior) = prior {
-        let values: Value = prior
-            .object
-            .as_deref()
-            .and_then(|raw| serde_json::from_str(raw).ok())
-            .unwrap_or(Value::Null);
-        if RemovalFacts::from_history(&values).as_ref() != Some(&facts) {
-            return Err(invalid());
-        }
-        return Ok(row(&prior));
+    if let Some(prior) = history::replay(tenant, found.id, &facts).await? {
+        return Ok(prior);
     }
     mutation::apply(&context, found, quantity, facts, input.dosage_id).await
 }
@@ -118,7 +87,7 @@ pub async fn history(
         .await
         .map_err(database_error)?;
     Ok(StockRemovalCollection {
-        data: rows.iter().map(row).collect(),
+        data: rows.iter().map(history::row).collect::<Result<_, _>>()?,
         meta: PaginationMeta {
             page,
             per_page,
@@ -153,8 +122,12 @@ fn history_query(tenant: &TenantTransaction, id: i64) -> sea_orm::Select<version
         .filter(version::Column::Event.eq("stock_removal"))
 }
 
-fn validate(input: &RemoveStock) -> Result<(Decimal, RemovalFacts), OperationError> {
-    let mut parts = input.quantity.split('.');
+fn valid_submission(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.to_string() == id)
+}
+
+fn stock_amount(raw: &str) -> Result<Decimal, OperationError> {
+    let mut parts = raw.split('.');
     let whole = parts.next().unwrap_or("");
     let fraction = parts.next();
     if whole.is_empty()
@@ -165,8 +138,16 @@ fn validate(input: &RemoveStock) -> Result<(Decimal, RemovalFacts), OperationErr
     {
         return Err(invalid());
     }
-    let quantity = Decimal::from_str(&input.quantity).map_err(|_| invalid())?;
-    if quantity <= Decimal::ZERO || quantity >= Decimal::from(100_000_000) {
+    let amount = Decimal::from_str(raw).map_err(|_| invalid())?;
+    if !valid_stock_decimal(amount) {
+        return Err(invalid());
+    }
+    Ok(amount)
+}
+
+fn validate(input: &RemoveStock) -> Result<(Decimal, RemovalFacts), OperationError> {
+    let quantity = stock_amount(&input.quantity)?;
+    if quantity <= Decimal::ZERO {
         return Err(invalid());
     }
     if ![
@@ -183,17 +164,7 @@ fn validate(input: &RemoveStock) -> Result<(Decimal, RemovalFacts), OperationErr
         return Err(invalid());
     }
     let note = input.note.as_deref().unwrap_or("").trim();
-    if note.chars().count() > 1000
-        || uuid::Uuid::parse_str(&input.submission_id).is_err()
-        || input.submission_id.len() != 36
-        || !input.submission_id.bytes().enumerate().all(|(i, v)| {
-            if [8, 13, 18, 23].contains(&i) {
-                v == b'-'
-            } else {
-                v.is_ascii_digit() || (b'a'..=b'f').contains(&v)
-            }
-        })
-    {
+    if note.chars().count() > 1000 || !valid_submission(&input.submission_id) {
         return Err(invalid());
     }
     if input.dosage_id.as_deref().is_some_and(|id| {
@@ -219,32 +190,4 @@ fn validate(input: &RemoveStock) -> Result<(Decimal, RemovalFacts), OperationErr
 
 fn format_quantity(value: Decimal) -> String {
     value.normalize().to_string()
-}
-
-fn row(event: &version::Model) -> StockRemoval {
-    let values: Value = event
-        .object
-        .as_deref()
-        .and_then(|value| serde_json::from_str(value).ok())
-        .unwrap_or(Value::Null);
-    StockRemoval {
-        id: event.id.to_string(),
-        medication_id: event.item_id.to_string(),
-        dosage_id: values
-            .get("dosage_id")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned),
-        quantity: values.get("quantity").cloned(),
-        reason: values.get("reason").cloned(),
-        note: values.get("note").cloned(),
-        submission_id: values.get("submission_id").cloned(),
-        previous_quantity: values.get("previous_quantity").cloned(),
-        remaining_quantity: values.get("remaining_quantity").cloned(),
-        unit: values.get("unit").cloned(),
-        created_at: event
-            .created_at
-            .map(|value| value.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
-        actor_membership_id: event.actor_membership_id.map(|id| id.to_string()),
-    }
 }

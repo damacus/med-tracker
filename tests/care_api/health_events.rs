@@ -2353,9 +2353,6 @@ async fn health_events_browser_unchanged_medication_set_keeps_revision_and_snaps
     app.close().await;
 }
 
-#[path = "../support/request_trace_capture.rs"]
-mod med2_trace_capture;
-
 #[tokio::test]
 async fn med2_cross_person_cross_household_and_non_prn_take_link_rejected() {
     use med_tracker::models::_entities::{
@@ -4900,7 +4897,7 @@ async fn med2_no_clinical_pii_in_error_logs_or_audit_metadata() {
     let adult_id = app.fixture.adult.id;
     let token = app.token().await;
 
-    let captured = med2_trace_capture::Captured::default();
+    let captured = crate::request_trace_capture::Captured::default();
     let subscriber = captured.clone();
     let router = app.context.clone();
     let _ = router;
