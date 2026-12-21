@@ -439,18 +439,6 @@ async fn invitation_acceptance_selects_only_the_current_session() -> Result<(), 
                     .map(str::to_owned),
             ));
         }
-        let navigation = app
-            .client
-            .get(format!(
-                "{}/profile/households/{generated_target_slug}/navigation",
-                app.origin,
-                generated_target_slug = acceptance.target_slug
-            ))
-            .header("cookie", &first)
-            .send()
-            .await?;
-        let navigation_status = navigation.status();
-        let navigation: Value = navigation.json().await?;
         let state = app
             .fixture
             .admin
@@ -605,11 +593,61 @@ async fn invitation_acceptance_selects_only_the_current_session() -> Result<(), 
                 ),
             ]
         );
-        assert_eq!(navigation_status, reqwest::StatusCode::OK);
-        assert_eq!(
-            navigation["shell"]["active_household_id"],
-            acceptance.target_household.id.to_string().as_str()
+        let profile_url = format!("{}/profile", app.origin);
+        let implicit_profile = async |cookie: &str, slug: &str| -> Result<(), reqwest::Error> {
+            let response = client
+                .get(&profile_url)
+                .header("cookie", cookie)
+                .send()
+                .await?;
+            assert_eq!(response.status(), reqwest::StatusCode::OK);
+            let html = response.text().await?;
+            assert!(html.contains(&format!("data-profile-household=\"{slug}\"")));
+            Ok(())
+        };
+        let navigation_url = format!(
+            "{}/profile/households/{}/navigation",
+            app.origin, acceptance.target_slug
         );
+        for (cookie, household) in [
+            (&first, &acceptance.target_household),
+            (&second, &app.fixture.household),
+        ] {
+            let navigation = client
+                .get(&navigation_url)
+                .header("cookie", cookie)
+                .send()
+                .await?;
+            assert_eq!(navigation.status(), reqwest::StatusCode::OK);
+            let navigation: Value = navigation.json().await?;
+            assert_eq!(
+                navigation["shell"]["active_household_id"],
+                household.id.to_string().as_str()
+            );
+            implicit_profile(cookie, &household.slug).await?;
+        }
+
+        let revoked = household_memberships::Entity::update_many()
+            .col_expr(household_memberships::Column::Status, Expr::val("revoked"))
+            .col_expr(
+                household_memberships::Column::RevokedAt,
+                Expr::val(chrono::Utc::now().naive_utc()),
+            )
+            .filter(household_memberships::Column::HouseholdId.eq(acceptance.target_household.id))
+            .filter(household_memberships::Column::PersonId.eq(app.fixture.adult.id))
+            .exec(&app.fixture.admin)
+            .await?;
+        assert_eq!(revoked.rows_affected, 1);
+        implicit_profile(&first, &app.fixture.household.slug).await?;
+        let explicit = client
+            .get(format!(
+                "{profile_url}?household={}",
+                acceptance.target_slug
+            ))
+            .header("cookie", &first)
+            .send()
+            .await?;
+        assert_eq!(explicit.status(), reqwest::StatusCode::NOT_FOUND);
         Ok::<_, Box<dyn Error>>(())
     }
     .await;

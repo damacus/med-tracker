@@ -54,7 +54,12 @@ fn take(
 
 #[tokio::test]
 async fn dashboard_next_action_selects_exact_due_slot_without_completed_or_prn_rows() {
-    let app = Application::new().await;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let mut app = Application::new().await;
     let source = schedule(&app, 0, json!({"times":["00:00","00:00"]}))
         .insert(&app.fixture.admin)
         .await
@@ -96,6 +101,16 @@ async fn dashboard_next_action_selects_exact_due_slot_without_completed_or_prn_r
         before["next_action"]["occurrence_key"]
     );
     assert_eq!(after["next_action"]["record_url"], second["record_url"]);
+    let source_reads = Arc::new(AtomicUsize::new(0));
+    let observed = Arc::clone(&source_reads);
+    app.context.db.set_metric_callback(move |info| {
+        let sql = &info.statement.sql;
+        if sql.starts_with("SELECT ")
+            && (sql.contains("FROM \"medication_takes\"") || sql.contains("FROM \"medications\""))
+        {
+            observed.fetch_add(1, Ordering::Relaxed);
+        }
+    });
     let tenant = access::begin(
         &app.context.db,
         &HouseholdScope {
@@ -120,6 +135,11 @@ async fn dashboard_next_action_selects_exact_due_slot_without_completed_or_prn_r
     .unwrap();
     assert!(selected["next_action"].is_null());
     assert!(selected["timeline_rows"].as_array().unwrap().is_empty());
+    assert_eq!(
+        source_reads.load(Ordering::Relaxed),
+        0,
+        "a dashboard without dose sources should skip medication and take queries"
+    );
     tenant.commit().await.unwrap();
     app.close().await;
 }
