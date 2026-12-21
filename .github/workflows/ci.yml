@@ -191,8 +191,10 @@ jobs:
         env:
           EXACT_CACHE_HIT: ${{ steps.restore_host_archives.outputs.cache-hit }}
         run: |
-          if test "$EXACT_CACHE_HIT" = true && test -s host-archives.sha256 && sha256sum --check --strict host-archives.sha256 &&
-            test -s loco_unit.tar.zst && test -s loco_integration.tar.zst && test -s loco_browser.tar.zst; then
+          if test "$EXACT_CACHE_HIT" = true && test -s host-archives.sha256 &&
+            test -s loco_unit.tar.zst && test -s loco_integration.tar.zst && test -s loco_browser.tar.zst &&
+            expected=$(sha256sum loco_unit.tar.zst loco_integration.tar.zst loco_browser.tar.zst) &&
+            test "$expected" = "$(cat host-archives.sha256)"; then
             echo "hit=true" >> "$GITHUB_OUTPUT"
             echo "Reusing host test archives"
           else
@@ -225,14 +227,38 @@ jobs:
           ruby-version: "4.0.10"
       - run: task host:test:artifacts
       - run: ruby tests/support/browser_runner_test.rb
+      - name: Reassemble the pinned Playwright driver after Rust cache restore
+        id: prepare_driver
+        if: steps.reuse_host_archives.outputs.hit != 'true'
+        run: |
+          if [[ -e "$PLAYWRIGHT_DRIVER_CACHE_DIR" || -L "$PLAYWRIGHT_DRIVER_CACHE_DIR" ]]; then
+            previous=$(mktemp -d "$RUNNER_TEMP/old-driver.XXXXXXXX")
+            mv -- "$PLAYWRIGHT_DRIVER_CACHE_DIR" "$previous/"
+          fi
       - run: task host:build:tests
         if: steps.reuse_host_archives.outputs.hit != 'true'
+      - name: Verify the assembled Playwright driver
+        id: verify_driver
+        if: steps.reuse_host_archives.outputs.hit != 'true'
+        run: &verify_driver |
+          root="$PWD/target/playwright-driver"
+          driver="$root/playwright-1.65.2-linux-node26.13.1"
+          shopt -s nullglob dotglob
+          entries=("$root"/*)
+          if [[ ${#entries[@]} != 1 || ! -d "$driver" || -L target || -L "$root" || -L "$driver" ||
+                -L "$driver/package" || -L "$driver/node" || -L "$driver/package/cli.js" ||
+                ! -f "$driver/node" || ! -s "$driver/node" || ! -x "$driver/node" ||
+                ! -f "$driver/package/cli.js" || ! -s "$driver/package/cli.js" ||
+                -v PLAYWRIGHT_NODE_EXE || -v PLAYWRIGHT_CLI_JS ]]; then
+            echo "::error::Expected one pinned Playwright driver with executable node and package/cli.js at $driver"
+            ls -ld "$root"/* "$driver/node" "$driver/package/cli.js" || true
+            exit 1
+          fi
+          echo "PLAYWRIGHT_DRIVER_PATH=$driver" >> "$GITHUB_ENV"
       - name: Package executables by test job
         id: pack
         if: steps.reuse_host_archives.outputs.hit != 'true'
         run: |
-          test -x target/playwright-driver/*/node
-          test -f target/playwright-driver/*/package/cli.js
           for job in loco_unit loco_integration loco_browser; do
             jq -er --arg job "$job" -f scripts/host_test_files.jq target/binaries.json > "$job.files"
             tar -I 'zstd -T0 -3 --long=28' -cf "$job.tar.zst" target/cargo.json target/binaries.json -T "$job.files"
@@ -455,6 +481,8 @@ jobs:
           repo-token: ${{ github.token }}
       - *restore_host_tests
       - *unpack_host_tests
+      - name: Require the verified Playwright driver for browser tests
+        run: *verify_driver
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright
