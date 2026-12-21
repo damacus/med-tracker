@@ -2408,6 +2408,14 @@ en:
       suspected: "Suspected"
       reported: "Reported"
       confirmed: "Confirmed"
+    diagnosis:
+      choose: "Choose a reporting source"
+      label: "Diagnostic source"
+      unset: "Not recorded"
+      unknown: "Unknown"
+      consultation: "Consultation"
+      date: "Consultation date (optional)"
+      service: "Service type (optional)"
     provenances:
       patient_reported: "Person-reported"
       carer_reported: "Carer-reported"

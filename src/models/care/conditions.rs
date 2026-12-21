@@ -31,6 +31,30 @@ pub struct ConditionListFilter {
     pub activity_status: Option<String>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum DiagnosticSource {
+    Unknown,
+    Consultation,
+}
+
+impl DiagnosticSource {
+    pub(super) fn parse(value: &str) -> Result<Self, OperationError> {
+        match value {
+            "unknown" => Ok(Self::Unknown),
+            "consultation" => Ok(Self::Consultation),
+            _ => Err(validation_err("diagnostic_source", "is invalid")),
+        }
+    }
+
+    fn stored(self) -> String {
+        match self {
+            Self::Unknown => "unknown",
+            Self::Consultation => "consultation",
+        }
+        .to_owned()
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct ConditionAttributes {
     pub person_id: Option<String>,
@@ -38,6 +62,9 @@ pub(crate) struct ConditionAttributes {
     pub activity_status: Option<ConditionActivityStatus>,
     pub certainty: Option<ConditionCertainty>,
     pub provenance: Option<ConditionProvenance>,
+    diagnostic_source: Option<Option<DiagnosticSource>>,
+    consulted_on: Option<Option<NaiveDate>>,
+    service_type: Option<Option<String>>,
     pub started_on: Option<Option<NaiveDate>>,
     pub ended_on: Option<Option<NaiveDate>>,
     pub clinician_name: Option<Option<String>>,
@@ -92,6 +119,9 @@ pub(crate) fn parse_attributes(
                     | "activity_status"
                     | "certainty"
                     | "provenance"
+                    | "diagnostic_source"
+                    | "consulted_on"
+                    | "service_type"
                     | "started_on"
                     | "ended_on"
                     | "clinician_name"
@@ -137,6 +167,23 @@ pub(crate) fn parse_attributes(
         Some(_) => return Err(validation_err("provenance", "is invalid")),
         None => None,
     };
+    let diagnostic_source = fields
+        .get("diagnostic_source")
+        .map(|v| {
+            optional_trimmed(v, "diagnostic_source")?
+                .as_deref()
+                .map(DiagnosticSource::parse)
+                .transpose()
+        })
+        .transpose()?;
+    let consulted_on = fields
+        .get("consulted_on")
+        .map(|v| parse_optional_date(v, "consulted_on"))
+        .transpose()?;
+    let service_type = fields
+        .get("service_type")
+        .map(|v| optional_trimmed(v, "service_type"))
+        .transpose()?;
     let started_on = fields
         .get("started_on")
         .map(|val| parse_optional_date(val, "started_on"))
@@ -174,6 +221,9 @@ pub(crate) fn parse_attributes(
         activity_status,
         certainty,
         provenance,
+        diagnostic_source,
+        consulted_on,
+        service_type,
         started_on,
         ended_on,
         clinician_name,
@@ -279,6 +329,9 @@ pub(crate) fn snapshot(row: &condition::Model) -> Value {
         "activity_status": ConditionActivityStatus::from_db(row.activity_status).as_str(),
         "certainty": ConditionCertainty::from_db(row.certainty).as_str(),
         "provenance": ConditionProvenance::from_db(row.provenance).as_str(),
+        "diagnostic_source": row.diagnostic_source,
+        "consulted_on": row.consulted_on,
+        "service_type": row.service_type,
         "started_on": row.started_on,
         "ended_on": row.ended_on,
         "clinician_name": row.clinician_name,
@@ -349,6 +402,9 @@ pub(crate) async fn values(
                 activity_status: ConditionActivityStatus::from_db(row.activity_status),
                 certainty: ConditionCertainty::from_db(row.certainty),
                 provenance: ConditionProvenance::from_db(row.provenance),
+                diagnostic_source: row.diagnostic_source.clone(),
+                consulted_on: row.consulted_on,
+                service_type: row.service_type.clone(),
                 started_on: row.started_on.map(|d| d.format("%Y-%m-%d").to_string()),
                 ended_on: row.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
                 clinician_name: row.clinician_name.clone(),
@@ -466,6 +522,12 @@ pub(crate) async fn create(
         activity_status: Set(attrs.activity_status.unwrap().to_db()),
         certainty: Set(attrs.certainty.unwrap().to_db()),
         provenance: Set(attrs.provenance.unwrap().to_db()),
+        diagnostic_source: Set(attrs
+            .diagnostic_source
+            .flatten()
+            .map(DiagnosticSource::stored)),
+        consulted_on: Set(attrs.consulted_on.flatten()),
+        service_type: Set(attrs.service_type.flatten()),
         started_on: Set(started_on),
         ended_on: Set(ended_on),
         clinician_name: Set(attrs.clinician_name.flatten()),
@@ -560,6 +622,14 @@ pub(crate) async fn update(
     let provenance_val = attrs
         .provenance
         .map_or(record.provenance, ConditionProvenance::to_db);
+    let diagnostic_source = attrs
+        .diagnostic_source
+        .map(|value| value.map(DiagnosticSource::stored))
+        .unwrap_or_else(|| record.diagnostic_source.clone());
+    let consulted_on = attrs.consulted_on.unwrap_or(record.consulted_on);
+    let service_type = attrs
+        .service_type
+        .unwrap_or_else(|| record.service_type.clone());
     let started_on = attrs.started_on.unwrap_or(record.started_on);
     let ended_on = attrs.ended_on.unwrap_or(record.ended_on);
     if let (Some(s), Some(e)) = (started_on, ended_on)
@@ -580,6 +650,9 @@ pub(crate) async fn update(
         && activity_status == record.activity_status
         && certainty == record.certainty
         && provenance_val == record.provenance
+        && diagnostic_source == record.diagnostic_source
+        && consulted_on == record.consulted_on
+        && service_type == record.service_type
         && started_on == record.started_on
         && ended_on == record.ended_on
         && clinician_name == record.clinician_name
@@ -598,6 +671,9 @@ pub(crate) async fn update(
     active.activity_status = Set(activity_status);
     active.certainty = Set(certainty);
     active.provenance = Set(provenance_val);
+    active.diagnostic_source = Set(diagnostic_source);
+    active.consulted_on = Set(consulted_on);
+    active.service_type = Set(service_type);
     active.started_on = Set(started_on);
     active.ended_on = Set(ended_on);
     active.clinician_name = Set(clinician_name);

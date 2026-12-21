@@ -636,6 +636,14 @@ es:
       suspected: "Sospechada"
       reported: "Referida"
       confirmed: "Confirmada"
+    diagnosis:
+      choose: "Elige quién lo comunicó"
+      label: "Fuente del diagnóstico"
+      unset: "Sin registrar"
+      unknown: "Desconocida"
+      consultation: "Consulta"
+      date: "Fecha de consulta (opcional)"
+      service: "Tipo de servicio (opcional)"
     provenances:
       patient_reported: "Referida por la persona"
       carer_reported: "Referida por el cuidador"

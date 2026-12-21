@@ -1,0 +1,7 @@
+{% if condition.diagnostic_source or condition.certainty == "confirmed" or condition.consulted_on or condition.service_type %}
+<p class="text-sm break-words">
+  {{ conditions_labels.diagnosis.label }} · {% if condition.diagnostic_source %}{{ conditions_labels.diagnosis[condition.diagnostic_source] }}{% else %}{{ conditions_labels.diagnosis.unset }}{% endif %}
+  {% if condition.consulted_on %} · <time class="whitespace-nowrap" datetime="{{ condition.consulted_on }}">{{ condition.consulted_on }}</time>{% endif %}
+  {% if condition.service_type %} · {{ condition.service_type }}{% endif %}
+</p>
+{% endif %}

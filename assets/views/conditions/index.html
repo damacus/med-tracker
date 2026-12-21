@@ -36,6 +36,7 @@
         <span class="badge badge-ghost">{{ conditions_labels.provenances[condition.provenance] }}</span>
       </div>
       <h2 class="card-title"><a class="link link-hover" href="/households/{{ slug }}/people/{{ person.id }}/conditions/{{ condition.id }}?locale={{ lang }}">{{ condition.title }}</a></h2>
+      {% include "conditions/diagnosis.html" %}
       {% if condition.started_on and condition.ended_on %}
       <p class="text-sm">{{ conditions_labels.index.date_range | replace(from="%{started_on}", to=condition.started_on) | replace(from="%{ended_on}", to=condition.ended_on) }}</p>
       {% elif condition.started_on %}

@@ -149,6 +149,12 @@ pub struct Condition {
     pub activity_status: ConditionActivityStatus,
     pub certainty: ConditionCertainty,
     pub provenance: ConditionProvenance,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostic_source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consulted_on: Option<chrono::NaiveDate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_type: Option<String>,
     pub started_on: Option<String>,
     pub ended_on: Option<String>,
     pub clinician_name: Option<String>,

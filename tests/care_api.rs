@@ -39,6 +39,8 @@ mod browser_push;
 mod browser_push_reminders;
 #[path = "support/clinical_fixture.rs"]
 mod clinical_fixture;
+#[path = "care_api/condition_provenance.rs"]
+mod condition_provenance;
 #[path = "care_api/contract.rs"]
 mod contract;
 #[path = "care_api/contract_tests.rs"]

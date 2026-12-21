@@ -18,6 +18,11 @@ pub struct Model {
     pub activity_status: i32,
     pub certainty: i32,
     pub provenance: i32,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub diagnostic_source: Option<String>,
+    pub consulted_on: Option<Date>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub service_type: Option<String>,
     pub started_on: Option<Date>,
     pub ended_on: Option<Date>,
     #[sea_orm(column_type = "Text", nullable)]

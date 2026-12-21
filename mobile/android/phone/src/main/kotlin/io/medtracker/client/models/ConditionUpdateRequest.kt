@@ -22,12 +22,13 @@ import com.squareup.moshi.JsonClass
 /**
  * 
  *
- * @param condition 
+ * @param condition The reporting provenance is independent of diagnostic_source (unknown or consultation). Optional consulted_on (YYYY-MM-DD) and service_type (text) describe the consultation. Omitted details are preserved on update. Explicit null clears an optional detail. 
  */
 
 
 data class ConditionUpdateRequest (
 
+    /* The reporting provenance is independent of diagnostic_source (unknown or consultation). Optional consulted_on (YYYY-MM-DD) and service_type (text) describe the consultation. Omitted details are preserved on update. Explicit null clears an optional detail.  */
     @Json(name = "condition")
     val condition: kotlin.collections.Map<kotlin.String, kotlin.Any>
 

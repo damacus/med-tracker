@@ -22,6 +22,9 @@ pub struct BrowserConditionSummary {
     pub activity_status: &'static str,
     pub certainty: &'static str,
     pub provenance: &'static str,
+    pub diagnostic_source: Option<String>,
+    pub consulted_on: Option<String>,
+    pub service_type: Option<String>,
     pub started_on: Option<String>,
     pub ended_on: Option<String>,
     pub clinician_name: Option<String>,
@@ -52,6 +55,9 @@ fn to_browser_summary(
         activity_status: ConditionActivityStatus::from_db(row.activity_status).as_str(),
         certainty: ConditionCertainty::from_db(row.certainty).as_str(),
         provenance: ConditionProvenance::from_db(row.provenance).as_str(),
+        diagnostic_source: row.diagnostic_source.clone(),
+        consulted_on: row.consulted_on.map(|day| day.to_string()),
+        service_type: row.service_type.clone(),
         started_on: row.started_on.map(|d| d.format("%Y-%m-%d").to_string()),
         ended_on: row.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
         clinician_name: row.clinician_name.clone(),
@@ -233,6 +239,20 @@ fn draft_attributes(
         activity_status: Some(activity_status),
         certainty: Some(certainty),
         provenance: Some(provenance),
+        diagnostic_source: draft
+            .get("diagnostic_source")
+            .map(|_| {
+                opt("diagnostic_source")
+                    .as_deref()
+                    .map(DiagnosticSource::parse)
+                    .transpose()
+            })
+            .transpose()?,
+        consulted_on: draft
+            .get("consulted_on")
+            .map(|raw| parse_optional_date(&Value::String(raw.clone()), "consulted_on"))
+            .transpose()?,
+        service_type: draft.get("service_type").map(|_| opt("service_type")),
         started_on: Some(started_on),
         ended_on: Some(ended_on),
         clinician_name: Some(opt("clinician_name")),

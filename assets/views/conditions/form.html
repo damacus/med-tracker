@@ -34,9 +34,10 @@
         </div>
         <div class="grid gap-2">
           <label for="condition-provenance" class="font-semibold">{{ conditions_labels.form.provenance }}</label>
-          <select id="condition-provenance" name="provenance" class="select w-full">
+          <select id="condition-provenance" name="provenance" class="select w-full" required>
+            <option value="" disabled {% if not draft.provenance %}selected{% endif %}>{{ conditions_labels.diagnosis.choose }}</option>
             {% for value in ["patient_reported","carer_reported","clinician_documented","imported"] %}
-            <option value="{{ value }}" {% if draft.provenance | default(value="patient_reported") == value %}selected{% endif %}>{{ conditions_labels.provenances[value] }}</option>
+            <option value="{{ value }}" {% if draft.provenance == value %}selected{% endif %}>{{ conditions_labels.provenances[value] }}</option>
             {% endfor %}
           </select>
         </div>
@@ -50,6 +51,25 @@
           <label for="condition-ended" class="font-semibold">{{ conditions_labels.form.ended_on }}</label>
           <input id="condition-ended" name="ended_on" type="date" value="{{ draft.ended_on | default(value='') }}" class="input w-full min-w-0" {% if end_error %}aria-invalid="true" aria-describedby="condition-form-error"{% endif %}>
         </div>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-6">
+        <div class="grid gap-2">
+          <label for="condition-diagnostic-source" class="font-semibold">{{ conditions_labels.diagnosis.label }}</label>
+          <select id="condition-diagnostic-source" name="diagnostic_source" class="select w-full">
+            <option value="">{{ conditions_labels.diagnosis.unset }}</option>
+            {% for value in ["unknown","consultation"] %}
+            <option value="{{ value }}" {% if draft.diagnostic_source == value %}selected{% endif %}>{{ conditions_labels.diagnosis[value] }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="grid gap-2">
+          <label for="condition-consulted" class="font-semibold">{{ conditions_labels.diagnosis.date }}</label>
+          <input id="condition-consulted" name="consulted_on" type="date" value="{{ draft.consulted_on }}" class="input w-full min-w-0">
+        </div>
+      </div>
+      <div class="grid gap-2">
+        <label for="condition-service" class="font-semibold">{{ conditions_labels.diagnosis.service }}</label>
+        <input id="condition-service" name="service_type" type="text" value="{{ draft.service_type }}" class="input w-full">
       </div>
       <div class="grid sm:grid-cols-2 gap-6">
         <div class="grid gap-2">

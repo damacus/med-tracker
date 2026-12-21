@@ -155,6 +155,18 @@ impl FormPage<'_> {
                 draft.insert("activity_status".into(), record.activity_status.into());
                 draft.insert("certainty".into(), record.certainty.into());
                 draft.insert("provenance".into(), record.provenance.into());
+                draft.insert(
+                    "diagnostic_source".into(),
+                    record.diagnostic_source.unwrap_or_default(),
+                );
+                draft.insert(
+                    "consulted_on".into(),
+                    record.consulted_on.unwrap_or_default(),
+                );
+                draft.insert(
+                    "service_type".into(),
+                    record.service_type.unwrap_or_default(),
+                );
                 draft.insert("started_on".into(), record.started_on.unwrap_or_default());
                 draft.insert("ended_on".into(), record.ended_on.unwrap_or_default());
                 draft.insert(
@@ -171,6 +183,9 @@ impl FormPage<'_> {
                     "etag",
                     "title",
                     "started_on",
+                    "diagnostic_source",
+                    "consulted_on",
+                    "service_type",
                     "ended_on",
                     "clinician_name",
                     "practice_name",
@@ -180,7 +195,7 @@ impl FormPage<'_> {
                 }
                 draft.insert("activity_status".into(), "active".into());
                 draft.insert("certainty".into(), "reported".into());
-                draft.insert("provenance".into(), "patient_reported".into());
+                draft.insert("provenance".into(), String::new());
             }
             if let Some(submitted) = submitted {
                 draft = submitted.clone();
@@ -191,6 +206,9 @@ impl FormPage<'_> {
                     "certainty",
                     "provenance",
                     "started_on",
+                    "diagnostic_source",
+                    "consulted_on",
+                    "service_type",
                     "ended_on",
                     "clinician_name",
                     "practice_name",

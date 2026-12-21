@@ -636,6 +636,14 @@ cy:
       suspected: "A amheuir"
       reported: "Adroddwyd"
       confirmed: "Cadarnhawyd"
+    diagnosis:
+      choose: "Dewiswch ffynhonnell yr adroddiad"
+      label: "Ffynhonnell y diagnosis"
+      unset: "Heb ei gofnodi"
+      unknown: "Anhysbys"
+      consultation: "Ymgynghoriad"
+      date: "Dyddiad yr ymgynghoriad (dewisol)"
+      service: "Math o wasanaeth (dewisol)"
     provenances:
       patient_reported: "Adroddwyd gan y person"
       carer_reported: "Adroddwyd gan ofalwr"

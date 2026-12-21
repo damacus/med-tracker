@@ -11112,6 +11112,20 @@ components:
           type: string
           format: date
           nullable: true
+        diagnostic_source:
+          type: string
+          nullable: true
+          enum: [unknown, consultation]
+          description: Explicitly unknown or a reported consultation. Omitted when unrecorded.
+        consulted_on:
+          type: string
+          format: date
+          nullable: true
+          description: Consultation calendar date, independent of condition onset and end.
+        service_type:
+          type: string
+          nullable: true
+          description: Service involved in the consultation.
         clinician_name:
           type: string
           nullable: true
@@ -11164,6 +11178,10 @@ components:
         condition:
           $ref: "#/components/schemas/ConditionAttributes"
     ConditionAttributes:
+      description: |
+        The reporting provenance is independent of diagnostic_source (unknown or consultation).
+        Optional consulted_on (YYYY-MM-DD) and service_type (text) describe the consultation.
+        Omitted details are preserved on update. Explicit null clears an optional detail.
       type: object
       additionalProperties: true
     MedicationPausePeriod:
