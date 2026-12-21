@@ -694,6 +694,18 @@ async fn medication_wizard_person_context_is_opt_in_and_follows_the_selected_per
             Box::pin(async move {
                 harness::sign_in(journey).await;
                 let now = chrono::Utc::now().naive_utc();
+                household_memberships::Entity::insert(household_memberships::ActiveModel {
+                    household_id: Set(72002),
+                    person_id: Set(73005),
+                    role: Set("owner".into()),
+                    joined_at: Set(now),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                })
+                .exec(&journey.admin)
+                .await
+                .unwrap();
                 person_medications::Entity::insert(person_medications::ActiveModel {
                     household_id: Set(72002),
                     person_id: Set(73005),
