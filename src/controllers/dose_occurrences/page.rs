@@ -54,22 +54,21 @@ impl<'a> Page<'a> {
         if person.data.id.to_string() != source["person_id"].to_string().trim_matches('"') {
             return Err(OperationError::NotFound);
         }
-        let medications = browser_query::index(tenant).await?;
+        let eligible = source["eligible_stock_medication_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_i64)
+            .collect::<Vec<_>>();
+        let medications =
+            browser_query::dose_stock_cards(tenant, source["medication_id"].as_i64(), &eligible)
+                .await?;
         let locations = browser_query::form_context(tenant, None).await?.locations;
         let labels =
             report_pdf::translations(self.locale).map_err(|_| OperationError::Unavailable)?;
-        let medication_name = medications
+        let medication_name = medications.original_name.as_deref().unwrap_or("Medication");
+        let medicines = medications.choices
             .iter()
-            .find(|medication| source["medication_id"].as_i64() == Some(medication.id))
-            .map(|medication| medication.name.as_str())
-            .unwrap_or("Medication");
-        let eligible = source["eligible_stock_medication_ids"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        let medicines = medications
-            .iter()
-            .filter(|medicine| eligible.iter().any(|id| id.as_i64() == Some(medicine.id)))
             .map(|medicine| json!({"id":medicine.id.to_string(),"name":medicine.name,"quantity":medicine.quantity,"unit":medicine.unit,"location":locations.iter().find(|location| location.id == medicine.location_id).map(|location| location.name.as_str()).unwrap_or_default()}))
             .collect::<Vec<_>>();
         Ok(
