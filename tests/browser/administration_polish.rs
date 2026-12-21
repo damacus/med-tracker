@@ -305,6 +305,43 @@ async fn administration_tabs_system_controls_and_read_recovery() {
     })).await;
 }
 
+async fn administration_module_requests(page: &Page) -> Vec<(String, u64)> {
+    page.evaluate(
+        r#"() => performance.getEntriesByType('resource')
+            .map(entry => [new URL(entry.name).pathname, entry.decodedBodySize])
+            .filter(([path]) => /^\/static\/js\/(administration|audit-detail|bulk-member-selection|lookup-priority|nhs-dmd)\.js$/.test(path))
+            .sort()"#,
+        None::<()>,
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn administration_modules_only_load_on_administration_pages() {
+    harness::journey(
+        Viewport { width: 390, height: 844 },
+        |journey| Box::pin(async move {
+            let page = &journey.page;
+            page.goto(&format!("{}/login", journey.origin), None).await.unwrap();
+            expect(page.locator("form[action='/login']")).to_be_visible().await.unwrap();
+            let login = administration_module_requests(page).await;
+            harness::sign_in(journey).await;
+            let medications = administration_module_requests(page).await;
+            page.goto(&format!("{}/households/persistence-fixture/admin", journey.origin), None).await.unwrap();
+            expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
+            let administration = administration_module_requests(page).await;
+            println!("Administration JavaScript requests and decoded bytes: login {login:?}, medications {medications:?}, administration {administration:?}");
+            assert!(login.is_empty());
+            assert!(medications.is_empty());
+            assert_eq!(administration.len(), 5);
+            assert!(administration.iter().all(|(_, bytes)| *bytes > 0));
+        }),
+    )
+    .await;
+}
+
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
 async fn administration_tabs_retain_document_and_history() {
@@ -312,6 +349,7 @@ async fn administration_tabs_retain_document_and_history() {
         harness::sign_in(journey).await;
         let page = &journey.page;
         page.goto(&format!("{}/households/persistence-fixture/admin", journey.origin), None).await.unwrap();
+        expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
         page.evaluate::<bool>("() => { window.adminDocument = document; window.adminSidebar = document.querySelector('.app-sidebar'); return true; }", None::<()>).await.unwrap();
         let navigation = page.locator("nav[aria-label='Administration sections']");
         navigation.get_by_role(AriaRole::Link, named("Users")).press("Enter", None).await.unwrap();
@@ -408,7 +446,7 @@ async fn administration_polish_overview_and_forms() {
         page.get_by_label("Email",true).fill("synthetic-invite@example.test",None).await.unwrap();
         page.get_by_role(AriaRole::Button,named("Send invitation")).click(None).await.unwrap();
         expect(page.locator("main")).to_contain_text("Invitation email queued for delivery.").await.unwrap();
-        for (path,label) in [("","overview"),("/users","members"),("/users/invitations","invitations"),("/users/74001/edit","role"),("/carer_relationships","care"),("/carer_relationships/new","care-form"),("/audit_logs","audit")] {
+        for (path,label) in [("","overview"),("/users","members"),("/users/invitations","invitations"),("/users/74001/edit","role"),("/carer_relationships/new","care-form"),("/carer_relationships","care")] {
             page.goto(&format!("{}/households/persistence-fixture/admin{path}",journey.origin),None).await.unwrap();
             expect(page.locator("body[data-navigation-ready]")).to_be_visible().await.unwrap();
             if label == "overview" { assert_eq!(page.locator("#recent-activity-heading, .admin-activity").count().await.unwrap(), 0); }
@@ -424,6 +462,15 @@ async fn administration_polish_overview_and_forms() {
                 page.keyboard().press("Escape",None).await.unwrap();
                 expect(trigger).to_be_focused().await.unwrap();
             }
+        }
+        expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
+        page.evaluate::<bool>("() => { window.auditDocument = document; return true; }", None::<()>).await.unwrap();
+        page.locator(".admin-navigation a[href$='/admin/audit_logs']").click(None).await.unwrap();
+        expect(page.locator("#audit-filter-form")).to_be_visible().await.unwrap();
+        assert!(page.evaluate::<bool>("() => window.auditDocument === document", None::<()>).await.unwrap());
+        for width in [1440,390,320] {
+            page.set_viewport_size(Viewport {width,height:if width==1440 {1000}else{844}}).await.unwrap();
+            capture(page,&format!("audit-{width}")).await;
         }
         page.set_viewport_size(Viewport { width: 1440, height: 1000 }).await.unwrap();
         let detail = page.locator("main table tbody tr:first-child a");
