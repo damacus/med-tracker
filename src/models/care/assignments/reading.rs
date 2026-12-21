@@ -21,6 +21,47 @@ fn scope(tenant: &TenantTransaction) -> sea_orm::Select<person_medication::Entit
                 .in_subquery(access::participating_people(tenant.membership())),
         )
 }
+pub(crate) async fn wizard_assignment_names(
+    tenant: &TenantTransaction,
+    people: &[person::Model],
+) -> Result<std::collections::BTreeMap<i64, Vec<String>>, OperationError> {
+    access::recheck(tenant).await?;
+    let mut visible = Vec::new();
+    for subject in people {
+        if access::can_access_loaded_person(tenant, subject, PersonAccess::View).await? {
+            visible.push(subject.id);
+        }
+    }
+    let assignments = scope(tenant)
+        .filter(person_medication::Column::PersonId.is_in(visible))
+        .filter(person_medication::Column::Active.eq(true))
+        .order_by_asc(person_medication::Column::Position)
+        .order_by_asc(person_medication::Column::Id)
+        .all(tenant.transaction())
+        .await?;
+    let medicines: std::collections::HashMap<_, _> = access::medication_scope(tenant)
+        .filter(medication::Column::Id.is_in(assignments.iter().map(|row| row.medication_id)))
+        .all(tenant.transaction())
+        .await?
+        .into_iter()
+        .filter_map(|row| {
+            let id = row.id;
+            row.friendly_name
+                .filter(|name| !name.trim().is_empty())
+                .or(row.name)
+                .filter(|name| !name.trim().is_empty())
+                .map(|name| (id, name))
+        })
+        .collect();
+    let mut names = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for row in assignments {
+        if let Some(name) = medicines.get(&row.medication_id) {
+            names.entry(row.person_id).or_default().push(name.clone());
+        }
+    }
+    Ok(names)
+}
+
 pub async fn list(
     tenant: &TenantTransaction,
     page: Pagination,

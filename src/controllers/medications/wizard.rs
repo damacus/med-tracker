@@ -82,6 +82,8 @@ pub(super) async fn open(
         Ok(Some(value)) => value,
         _ => return unavailable(),
     };
+    let person_context_enabled =
+        account.preferences["wizard_person_context"].as_bool() == Some(true);
     let wizard_variant = match account.preferences["wizard_variant"].as_str() {
         Some("modal") => "modal",
         Some("slideover") => "slideover",
@@ -191,10 +193,19 @@ pub(super) async fn open(
         }).collect::<Vec<_>>();
         Some(json!({"id":person.id,"revision":revision,"choices":choices}))
     }).collect::<Vec<_>>());
+    let assignment_names = if person_context_enabled {
+        match assignments::wizard_assignment_names(&tenant, &people).await {
+            Ok(names) => names,
+            Err(error) => return operation_error(error),
+        }
+    } else {
+        Default::default()
+    };
+    data["person_context_enabled"] = json!(person_context_enabled);
     data["people"] = json!(
         people
             .into_iter()
-            .map(|person| json!({"id":person.id,"name":person.name}))
+            .map(|person| json!({"id":person.id,"name":person.name,"assignment_names":assignment_names.get(&person.id)}))
             .collect::<Vec<_>>()
     );
     data["authenticity_token"] = json!(authenticity);

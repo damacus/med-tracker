@@ -42,6 +42,21 @@
           <label for="dose_unit">{{ labels.forms.medications.unit }}</label><select id="dose_unit" name="dose_unit" class="select w-full" {% if invalid_dose_unit %}aria-invalid="true" aria-describedby="form-error-dose_unit"{% endif %}>{% for unit in units %}<option {% if draft.dose_unit == unit %}selected{% endif %}>{{ unit }}</option>{% endfor %}</select>
         </div>
       </div>
+      {% if person_context_enabled %}
+      <section class="w-full max-w-lg space-y-2 rounded-box border border-base-300 p-3" data-wizard-person-context aria-labelledby="wizard-person-context-heading">
+        <h3 id="wizard-person-context-heading" class="font-semibold">{{ labels.people.show.current_medications }}</h3>
+        <p class="break-words"><span>{{ labels.forms.medications.name }}</span>: <strong data-wizard-draft-medicine></strong></p>
+        <div aria-live="polite">
+          {% for person in people %}
+          <div data-wizard-assignment-person="{{ person.id }}" hidden>
+            <p class="font-medium break-words">{{ person.name }}</p>
+            {% if person.assignment_names %}<ul class="list-disc ps-5">{% for name in person.assignment_names %}<li class="break-words" data-wizard-assignment>{{ name }}</li>{% endfor %}</ul>
+            {% else %}<p>{{ labels.health_events.browser.medications_empty }}</p>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
       <input type="hidden" name="frequency" value="{{ draft.frequency }}">
       <input type="hidden" name="max_daily_doses" value="{{ draft.max_daily_doses }}">
       <input type="hidden" name="min_hours_between_doses" value="{{ draft.min_hours_between_doses }}">

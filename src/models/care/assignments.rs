@@ -18,6 +18,7 @@ use crate::models::{
 };
 use axum::http::StatusCode;
 use chrono::Utc;
+pub(crate) use reading::wizard_assignment_names;
 pub use reading::{Pagination, list, read};
 pub use retirement::unassign;
 use sea_orm::prelude::Decimal;
