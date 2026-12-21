@@ -19,6 +19,13 @@ struct StoredRemoval {
     unit: String,
 }
 
+fn stored_object(event: &version::Model) -> Option<&str> {
+    event
+        .object
+        .as_deref()
+        .filter(|raw| raw.trim_start().starts_with('{'))
+}
+
 fn corrupt() -> OperationError {
     tracing::error!(
         category = "corrupt_stock_removal",
@@ -47,9 +54,7 @@ pub(super) async fn replay(
             .await
             .map_err(database_error)?;
         for event in &events {
-            let identity = event
-                .object
-                .as_deref()
+            let identity = stored_object(event)
                 .and_then(|raw| serde_json::from_str::<Identity>(raw).ok())
                 .filter(|value| valid_submission(&value.submission_id));
             let Some(identity) = identity else {
@@ -80,7 +85,7 @@ pub(super) fn row(event: &version::Model) -> Result<StockRemoval, OperationError
 }
 
 fn decode(event: &version::Model) -> Result<(RemovalFacts, StockRemoval), OperationError> {
-    let raw = event.object.as_deref().ok_or_else(corrupt)?;
+    let raw = stored_object(event).ok_or_else(corrupt)?;
     let saved: StoredRemoval = serde_json::from_str(raw).map_err(|_| corrupt())?;
     let input = RemoveStock {
         medication_id: event.item_id.to_string(),

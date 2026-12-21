@@ -40,6 +40,48 @@ async fn unavailable(response: reqwest::Response, id: &str) {
 }
 
 #[tokio::test]
+async fn stock_removal_rejects_positional_arrays_in_history_and_replay() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let url = endpoint(&app, app.fixture.household.id, app.fixture.medication.id);
+    let id = uuid::Uuid::new_v4().to_string();
+    let array = json!(["2", "dropped", "", id, null, "10", "8", "tablet"]);
+    let saved = event(&app, Some(array.to_string()))
+        .insert(&app.fixture.admin)
+        .await
+        .unwrap();
+    let list = app
+        .client
+        .get(&url)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    let mut damaged = saved.into_active_model();
+    damaged.object = Set(Some(json!([uuid::Uuid::new_v4()]).to_string()));
+    damaged.update(&app.fixture.admin).await.unwrap();
+    let request = json!({"stock_removal":{"quantity":"2","reason":"dropped","submission_id":id}});
+    let replay = app
+        .client
+        .post(&url)
+        .bearer_auth(&token)
+        .json(&request)
+        .send()
+        .await
+        .unwrap();
+    let supply = app.fixture.effect().await.1;
+    app.close().await;
+    assert_eq!(
+        (
+            list.status().as_u16(),
+            replay.status().as_u16(),
+            supply.as_str()
+        ),
+        (503, 503, "10.00")
+    );
+}
+
+#[tokio::test]
 async fn stock_removal_corrupt_history_rejects_reads_and_replays_without_writes() {
     let app = Application::new().await;
     let token = app.token().await;
