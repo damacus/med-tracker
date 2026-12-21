@@ -3,6 +3,9 @@ use super::*;
 use med_tracker::models::access::{Actor, HouseholdScope, begin};
 use sea_orm::sea_query::{Expr as QueryExpr, ExprTrait as _, Func as QueryFunc, Query};
 
+#[path = "stock_history.rs"]
+mod stock_history;
+
 fn forecast_scope(app: &Application) -> HouseholdScope {
     HouseholdScope {
         actor: Actor {

@@ -137,7 +137,7 @@ pub(super) async fn apply(
         None,
     )
     .await?;
-    Ok(row(&event))
+    history::row(&event)
 }
 
 async fn record(

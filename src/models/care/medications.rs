@@ -20,8 +20,8 @@ use crate::views::medications::MedicationResponse;
 use chrono::Utc;
 use sea_orm::prelude::Decimal;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseTransaction, DbBackend, EntityTrait,
-    PrimaryKeyTrait, QueryFilter, QuerySelect, Set, Statement,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseTransaction, EntityTrait,
+    PrimaryKeyTrait, QueryFilter, QuerySelect, Set,
 };
 use serde_json::{Value, json};
 use std::str::FromStr;
