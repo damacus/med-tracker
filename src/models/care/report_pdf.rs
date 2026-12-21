@@ -400,13 +400,15 @@ fn localize_updates(event: &mut crate::models::care::reports::GpEvent, labels: &
     for entry in &mut event.entries {
         let title = entry.title.as_deref().map(str::trim);
         let body = entry.body.as_deref().map(str::trim);
-        if let Some(action) = entry.action_taken.as_deref().map(str::trim)
-            && (Some(action) == title || Some(action) == body)
-        {
-            entry.action_taken = None;
-        }
-        if body == title {
+        let labelled = [
+            entry.action_taken.as_deref().map(str::trim),
+            entry.measurement_kind.as_deref().map(str::trim),
+        ];
+        if body == title || labelled.contains(&body) {
             entry.body = None;
+        }
+        if labelled.contains(&title) {
+            entry.title = None;
         }
         let mut day = recorded_date(entry.occurred_on, entry.occurred_time);
         if entry.occurred_time.is_some()
@@ -437,6 +439,16 @@ fn localize_updates(event: &mut crate::models::care::reports::GpEvent, labels: &
                 "{}: {}",
                 label(labels, "reports.health_history.gp.chronology.source"),
                 label(labels, &format!("health_events.entries.sources.{source}"))
+            ));
+        }
+        if let Some(source) = &entry.measurement_source {
+            heading.push(format!(
+                "{}: {}",
+                label(labels, "health_events.entries.form.measurement_source"),
+                label(
+                    labels,
+                    &format!("health_events.entries.measurement_sources.{source}")
+                )
             ));
         }
         entry.heading = Some(heading.join(" · "));
@@ -963,6 +975,7 @@ mod tests {
                         measurement_kind: None,
                         measurement_value: None,
                         measurement_unit: None,
+                        measurement_source: None,
                         contact_kind: Some("phone_call".into()),
                         clinician_name: None,
                         practice_name: None,
@@ -976,7 +989,7 @@ mod tests {
                     details: None,
                 });
             let entry = json!(&report.chronology[0].entries[0]);
-            for key in ["source", "time_zone", "heading"] {
+            for key in ["source", "measurement_source", "time_zone", "heading"] {
                 assert!(entry.get(key).is_none());
             }
             let mut report = Document::Gp(report);
@@ -989,6 +1002,11 @@ mod tests {
             assert!(html.contains("Observed after lunch"));
             assert!(html.contains("Recorded event"));
             assert!(html.contains("Example medicine"));
+            let outcome = label(&labels, "health_events.entries.form.action_taken");
+            assert!(
+                html.contains(&format!("{outcome}: Repeated fact")),
+                "{language}"
+            );
             for fact in [
                 "2026-01-03 09:30",
                 "2026-01-05 20:15:29",

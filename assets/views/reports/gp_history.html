@@ -33,7 +33,7 @@
       <p class="update-heading">{{ entry.heading }}</p>
       {% if entry.title %}<p><strong>{{ entry.title }}</strong></p>{% endif %}
       {% if entry.body %}<p class="update-body">{{ entry.body }}</p>{% endif %}
-      {% if not entry.title and not entry.body and entry.measurement_kind %}<p>{{ entry.measurement_kind }}</p>{% endif %}
+      {% if entry.measurement_kind %}<p>{{ entry.measurement_kind }}{% if entry.measurement_value %}: {{ entry.measurement_value }}{% if entry.measurement_unit %} {{ entry.measurement_unit }}{% endif %}{% endif %}</p>{% endif %}
       {% if entry.action_taken %}
       <p>{{ labels.health_events.entries.form.action_taken }}: {{ entry.action_taken }}</p>
       {% endif %}

@@ -607,6 +607,10 @@ async fn health_history_pdf_episode_preserves_dated_updates_for_an_overlapping_e
                         title: Set(Some(title.into())),
                         body: Set(body.into()),
                         severity: Set((!contact).then_some(2)),
+                        measurement_kind: Set((!contact).then(|| "Blood pressure".into())),
+                        measurement_value: Set((!contact).then(|| "120/80".into())),
+                        measurement_unit: Set((!contact).then(|| "mmHg".into())),
+                        measurement_source: Set((!contact).then(|| "device".into())),
                         contact_kind: Set(contact.then(|| "phone_call".into())),
                         action_taken: Set(contact.then(|| "Booked review".into())),
                         source: Set(Some(if contact { "clinician" } else { "patient" }.into())),
@@ -634,6 +638,9 @@ async fn health_history_pdf_episode_preserves_dated_updates_for_an_overlapping_e
                     "2025-07-03",
                     "First symptoms",
                     "Unable to sleep",
+                    "120/80 mmHg",
+                    "Blood pressure",
+                    "Measurement source: Device",
                     "Severe",
                     "Return call",
                     "Phone call",
@@ -646,6 +653,38 @@ async fn health_history_pdf_episode_preserves_dated_updates_for_an_overlapping_e
                     assert_eq!(text.matches(compact(fact).as_str()).count(), 1, "{fact}");
                 }
                 assert!(text.find("firstsymptoms").unwrap() < text.find("returncall").unwrap());
+                assert_eq!(text.matches("120/80").count(), 1);
+                assert!(!text.contains("weeklyweightaverages"));
+                health_event_entries::ActiveModel {
+                    household_id: Set(72001),
+                    person_id: Set(73003),
+                    health_event_id: Set(event.id),
+                    portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                    entry_kind: Set(1),
+                    occurred_on: Set("2025-07-01".parse().unwrap()),
+                    body: Set(String::new()),
+                    measurement_kind: Set(Some("Synthetic reading".into())),
+                    measurement_value: Set(Some("37.40".into())),
+                    tags: Set(json!([])),
+                    created_at: Set(now.and_utc().fixed_offset()),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(&journey.admin)
+                .await
+                .unwrap();
+                let pages = pdf_pages(episode_example(journey, "unitless-reading").await).await;
+                assert!(
+                    pages
+                        .iter()
+                        .any(|page| page.contains("bookedreview") && page.contains("disclaimer"))
+                );
+                let text = pages.concat();
+                assert_eq!(text.matches("37.40").count(), 1);
+                assert_eq!(text.matches("syntheticreading").count(), 1);
+                assert!(!text.contains("37.40°") && !text.contains("37.40mmhg"));
+                assert!(!text.contains("00:00"));
+                assert_eq!(text.matches("measurementsource:").count(), 1);
             })
         },
     )
