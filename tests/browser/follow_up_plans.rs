@@ -187,8 +187,13 @@ async fn reports_opens_the_signed_in_persons_manual_follow_up_plan() {
                     .to_have_value(incomplete)
                     .await
                     .unwrap();
+                page.wait_for_load_state(None).await.unwrap();
                 page.get_by_role(AriaRole::Button, harness::named("Discard"))
                     .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_text("Saved", true))
+                    .to_be_visible()
                     .await
                     .unwrap();
                 expect(page.get_by_label("Action wording", true))
