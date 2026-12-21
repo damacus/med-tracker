@@ -743,7 +743,7 @@ async fn medication_wizard_person_context_is_opt_in_and_follows_the_selected_per
                 .await
                 .unwrap();
 
-                for (width, height) in [(1440, 1000), (390, 844)] {
+                for (width, height, size) in [(1440, 1000, "desktop"), (390, 844, "mobile")] {
                     page.set_viewport_size(Viewport { width, height })
                         .await
                         .unwrap();
@@ -772,6 +772,15 @@ async fn medication_wizard_person_context_is_opt_in_and_follows_the_selected_per
                         .to_have_text("Synthetic tablets")
                         .await
                         .unwrap();
+                    let directory = std::path::Path::new("docs/screenshots/browser-journeys");
+                    std::fs::create_dir_all(directory).unwrap();
+                    for appearance in ["light", "dark"] {
+                        harness::device_appearance(page, appearance).await;
+                        page.screenshot_to_file(
+                            &directory.join(format!("wizard-person-context-{size}-{appearance}.png")),
+                            ScreenshotOptions::builder().animations(Animations::Disabled).full_page(true).build(),
+                        ).await.unwrap();
+                    }
                     person.select_option("73002", None).await.unwrap();
                     expect(panel.locator("[data-wizard-assignment]:visible"))
                         .to_have_count(0)

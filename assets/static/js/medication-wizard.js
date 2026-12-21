@@ -13,6 +13,7 @@
   const errorSummary = root.querySelector('[data-dialog-error-focus]');
   const field = name => form.elements[name];
   const value = name => field(name)?.value || '';
+  const personContext = root.querySelector('[data-wizard-person-context]');
   const plan = name => root.querySelector('[data-plan-input="' + name + '"]')?.value || '';
   let stage = Math.min(Math.max(Number(value('wizard_step')) || 0, 0), stages.length - 1);
   let reviewed = false;
@@ -20,6 +21,13 @@
   let defaultedEndDate = false;
   let previousScheduleType = value('schedule_type');
   const needsEndDate = kind => !['daily', 'multiple_daily', 'prn'].includes(kind);
+  function updatePersonContext() {
+    if (!personContext) return;
+    personContext.querySelector('[data-wizard-draft-medicine]').textContent = value('name').trim();
+    for (const group of personContext.querySelectorAll('[data-wizard-assignment-person]')) {
+      group.hidden = group.dataset.wizardAssignmentPerson !== value('person_id');
+    }
+  }
   function show(focusTarget = stages[stage].querySelector('h2')) {
     stages.forEach((element, index) => { element.hidden = index !== stage; });
     root.querySelectorAll('.step').forEach((element, index) => {
@@ -31,6 +39,7 @@
     next.hidden = stage === stages.length - 1;
     save.hidden = stage !== stages.length - 1;
     field('wizard_step').value = String(stage);
+    if (stage === 1) updatePersonContext();
     focusTarget.focus();
   }
   function shifted(time, hours) {
@@ -214,6 +223,7 @@
   back.addEventListener('click', () => { stage--; show(); });
   field('end_date').addEventListener('input', () => { defaultedEndDate = false; });
   stages[1].addEventListener('input', () => { reviewed = false; schedule(); });
+  if (personContext) field('person_id').addEventListener('change', updatePersonContext);
   stages[1].addEventListener('change', () => { reviewed = false; schedule(); });
   root.querySelector('[data-review-plan]').addEventListener('click', () => {
     const timing = schedule();
