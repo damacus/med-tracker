@@ -10,6 +10,81 @@ use med_tracker::models::_entities::medications;
 use sea_orm::sea_query::{Expr as QueryExpr, ExprTrait as _, Func as QueryFunc, Query};
 
 #[tokio::test]
+async fn episode_detail_batches_entry_reads() {
+    use med_tracker::models::{access, care::health_events::browser};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let mut app = Application::new().await;
+    let token = app.token().await;
+    let person = app.fixture.adult.id;
+    let path = journal_episode(&app, person, &token).await;
+    let id = path.rsplit('/').next().unwrap();
+    let url = format!(
+        "{}/api/v1/households/{}/health_events/{id}/entries",
+        app.origin, app.fixture.household.id
+    );
+    let reads = Arc::new(AtomicUsize::new(0));
+    let observed = Arc::clone(&reads);
+    app.context.db.set_metric_callback(move |info| {
+        if info.statement.sql.starts_with("SELECT ") {
+            observed.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    let mut expected = Vec::new();
+    let mut counts = Vec::new();
+    for day in 17..=19 {
+        let response = app
+            .client
+            .post(&url)
+            .bearer_auth(&token)
+            .json(&json!({"health_event_entry": {
+                "entry_kind": "note",
+                "occurred_on": format!("2026-06-{day}"),
+                "body": format!("Update {day}")
+            }}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 201);
+        let etag = response.headers()["etag"].to_str().unwrap().to_owned();
+        let entry_id = response.json::<Value>().await.unwrap()["data"]["id"]
+            .as_i64()
+            .unwrap();
+        expected.insert(0, (entry_id, etag));
+        let tenant = access::begin(
+            &app.context.db,
+            &app.fixture.scope(),
+            app.context.config.settings.as_ref(),
+        )
+        .await
+        .unwrap();
+        reads.store(0, Ordering::Relaxed);
+        let detail = browser::show(
+            &app.context,
+            &tenant,
+            person,
+            id,
+            browser::DosePage::default(),
+        )
+        .await
+        .unwrap();
+        counts.push(reads.load(Ordering::Relaxed));
+        tenant.commit().await.unwrap();
+        let actual = detail
+            .entries
+            .into_iter()
+            .map(|entry| (entry.id, entry.etag))
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected);
+    }
+    assert_eq!(counts, vec![counts[0]; 3]);
+    app.close().await;
+}
+
+#[tokio::test]
 async fn health_episode_journal_record_authority_can_append_but_other_tenant_cannot() {
     let app = Application::new().await;
     let token = app.token().await;

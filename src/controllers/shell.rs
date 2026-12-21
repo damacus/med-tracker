@@ -170,18 +170,14 @@ pub(super) async fn load_authorized(
     };
     let authenticity_token = token.authenticity_token().map_err(|_| unavailable())?;
     tenant.commit().await.map_err(operation_error)?;
-    let households = principal
-        .households(&ctx.db)
+    let (households, active_household) = principal
+        .households_with_active(&ctx.db, Some(slug))
         .await
         .map_err(authentication_error)?;
     if !households.iter().any(|household| household.slug == slug) {
         return Err(Box::new(operation_error(OperationError::Forbidden)));
     }
-    let active_household_id = principal
-        .active_household(&ctx.db)
-        .await
-        .map_err(authentication_error)?
-        .map(|household| household.id.to_string());
+    let active_household_id = active_household.map(|household| household.id.to_string());
     let transaction = platform::begin(&ctx.db).await.map_err(operation_error)?;
     let system_administrator =
         match platform::administrator(&transaction, principal.account_id()).await {

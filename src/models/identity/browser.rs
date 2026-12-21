@@ -248,12 +248,40 @@ impl BrowserPrincipal {
     ) -> Result<Vec<BrowserHousehold>, AuthenticationError> {
         let transaction = transaction(db).await?;
         validate(&transaction, &self.identity, false).await?;
+        let households = self.load_households(&transaction).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(households)
+    }
+
+    pub(crate) async fn households_with_active(
+        &self,
+        db: &DatabaseConnection,
+        required_slug: Option<&str>,
+    ) -> Result<(Vec<BrowserHousehold>, Option<BrowserHousehold>), AuthenticationError> {
+        let transaction = transaction(db).await?;
+        validate(&transaction, &self.identity, false).await?;
+        let households = self.load_households(&transaction).await?;
+        let active = if required_slug
+            .is_none_or(|slug| households.iter().any(|household| household.slug == slug))
+        {
+            revalidate_session_and_account(&transaction, &self.identity).await?;
+            self.load_active_household(&transaction).await?
+        } else {
+            None
+        };
+        transaction.commit().await.map_err(unavailable)?;
+        Ok((households, active))
+    }
+
+    async fn load_households(
+        &self,
+        transaction: &DatabaseTransaction,
+    ) -> Result<Vec<BrowserHousehold>, AuthenticationError> {
         let rows = transaction.query_all_raw(sql(
             "SELECT h.id, h.name, h.slug FROM households h JOIN household_memberships m ON m.household_id = h.id JOIN accounts a ON a.person_id=m.person_id WHERE a.id = $1 AND m.status = 'active' AND m.revoked_at IS NULL AND h.status = 'active' AND h.lifecycle_state = 'active' ORDER BY h.name, h.id",
             [self.account_id().into()],
         )).await.map_err(unavailable)?;
-        let households = rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 Ok(BrowserHousehold {
                     id: row.try_get("", "id").map_err(unavailable)?,
@@ -261,9 +289,7 @@ impl BrowserPrincipal {
                     slug: row.try_get("", "slug").map_err(unavailable)?,
                 })
             })
-            .collect::<Result<Vec<_>, AuthenticationError>>()?;
-        transaction.commit().await.map_err(unavailable)?;
-        Ok(households)
+            .collect()
     }
 
     pub(crate) async fn select_household(
@@ -321,21 +347,27 @@ impl BrowserPrincipal {
     ) -> Result<Option<BrowserHousehold>, AuthenticationError> {
         let transaction = transaction(db).await?;
         validate(&transaction, &self.identity, false).await?;
+        let household = self.load_active_household(&transaction).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(household)
+    }
+
+    async fn load_active_household(
+        &self,
+        transaction: &DatabaseTransaction,
+    ) -> Result<Option<BrowserHousehold>, AuthenticationError> {
         let row = transaction.query_one_raw(sql(
             "SELECT h.id,h.name,h.slug FROM public.identity_sessions s JOIN public.households h ON h.id=s.active_household_id JOIN public.household_memberships m ON m.household_id=h.id AND m.person_id=(SELECT a.person_id FROM public.accounts a WHERE a.id=s.account_id) WHERE s.account_id=$1 AND s.token=$2 AND s.active AND s.purpose='authenticated' AND s.expires_at>clock_timestamp() AND h.status='active' AND h.lifecycle_state='active' AND m.status='active' AND m.revoked_at IS NULL",
             [self.account_id().into(), self.session_token().into()],
         )).await.map_err(unavailable)?;
-        let household = row
-            .map(|row| {
-                Ok(BrowserHousehold {
-                    id: row.try_get("", "id").map_err(unavailable)?,
-                    name: row.try_get("", "name").map_err(unavailable)?,
-                    slug: row.try_get("", "slug").map_err(unavailable)?,
-                })
+        row.map(|row| {
+            Ok(BrowserHousehold {
+                id: row.try_get("", "id").map_err(unavailable)?,
+                name: row.try_get("", "name").map_err(unavailable)?,
+                slug: row.try_get("", "slug").map_err(unavailable)?,
             })
-            .transpose()?;
-        transaction.commit().await.map_err(unavailable)?;
-        Ok(household)
+        })
+        .transpose()
     }
 
     pub async fn begin_household_slug(
@@ -406,6 +438,13 @@ async fn validate(
         ))
         .await
         .map_err(unavailable)?;
+    revalidate_session_and_account(transaction, identity).await
+}
+
+async fn revalidate_session_and_account(
+    transaction: &DatabaseTransaction,
+    identity: &Identity,
+) -> Result<account::Model, AuthenticationError> {
     let valid = transaction.query_one_raw(sql("SELECT account_id FROM public.identity_sessions WHERE account_id=$1 AND token=$2 AND active AND purpose='authenticated' AND expires_at>clock_timestamp() FOR SHARE", [identity.account_id.into(), identity.registry_key.clone().into()])).await.map_err(unavailable)?;
     if valid.is_none() {
         return Err(AuthenticationError::Unauthenticated);

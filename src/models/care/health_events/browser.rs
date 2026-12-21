@@ -3,7 +3,9 @@ use crate::models::{
     care::{conditions, dose_occurrences},
     entities::{health_event_medication, medication, medication_take, person_medication, schedule},
 };
-use crate::views::health_events::{HealthEventEntryKind, HealthEventRelationKind};
+use crate::views::health_events::{
+    HealthEventEntryResponse, HealthEventRelationKind, HealthEventSeverity,
+};
 use chrono::{TimeZone, Utc};
 use loco_rs::app::AppContext;
 use loco_rs::model::TenantQueryExt;
@@ -168,21 +170,15 @@ fn severity_str(value: Option<i32>) -> Option<&'static str> {
     })
 }
 
-async fn summarize_rows(
+async fn medication_links_for_events(
     tenant: &TenantTransaction,
-    rows: &[health_event::Model],
-) -> Result<Vec<BrowserHealthEventSummary>, OperationError> {
-    if rows.is_empty() {
-        return Ok(Vec::new());
-    }
-    let db = tenant.transaction();
-    let household_id = tenant.scope().household_id;
-    let event_ids = rows.iter().map(|r| r.id).collect::<Vec<_>>();
+    event_ids: &[i64],
+) -> Result<HashMap<i64, Vec<health_event_medication::Model>>, OperationError> {
     let links = health_event_medication::Entity::find()
-        .in_tenant(household_id)
-        .filter(health_event_medication::Column::HealthEventId.is_in(event_ids.clone()))
+        .in_tenant(tenant.scope().household_id)
+        .filter(health_event_medication::Column::HealthEventId.is_in(event_ids.iter().copied()))
         .order_by_asc(health_event_medication::Column::Id)
-        .all(db)
+        .all(tenant.transaction())
         .await?;
     let mut links_by_event: HashMap<i64, Vec<health_event_medication::Model>> = HashMap::new();
     for link in links {
@@ -192,54 +188,76 @@ async fn summarize_rows(
             .push(link);
     }
 
-    let api_values = sync::health_events::values(db, rows).await?;
-    let mut out = Vec::with_capacity(rows.len());
-    for (row, api_val) in rows.iter().zip(api_values) {
-        let med_links = links_by_event.remove(&row.id).unwrap_or_default();
-        let etag = sync::health_events::browser_etag(row, &med_links);
-        let medication_names = med_links
-            .into_iter()
-            .map(|l| l.medication_name)
-            .collect::<Vec<_>>();
-        let condition_titles = api_val
-            .conditions
-            .iter()
-            .map(|c| c.title.clone())
-            .collect::<Vec<_>>();
-        let entry_count = api_val.entry_count;
-        let api_etag = sync::health_events::response_etag(&HealthEventResponse { data: api_val })?;
-        out.push(BrowserHealthEventSummary {
-            id: row.id,
-            portable_id: row.portable_id.clone(),
-            person_id: row.person_id,
-            title: row.title.clone(),
-            event_kind: if row.event_kind == 0 {
-                "illness"
-            } else {
-                "suspected_side_effect"
-            },
-            severity: severity_str(row.severity),
-            started_on: row.started_on.format("%Y-%m-%d").to_string(),
-            ended_on: row.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
-            started_time: row.started_time.map(|t| t.format("%H:%M:%S").to_string()),
-            ended_time: row.ended_time.map(|t| t.format("%H:%M:%S").to_string()),
-            time_zone: row.time_zone.clone(),
-            ongoing: row.ended_on.is_none(),
-            tags: entries::tags_from_json(&row.tags),
-            clinician_name: row.clinician_name.clone(),
-            practice_name: row.practice_name.clone(),
-            source: row.source.clone(),
-            notes: row.notes.clone(),
-            action_taken: row.action_taken.clone(),
-            medical_help_sought: row.medical_help_sought,
-            medication_names,
-            entry_count,
-            condition_titles,
-            etag,
-            api_etag,
-        });
+    Ok(links_by_event)
+}
+
+fn summarize_row(
+    row: &health_event::Model,
+    med_links: Vec<health_event_medication::Model>,
+    response: &HealthEventResponse,
+) -> Result<BrowserHealthEventSummary, OperationError> {
+    let etag = sync::health_events::browser_etag(row, &med_links);
+    let medication_names = med_links
+        .into_iter()
+        .map(|link| link.medication_name)
+        .collect();
+    let condition_titles = response
+        .data
+        .conditions
+        .iter()
+        .map(|c| c.title.clone())
+        .collect();
+    let entry_count = response.data.entry_count;
+    let api_etag = sync::health_events::response_etag(response)?;
+    Ok(BrowserHealthEventSummary {
+        id: row.id,
+        portable_id: row.portable_id.clone(),
+        person_id: row.person_id,
+        title: row.title.clone(),
+        event_kind: if row.event_kind == 0 {
+            "illness"
+        } else {
+            "suspected_side_effect"
+        },
+        severity: severity_str(row.severity),
+        started_on: row.started_on.format("%Y-%m-%d").to_string(),
+        ended_on: row.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
+        started_time: row.started_time.map(|t| t.format("%H:%M:%S").to_string()),
+        ended_time: row.ended_time.map(|t| t.format("%H:%M:%S").to_string()),
+        time_zone: row.time_zone.clone(),
+        ongoing: row.ended_on.is_none(),
+        tags: entries::tags_from_json(&row.tags),
+        clinician_name: row.clinician_name.clone(),
+        practice_name: row.practice_name.clone(),
+        source: row.source.clone(),
+        notes: row.notes.clone(),
+        action_taken: row.action_taken.clone(),
+        medical_help_sought: row.medical_help_sought,
+        medication_names,
+        entry_count,
+        condition_titles,
+        etag,
+        api_etag,
+    })
+}
+
+async fn summarize_rows(
+    tenant: &TenantTransaction,
+    rows: &[health_event::Model],
+) -> Result<Vec<BrowserHealthEventSummary>, OperationError> {
+    if rows.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(out)
+    let event_ids = rows.iter().map(|r| r.id).collect::<Vec<_>>();
+    let mut links_by_event = medication_links_for_events(tenant, &event_ids).await?;
+    let api_values = sync::health_events::values(tenant.transaction(), rows).await?;
+    rows.iter()
+        .zip(api_values)
+        .map(|(row, data)| {
+            let med_links = links_by_event.remove(&row.id).unwrap_or_default();
+            summarize_row(row, med_links, &HealthEventResponse { data })
+        })
+        .collect()
 }
 
 pub async fn collection(
@@ -505,45 +523,54 @@ pub async fn show(
     }
     let household_id = tenant.scope().household_id;
     let db = tenant.transaction();
-    let summary = summarize_rows(tenant, std::slice::from_ref(&row))
+    let med_links = medication_links_for_events(tenant, &[row.id])
+        .await?
+        .remove(&row.id)
+        .unwrap_or_default();
+    let data = sync::health_events::values(db, std::slice::from_ref(&row))
         .await?
         .into_iter()
         .next()
         .ok_or(OperationError::Unavailable)?;
+    let response = HealthEventResponse { data };
+    let summary = summarize_row(&row, med_links, &response)?;
+    let api_value = response.data;
 
-    let entry_rows = entries::ordered_for_events(db, household_id, &[row.id]).await?;
-    let mut entry_views = Vec::with_capacity(entry_rows.len());
-    for er in &entry_rows {
-        let (_, entry_etag) = entries::representation(db, er).await?;
+    let mut entry_views = Vec::with_capacity(api_value.entries.len());
+    for data in api_value.entries {
+        let response = HealthEventEntryResponse { data };
+        let entry_etag = entries::response_etag(&response)?;
+        let entry = response.data;
         entry_views.push(BrowserEntryView {
-            id: er.id,
-            portable_id: er.portable_id.clone(),
-            entry_kind: HealthEventEntryKind::from_db(er.entry_kind).as_str(),
-            occurred_on: er.occurred_on.format("%Y-%m-%d").to_string(),
-            occurred_time: er.occurred_time.map(|t| t.format("%H:%M:%S").to_string()),
-            time_zone: er.time_zone.clone(),
-            title: er.title.clone(),
-            body: (!er.body.is_empty()).then(|| er.body.clone()),
-            severity: severity_str(er.severity),
-            measurement_kind: er.measurement_kind.clone(),
-            measurement_value: er.measurement_value.clone(),
-            measurement_unit: er.measurement_unit.clone(),
-            measurement_source: er.measurement_source.clone(),
-            contact_kind: er.contact_kind.clone(),
-            care_action: super::care_actions::snapshot(er),
-            clinician_name: er.clinician_name.clone(),
-            practice_name: er.practice_name.clone(),
-            action_taken: er.action_taken.clone(),
-            source: er.source.clone(),
-            tags: entries::tags_from_json(&er.tags),
+            id: entry.id,
+            portable_id: entry.portable_id,
+            entry_kind: entry.entry_kind.as_str(),
+            occurred_on: entry.occurred_on,
+            occurred_time: entry.occurred_time,
+            time_zone: entry.time_zone,
+            title: entry.title,
+            body: entry.body,
+            severity: entry.severity.map(|severity| match severity {
+                HealthEventSeverity::Mild => "mild",
+                HealthEventSeverity::Moderate => "moderate",
+                HealthEventSeverity::Severe => "severe",
+            }),
+            measurement_kind: entry.measurement_kind,
+            measurement_value: entry.measurement_value,
+            measurement_unit: entry.measurement_unit,
+            measurement_source: entry.measurement_source,
+            contact_kind: entry.contact_kind,
+            care_action: entry.care_action,
+            clinician_name: entry.clinician_name,
+            practice_name: entry.practice_name,
+            action_taken: entry.action_taken,
+            source: entry.source,
+            tags: entry.tags,
             etag: entry_etag,
         });
     }
 
-    let cond_links = links::condition_link_views_for_events(db, household_id, &[row.id])
-        .await?
-        .remove(&row.id)
-        .unwrap_or_default();
+    let cond_links = api_value.conditions;
     let linked_cond_ids: HashSet<i64> = cond_links.iter().map(|c| c.condition_id).collect();
     let conditions_out = cond_links
         .into_iter()
@@ -559,10 +586,7 @@ pub async fn show(
         })
         .collect();
 
-    let dose_links = links::dose_link_views_for_events(db, household_id, &[row.id])
-        .await?
-        .remove(&row.id)
-        .unwrap_or_default();
+    let dose_links = api_value.dose_links;
     let linked_take_ids: HashSet<i64> = dose_links.iter().map(|d| d.medication_take_id).collect();
     let dose_links_out = dose_links
         .into_iter()
@@ -578,10 +602,7 @@ pub async fn show(
         })
         .collect();
 
-    let rel_links = links::relation_link_views_for_events(db, household_id, &[row.id])
-        .await?
-        .remove(&row.id)
-        .unwrap_or_default();
+    let rel_links = api_value.related_episodes;
     let linked_rel_ids: HashSet<i64> = rel_links
         .iter()
         .map(|r| r.related_health_event_id)
