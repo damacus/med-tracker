@@ -4602,7 +4602,7 @@ async fn stale_episode_edit_focuses_error_and_retains_draft() {
                     "{}/households/persistence-fixture/people/73001/health_events?locale=en",
                     journey.origin
                 );
-                expect_page(&second)
+                playwright_rs::expect_page(&second)
                     .to_have_url(&history_url)
                     .await
                     .unwrap();
