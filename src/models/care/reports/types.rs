@@ -104,6 +104,8 @@ pub struct GpEntry {
     pub measurement_unit: Option<String>,
     #[serde(skip)]
     pub(crate) measurement_source: Option<String>,
+    #[serde(skip)]
+    pub(crate) care_action_display: Option<String>,
     pub contact_kind: Option<String>,
     pub clinician_name: Option<String>,
     pub practice_name: Option<String>,

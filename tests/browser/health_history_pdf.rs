@@ -613,6 +613,9 @@ async fn health_history_pdf_episode_preserves_dated_updates_for_an_overlapping_e
                         measurement_source: Set((!contact).then(|| "device".into())),
                         contact_kind: Set(contact.then(|| "phone_call".into())),
                         action_taken: Set(contact.then(|| "Booked review".into())),
+                        action_jurisdiction: Set(contact.then(|| "uk".into())),
+                        action_code: Set(contact.then(|| "nhs_111".into())),
+                        action_display: Set(contact.then(|| "Earlier advice service".into())),
                         source: Set(Some(if contact { "clinician" } else { "patient" }.into())),
                         tags: Set(json!([])),
                         created_at: Set(now.and_utc().fixed_offset()),
@@ -648,12 +651,15 @@ async fn health_history_pdf_episode_preserves_dated_updates_for_an_overlapping_e
                     "Source: Person",
                     "Source: Clinician",
                     "Advice recorded",
+                    "Care action: Earlier advice service",
                     "Booked review",
                 ] {
                     assert_eq!(text.matches(compact(fact).as_str()).count(), 1, "{fact}");
                 }
                 assert!(text.find("firstsymptoms").unwrap() < text.find("returncall").unwrap());
                 assert_eq!(text.matches("120/80").count(), 1);
+                assert_eq!(text.matches("earlieradviceservice").count(), 1);
+                assert!(!text.contains("nhs_111") && !text.contains("nhs111"));
                 assert!(!text.contains("weeklyweightaverages"));
                 health_event_entries::ActiveModel {
                     household_id: Set(72001),
