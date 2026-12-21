@@ -292,7 +292,7 @@ pub(super) fn move_view(input: MoveView<'_>) -> std::result::Result<Value, Opera
         .as_ref()
         .ok_or(OperationError::NotFound)?;
     let locale = crate::models::care::report_pdf::locale(input.language);
-    let labels = crate::models::care::report_pdf::translations(locale)
+    let labels = crate::models::care::report_pdf::shared_translations(locale)
         .map_err(|_| OperationError::Unavailable)?;
     let record = &snapshot.medication;
     let id = record.id;
@@ -354,7 +354,7 @@ pub(super) fn move_view(input: MoveView<'_>) -> std::result::Result<Value, Opera
         input.slug
     );
     let back_url = format!("/households/{}/medications/{id}{filter_query}", input.slug);
-    let errors = move_errors(input.error, &labels);
+    let errors = move_errors(input.error, labels);
     let mut data = rendering::appearance_context();
     data["lang"] = json!(locale);
     data["labels"] = labels.clone();

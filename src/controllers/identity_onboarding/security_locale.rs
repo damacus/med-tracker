@@ -24,9 +24,9 @@ pub(super) fn view(
     mut data: Value,
 ) -> std::result::Result<Response, Box<Error>> {
     let language = current_language();
-    let labels = crate::models::care::report_pdf::translations(language)
+    let labels = crate::models::care::report_pdf::shared_translations(language)
         .map_err(|_| Error::string("Security translations unavailable"))?;
-    let english = crate::models::care::report_pdf::translations("en")
+    let english = crate::models::care::report_pdf::shared_translations("en")
         .map_err(|_| Error::string("Security translations unavailable"))?;
     let name = view.provider_name();
     let flow = crate::views::profile_security::with_provider_name(

@@ -317,9 +317,9 @@ impl<'a> Page<'a> {
         let etag = forms::field(draft, "etag");
         let etag_matches = snapshot.etag == etag;
         let locale = crate::models::care::report_pdf::locale(&self.language);
-        let labels = crate::models::care::report_pdf::translations(locale)
+        let labels = crate::models::care::report_pdf::shared_translations(locale)
             .map_err(|_| OperationError::Unavailable)?;
-        let attributes = form::move_attributes(draft, old_location_id, etag_matches, &labels)?;
+        let attributes = form::move_attributes(draft, old_location_id, etag_matches, labels)?;
         let saved = medications::crud::update(
             tenant,
             id,

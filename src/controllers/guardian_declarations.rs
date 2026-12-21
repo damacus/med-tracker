@@ -74,7 +74,7 @@ async fn index(
             .and_then(|value| value.to_str().ok())
             .unwrap_or("en"),
     );
-    let labels = match report_pdf::translations(locale) {
+    let labels = match report_pdf::shared_translations(locale) {
         Ok(labels) => labels,
         Err(_) => return unavailable(),
     };

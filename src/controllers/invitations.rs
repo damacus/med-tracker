@@ -201,7 +201,7 @@ pub(crate) fn fallback_language(headers: &axum::http::HeaderMap) -> &'static str
 }
 
 pub(crate) fn invalid_link(view: &TeraView, language: &str, status: StatusCode) -> Response {
-    let Ok(labels) = crate::models::care::report_pdf::translations(language) else {
+    let Ok(labels) = crate::models::care::report_pdf::shared_translations(language) else {
         return unavailable();
     };
     let mut data = crate::controllers::medications::rendering::appearance_context();
@@ -223,7 +223,7 @@ pub(crate) fn acceptance_data(
     signed_in: bool,
     authenticity_token: &str,
 ) -> Option<Value> {
-    let Ok(labels) = crate::models::care::report_pdf::translations(language) else {
+    let Ok(labels) = crate::models::care::report_pdf::shared_translations(language) else {
         return None;
     };
     let mut data = crate::controllers::medications::rendering::appearance_context();

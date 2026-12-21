@@ -191,7 +191,7 @@ impl<'a> Page<'a> {
     ) -> std::result::Result<(&'static str, Value), OperationError> {
         administration::authorize(tenant).await?;
         let mut data = rendering::context(self.slug, error);
-        let labels = crate::models::care::report_pdf::translations(self.language)
+        let labels = crate::models::care::report_pdf::shared_translations(self.language)
             .map_err(|_| OperationError::Unavailable)?;
         data["lang"] = json!(self.language);
         data["language_suffix"] = json!(super::language_suffix(
@@ -255,7 +255,7 @@ impl<'a> Page<'a> {
                 let recent = administration::audit_logs::recent(tenant).await?;
                 data["recent_activity"] = json!(super::audit_logs::summaries(
                     &recent,
-                    &labels,
+                    labels,
                     self.language
                 )?);
                 "administration/index.html"
@@ -267,7 +267,7 @@ impl<'a> Page<'a> {
                     tenant,
                     self.slug,
                     &household_name,
-                    &labels,
+                    labels,
                     zone,
                     (self.explicit_language || self.language != "en").then_some(self.language),
                 )
@@ -329,8 +329,8 @@ impl<'a> Page<'a> {
                         }
                     }
                     let local=event.occurred_at.and_utc().with_timezone(&zone);
-                    let date=crate::models::care::people::browser::birth_date(Some(&local.date_naive().to_string()),&labels).ok_or(OperationError::Unavailable)?;
-                    Ok(json!({"summary":super::audit_logs::summary(&event.summary,&labels,self.language)?,
+                    let date=crate::models::care::people::browser::birth_date(Some(&local.date_naive().to_string()),labels).ok_or(OperationError::Unavailable)?;
+                    Ok(json!({"summary":super::audit_logs::summary(&event.summary,labels,self.language)?,
                         "kind":event.kind,"outcome":event.outcome,"actor_name":event.actor_name,
                         "occurred_at_iso":event.occurred_at.and_utc().to_rfc3339(),
                         "occurred_at_display":format!("{} {}",date,local.format("%H:%M %Z")),
@@ -393,10 +393,7 @@ impl<'a> Page<'a> {
                 data["relationships"] =
                     administration::delegation::list(tenant).await?["data"].clone();
                 data["unavailable_person"] =
-                    crate::models::care::report_pdf::translations(self.language)
-                        .map_err(|_| OperationError::Unavailable)?["admin"]["carer_relationships"]
-                        ["index"]["unavailable_person"]
-                        .clone();
+                    labels["admin"]["carer_relationships"]["index"]["unavailable_person"].clone();
                 "administration/relationships.html"
             }
             Screen::NewRelationship => {

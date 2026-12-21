@@ -124,7 +124,7 @@ async fn data(
     administration::authorize(tenant).await?;
     let household_name = administration::overview::household_name(tenant).await?;
     let mut data = rendering::context(slug, None);
-    let labels = crate::models::care::report_pdf::translations(language)
+    let labels = crate::models::care::report_pdf::shared_translations(language)
         .map_err(|_| OperationError::Unavailable)?;
     data["lang"] = json!(language);
     data["language_suffix"] = json!(language_suffix(language, explicit_language));
@@ -142,7 +142,7 @@ async fn data(
         Screen::List(filter) => {
             data["event_types"] = json!(administration::audit_logs::event_types(tenant).await?);
             let page = administration::audit_logs::browse(tenant, &filter).await?;
-            let rows = summaries(&page.rows, &labels, language)?;
+            let rows = summaries(&page.rows, labels, language)?;
             data["title"] = json!(format!("{household_name} · {audit_title}"));
             data["next_url"] = json!(page.next_cursor.as_deref().map(|cursor| next_url(
                 slug,
@@ -162,7 +162,7 @@ async fn data(
             data["next_url"] = Value::Null;
             data["filters"] = json!(draft);
             data["page"] = json!(RowsView { rows: Vec::new() });
-            let errors = filter_errors(&validation, &labels);
+            let errors = filter_errors(&validation, labels);
             data["invalid_field"] = json!(
                 errors
                     .first()
@@ -180,9 +180,9 @@ async fn data(
         Screen::Detail(id) => {
             let detail = administration::audit_logs::detail(tenant, id).await?;
             let detail = DetailView {
-                summary: summary(&detail.summary, &labels, language)?,
+                summary: summary(&detail.summary, labels, language)?,
                 request_id: detail.request_id.as_deref(),
-                fields: fields(&detail.fields, &labels, language)?,
+                fields: fields(&detail.fields, labels, language)?,
             };
             data["title"] = json!(format!("{household_name} · {}", detail.summary.event_label));
             data["detail"] = json!(detail);
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn report_download_events_have_translated_labels() -> Result<(), OperationError> {
         for language in ["en", "cy", "ga", "pt", "es"] {
-            let labels = crate::models::care::report_pdf::translations(language)
+            let labels = crate::models::care::report_pdf::shared_translations(language)
                 .map_err(|_| OperationError::Unavailable)?;
             for identifier in [
                 "health_history_report.downloaded",
@@ -480,7 +480,7 @@ mod tests {
                     actor_membership_id: None,
                 };
                 assert_ne!(
-                    summary(&event, &labels, language)?.event_label,
+                    summary(&event, labels, language)?.event_label,
                     identifier,
                     "{language}"
                 );
@@ -501,9 +501,9 @@ mod tests {
             actor_membership_id: None,
         };
         for language in ["en", "cy", "ga", "pt", "es"] {
-            let labels = crate::models::care::report_pdf::translations(language)
+            let labels = crate::models::care::report_pdf::shared_translations(language)
                 .map_err(|_| OperationError::Unavailable)?;
-            let view = summary(&event, &labels, language)?;
+            let view = summary(&event, labels, language)?;
             assert_eq!(view.event_type, "external.safe_event");
             assert_eq!(view.event_label, "external.safe_event");
             assert_eq!(view.occurred_at_utc, event.occurred_at_utc);
@@ -536,7 +536,7 @@ mod tests {
             ("pt", "Convite criado"),
             ("es", "Invitación creada"),
         ] {
-            let labels = crate::models::care::report_pdf::translations(language)
+            let labels = crate::models::care::report_pdf::shared_translations(language)
                 .map_err(|_| OperationError::Unavailable)?;
             for action in ["created", "resent", "revoked"] {
                 let identifier = format!("api/admin/invitation/{action}");
@@ -549,7 +549,7 @@ mod tests {
                     actor_account_id: Some(71001),
                     actor_membership_id: Some(74001),
                 };
-                let view = summary(&event, &labels, language)?;
+                let view = summary(&event, labels, language)?;
                 assert_ne!(view.event_label, identifier, "{language} {action}");
                 if action == "created" {
                     assert_eq!(view.event_label, expected);
@@ -561,13 +561,13 @@ mod tests {
 
     #[test]
     fn english_field_values_keep_the_existing_case() -> Result<(), OperationError> {
-        let labels = crate::models::care::report_pdf::translations("en")
+        let labels = crate::models::care::report_pdf::shared_translations("en")
             .map_err(|_| OperationError::Unavailable)?;
         let original = [administration::audit_logs::AuditField {
             label: administration::audit_logs::AuditFieldLabel::NewRole,
             value: "administrator".to_owned(),
         }];
-        let view = fields(&original, &labels, "en")?;
+        let view = fields(&original, labels, "en")?;
         let field = view.first().ok_or(OperationError::Unavailable)?;
         assert!(matches!(
             field.label,
