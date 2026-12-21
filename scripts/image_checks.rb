@@ -19,6 +19,30 @@ class ImageChecksTest < Minitest::Test
     output.strip if status.success?
   end
 
+  def test_cache_summary_distinguishes_reuse_from_transfer_errors
+    summary = BUILD.find { |s| s["id"] == "cache_summary" }.fetch("run")
+    commands = <<~'SH'
+      docker() {
+        case "$*" in
+          *"history inspect"*) echo '{"NumCachedSteps":6,"NumTotalSteps":10}' ;;
+          *"history logs"*) echo '#30 88.1 Finished `release` profile [optimized] target(s) in 1m 28s' ;;
+          *) return 1 ;;
+        esac
+      }
+    SH
+    env = {"GITHUB_STEP_SUMMARY" => "/dev/stdout", "ARCH" => "amd64", "RESULT" => "success",
+           "RESTORE_START" => "100", "BUILD_START" => "108", "BUILDER" => "fixture"}
+    [["true", "success", "exact"], ["false", "success", "fallback"],
+     ["", "skipped", "miss"], ["true", "failure", "transfer failed"]].each do |exact, outcome, expected|
+      output, status = Open3.capture2e(env.merge("EXACT" => exact, "MOUNTS" => outcome),
+                                     "bash", "-eo", "pipefail", "-c", commands + summary)
+      assert status.success?, output
+      assert_includes output, "Cargo mounts: #{expected}, restore and transfer 8s"
+      assert_includes output, "BuildKit: 6/10 steps cached (60%)"
+      assert_includes output, "Cargo release build: 1m 28s"
+    end
+  end
+
   def test_release_requires_checked_commit_and_cargo_version
     head = %x(git rev-parse HEAD).strip
     version = CARGO[/^version = "([^"]+)"/, 1]
@@ -44,12 +68,12 @@ class ImageChecksTest < Minitest::Test
       assert_includes paths, path
     end
     assert_empty paths.grep(%r{^(Taskfile|src/\*\*$|src/models/platform/\*\*|assets/\*\*|deploy/helm|compose.production)})
-    assert_equal ["'Cargo.lock'"], SOURCE.scan(/hashFiles\((.*?)\)/).flatten
-    assert_includes SOURCE, "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'"
-    assert_includes SOURCE, "cache-to: ${{ env.WRITE_BUILD_CACHE == 'true'"
+    assert_includes SOURCE, "hashFiles('Dockerfile')"
+    assert_includes SOURCE, "hashFiles('Cargo.lock')"
     restore = BUILD.find { |s| s["id"] == "cargo_restore" }
-    assert_equal "env.WRITE_BUILD_CACHE != 'true'", restore["if"]
     assert_match %r{^actions/cache/restore@}, restore["uses"]
+    assert_includes restore.dig("with", "key"), "env.ARCH"
+    refute BUILD.any? { |s| s["uses"]&.match?(%r{^actions/cache@}) }
     mounts = JSON.parse(BUILD.find { |s| s["id"] == "cargo_mounts" }.dig("with", "cache-map"))
     %w[registry git target].each do |name|
       path = name == "target" ? "/app/target" : "/usr/local/cargo/#{name}"
@@ -60,10 +84,45 @@ class ImageChecksTest < Minitest::Test
     refute_includes SOURCE, ".mjs"
   end
 
+  def test_only_main_warms_native_caches
+    push = (WORKFLOW["on"] || WORKFLOW[true]).fetch("push")
+    assert_equal ["main"], push["branches"]
+    %w[Dockerfile Cargo.lock Cargo.toml migration/Cargo.toml package-lock.json .github/workflows/loco-images.yml].each do |path|
+      assert_includes push.fetch("paths"), path
+    end
+    refute_includes push.fetch("paths"), "src/**"
+    jobs = WORKFLOW.fetch("jobs")
+    warm = jobs.fetch("warm_cache")
+    assert_equal "github.repository == 'damacus/med-tracker' && github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.tag_name && !inputs.publish", warm["if"]
+    assert_equal "write", warm.dig("permissions", "packages")
+    assert_equal %w[amd64 arm64], warm.dig("strategy", "matrix", "include").map { |s| s.fetch("arch") }
+    writer = warm.fetch("steps")
+    assert_equal BUILD.find { |s| s["id"] == "cargo_restore" }.fetch("with"),
+                 writer.find { |s| s["id"] == "cargo_restore" }.fetch("with")
+    assert writer.any? { |s| s["uses"]&.start_with?("actions/cache@") }
+    assert_equal BUILD.find { |s| s["id"] == "cargo_mounts" }, writer.find { |s| s["id"] == "cargo_mounts" }
+    assert_equal "${{ github.job != 'warm_cache' }}",
+                 writer.find { |s| s["id"] == "cargo_mounts" }.fetch("continue-on-error")
+    refute_match(/upload-artifact|image push|imagetools create/, writer.to_s)
+    %w[image_amd64 image_arm64].each do |name|
+      assert_equal "read", jobs.dig(name, "permissions", "packages")
+      assert_equal "github.event_name != 'push' || inputs.tag_name != ''", jobs.dig(name, "if")
+    end
+    [BUILD, writer].each do |steps|
+      build = steps.find { |s| s["id"] == "image_build" }.fetch("with")
+      assert_includes build.fetch("cache-from"), "type=registry,ref=ghcr.io/damacus/med-tracker-buildcache:"
+      assert_includes build.fetch("cache-from"), "env.ARCH"
+      assert_includes build.fetch("cache-to"), "github.job == 'warm_cache'"
+      assert_includes build.fetch("cache-to"), "mode=max"
+      refute build["push"]
+      assert_includes steps.find { |s| s["id"] == "cache_summary" }.fetch("run"), "GITHUB_STEP_SUMMARY"
+    end
+  end
+
   def test_native_build_uses_runner_parallelism
     build = BUILD.find { |step| step["uses"].to_s.start_with?("docker/build-push-action@") }
     before_build = BUILD.take_while { |step| step != build }
-    assert_includes before_build.map { |step| step["run"] }, 'echo "CARGO_BUILD_JOBS=$(nproc)" >> "$GITHUB_ENV"'
+    assert_includes before_build.last.fetch("run"), 'echo "CARGO_BUILD_JOBS=$(nproc)" >> "$GITHUB_ENV"'
     assert_includes build.dig("with", "build-args").lines.map(&:chomp), 'CARGO_BUILD_JOBS=${{ env.CARGO_BUILD_JOBS }}'
     assert_includes DOCKER, "ARG CARGO_BUILD_JOBS=2"
   end

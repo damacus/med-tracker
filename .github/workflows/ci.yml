@@ -127,6 +127,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
         with:
           shared-key: loco-tests-v1
+          save-if: "false"
       - name: Install Rust verification tools
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579
         with:
@@ -159,50 +160,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
           toolchain: stable
-      - name: Identify host build inputs
-        id: host_archive_key
-        shell: bash
-        run: |
-          test -n "$ImageVersion"
-          fingerprint=$(
-            {
-              git rev-parse HEAD || exit
-              rustc -vV || exit
-              cargo -V || exit
-              printf '%s\n' "$ImageOS" "$ImageVersion" "$RUNNER_ARCH" "$GITHUB_WORKSPACE" \
-                "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$CARGO_INCREMENTAL" "$CARGO_PROFILE_DEV_DEBUG" \
-                "$CARGO_PROFILE_TEST_DEBUG" "$PLAYWRIGHT_DRIVER_CACHE_DIR"
-            } | sha256sum | cut -d ' ' -f1
-          )
-          echo "key=host-test-archives-v1-$fingerprint" >> "$GITHUB_OUTPUT"
-      - name: Restore suite archives for identical inputs
-        id: restore_host_archives
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        continue-on-error: true
-        with: &host_archive_cache
-          key: ${{ steps.host_archive_key.outputs.key }}
-          path: |
-            loco_unit.tar.zst
-            loco_integration.tar.zst
-            loco_browser.tar.zst
-            host-archives.sha256
-      - name: Check restored archives
-        id: reuse_host_archives
-        env:
-          EXACT_CACHE_HIT: ${{ steps.restore_host_archives.outputs.cache-hit }}
-        run: |
-          if test "$EXACT_CACHE_HIT" = true && test -s host-archives.sha256 &&
-            test -s loco_unit.tar.zst && test -s loco_integration.tar.zst && test -s loco_browser.tar.zst &&
-            expected=$(sha256sum loco_unit.tar.zst loco_integration.tar.zst loco_browser.tar.zst) &&
-            test "$expected" = "$(cat host-archives.sha256)"; then
-            echo "hit=true" >> "$GITHUB_OUTPUT"
-            echo "Reusing host test archives"
-          else
-            echo "hit=false" >> "$GITHUB_OUTPUT"
-            echo "Building host test archives"
-          fi
       - name: Install nextest
-        if: steps.reuse_host_archives.outputs.hit != 'true'
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8
         with:
           tool: cargo-nextest@0.9.152
@@ -211,16 +169,15 @@ jobs:
           BINSTALL_STRATEGIES: crate-meta-data
           CARGO_BUILD_TARGET: x86_64-unknown-linux-gnu
       - name: Verify nextest checksum
-        if: steps.reuse_host_archives.outputs.hit != 'true'
         run: echo "eae075c1f810a15aa3ffa31d774d2a9e3dbbbab3d0a1b8c3abad4f2cdb64c2b3  $(command -v cargo-nextest)" | sha256sum --check --strict
       - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52
         with:
           version: 3.52.0
           repo-token: ${{ github.token }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
-        if: steps.reuse_host_archives.outputs.hit != 'true'
         with:
           shared-key: loco-tests-v1
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           cache-bin: false
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
@@ -229,17 +186,14 @@ jobs:
       - run: ruby tests/support/browser_runner_test.rb
       - name: Reassemble the pinned Playwright driver after Rust cache restore
         id: prepare_driver
-        if: steps.reuse_host_archives.outputs.hit != 'true'
         run: |
           if [[ -e "$PLAYWRIGHT_DRIVER_CACHE_DIR" || -L "$PLAYWRIGHT_DRIVER_CACHE_DIR" ]]; then
             previous=$(mktemp -d "$RUNNER_TEMP/old-driver.XXXXXXXX")
             mv -- "$PLAYWRIGHT_DRIVER_CACHE_DIR" "$previous/"
           fi
       - run: task host:build:tests
-        if: steps.reuse_host_archives.outputs.hit != 'true'
       - name: Verify the assembled Playwright driver
         id: verify_driver
-        if: steps.reuse_host_archives.outputs.hit != 'true'
         run: &verify_driver |
           root="$PWD/target/playwright-driver"
           driver="$root/playwright-1.65.2-linux-node26.13.1"
@@ -257,13 +211,11 @@ jobs:
           echo "PLAYWRIGHT_DRIVER_PATH=$driver" >> "$GITHUB_ENV"
       - name: Package executables by test job
         id: pack
-        if: steps.reuse_host_archives.outputs.hit != 'true'
         run: |
           for job in loco_unit loco_integration loco_browser; do
             jq -er --arg job "$job" -f scripts/host_test_files.jq target/binaries.json > "$job.files"
             tar -I 'zstd -T0 -3 --long=28' -cf "$job.tar.zst" target/cargo.json target/binaries.json -T "$job.files"
           done
-          sha256sum loco_unit.tar.zst loco_integration.tar.zst loco_browser.tar.zst > host-archives.sha256
       - name: Export archive digests for this run
         id: archive_digests
         run: |
@@ -294,11 +246,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-      - name: Save suite archives for their exact inputs
-        if: steps.reuse_host_archives.outputs.hit != 'true' && steps.restore_host_archives.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        continue-on-error: true
-        with: *host_archive_cache
 
   loco_unit:
     needs: [changes, host_build]

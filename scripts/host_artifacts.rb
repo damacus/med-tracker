@@ -12,6 +12,16 @@ class HostArtifactsTest < Minitest::Test
     output
   end
 
+  def test_only_main_host_build_saves_the_shared_dependency_cache
+    scheduler = YAML.safe_load(File.read(".github/workflows/loco-images.yml"), aliases: true).dig("jobs", "scheduler_acceptance")
+    [JOBS.fetch("loco_lint"), scheduler, JOBS.fetch("host_build")].each do |job|
+      cache = job.fetch("steps").find { |s| s.dig("with", "shared-key") == "loco-tests-v1" }
+      writer = job == JOBS.fetch("host_build")
+      assert_equal(writer ? "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}" : "false",
+                   cache.dig("with", "save-if"))
+    end
+  end
+
   def test_one_dev_build_supplies_all_suites
     build = JOBS.fetch("host_build").fetch("steps")
     assert_includes build.map { |step| step["run"] }, "task host:test:artifacts"
@@ -34,7 +44,7 @@ class HostArtifactsTest < Minitest::Test
     steps = JOBS.dig("host_build", "steps")
     verify = steps.find { |step| step["id"] == "verify_driver" }
     refute_nil verify
-    assert_equal "steps.reuse_host_archives.outputs.hit != 'true'", verify.fetch("if")
+    refute verify.key?("if")
     assert_operator steps.index(verify), :<, steps.index { |step| step["id"] == "pack" }
     check = verify.fetch("run")
     browser = JOBS.dig("loco_browser", "steps")
@@ -79,30 +89,11 @@ class HostArtifactsTest < Minitest::Test
     end
   end
 
-  def test_reuse_requires_checksums_for_all_suites
-    check = JOBS.dig("host_build", "steps").find { |step| step["id"] == "reuse_host_archives" }.fetch("run")
-    Dir.mktmpdir do |dir|
-      archives = %w[loco_unit.tar.zst loco_integration.tar.zst loco_browser.tar.zst]
-      archives.each { |name| File.write(File.join(dir, name), name) }
-      env = {"GITHUB_OUTPUT" => File.join(dir, "result"), "EXACT_CACHE_HIT" => "true"}
-      substitute = "loco_browser.tar.zst other"
-      File.write(File.join(dir, substitute), "unrelated")
-      [archives.take(2), archives.take(2) + [substitute], archives].each do |names|
-        sums, status = Open3.capture2e("sha256sum", *names, chdir: dir)
-        assert status.success?, sums
-        File.write(File.join(dir, "host-archives.sha256"), sums)
-        output, status = Open3.capture2e(env, "bash", "-ec", check, chdir: dir)
-        assert status.success?, output
-        assert_equal "hit=#{names == archives}", File.readlines(env.fetch("GITHUB_OUTPUT"), chomp: true).last
-      end
-    end
-  end
-
   def test_warm_rust_cache_cannot_supply_the_browser_driver
     steps = JOBS.dig("host_build", "steps")
     prepare = steps.find { |step| step["id"] == "prepare_driver" }
     refute_nil prepare
-    assert_equal "steps.reuse_host_archives.outputs.hit != 'true'", prepare.fetch("if")
+    refute prepare.key?("if")
     assert_operator steps.index(prepare), :>, steps.index { |step| step["uses"]&.include?("rust-cache@") }
     assert_operator steps.index(prepare), :<, steps.index { |step| step["run"] == "task host:build:tests" }
     Dir.mktmpdir do |dir|
@@ -120,18 +111,19 @@ class HostArtifactsTest < Minitest::Test
     end
   end
 
-  def test_exact_inputs_can_reuse_only_the_suite_archives
+  def test_archives_are_transferred_once_and_verified_by_consumers
     steps = JOBS.fetch("host_build").fetch("steps")
-    restore = steps.find { |step| step["id"] == "restore_host_archives" }
-    assert_match(%r{actions/cache/restore@}, restore.fetch("uses"))
-    refute restore.fetch("with").key?("restore-keys")
-    assert_includes restore.dig("with", "key"), "steps.host_archive_key.outputs.key"
-    assert_equal %w[loco_unit.tar.zst loco_integration.tar.zst loco_browser.tar.zst host-archives.sha256].sort,
-                 restore.dig("with", "path").split.sort
-    build = steps.find { |step| step["run"] == "task host:build:tests" }
-    assert_equal "steps.reuse_host_archives.outputs.hit != 'true'", build.fetch("if")
-    assert_equal build.fetch("if"), steps.find { |step| step["id"] == "pack" }.fetch("if")
-    assert_equal 3, steps.count { |step| step["uses"]&.include?("actions/upload-artifact@") && !step.key?("if") }
+    refute steps.any? { |step| step["uses"]&.start_with?("actions/cache") }
+    assert steps.any? { |step| step["uses"]&.start_with?("Swatinem/rust-cache@") }
+    uploads = steps.select { |step| step["uses"]&.start_with?("actions/upload-artifact@") }
+    assert_equal %w[loco_unit loco_integration loco_browser], uploads.map { |s| s["id"] }
+    uploads.each do |step|
+      refute step.key?("if")
+      assert_equal 1, step.dig("with", "retention-days")
+      name = step.fetch("id")
+      assert_includes JOBS.dig("host_build", "outputs").fetch("#{name}_sha"), "archive_digests"
+      assert_includes JOBS.fetch(name).to_s, "sha256sum"
+    end
   end
 
   def test_consumers_run_prebuilt_executables
