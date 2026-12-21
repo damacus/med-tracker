@@ -234,6 +234,32 @@ role and review date. Evidence fields cannot be changed through this API.
 The review and its audit event commit together; diagnostics filter private
 practitioner details and notes. Current access is checked before cached replay.
 
+## Episode care actions
+
+On a dated `care_contact`, submit `care_action` with the selected code and
+catalogue. For example, an English self-care selection on the default
+deployment uses `{"code":"self_care","catalogue":"neutral.en.v1"}`.
+The server supplies the display text. The optional `action_taken` field keeps
+the recorder's own words.
+
+The default catalogue covers self-care, pharmacy advice, GP contact, urgent
+care and hospital care. Set `MEDTRACKER_CARE_JURISDICTION=uk` to add NHS 111
+and A&E. The catalogue identifier combines the jurisdiction, the displayed
+language (`en`, `cy`, `ga`, `es` or `pt`) and `v1`. A change in language or
+deployment leaves earlier selections intact. On correction, omit the field
+to preserve the original selection or submit `null` to clear it.
+
+For episode reads set `include_entries=true`, `include_details=true` and
+`include_care_actions=true`. Sync snapshots need the latter two options.
+Each selected action returns `jurisdiction`, `code` and `display`. Older
+entries have no inferred action.
+
+Request encrypted portable export version 5 for current care actions and
+the records included in version 4. Earlier formats omit the selection.
+Restoring an older entry leaves an existing selection intact. Version 5
+can explicitly clear it with `null`. The export excludes removed entries
+and earlier revisions.
+
 ## Protected reports
 
 Read typed JSON snapshots at
