@@ -7,6 +7,14 @@ includes:
     dir: ..
     internal: true
 tasks:
+  capacity:report:
+    desc: Evaluate sanitised measurements from the controlled signed-in workload
+    requires: {vars: [INPUT]}
+    cmds:
+      - 'node scripts/capacity_report.mjs {{.INPUT | shellQuote}}'
+  capacity:report:unit:
+    desc: Test capacity report stop criteria with synthetic inputs
+    cmds: [node --test tests/tooling/capacity_report.test.mjs]
   invitation-mail:
     desc: "Deliver a browser invitation to disposable local SMTP capture"
     summary: |
