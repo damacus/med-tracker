@@ -49,6 +49,15 @@ test('administration switcher uses a shared route bar and gates service destinat
   }
 });
 
+test('only pages with the administration switcher load its module graph', () => {
+  const views = 'assets/views';
+  const sources = readdirSync(views, { recursive: true })
+    .filter(path => path.endsWith('.html'))
+    .filter(path => read(`${views}/${path}`).includes('/static/js/administration.js'));
+  assert.deepEqual(sources, ['administration/navigation.html']);
+  assert.match(read(`${views}/${sources[0]}`), /<script type="module" src="\/static\/js\/administration\.js\?v={{ asset_version }}"/);
+});
+
 test('member detail carries its validated filtered list return through the breadcrumb', () => {
   const member = read('assets/views/administration/member.html');
   assert.match(member, /<Breadcrumb[^]*?"href": member_return_url/);

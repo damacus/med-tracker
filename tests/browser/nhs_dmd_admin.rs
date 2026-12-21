@@ -152,7 +152,11 @@ async fn nhs_dmd_updates_active_release_and_expands_the_final_log() {
             Box::pin(async move {
                 enable_imports(journey).await;
                 let page = &journey.page;
-                page.goto(&format!("{}/administration/nhs-dmd", journey.origin), None)
+                page.goto(&format!("{}/administration", journey.origin), None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main[data-admin-ready]"))
+                    .to_be_visible()
                     .await
                     .unwrap();
                 page.evaluate::<bool>(
@@ -161,6 +165,10 @@ async fn nhs_dmd_updates_active_release_and_expands_the_final_log() {
                 )
                 .await
                 .unwrap();
+                page.locator(".admin-navigation a[href='/administration/nhs-dmd']")
+                    .click(None)
+                    .await
+                    .unwrap();
                 let file = FilePayload::new(
                     "nhsbsa_dmd_weekly_release.zip",
                     "application/zip",
