@@ -3177,6 +3177,8 @@ ga:
           title: Cógais reatha
         conditions:
           title: Coinníollacha
+          date: "Dáta an chomhairliúcháin"
+          service: "Cineál seirbhíse"
         chronology:
           title: Croineolaíocht
           kind_heading: Cineál

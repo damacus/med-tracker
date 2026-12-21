@@ -3535,6 +3535,8 @@ es:
           title: Medicamentos actuales
         conditions:
           title: Afecciones
+          date: "Fecha de consulta"
+          service: "Tipo de servicio"
         chronology:
           title: Cronología
           kind_heading: Tipo

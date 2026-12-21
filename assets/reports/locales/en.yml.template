@@ -2620,6 +2620,8 @@ en:
           title: Current medicines
         conditions:
           title: Conditions
+          date: "Consultation date"
+          service: "Service type"
         chronology:
           title: Chronology
           kind_heading: Type

@@ -3473,6 +3473,8 @@ cy:
           title: Meddyginiaethau presennol
         conditions:
           title: Cyflyrau
+          date: "Dyddiad yr ymgynghoriad"
+          service: "Math o wasanaeth"
         chronology:
           title: Cronoleg
           kind_heading: Math

@@ -155,7 +155,7 @@ fn compact(text: &str) -> String {
     text.split_whitespace().collect::<String>().to_lowercase()
 }
 
-async fn check_file(download: Download, locale: &Locale, include: bool) {
+async fn pdf_text(download: Download) -> String {
     assert_eq!(download.suggested_filename(), FILE);
     let path = download.path().await.unwrap().unwrap();
     let bytes = tokio::fs::read(&path).await.unwrap();
@@ -173,7 +173,11 @@ async fn check_file(download: Download, locale: &Locale, include: bool) {
     assert!(bytes.starts_with(b"%PDF-1.7"));
     assert!(bytes.windows(10).any(|window| window == b"/FontFile2"));
     assert!(output.status.success());
-    let text = compact(&String::from_utf8(output.stdout).unwrap());
+    compact(&String::from_utf8(output.stdout).unwrap())
+}
+
+async fn check_file(download: Download, locale: &Locale, include: bool) {
+    let text = pdf_text(download).await;
     let contains = |value: &str| text.contains(&compact(value));
     assert!(contains("Synthetic dependent adult"));
     assert!(!contains("Synthetic adult"));
@@ -371,6 +375,159 @@ async fn health_history_pdf_rejects_invalid_dates_and_lost_access() {
                     .unwrap();
                 assert!(withdrawn);
                 refusal(journey, json!({}), 404).await;
+            })
+        },
+    )
+    .await;
+}
+
+async fn download_history_text(journey: &Journey) -> String {
+    let page = &journey.page;
+    open_report(journey, page, "en").await;
+    let pending = page.expect_download(None).await.unwrap();
+    page.locator(FORM)
+        .locator("button[type=submit]:not([name])")
+        .press("Enter", None)
+        .await
+        .unwrap();
+    pdf_text(pending.wait().await.unwrap()).await
+}
+
+async fn seed_report_conditions(journey: &Journey) {
+    use med_tracker::models::_entities::{conditions, health_event_conditions, health_events};
+    let now = chrono::Utc::now().naive_utc();
+    for (title, person_id, resolved, source) in [
+        ("Synthetic migraine", 73003, false, None),
+        ("Synthetic migraine", 73003, false, Some("unknown")),
+        ("Synthetic injury", 73003, true, Some("consultation")),
+        ("Date only", 73003, false, None),
+        ("Service only", 73003, false, None),
+        ("Unrelated history", 73003, true, None),
+        ("Earlier history", 73003, true, None),
+        ("Other person condition", 73001, false, None),
+    ] {
+        let year = if title == "Earlier history" {
+            2025
+        } else {
+            2026
+        };
+        let date = chrono::NaiveDate::from_ymd_opt(year, 6, 11).unwrap();
+        let consultation = source == Some("consultation");
+        let condition = conditions::ActiveModel {
+            household_id: Set(72001),
+            person_id: Set(person_id),
+            portable_id: Set(uuid::Uuid::new_v4().to_string()),
+            title: Set(title.into()),
+            activity_status: Set(if resolved { 2 } else { 0 }),
+            certainty: Set(if source.is_some() { 2 } else { 0 }),
+            provenance: Set(if source == Some("unknown") { 2 } else { 0 }),
+            diagnostic_source: Set(source.map(str::to_owned)),
+            consulted_on: Set(if title == "Date only" {
+                chrono::NaiveDate::from_ymd_opt(2026, 6, 18)
+            } else {
+                consultation.then_some(date)
+            }),
+            service_type: Set(if title == "Service only" {
+                Some("Independent service".into())
+            } else {
+                consultation.then(|| "Synthetic clinic".into())
+            }),
+            clinician_name: Set(consultation.then(|| "Private clinician".into())),
+            practice_name: Set(consultation.then(|| "Private practice".into())),
+            ended_on: Set(resolved.then_some(date)),
+            notes: Set(Some("Private condition note".into())),
+            created_at: Set(now),
+            updated_at: Set(now),
+            ..Default::default()
+        }
+        .insert(&journey.admin)
+        .await
+        .unwrap();
+        if !matches!(title, "Synthetic injury" | "Earlier history") {
+            continue;
+        }
+        for episode in ["Initial visit", "Review visit"] {
+            let event = health_events::ActiveModel {
+                household_id: Set(72001),
+                person_id: Set(person_id),
+                portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                event_kind: Set(0),
+                title: Set(episode.into()),
+                started_on: Set(date),
+                ended_on: Set(Some(date)),
+                tags: Set(json!([])),
+                medical_help_sought: Set(false),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(&journey.admin)
+            .await
+            .unwrap();
+            health_event_conditions::ActiveModel {
+                household_id: Set(72001),
+                person_id: Set(person_id),
+                health_event_id: Set(event.id),
+                condition_id: Set(condition.id),
+                notes: Set(Some("Private link note".into())),
+                created_at: Set(now),
+                updated_at: Set(now),
+                ..Default::default()
+            }
+            .insert(&journey.admin)
+            .await
+            .unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn health_history_pdf_scopes_conditions_and_separates_reporting_from_diagnosis() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                seed_history(journey).await;
+                assert!(!download_history_text(journey).await.contains("conditions"));
+                seed_report_conditions(journey).await;
+                let text = download_history_text(journey).await;
+                for fact in [
+                    "Synthetic migraine",
+                    "Active",
+                    "Suspected",
+                    "Person-reported",
+                    "Synthetic injury",
+                    "Resolved",
+                    "Confirmed",
+                    "Clinician-documented",
+                    "Consultation",
+                    "Synthetic clinic",
+                    "Consultation date: 18 June 2026",
+                    "Service type: Independent service",
+                    "Initial visit",
+                    "Review visit",
+                ] {
+                    assert!(text.contains(&compact(fact)), "missing {fact}");
+                }
+                assert_eq!(text.matches("syntheticmigraine").count(), 2);
+                assert_eq!(text.matches("clinician-documented").count(), 1);
+                assert_eq!(text.matches("unknown").count(), 1);
+                assert_eq!(text.matches("syntheticclinic").count(), 1);
+                for excluded in [
+                    "Other person condition",
+                    "Unrelated history",
+                    "Earlier history",
+                    "Private clinician",
+                    "Private practice",
+                    "Private condition note",
+                    "Private link note",
+                ] {
+                    assert!(!text.contains(&compact(excluded)), "unexpected {excluded}");
+                }
             })
         },
     )

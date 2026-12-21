@@ -73,6 +73,12 @@ pub struct GpCondition {
     pub activity_status: &'static str,
     pub certainty: &'static str,
     pub provenance: &'static str,
+    #[serde(skip)]
+    pub(crate) diagnostic_source: Option<String>,
+    #[serde(skip)]
+    pub(crate) consulted_on: Option<NaiveDate>,
+    #[serde(skip)]
+    pub(crate) service_type: Option<String>,
     pub started_on: Option<NaiveDate>,
     pub ended_on: Option<NaiveDate>,
 }
@@ -184,6 +190,8 @@ pub struct GpHistoryReport {
     pub current_medicines: Vec<GpMedicine>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub active_conditions: Vec<GpCondition>,
+    #[serde(skip)]
+    pub(crate) linked_inactive_conditions: Vec<GpCondition>,
     pub chronology: Vec<GpEvent>,
     pub medication_takes: Vec<GpTake>,
     #[serde(skip_serializing_if = "Option::is_none")]
