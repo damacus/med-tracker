@@ -633,6 +633,14 @@ ga:
       suspected: "Amhrasta"
       reported: "Tuairiscithe"
       confirmed: "Deimhnithe"
+    diagnosis:
+      choose: "Roghnaigh foinse an tuairiscithe"
+      label: "Foinse an diagnóis"
+      unset: "Gan taifeadadh"
+      unknown: "Anaithnid"
+      consultation: "Comhairliúchán"
+      date: "Dáta an chomhairliúcháin (roghnach)"
+      service: "Cineál seirbhíse (roghnach)"
     provenances:
       patient_reported: "Tuairiscithe ag an duine"
       carer_reported: "Tuairiscithe ag cúramóir"

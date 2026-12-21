@@ -1904,11 +1904,21 @@ async fn capture_med2_matrix(page: &Page, name: &str) {
                 .await
                 .unwrap();
             assert!(!overflow, "horizontal overflow on {name}-{size}-{theme}");
+            let consultation = name == "condition-form" && size == "mobile";
+            if consultation {
+                let source = page.locator("#condition-diagnostic-source");
+                source.focus().await.unwrap();
+                let visible = page.evaluate::<bool>(
+                    "() => { const source = document.activeElement; source.scrollIntoView({block:'center'}); const rect = source.getBoundingClientRect(); return source.id === 'condition-diagnostic-source' && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === source; }",
+                    None::<()>,
+                ).await.unwrap();
+                assert!(visible, "The focused diagnostic source must be unobscured");
+            }
             page.screenshot_to_file(
                 &directory.join(format!("{name}-{size}-{theme}.png")),
                 ScreenshotOptions::builder()
                     .animations(Animations::Disabled)
-                    .full_page(true)
+                    .full_page(!consultation)
                     .build(),
             )
             .await
@@ -2165,6 +2175,10 @@ async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2See
         .click(None)
         .await
         .unwrap();
+    expect(page.locator("#condition-provenance"))
+        .to_have_value("")
+        .await
+        .unwrap();
     page.get_by_label("Condition name", true)
         .fill("Mild persistent asthma", None)
         .await
@@ -2175,6 +2189,18 @@ async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2See
         .unwrap();
     page.get_by_label("Certainty", true)
         .select_option("confirmed", None)
+        .await
+        .unwrap();
+    page.get_by_label("Diagnostic source", true)
+        .select_option("consultation", None)
+        .await
+        .unwrap();
+    page.get_by_label("Consultation date (optional)", true)
+        .fill("2024-02-01", None)
+        .await
+        .unwrap();
+    page.get_by_label("Service type (optional)", true)
+        .fill("Respiratory clinic", None)
         .await
         .unwrap();
     page.get_by_label("Source", true)
@@ -2193,6 +2219,8 @@ async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2See
         .fill("Harbour Clinic", None)
         .await
         .unwrap();
+    assert_no_violations(&[audit(page, "condition-provenance-form").await]);
+    capture_med2_matrix(page, "condition-form").await;
     page.get_by_label("Notes", true)
         .fill("Long-term baseline asthma.", None)
         .await
@@ -2205,8 +2233,44 @@ async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2See
         .to_contain_text("Mild persistent asthma")
         .await
         .unwrap();
+    expect(page.locator("main"))
+        .to_contain_text("Respiratory clinic")
+        .await
+        .unwrap();
+    expect(page.locator("main"))
+        .to_contain_text("2024-02-01")
+        .await
+        .unwrap();
     assert_no_violations(&[audit(page, "med2-conditions-index").await]);
     capture_med2_matrix(page, "conditions-index").await;
+    page.get_by_role(AriaRole::Link, named("Record condition"))
+        .click(None)
+        .await
+        .unwrap();
+    page.get_by_label("Condition name", true)
+        .fill("Seasonal allergies", None)
+        .await
+        .unwrap();
+    page.get_by_label("Certainty", true)
+        .select_option("confirmed", None)
+        .await
+        .unwrap();
+    page.get_by_label("Source", true)
+        .select_option("carer_reported", None)
+        .await
+        .unwrap();
+    page.get_by_label("Diagnostic source", true)
+        .select_option("unknown", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(page.locator("main"))
+        .to_contain_text("Diagnostic source · Unknown")
+        .await
+        .unwrap();
 
     // Quick-start suspected side effect linked to medication 80001 for medicine search.
     page.goto(
@@ -2495,10 +2559,21 @@ async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
         .click(None)
         .await
         .unwrap();
-    expect(cond_section)
-        .to_contain_text("Mild persistent asthma")
+    expect(cond_section.get_by_role(AriaRole::Link, named("Mild persistent asthma")))
+        .to_be_visible()
         .await
         .unwrap();
+    cond_section
+        .get_by_role(AriaRole::Button, named("Link condition"))
+        .click(None)
+        .await
+        .unwrap();
+    for title in ["Mild persistent asthma", "Seasonal allergies"] {
+        expect(cond_section.get_by_role(AriaRole::Link, named(title)))
+            .to_be_visible()
+            .await
+            .unwrap();
+    }
 
     // Verify deterministic timeline order (occurred_on DESC, occurred_time DESC NULLS FIRST)
     // & distinguishable entries without invented 00:00.

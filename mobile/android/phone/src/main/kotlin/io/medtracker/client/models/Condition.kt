@@ -38,6 +38,9 @@ import com.squareup.moshi.JsonClass
  * @param linkedEventIds 
  * @param linkedEventPortableIds 
  * @param updatedAt 
+ * @param diagnosticSource Explicitly unknown or a reported consultation. Omitted when unrecorded.
+ * @param consultedOn Consultation calendar date, independent of condition onset and end.
+ * @param serviceType Service involved in the consultation.
  */
 
 
@@ -89,7 +92,19 @@ data class Condition (
     val linkedEventPortableIds: kotlin.collections.List<java.util.UUID>,
 
     @Json(name = "updated_at")
-    val updatedAt: java.time.OffsetDateTime
+    val updatedAt: java.time.OffsetDateTime,
+
+    /* Explicitly unknown or a reported consultation. Omitted when unrecorded. */
+    @Json(name = "diagnostic_source")
+    val diagnosticSource: Condition.DiagnosticSource? = null,
+
+    /* Consultation calendar date, independent of condition onset and end. */
+    @Json(name = "consulted_on")
+    val consultedOn: java.time.LocalDate? = null,
+
+    /* Service involved in the consultation. */
+    @Json(name = "service_type")
+    val serviceType: kotlin.String? = null
 
 ) {
 
@@ -129,6 +144,17 @@ data class Condition (
         @Json(name = "carer_reported") carer_reported("carer_reported"),
         @Json(name = "clinician_documented") clinician_documented("clinician_documented"),
         @Json(name = "imported") imported("imported"),
+        @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
+    }
+    /**
+     * Explicitly unknown or a reported consultation. Omitted when unrecorded.
+     *
+     * Values: unknown,consultation,unknown_default_open_api
+     */
+    @JsonClass(generateAdapter = false)
+    enum class DiagnosticSource(val value: kotlin.String) {
+        @Json(name = "unknown") unknown("unknown"),
+        @Json(name = "consultation") consultation("consultation"),
         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
     }
 

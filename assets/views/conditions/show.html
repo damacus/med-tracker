@@ -24,6 +24,7 @@
         <span class="badge badge-ghost">{{ conditions_labels.provenances[condition.provenance] }}</span>
       </div>
       <h1 class="text-3xl font-semibold break-words">{{ condition.title }}</h1>
+      {% include "conditions/diagnosis.html" %}
       {% if condition.started_on and condition.ended_on %}
       <p class="text-base-content/70">{{ conditions_labels.index.date_range | replace(from="%{started_on}", to=condition.started_on) | replace(from="%{ended_on}", to=condition.ended_on) }}</p>
       {% elif condition.started_on %}

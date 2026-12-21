@@ -125,6 +125,7 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         "activity_status",
         "certainty",
         "provenance",
+        "service_type",
         "reason",
         "outcome",
     ] {
@@ -204,6 +205,7 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         "end_date",
         "started_on",
         "ended_on",
+        "consulted_on",
         "window_starts_on",
         "window_ends_on",
         "occurred_on",
@@ -302,6 +304,7 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
                 "imported",
             ][..],
         ),
+        ("diagnostic_source", &["unknown", "consultation"][..]),
         ("entry_kind", &["note", "observation", "care_contact"][..]),
         (
             "relation_kind",

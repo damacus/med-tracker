@@ -739,7 +739,18 @@ async fn scoped_payload(
             .map(|e| (e.id, e.portable_id.as_str()))
             .collect();
 
-        records["conditions"] = json!(conditions_rows.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
+        records["conditions"] = json!(conditions_rows.iter().map(|row| {
+            let mut fields = identity(&row.portable_id, row.updated_at);
+            if let Some(source) = &row.diagnostic_source {
+                fields["diagnostic_source"] = json!(source);
+            }
+            if let Some(day) = row.consulted_on {
+                fields["consulted_on"] = json!(day);
+            }
+            if let Some(service) = &row.service_type {
+                fields["service_type"] = json!(service);
+            }
+            merge(fields, json!({
             "person_portable_id": person_ids_by_id.get(&row.person_id),
             "title": row.title,
             "activity_status": crate::views::conditions::ConditionActivityStatus::from_db(row.activity_status).as_str(),
@@ -750,7 +761,7 @@ async fn scoped_payload(
             "clinician_name": row.clinician_name,
             "practice_name": row.practice_name,
             "notes": row.notes,
-        }))).collect::<Vec<_>>());
+        }))}).collect::<Vec<_>>());
 
         records["health_event_entries"] = json!(entry_rows.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
             "health_event_portable_id": health_pid_by_id.get(&row.health_event_id),

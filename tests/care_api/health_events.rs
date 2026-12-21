@@ -4037,7 +4037,8 @@ async fn med2_sync_batches_replay_downgrade_and_snapshot_etag_parity() {
                     "title": "Eczema",
                     "activity_status": "active",
                     "certainty": "confirmed",
-                    "provenance": "clinician_documented"
+                    "provenance": "carer_reported",
+                    "diagnostic_source": "unknown"
                 }
             }]
         }
@@ -4162,12 +4163,27 @@ async fn med2_sync_batches_replay_downgrade_and_snapshot_etag_parity() {
         .find(|row| row["portable_id"] == ev_pid)
         .unwrap();
     assert_eq!(snap_ev["etag"], show_etag);
-    assert!(
-        snapshot["data"]["records"]["conditions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["portable_id"] == cond_pid)
+    let snapshot_condition = snapshot["data"]["records"]["conditions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["portable_id"] == cond_pid)
+        .unwrap();
+    assert_eq!(snapshot_condition["provenance"], "carer_reported");
+    assert_eq!(snapshot_condition["diagnostic_source"], "unknown");
+    let condition_response = app
+        .client
+        .get(format!(
+            "{}/api/v1/households/{household_id}/conditions/{cond_pid}",
+            app.origin
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        snapshot_condition["etag"],
+        condition_response.headers()["etag"].to_str().unwrap()
     );
     assert_eq!(
         snapshot["data"]["records"]["health_event_entries"]
@@ -4214,6 +4230,43 @@ async fn med2_sync_batches_replay_downgrade_and_snapshot_etag_parity() {
         .await
         .unwrap();
     assert_eq!(replay_after_downgrade.status().as_u16(), 403);
+    let url = format!(
+        "{}/api/v1/households/{household_id}/conditions/{cond_pid}",
+        app.origin
+    );
+    for operation in [
+        app.client
+            .patch(&url)
+            .json(&json!({"condition": {"service_type": "Forbidden"}})),
+        app.client
+            .patch(&url)
+            .json(&json!({"condition": {"activity_status": "resolved"}})),
+        app.client.delete(&url),
+    ] {
+        let denied = operation
+            .bearer_auth(&token)
+            .header("if-match", condition_response.headers()["etag"].clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(denied.status().as_u16(), 403);
+    }
+    let unchanged = app
+        .client
+        .get(&url)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unchanged.status().as_u16(), 200);
+    assert_eq!(
+        unchanged.headers()["etag"],
+        condition_response.headers()["etag"]
+    );
+    let body = unchanged.json::<Value>().await.unwrap();
+    assert_eq!(body["data"]["diagnostic_source"], "unknown");
+    assert_eq!(body["data"]["activity_status"], "active");
+    assert!(body["data"].get("service_type").is_none());
 
     app.close().await;
 }
@@ -4293,7 +4346,7 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         .client
         .post(format!("{base}/conditions"))
         .bearer_auth(&token)
-        .json(&json!({"condition": {"person_id": adult_id.to_string(), "title": "Migraine", "activity_status": "active", "certainty": "confirmed", "provenance": "clinician_documented"}}))
+        .json(&json!({"condition": {"person_id": adult_id.to_string(), "title": "Migraine", "activity_status": "active", "certainty": "confirmed", "provenance": "clinician_documented", "diagnostic_source": "consultation", "consulted_on": "2024-06-02", "service_type": "Neurology"}}))
         .send()
         .await
         .unwrap()
@@ -4626,6 +4679,22 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
     assert_eq!(current["started_time"], "08:45:00");
     assert_eq!(current["entries"].as_array().unwrap().len(), 2);
     assert_eq!(current["conditions"].as_array().unwrap().len(), 1);
+    let condition = &current["conditions"][0];
+    assert_eq!(condition["provenance"], "clinician_documented");
+    let id = condition["condition_id"].as_i64().unwrap();
+    let restored = target
+        .client
+        .get(format!("{target_base}/conditions/{id}"))
+        .bearer_auth(&target_token)
+        .send()
+        .await
+        .unwrap();
+    let restored = Application::assert_status(restored, 200).await;
+    for row in [&v3_payload["records"]["conditions"][0], &restored["data"]] {
+        assert_eq!(row["diagnostic_source"], "consultation");
+        assert_eq!(row["consulted_on"], "2024-06-02");
+        assert_eq!(row["service_type"], "Neurology");
+    }
     assert_eq!(current["dose_links"].as_array().unwrap().len(), 1);
 
     let observation = current["entries"]
