@@ -542,7 +542,8 @@ fn render(
     confirmed: bool,
     can_manage: bool,
 ) -> Response {
-    let Ok(labels) = crate::models::care::report_pdf::translations(submission.language) else {
+    let Ok(labels) = crate::models::care::report_pdf::shared_translations(submission.language)
+    else {
         return unavailable();
     };
     let mut data = rendering::context(slug, None);
@@ -588,7 +589,7 @@ fn render(
 }
 
 fn invalid_selection(view: &TeraView, token: &CsrfToken, language: &str) -> Response {
-    let Ok(labels) = crate::models::care::report_pdf::translations(language) else {
+    let Ok(labels) = crate::models::care::report_pdf::shared_translations(language) else {
         return unavailable();
     };
     let mut data = super::super::medications::rendering::appearance_context();

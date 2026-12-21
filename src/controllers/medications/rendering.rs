@@ -621,7 +621,7 @@ pub(crate) fn dose_context(
         navigation: _,
     } = presentation;
     let language = crate::models::care::report_pdf::locale(requested_language);
-    let labels = crate::models::care::report_pdf::translations(language)
+    let labels = crate::models::care::report_pdf::shared_translations(language)
         .map_err(|_| OperationError::Unavailable)?;
     let mut data = context(
         slug,
@@ -647,7 +647,7 @@ pub(crate) fn dose_context(
         source.can_record && selected == Some(source.id) && selected_type == source.source_type
     });
     if !selected_recordable && let Some(error) = dose_error {
-        let (message, message_language) = dose_error_label(error, &labels, language);
+        let (message, message_language) = dose_error_label(error, labels, language);
         data["dose_unmatched_error"] = json!(message);
         data["dose_unmatched_error_lang"] = json!(message_language);
     }
@@ -669,7 +669,7 @@ pub(crate) fn dose_context(
         let time_error = submitted && dose_error.is_some_and(|error| super::forms::message(error) == super::forms::INVALID_TAKEN_AT);
         let source_error = submitted && dose_error.is_some() && !time_error;
         let dose_changed = submitted && matches!(dose_error, Some(OperationError::Conflict { code, .. }) if code == "dose_changed");
-        let source_error_label = dose_error.filter(|_| source_error).map(|error| dose_error_label(error, &labels, language));
+        let source_error_label = dose_error.filter(|_| source_error).map(|error| dose_error_label(error, labels, language));
         let dose_label = format!("{} {}", source.amount, unit_label(&source.unit, &source.amount));
         json!({ "id":source.id, "source_type":source.source_type, "person_name":source.person_name, "can_record":source.can_record, "available":source.available,
             "amount":source.amount, "unit":source.unit,

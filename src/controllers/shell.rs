@@ -53,7 +53,7 @@ pub(super) struct ShellContext {
     pub links: Vec<NavigationLink>,
     pub shortcut_label: String,
     #[serde(skip)]
-    translations: Value,
+    translations: &'static Value,
     #[serde(skip)]
     locale: String,
 }
@@ -131,7 +131,7 @@ pub(super) async fn load_authorized(
             .and_then(|value| value.to_str().ok())
             .unwrap_or("en"),
     );
-    let labels = report_pdf::translations(locale).map_err(|_| unavailable())?;
+    let labels = report_pdf::shared_translations(locale).map_err(|_| unavailable())?;
     let person =
         match profile::linked_person(&tenant, principal.account_id(), PersonAccess::View).await {
             Ok(person) => Some(person),
@@ -201,7 +201,7 @@ pub(super) async fn load_authorized(
             }
             Err(error) => return Err(Box::new(operation_error(error))),
         };
-    let mut choices = choices(slug, &labels, can_manage || system_administrator);
+    let mut choices = choices(slug, labels, can_manage || system_administrator);
     if !can_manage
         && let Some(administration) = choices.iter_mut().find(|link| link.id == "administration")
     {
@@ -384,7 +384,7 @@ impl ShellView {
         use axum::response::IntoResponse;
         self.flow
             .as_ref()
-            .and_then(|flow| self.profile_error(status, flow.rejected()))
+            .and_then(|flow| self.profile_error(status, &flow.rejected()))
             .unwrap_or_else(|| status.into_response())
     }
 }

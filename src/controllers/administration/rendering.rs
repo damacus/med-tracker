@@ -20,7 +20,7 @@ pub(super) fn invalid_link(view: &TeraView, language: &str) -> Response {
 }
 
 fn render_error_page(view: &TeraView, language: &str, key: &str, status: StatusCode) -> Response {
-    let Ok(labels) = crate::models::care::report_pdf::translations(language) else {
+    let Ok(labels) = crate::models::care::report_pdf::shared_translations(language) else {
         return unavailable();
     };
     let mut data = super::super::medications::rendering::appearance_context();

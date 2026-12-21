@@ -68,7 +68,8 @@ pub(crate) fn resolve(
     {
         return Err(invalid());
     }
-    let labels = report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+    let labels =
+        report_pdf::shared_translations(language).map_err(|_| OperationError::Unavailable)?;
     let display = labels["health_events"]["entries"]["care_actions"][&choice.code]
         .as_str()
         .ok_or(OperationError::Unavailable)?;

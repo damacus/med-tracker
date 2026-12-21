@@ -233,15 +233,17 @@ pub(crate) struct Frame {
     pub presentation: Presentation,
     name: String,
     email: String,
-    labels: Value,
+    labels: &'static Value,
+    provider_name: String,
     locale: &'static str,
 }
 
 impl Frame {
-    pub(crate) fn rejected(&self) -> &str {
+    pub(crate) fn rejected(&self) -> String {
         self.labels["profiles"]["dialogs"]["rejected"]
             .as_str()
             .unwrap_or_default()
+            .replace("%{provider}", &self.provider_name)
     }
     pub(crate) async fn load(
         ctx: &AppContext,
@@ -297,15 +299,16 @@ impl Frame {
                 .and_then(|value| value.to_str().ok())
                 .unwrap_or("en"),
         );
-        let labels = crate::views::profile_security::with_provider_name(
-            report_pdf::translations(locale).map_err(|_| unavailable())?,
-            crate::models::identity::better_auth::oidc::provider_name(ctx.config.settings.as_ref()),
-        );
+        let labels = report_pdf::shared_translations(locale).map_err(|_| unavailable())?;
+        let provider_name =
+            crate::models::identity::better_auth::oidc::provider_name(ctx.config.settings.as_ref())
+                .to_owned();
         Ok(Some(Self {
             presentation,
             name: snapshot.name.unwrap_or_else(|| snapshot.email.clone()),
             email: snapshot.email,
             labels,
+            provider_name,
             locale,
         }))
     }
@@ -345,7 +348,10 @@ impl Frame {
                 .and_then(Value::as_array)
                 .is_some_and(|codes| !codes.is_empty());
         let outcome = Outcome::for_body(body, &data);
-        data["labels"] = self.labels.clone();
+        data["labels"] = crate::views::profile_security::with_provider_name(
+            self.labels.clone(),
+            &self.provider_name,
+        );
         data["lang"] = json!(self.locale);
         data["profile_flow"] = json!({"kind":self.presentation.kind,"profile":self.presentation.profile(),"return_tab":self.presentation.return_tab(),"body":body,"outcome":outcome,"secret":secret,"name":self.name,"email":self.email});
         data["profile_flow_query"] = json!(self.presentation.suffix());
@@ -358,7 +364,7 @@ impl Frame {
         data["profile_flow_tail"] = json!(self.presentation.suffix().trim_start_matches('?'));
         data["profile_path"] = json!(self.presentation.profile());
         if data.get("flow").is_none() {
-            data["flow"] = self.labels["profiles"]["security_flow"].clone();
+            data["flow"] = data["labels"]["profiles"]["security_flow"].clone();
             data["flow_json"] = json!(data["flow"].to_string());
         }
         engine

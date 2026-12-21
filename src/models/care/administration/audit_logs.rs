@@ -656,7 +656,7 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_string(&field)?, format!("\"{english}\""));
             for language in ["en", "cy", "ga", "pt", "es"] {
-                let labels = crate::models::care::report_pdf::translations(language)
+                let labels = crate::models::care::report_pdf::shared_translations(language)
                     .map_err(|_| std::io::Error::other("bundled audit locale unavailable"))?;
                 assert!(
                     labels["administration"]["audit"]["fields"][field.translation_key()]

@@ -12,7 +12,7 @@ const FIELDS: &[(&str, &str, &str, bool)] = &[
 fn context(slug: &str) -> Value {
     let mut data = super::super::medications::rendering::appearance_context();
     data["slug"] = json!(slug);
-    let labels = crate::models::care::report_pdf::translations("en").unwrap_or(Value::Null);
+    let labels = crate::models::care::report_pdf::shared_translations("en").unwrap_or(&Value::Null);
     data["care_warning_labels"] = labels["care_warning"].clone();
     data["health_events_label"] = labels["people"]["show"]["health_events"].clone();
     data["conditions_label"] = labels["people"]["show"]["conditions"].clone();
