@@ -228,6 +228,97 @@ pub async fn index(tenant: &TenantTransaction) -> Result<Vec<MedicationCard>, Op
     medication_cards(tenant, None).await
 }
 
+pub struct DoseStockCards {
+    pub original_name: Option<String>,
+    pub choices: Vec<MedicationCard>,
+}
+
+pub async fn dose_stock_cards(
+    tenant: &TenantTransaction,
+    original: Option<i64>,
+    eligible: &[i64],
+) -> Result<DoseStockCards, OperationError> {
+    use super::stock_identity::{ExactProductIdentity, NHS_DMD_SYSTEM};
+    use crate::models::entities::nhs_dmd_barcode as product;
+
+    access::recheck(tenant).await?;
+    let records = access::medication_scope(tenant)
+        .filter(medication::Column::Id.is_in(eligible.iter().copied().chain(original)))
+        .order_by_asc(medication::Column::Name)
+        .order_by_asc(medication::Column::Id)
+        .all(tenant.transaction())
+        .await?;
+    let mut identities = HashMap::new();
+    for record in &records {
+        if eligible.contains(&record.id)
+            && ExactProductIdentity::from_stock(record).is_some()
+            && let (Some(code), Some(class)) = (&record.dmd_code, &record.dmd_concept_class)
+        {
+            identities.insert(record.id, (code.clone(), class.clone()));
+        }
+    }
+    let mut descriptions = HashMap::new();
+    if !identities.is_empty() {
+        let mut matches = Condition::any();
+        for (code, class) in identities.values() {
+            matches = matches.add(
+                Condition::all()
+                    .add(product::Column::Code.eq(code))
+                    .add(product::Column::ConceptClass.eq(class)),
+            );
+        }
+        let products = product::Entity::find()
+            .filter(product::Column::System.eq(NHS_DMD_SYSTEM))
+            .filter(matches)
+            .select_only()
+            .columns([
+                product::Column::Code,
+                product::Column::ConceptClass,
+                product::Column::Display,
+            ])
+            .distinct()
+            .into_tuple::<(String, String, String)>()
+            .all(tenant.transaction())
+            .await?;
+        for (code, class, display) in products {
+            descriptions
+                .entry((code, class))
+                .and_modify(|value| *value = None)
+                .or_insert(Some(display));
+        }
+    }
+    let mut original_name = None;
+    let choices = records
+        .into_iter()
+        .filter_map(|record| {
+            let stored = record.name.clone();
+            let mut card = medication_card(record);
+            if Some(card.id) == original {
+                original_name = Some(card.name.clone());
+            }
+            if !eligible.contains(&card.id) {
+                return None;
+            }
+            let product = identities
+                .get(&card.id)
+                .and_then(|identity| descriptions.get(identity))
+                .and_then(Option::as_deref)
+                .filter(|name| !name.trim().is_empty())
+                .or(stored.as_deref());
+            if let Some(name) = product.filter(|name| !name.trim().is_empty() && *name != card.name)
+            {
+                card.name.push_str(" · ");
+                card.name.push_str(name);
+            }
+            Some(card)
+        })
+        .collect();
+    Ok(DoseStockCards {
+        original_name,
+        choices,
+    })
+}
+
 pub async fn index_at_location(
     tenant: &TenantTransaction,
     location_id: i64,
