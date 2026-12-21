@@ -4,7 +4,7 @@
   <h1 class="text-3xl font-semibold">{{ title }}</h1>
   <p>{{ person.name }} · {{ health_labels.form.subtitle }}</p>
   {% if error %}
-  <div id="health-event-error" class="alert alert-error" role="alert"><div><p>{{ error }}</p>{% if editing %}<a class="link" href="{{ latest_url }}">{{ health_labels.browser.latest }}</a>{% endif %}</div></div>
+  <div id="health-event-error" class="alert alert-error" role="alert" {% if editing %}tabindex="-1" autofocus{% endif %}><div><p>{{ error }}</p>{% if editing %}<a class="link" href="{{ latest_url }}">{{ health_labels.browser.latest }}</a>{% endif %}</div></div>
   {% endif %}
   <form method="post" action="{{ action }}" class="card bg-base-100 border border-base-300" {% if error %}aria-describedby="health-event-error"{% endif %}>
     <div class="card-body gap-6">

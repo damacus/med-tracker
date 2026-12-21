@@ -4560,3 +4560,89 @@ async fn private_referrals_preserve_evidence_and_quiet_waiting() {
     )
     .await;
 }
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn stale_episode_edit_focuses_error_and_retains_draft() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                let seed = seed_med2_fixtures(&journey.admin).await;
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let episode_path = format!(
+                    "/households/persistence-fixture/people/73001/health_events/{}",
+                    seed.legacy_event_id
+                );
+                let edit_path = format!("{episode_path}/edit?locale=en");
+                let edit_url = format!("{}{}", journey.origin, edit_path);
+                page.goto(&edit_url, None).await.unwrap();
+                page.locator("#health-title")
+                    .fill("My unsaved episode title", None)
+                    .await
+                    .unwrap();
+
+                let second = page.context().unwrap().new_page().await.unwrap();
+                second.goto(&edit_url, None).await.unwrap();
+                second
+                    .locator("#health-title")
+                    .fill("Newer saved episode title", None)
+                    .await
+                    .unwrap();
+                second
+                    .locator("main form:has(#health-title) button[type=submit]")
+                    .click(None)
+                    .await
+                    .unwrap();
+                let history_url = format!(
+                    "{}/households/persistence-fixture/people/73001/health_events?locale=en",
+                    journey.origin
+                );
+                playwright_rs::expect_page(&second)
+                    .to_have_url(&history_url)
+                    .await
+                    .unwrap();
+                let saved = health_events::Entity::find_by_id(seed.legacy_event_id)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(saved.title, "Newer saved episode title");
+                second.close().await.unwrap();
+
+                page.locator("main form:has(#health-title) button[type=submit]")
+                    .click(None)
+                    .await
+                    .unwrap();
+                let error = page.locator("#health-event-error");
+                expect(error.clone()).to_be_visible().await.unwrap();
+                expect(error.clone())
+                    .to_contain_text("This health event changed.")
+                    .await
+                    .unwrap();
+                expect(page.locator("#health-title"))
+                    .to_have_value("My unsaved episode title")
+                    .await
+                    .unwrap();
+                let latest = error.get_by_role(AriaRole::Link, named("Review latest version"));
+                expect(latest.clone())
+                    .to_have_attribute("href", &edit_path)
+                    .await
+                    .unwrap();
+                expect(error).to_be_focused().await.unwrap();
+                page.keyboard().press("Tab", None).await.unwrap();
+                expect(latest.clone()).to_be_focused().await.unwrap();
+                latest.press("Enter", None).await.unwrap();
+                expect(page.locator("#health-title"))
+                    .to_have_value("Newer saved episode title")
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
+}
