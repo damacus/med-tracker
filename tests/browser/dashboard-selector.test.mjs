@@ -92,6 +92,26 @@ test('arrow keys move focus between native links and leave Enter to the browser'
   assert.equal(focused, true);
 });
 
+test('modified picker navigation leaves native browser shortcuts available', () => {
+  const { selector, listeners } = picker();
+  let moved = false;
+  const first = { closest() { return selector; } };
+  const last = { focus() { moved = true; } };
+  selector.querySelectorAll = () => [first, last];
+  for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
+    let prevented = false;
+    listeners.keydown({
+      key: 'ArrowLeft',
+      [modifier]: true,
+      target: { closest(query) { return query.startsWith('details') ? selector : first; } },
+      preventDefault() { prevented = true; },
+    });
+    assert.equal(prevented, false, modifier);
+    assert.equal(moved, false, modifier);
+    assert.equal(selector.open, true, modifier);
+  }
+});
+
 function trayLayout(observed = true) {
   const listeners = {};
   const values = {};
