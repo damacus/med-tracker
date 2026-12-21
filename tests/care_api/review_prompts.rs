@@ -1,5 +1,5 @@
 use super::*;
-use chrono::NaiveDate;
+use chrono::{NaiveDate, SubsecRound};
 use loco_rs::{
     bgworker::BackgroundWorker,
     task::{Task, Vars},
@@ -296,6 +296,66 @@ async fn review_edit_requires_a_persisted_exclusive_lease_and_releases_after_sav
     let acquire_status = acquired.status().as_u16();
     let acquired_body: Value = acquired.json().await.unwrap();
     let lease = acquired_body["data"]["token"].as_str().unwrap_or("");
+    let short_expiry = chrono::Utc::now().naive_utc() + chrono::Duration::minutes(1);
+    let expiry_query = Query::select()
+        .column("expires_at")
+        .from("medication_review_edit_leases")
+        .and_where(Expr::col("prompt_id").eq(prompt_id_91101))
+        .to_owned();
+    let db = &app.fixture.admin;
+    db.execute(
+        &Query::update()
+            .table("medication_review_edit_leases")
+            .value("expires_at", short_expiry)
+            .and_where(Expr::col("prompt_id").eq(prompt_id_91101))
+            .to_owned(),
+    )
+    .await
+    .unwrap();
+    let renewal_url = prompts(&app, &format!("/{prompt_id_91101}/lease/renew"));
+    let rejected = app
+        .client
+        .post(&renewal_url)
+        .bearer_auth(&token)
+        .header("x-review-lease", uuid::Uuid::new_v4().to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status().as_u16(), 409);
+    let unchanged: chrono::NaiveDateTime = db
+        .query_one(&expiry_query)
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "expires_at")
+        .unwrap();
+    assert_eq!(unchanged, short_expiry.trunc_subsecs(6));
+
+    let renewed = app
+        .client
+        .post(&renewal_url)
+        .bearer_auth(&token)
+        .header("x-review-lease", lease)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(renewed.status().as_u16(), 200);
+    assert_eq!(renewed.headers()["cache-control"], "no-store");
+    let renewed: Value = renewed.json().await.unwrap();
+    let expires_at = renewed["data"]["expires_at"].as_str().unwrap();
+    assert_eq!(renewed, json!({"data": {"expires_at": expires_at}}));
+    let expires_at = chrono::DateTime::parse_from_rfc3339(expires_at)
+        .unwrap()
+        .naive_utc();
+    let persisted: chrono::NaiveDateTime = db
+        .query_one(&expiry_query)
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "expires_at")
+        .unwrap();
+    assert!(expires_at > unchanged);
+    assert_eq!(persisted, expires_at);
     let competing = app
         .client
         .post(prompts(&app, &format!("/{prompt_id_91101}/lease")))
