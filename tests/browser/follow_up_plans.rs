@@ -39,6 +39,8 @@ async fn personal_recap_resumes_privately_without_creating_an_action() {
                     .await
                     .unwrap();
                 let source = page.get_by_label("Source type", true);
+                expect(source.clone()).to_be_visible().await.unwrap();
+                page.wait_for_load_state(None).await.unwrap();
                 source.select_option("recollection", None).await.unwrap();
                 let notes = page.get_by_label("Source notes", true);
                 let corrected = "I remember the fictional clinic mentioning Wednesday.";
