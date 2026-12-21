@@ -1,7 +1,10 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-3xl mx-auto grid gap-5">
-  <a class="link" href="/households/{{ slug }}/admin/users">{{ labels.administration.nav.members }}</a>
+  {{ <Breadcrumb
+    parent={ {"label": labels.administration.nav.members, "href": "/households/" ~ slug ~ "/admin/users"} }
+    current={title} words={labels.breadcrumb | default(value={})}
+  /> }}
   <h1 class="text-3xl font-semibold">{{ title }}</h1>
   {% for item in choices %}
   <article class="card bg-base-100 border border-base-300"><div class="card-body gap-3">
