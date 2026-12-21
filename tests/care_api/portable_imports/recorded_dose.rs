@@ -19,10 +19,7 @@ async fn export(app: &Application, token: &str, version: u8) -> Value {
     portable_crypto::decrypt(&bundle["data"], PASSPHRASE).unwrap()
 }
 
-#[tokio::test]
-async fn recorded_dose_survives_alternate_stock_restore_without_relabelling() {
-    let app = Application::new().await;
-    let token = app.token().await;
+async fn record_alternate(app: &Application, token: &str) -> rows::medications::Model {
     let mut original = app.fixture.medication.clone().into_active_model();
     original.name = Set(Some("Original source".into()));
     original.dmd_system = Set(Some("https://dmd.nhs.uk".into()));
@@ -46,13 +43,166 @@ async fn recorded_dose_survives_alternate_stock_restore_without_relabelling() {
         .remove("client_uuid");
     let response = app
         .client
-        .post(import_url(&app, "medication_takes"))
-        .bearer_auth(&token)
+        .post(import_url(app, "medication_takes"))
+        .bearer_auth(token)
         .json(&body)
         .send()
         .await
         .unwrap();
     Application::assert_status(response, 201).await;
+    stock
+}
+
+fn target_records(records: &Value, other: &Application) -> Value {
+    let take = &records["medication_takes"][0];
+    let mut assignment = records["person_medications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["portable_id"] == take["source_portable_id"])
+        .unwrap()
+        .clone();
+    assignment["person_portable_id"] = json!(other.fixture.adult.portable_id);
+    let mut locations = records["locations"].clone();
+    for location in locations.as_array_mut().unwrap() {
+        location["name"] = json!(format!("Restored {}", location["portable_id"]));
+    }
+    json!({"locations":locations, "medications":records["medications"], "person_medications":[assignment], "medication_takes":[take]})
+}
+
+async fn restore_after_edit(same_name: bool) {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let stock = record_alternate(&app, &token).await;
+    let mut changed = stock.clone().into_active_model();
+    if same_name {
+        changed.name = Set(Some("Original source".into()));
+    } else {
+        changed.dose_amount = Set(Some(3.0));
+    }
+    changed.update(&app.fixture.admin).await.unwrap();
+    let mut payload = export(&app, &token, 6).await;
+    let other = Application::new().await;
+    let owner = other.token().await;
+    payload["records"] = target_records(&payload["records"], &other);
+    let take = &payload["records"]["medication_takes"][0];
+    assert_eq!(take["taken_from_medication_portable_id"], stock.portable_id);
+    assert_eq!(take["recorded_medication_name"], "Alternate stock");
+    assert_eq!(take["dose_amount"], "2.0");
+    let preview =
+        Application::assert_status(import(&other, &owner, &payload, true).await, 200).await;
+    assert_eq!(preview["data"]["errors"], json!([]));
+    assert_eq!(preview["data"]["conflicts"], json!([]));
+    for _ in 0..2 {
+        Application::assert_status(import(&other, &owner, &payload, false).await, 201).await;
+    }
+    let restored = export(&other, &owner, 6).await;
+    let restored_takes = restored["records"]["medication_takes"].as_array().unwrap();
+    assert_eq!(restored_takes.len(), 1);
+    for field in [
+        "portable_id",
+        "dose_amount",
+        "recorded_medication_name",
+        "taken_from_medication_portable_id",
+        "taken_from_location_portable_id",
+    ] {
+        assert_eq!(restored_takes[0][field], take[field], "{field}");
+    }
+    if same_name {
+        let mut conflict = payload.clone();
+        let meds = conflict["records"]["medications"].as_array_mut().unwrap();
+        meds[0]["location_portable_id"] = meds[1]["location_portable_id"].clone();
+        let before = other.fixture.effect().await;
+        Application::assert_status(import(&other, &owner, &conflict, false).await, 422).await;
+        assert_eq!(other.fixture.effect().await, before);
+    }
+    other.close().await;
+    app.close().await;
+}
+
+#[tokio::test]
+async fn recorded_dose_restores_after_alternate_default_changes() {
+    restore_after_edit(false).await;
+}
+
+#[tokio::test]
+async fn recorded_dose_restores_identical_names_at_distinct_locations() {
+    restore_after_edit(true).await;
+}
+
+#[tokio::test]
+async fn recorded_dose_does_not_reconstruct_changed_products() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let stock = record_alternate(&app, &token).await;
+    for id in [app.fixture.medication.id, stock.id] {
+        rows::medications::ActiveModel {
+            id: Set(id),
+            dmd_code: Set(Some("654321".into())),
+            ..Default::default()
+        }
+        .update(&app.fixture.admin)
+        .await
+        .unwrap();
+    }
+    let mut payload = export(&app, &token, 6).await;
+    let take = payload["records"]["medication_takes"][0].clone();
+    assert!(take.get("taken_from_medication_portable_id").is_none());
+    assert_eq!(take["recorded_medication_name"], "Alternate stock");
+    let before = app.fixture.effect().await;
+    payload["records"] = json!({"medication_takes":[take]});
+    Application::assert_status(import(&app, &token, &payload, false).await, 201).await;
+    payload["records"]["medication_takes"][0]["taken_from_medication_portable_id"] = Value::Null;
+    Application::assert_status(import(&app, &token, &payload, false).await, 422).await;
+    assert_eq!(app.fixture.effect().await, before);
+    app.close().await;
+}
+
+#[tokio::test]
+async fn recorded_dose_rejects_reserved_alternate_before_queueing() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let stock = record_alternate(&app, &token).await;
+    let response = app
+        .client
+        .post(import_url(
+            &app,
+            &format!("medications/{}/stock_allocations", stock.id),
+        ))
+        .bearer_auth(&token)
+        .json(&json!({"stock_allocation":{
+            "submission_id":uuid::Uuid::new_v4(),
+            "person_id":app.fixture.account.person_id,
+            "quantity":"1","stock_unit":"tablet"
+        }}))
+        .send()
+        .await
+        .unwrap();
+    Application::assert_status(response, 201).await;
+    let before = app.fixture.effect().await;
+    let response = app
+        .client
+        .post(import_url(&app, "portable_export?version=6"))
+        .bearer_auth(&token)
+        .header(PASSPHRASE_HEADER, PASSPHRASE)
+        .send()
+        .await
+        .unwrap();
+    let failure = Application::assert_status(response, 422).await;
+    assert!(
+        failure["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("cannot preserve active stock reservations"))
+    );
+    assert_eq!(app.fixture.effect().await, before);
+    app.close().await;
+}
+
+#[tokio::test]
+async fn recorded_dose_survives_alternate_stock_restore_without_relabelling() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let stock = record_alternate(&app, &token).await;
     let mut changed = stock.clone().into_active_model();
     changed.name = Set(Some("Replacement display".into()));
     changed.update(&app.fixture.admin).await.unwrap();
@@ -115,19 +265,7 @@ async fn recorded_dose_survives_alternate_stock_restore_without_relabelling() {
 
     let other = Application::new().await;
     let other_token = other.token().await;
-    let mut assignment = records["person_medications"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["portable_id"] == take["source_portable_id"])
-        .unwrap()
-        .clone();
-    assignment["person_portable_id"] = json!(other.fixture.adult.portable_id);
-    let mut locations = records["locations"].clone();
-    for location in locations.as_array_mut().unwrap() {
-        location["name"] = json!(format!("Restored {}", location["portable_id"]));
-    }
-    *records = json!({"locations":locations, "medications":records["medications"], "person_medications":[assignment], "medication_takes":[take]});
+    *records = target_records(records, &other);
     for (field, value) in [
         ("recorded_medication_name", json!("Invalid\u{0}text")),
         ("recorded_medication_name", json!(" ")),
