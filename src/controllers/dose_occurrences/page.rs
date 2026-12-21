@@ -48,32 +48,32 @@ impl<'a> Page<'a> {
         tenant: &TenantTransaction,
         principal: &BrowserPrincipal,
         kind: Kind,
-    ) -> Result<Value, OperationError> {
+    ) -> Result<rendering::Context, OperationError> {
         let (person, _) = people::read(tenant, &self.path.1, principal.time_zone()).await?;
         let source = kind.read(tenant, &self.path.3).await?;
-        if person.data.id.to_string() != source["person_id"].to_string().trim_matches('"') {
+        if person.data.id != source.person_id {
             return Err(OperationError::NotFound);
         }
-        let eligible = source["eligible_stock_medication_ids"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_i64)
-            .collect::<Vec<_>>();
-        let medications =
-            browser_query::dose_stock_cards(tenant, source["medication_id"].as_i64(), &eligible)
-                .await?;
-        let locations = browser_query::form_context(tenant, None).await?.locations;
+        let medications = browser_query::dose_stock_cards(
+            tenant,
+            source.medication_id,
+            &source.eligible_stock_medication_ids,
+        )
+        .await?;
         let labels =
             report_pdf::translations(self.locale).map_err(|_| OperationError::Unavailable)?;
-        let medication_name = medications.original_name.as_deref().unwrap_or("Medication");
-        let medicines = medications.choices
-            .iter()
-            .map(|medicine| json!({"id":medicine.id.to_string(),"name":medicine.name,"quantity":medicine.quantity,"unit":medicine.unit,"location":locations.iter().find(|location| location.id == medicine.location_id).map(|location| location.name.as_str()).unwrap_or_default()}))
-            .collect::<Vec<_>>();
-        Ok(
-            json!({"person":person.data,"source":source,"medications":medicines,"medication_name":medication_name,"locale":self.locale,"labels":labels}),
-        )
+        Ok(rendering::Context {
+            person_name: person.data.name,
+            medication_id: source.medication_id,
+            source: rendering::Source {
+                dose_unit: source.dose_unit,
+                can_manage: source.can_manage,
+                can_record: source.can_record,
+            },
+            medications,
+            locale: self.locale,
+            labels,
+        })
     }
     async fn list(
         &self,
@@ -81,19 +81,19 @@ impl<'a> Page<'a> {
         principal: &BrowserPrincipal,
         kind: Kind,
         query: dose_occurrences::RangeQuery,
-    ) -> Result<Value, OperationError> {
+    ) -> Result<Vec<BrowserDoseOccurrence>, OperationError> {
         let secret = dose_occurrences::configured_signing_key(self.ctx.config.settings.as_ref())?;
         dose_occurrences::with_dashboard_timezone(
             principal.time_zone(),
             dose_occurrences::browser_list(tenant, kind.model(), &self.path.3, query, &secret),
         )
         .await
-        .and_then(|body| serde_json::to_value(body).map_err(|_| OperationError::Unavailable))
+        .map(|body| body.data)
     }
     fn render(
         &self,
-        context: Value,
-        rows: Value,
+        context: rendering::Context,
+        rows: Vec<BrowserDoseOccurrence>,
         query: &dose_occurrences::RangeQuery,
         zone: chrono_tz::Tz,
         feedback: (
@@ -159,7 +159,7 @@ impl<'a> Page<'a> {
             Err(error) => {
                 return self.render(
                     context,
-                    json!({"data":[]}),
+                    Vec::new(),
                     &query,
                     principal.time_zone(),
                     (None, Some(&error), browser_forms::status(&error)),
@@ -220,7 +220,7 @@ impl<'a> Page<'a> {
         {
             return self.render(
                 context,
-                json!({"data":[]}),
+                Vec::new(),
                 &query,
                 principal.time_zone(),
                 (None, Some(&error), browser_forms::status(&error)),

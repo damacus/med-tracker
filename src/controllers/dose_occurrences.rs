@@ -9,6 +9,7 @@ use crate::models::{
     care::{assignments, browser_query, dose_occurrences, people, report_pdf, treatments},
     errors::OperationError,
 };
+use crate::views::{dose_occurrences::BrowserDoseOccurrence, treatments::TreatmentSource};
 use axum::{
     Extension,
     extract::{Form as AxumForm, Query},
@@ -41,14 +42,15 @@ impl Kind {
             Self::Assignment => "person_medication",
         }
     }
-    async fn read(self, tenant: &TenantTransaction, id: &str) -> Result<Value, OperationError> {
+    async fn read(
+        self,
+        tenant: &TenantTransaction,
+        id: &str,
+    ) -> Result<TreatmentSource, OperationError> {
         match self {
-            Self::Schedule => {
-                serde_json::to_value(treatments::lifecycle::read(tenant, id).await?.0.data)
-            }
-            Self::Assignment => serde_json::to_value(assignments::read(tenant, id).await?.0.data),
+            Self::Schedule => Ok(treatments::lifecycle::read(tenant, id).await?.0.data.source),
+            Self::Assignment => Ok(assignments::read(tenant, id).await?.0.data.source),
         }
-        .map_err(|_| OperationError::Unavailable)
     }
 }
 
