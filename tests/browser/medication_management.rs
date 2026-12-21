@@ -679,3 +679,123 @@ async fn enter_medication_wizard_draft(page: &Page, name: &str, invalid_field: &
         .await
         .unwrap();
 }
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn medication_wizard_person_context_is_opt_in_and_follows_the_selected_person() {
+    use med_tracker::models::_entities::{accounts, household_memberships, person_medications};
+
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let now = chrono::Utc::now().naive_utc();
+                person_medications::Entity::insert(person_medications::ActiveModel {
+                    household_id: Set(72002),
+                    person_id: Set(73005),
+                    medication_id: Set(80002),
+                    position: Set(0),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                })
+                .exec(&journey.admin)
+                .await
+                .unwrap();
+                let page = &journey.page;
+                let url = format!(
+                    "{}/households/persistence-fixture/medications/new",
+                    journey.origin
+                );
+                let panel = page.locator("[data-wizard-person-context]");
+                page.goto(&url, None).await.unwrap();
+                expect(panel.clone()).to_have_count(0).await.unwrap();
+
+                let mut preferences = accounts::Entity::find_by_id(71001)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .preferences;
+                preferences["wizard_person_context"] = serde_json::json!(true);
+                accounts::ActiveModel {
+                    id: Set(71001),
+                    preferences: Set(preferences),
+                    ..Default::default()
+                }
+                .update(&journey.admin)
+                .await
+                .unwrap();
+
+                for (width, height) in [(1440, 1000), (390, 844)] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    page.goto(&url, None).await.unwrap();
+                    page.locator("#name")
+                        .fill("Synthetic new medicine", None)
+                        .await
+                        .unwrap();
+                    page.locator("[data-continue]")
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    expect(panel.clone()).to_be_visible().await.unwrap();
+                    expect(panel.locator("[data-wizard-draft-medicine]"))
+                        .to_have_text("Synthetic new medicine")
+                        .await
+                        .unwrap();
+                    expect(panel.locator("[data-wizard-assignment]:visible"))
+                        .to_have_count(0)
+                        .await
+                        .unwrap();
+
+                    let person = page.locator("#person_id");
+                    person.select_option("73001", None).await.unwrap();
+                    expect(panel.locator("[data-wizard-assignment]:visible"))
+                        .to_have_text("Synthetic tablets")
+                        .await
+                        .unwrap();
+                    person.select_option("73002", None).await.unwrap();
+                    expect(panel.locator("[data-wizard-assignment]:visible"))
+                        .to_have_count(0)
+                        .await
+                        .unwrap();
+                    assert!(
+                        !page
+                            .evaluate::<bool>(
+                                "() => document.querySelector('[data-medication-wizard]').textContent.includes('Synthetic foreign medicine')",
+                                None::<()>,
+                            )
+                            .await
+                            .unwrap()
+                    );
+                }
+
+                for id in [74980, 74981] {
+                    household_memberships::ActiveModel {
+                        id: Set(id),
+                        status: Set("revoked".into()),
+                        revoked_at: Set(Some(now)),
+                        ..Default::default()
+                    }
+                    .update(&journey.admin)
+                    .await
+                    .unwrap();
+                }
+                page.goto(&url, None).await.unwrap();
+                page.locator("#name").fill("Synthetic single-person medicine", None).await.unwrap();
+                page.locator("[data-continue]").press("Enter", None).await.unwrap();
+                expect(page.locator("#person_id option")).to_have_count(2).await.unwrap();
+                page.locator("#person_id").select_option("73001", None).await.unwrap();
+                expect(panel.locator("[data-wizard-assignment]:visible"))
+                    .to_have_text("Synthetic tablets").await.unwrap();
+            })
+        },
+    )
+    .await;
+}
