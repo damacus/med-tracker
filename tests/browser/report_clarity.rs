@@ -183,6 +183,10 @@ async fn gp_appointment_publishes_an_immutable_review() {
                 .click(None).await.unwrap();
             expect(page.get_by_text(approved, true)).to_be_visible().await.unwrap();
             expect(page.get_by_text("Synthetic reviewed tablets", true)).to_be_visible().await.unwrap();
+            let shared_stylesheet = r#"link[rel="stylesheet"][href$="/css/compiled.css"]"#;
+            let preview_stylesheet = page.locator(shared_stylesheet)
+                .get_attribute("href").await.unwrap().unwrap();
+            assert!(preview_stylesheet.starts_with("/assets/"));
             let head = page.evaluate::<u16>("async () => (await fetch(location.href, {method: 'HEAD', cache: 'no-store'})).status", None::<()>).await.unwrap();
             assert_eq!(head, 200);
             page.get_by_role(AriaRole::Button, harness::named("Publish brief"))
@@ -193,6 +197,17 @@ async fn gp_appointment_publishes_an_immutable_review() {
                 .to_have_count(0).await.unwrap();
             expect(page.get_by_text("Patient review confirmed", true))
                 .to_have_count(0).await.unwrap();
+            expect(page.locator(shared_stylesheet))
+                .to_have_attribute("href", &preview_stylesheet).await.unwrap();
+            let (status, cache_control, denied) = page.evaluate::<(u16, String, u16)>(r#"async () => {
+                const head = await fetch(location.href, { method: 'HEAD' });
+                const wrongViewer = await fetch(location.href, {
+                    method: 'HEAD',
+                    headers: { 'X-Medtracker-Draft-Viewer': '0' }
+                });
+                return [head.status, head.headers.get('cache-control'), wrongViewer.status];
+            }"#, None::<()>).await.unwrap();
+            assert_eq!((status, cache_control.as_str(), denied), (200, "no-store", 403));
             let published = page.evaluate::<String>("() => location.href", None::<()>).await.unwrap();
 
             med_tracker::models::_entities::medications::ActiveModel {
