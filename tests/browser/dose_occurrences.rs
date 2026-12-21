@@ -300,7 +300,7 @@ async fn dose_occurrence_stock_shows_product_strength_separately_from_dose() {
                 .await
                 .unwrap();
             for id in [MEDICATION_ID, 80012] {
-                expect(choices.locator(&format!("option[value='{id}']")))
+                expect(choices.locator(format!("option[value='{id}']")))
                     .to_contain_text("500 mg")
                     .await
                     .unwrap();
