@@ -13,6 +13,26 @@ en:
     save: "Save dose slot times"
     unused: "Leave unused slots blank."
     effect: "Changing a time moves future doses and doses still open today. Each schedule uses its own time zone."
+  care_sharing:
+    plans: "Shared care plans"
+    paused: "Paused"
+    linked: "Stock linked"
+    stock: "Household stock"
+    use: "Use this stock"
+    no_stock: "No matching stock in this household."
+    no_plans: "No shared plans."
+    title: "Care sharing"
+    profile: "Profile"
+    scope: "Use the invitation from the receiving household to approve sharing for a dependent. You do not need to join that household."
+    with: "with"
+    approved: "Approved"
+    withdraw: "Withdraw sharing"
+    withdraw_for: "Withdraw sharing for"
+    effect: "This ends sharing of current and future care plans. It does not remove the person from the household or erase past care."
+    confirm: "Confirm withdrawal"
+    cancel: "Cancel"
+    withdrawn: "Care sharing withdrawn"
+    empty: "You have no active dependent care shares."
   guardian_declarations:
     title: "Guardian declarations"
     statement: "I declare that I am this person’s guardian."
@@ -290,6 +310,7 @@ en:
       acceptance:
         title: Accept invitation
         account_title: Complete Your Account
+        share_with: "You can approve sharing a dependent’s care without joining this household."
         invited_to_join: You have been invited to join
         as_role: as a
         invitation_for: Invitation for

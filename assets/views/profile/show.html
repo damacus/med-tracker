@@ -45,6 +45,7 @@
         <a class="link" href="{{ profile_path }}?panel=history{% if profile_context_query %}&amp;{{ profile_context_query }}{% endif %}#profile" data-profile-flow-entry="history">{{ labels.profiles.personal.history }}</a>
         <a class="link" href="{{ profile_path }}?panel=plans{% if profile_context_query %}&amp;{{ profile_context_query }}{% endif %}#profile" data-profile-flow-entry="plans">{{ labels.profiles.personal.plans }}</a>
         <a class="link" href="/profile/guardian-declarations">{{ labels.guardian_declarations.title }}</a>
+        <a class="link" href="/profile/care-sharing">{{ labels.care_sharing.title }}</a>
       </section>
       <div class="profile-settings grid gap-3">
 <details id="profile-avatar" name="profile-settings" class="profile-setting collapse collapse-arrow bg-base-100 border border-base-300" {% if avatar_error or gravatar_error or avatar_saved %}open{% endif %}><summary class="collapse-title"><strong>{{ labels.profiles.avatar.title }}</strong><span>{{ labels.profiles.avatar.description }}</span>{% include "profile/avatar-image.html" %}</summary>  <div class="collapse-content">

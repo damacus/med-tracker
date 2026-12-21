@@ -1,0 +1,33 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="max-w-3xl mx-auto grid gap-5">
+  <a class="link" href="/households/{{ slug }}/admin/users">{{ labels.administration.nav.members }}</a>
+  <h1 class="text-3xl font-semibold">{{ title }}</h1>
+  {% for item in choices %}
+  <article class="card bg-base-100 border border-base-300"><div class="card-body gap-3">
+    <h2 class="card-title wrap-anywhere" id="plan-{{ item.plan.id }}">{{ item.person }} · {{ item.plan.medicine_name | default(value="") }}</h2>
+    <p id="dose-{{ item.plan.id }}">{{ item.plan.dose_amount | default(value="") }} {{ item.plan.dose_unit | default(value="") }}{% if item.plan.start_date %} · <time class="whitespace-nowrap">{{ item.plan.start_date }}</time>{% endif %}{% if item.plan.end_date %} <span class="whitespace-nowrap">– <time>{{ item.plan.end_date }}</time></span>{% endif %}</p>
+    {% if item.plan.pause_started_at %}<p class="badge badge-warning">{{ sharing.paused }}</p>{% endif %}
+    {% if item.linked %}<p role="status">{{ sharing.linked }}{% for option in item.options %}{% if option.id == item.linked %} · {{ option.name }} ({{ option.location }}){% endif %}{% endfor %}</p>{% endif %}
+    {% if item.options | length > 0 %}
+    <form class="grid gap-3" method="post" action="/households/{{ slug }}/admin/shared-plans/{{ item.plan.id }}/bind" aria-labelledby="plan-{{ item.plan.id }}">
+      <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+      <input type="hidden" name="account_id" value="{{ account_id }}">
+      <input type="hidden" name="approval_id" value="{{ item.approval }}">
+      <input type="hidden" name="revision" value="{{ item.plan.clinical_revision }}">
+      <fieldset class="grid min-w-0 gap-2">
+        <legend class="mb-2 font-semibold">{{ sharing.stock }}</legend>
+        {% for option in item.options %}
+        <label class="flex items-start gap-3 p-2 rounded-box border border-base-300">
+          <input type="radio" class="radio shrink-0" name="medication_id" value="{{ option.id }}" required>
+          <span class="wrap-anywhere">{{ option.name }} ({{ option.location }})</span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      <button class="btn btn-primary justify-self-start" type="submit" aria-labelledby="use-{{ item.plan.id }} plan-{{ item.plan.id }} dose-{{ item.plan.id }}"><span id="use-{{ item.plan.id }}">{{ sharing.use }}</span></button>
+    </form>
+    {% else %}<p>{{ sharing.no_stock }}</p>{% endif %}
+  </div></article>
+  {% else %}<p>{{ sharing.no_plans }}</p>{% endfor %}
+</section>
+{% endblock content %}

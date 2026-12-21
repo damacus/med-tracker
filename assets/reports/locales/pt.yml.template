@@ -13,6 +13,26 @@ pt:
     save: "Guardar horários das doses"
     unused: "Deixe em branco os horários que não utiliza."
     effect: "Alterar uma hora move as doses futuras e as que continuam pendentes hoje. Cada plano utiliza o seu próprio fuso horário."
+  care_sharing:
+    plans: "Planos de cuidados partilhados"
+    paused: "Em pausa"
+    linked: "Stock associado"
+    stock: "Stock do agregado"
+    use: "Usar este stock"
+    no_stock: "Sem stock compatível neste agregado."
+    no_plans: "Sem planos partilhados."
+    title: "Partilha de cuidados"
+    profile: "Perfil"
+    scope: "Use o convite do agregado familiar de destino para partilhar os cuidados de um dependente. Não precisa de aderir ao agregado."
+    with: "com"
+    approved: "Aprovado"
+    withdraw: "Retirar autorização"
+    withdraw_for: "Retirar autorização para"
+    effect: "A partilha de planos atuais e futuros termina. A pessoa continua no agregado e mantém o histórico."
+    confirm: "Confirmar retirada"
+    cancel: "Cancelar"
+    withdrawn: "Autorização retirada"
+    empty: "Não há partilhas de cuidados de dependentes ativas."
   guardian_declarations:
     title: "Declarações de tutela"
     statement: "Declaro que sou tutor ou tutora desta pessoa."
@@ -981,6 +1001,7 @@ pt:
       acceptance:
         title: Aceitar convite
         account_title: Conclua a sua conta
+        share_with: "Pode partilhar os cuidados de um dependente sem aderir a este agregado."
         invited_to_join: Foi convidado a juntar-se a
         as_role: como
         invitation_for: Convite para

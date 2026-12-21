@@ -19,6 +19,63 @@ use serde_json::json;
 
 pub struct SharingConsent(());
 
+#[derive(serde::Serialize, sea_orm::FromQueryResult)]
+pub(crate) struct GuardianShare {
+    pub id: i64,
+    dependent: String,
+    destination: String,
+    #[serde(serialize_with = "approval_time")]
+    approved_at: chrono::NaiveDateTime,
+}
+
+fn approval_time<S: serde::Serializer>(
+    value: &chrono::NaiveDateTime,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(&value.format("%Y-%m-%d %H:%M"))
+}
+
+pub(crate) async fn guardian_shares(
+    db: &DatabaseTransaction,
+    actor: AccountId,
+) -> Result<Vec<GuardianShare>, OperationError> {
+    use crate::models::entities::{household, person};
+    use sea_orm::JoinType;
+    crate::models::access::verify_account(db, actor.get()).await?;
+    Ok(sharing_approval::Entity::find()
+        .select_only()
+        .column(sharing_approval::Column::Id)
+        .column(sharing_approval::Column::ApprovedAt)
+        .column_as(person::Column::Name, "dependent")
+        .column_as(household::Column::Name, "destination")
+        .join(
+            JoinType::InnerJoin,
+            sharing_approval::Entity::belongs_to(person::Entity)
+                .from(sharing_approval::Column::PersonId)
+                .to(person::Column::Id)
+                .into(),
+        )
+        .join(
+            JoinType::InnerJoin,
+            sharing_approval::Entity::belongs_to(household::Entity)
+                .from(sharing_approval::Column::HouseholdId)
+                .to(household::Column::Id)
+                .into(),
+        )
+        .filter(sharing_approval::Column::EndedAt.is_null())
+        .filter(
+            Expr::expr(Func::cust("med_tracker.sharing_guardian").arg(Expr::col((
+                sharing_approval::Entity,
+                sharing_approval::Column::PersonId,
+            ))))
+            .is_not_null(),
+        )
+        .order_by_desc(sharing_approval::Column::Id)
+        .into_model::<GuardianShare>()
+        .all(db)
+        .await?)
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum ConsentAuthority {
     SelfPerson,

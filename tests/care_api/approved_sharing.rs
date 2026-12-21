@@ -5490,6 +5490,34 @@ async fn person_owned_schedule_outside_guardian_attaches_existing_origin_and_cov
             .as_u16(),
         204
     );
+    let remaining = Application::assert_status(
+        app.client
+            .get(format!(
+                "{}/api/v1/households/{}/shared_schedules",
+                app.origin, origin.household.id
+            ))
+            .bearer_auth(&manager)
+            .send()
+            .await
+            .unwrap(),
+        200,
+    )
+    .await;
+    assert!(remaining["data"].as_array().unwrap().iter().all(|plan| {
+        plan["id"] != future_plan && plan["id"].as_str() != Some(origin.plan.as_str())
+    }));
+    let stale = app
+        .client
+        .post(format!(
+            "{}/api/v1/households/{}/shared_schedules/{future_plan}/stock_binding",
+            app.origin, origin.household.id
+        ))
+        .bearer_auth(&manager)
+        .json(&json!({"medication_id":origin.stock.id,"clinical_revision":1}))
+        .send()
+        .await
+        .unwrap();
+    assert!(matches!(stale.status().as_u16(), 403 | 404 | 409));
     for id in [origin.source.id, bound["data"]["id"].as_i64().unwrap()] {
         assert!(
             schedules::Entity::find_by_id(id)

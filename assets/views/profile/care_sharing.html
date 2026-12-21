@@ -1,0 +1,31 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="max-w-3xl mx-auto grid gap-5">
+  <a class="link" href="/profile">{{ sharing.profile }}</a>
+  <h1 class="text-3xl font-semibold">{{ title }}</h1>
+  {% if withdrawn %}<p role="status" class="alert alert-success">{{ sharing.withdrawn }}</p>{% endif %}
+  <p>{{ sharing.scope }}</p>
+  {% for share in shares %}
+  {% if not review or review == share.id %}
+  <article class="card bg-base-100 border border-base-300"><div class="card-body gap-3">
+    <h2 class="card-title break-words">{{ share.dependent }}</h2>
+    <p>{{ sharing.with }} <strong>{{ share.destination }}</strong></p>
+    <p>{{ sharing.approved }} <time class="inline-block">{{ share.approved_at }} UTC</time></p>
+    {% if review %}
+    <p>{{ sharing.effect }}</p>
+    <form method="post" action="/profile/care-sharing/{{ share.id }}/withdraw" class="flex flex-wrap gap-3">
+      <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+      <input type="hidden" name="account_id" value="{{ account_id }}">
+      <button class="btn btn-error" name="confirmed" value="true" type="submit">{{ sharing.confirm }}</button>
+      <a class="btn btn-ghost" href="/profile/care-sharing">{{ sharing.cancel }}</a>
+    </form>
+    {% else %}
+    <form method="get" action="/profile/care-sharing">
+      <button class="btn btn-outline" type="submit" name="review" value="{{ share.id }}" aria-label="{{ sharing.withdraw_for }} {{ share.dependent }} {{ sharing.with }} {{ share.destination }}">{{ sharing.withdraw }}</button>
+    </form>
+    {% endif %}
+  </div></article>
+  {% endif %}
+  {% else %}<p>{{ sharing.empty }}</p>{% endfor %}
+</section>
+{% endblock content %}

@@ -5,7 +5,11 @@
   <div class="card-body">
     {% if signed_in %}
     <h1 class="text-3xl font-semibold">{{ invitation_labels.title }}</h1>
+    {% if invitation.dependent_sharing %}
+    <p>{{ invitation_labels.share_with }} <strong>{{ invitation.household_name }}</strong></p>
+    {% else %}
     <p>{{ invitation_labels.invited_to_join }} <strong>{{ invitation.household_name }}</strong> {{ invitation_labels.as_role }} {{ role_label }}.</p>
+    {% endif %}
     <p>{{ invitation_labels.invitation_for }} {{ invitation.email }}</p>
     <form method="post" action="{% if invitation.dependent_sharing %}/invitations/dependent-sharing/accept{% else %}/invitations/accept{% endif %}" data-invitation-accept>
       <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">

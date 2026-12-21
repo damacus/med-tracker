@@ -149,6 +149,13 @@ async fn guardian_avatar_picker_names_the_dependent_and_updates_other_households
 async fn create_dependent_plan(
     journey: &harness::Journey,
 ) -> (schedules::Model, person_schedules::Model) {
+    create_dependent_plan_with_amount(journey, "2").await
+}
+
+async fn create_dependent_plan_with_amount(
+    journey: &harness::Journey,
+    amount: &str,
+) -> (schedules::Model, person_schedules::Model) {
     let page = &journey.page;
     page.goto(
         &format!(
@@ -164,7 +171,7 @@ async fn create_dependent_plan(
         .await
         .unwrap();
     page.get_by_label("Dose amount", true)
-        .fill("2", None)
+        .fill(amount, None)
         .await
         .unwrap();
     page.get_by_label("Dose unit", true)
@@ -207,6 +214,15 @@ async fn create_dependent_plan(
     (origin, plan)
 }
 
+async fn dependent_option(journey: &harness::Journey) -> playwright_rs::protocol::SelectOption {
+    let dependent = people::Entity::find_by_id(73003)
+        .one(&journey.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    playwright_rs::protocol::SelectOption::Label(dependent.name)
+}
+
 async fn accept_dependent_sharing(journey: &harness::Journey) {
     let page = &journey.page;
     page.goto(
@@ -220,7 +236,7 @@ async fn accept_dependent_sharing(journey: &harness::Journey) {
     .await
     .unwrap();
     page.get_by_label("Dependent whose care will be shared", true)
-        .select_option("73003", None)
+        .select_option(dependent_option(journey).await, None)
         .await
         .unwrap();
     page.locator("input[name=sharing_consent]")
@@ -303,6 +319,386 @@ async fn bind_stock(origin: &str, plan: &str, medication: i64, revision: i64) ->
         .send()
         .await
         .unwrap()
+}
+
+async fn capture_sharing(page: &playwright_rs::protocol::Page, screen: &str, width: u32) {
+    let dir = std::path::Path::new(DIRECTORY);
+    std::fs::create_dir_all(dir).unwrap();
+    let size = if width < 600 { "mobile" } else { "desktop" };
+    for appearance in ["light", "dark"] {
+        harness::device_appearance(page, appearance).await;
+        assert!(
+            page.evaluate::<bool>(
+                "() => document.documentElement.scrollWidth <= innerWidth",
+                None::<()>
+            )
+            .await
+            .unwrap()
+        );
+        page.screenshot_to_file(
+            &dir.join(format!("{screen}-{size}-{appearance}.png")),
+            ScreenshotOptions::builder()
+                .animations(Animations::Disabled)
+                .full_page(true)
+                .build(),
+        )
+        .await
+        .unwrap();
+    }
+}
+
+async fn renew_guardian_approval(journey: &harness::Journey, page: &playwright_rs::protocol::Page) {
+    use med_tracker::models::_entities::household_invitations;
+    use sea_orm::{ActiveModelTrait, IntoActiveModel};
+    use sha2::{Digest, Sha256};
+    let prior = person_household_approvals::Entity::find()
+        .filter(person_household_approvals::Column::HouseholdId.eq(72002))
+        .filter(person_household_approvals::Column::PersonId.eq(73003))
+        .one(&journey.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    page.goto(&format!("{}/profile/care-sharing", journey.origin), None)
+        .await
+        .unwrap();
+    page.locator("button[name=review]")
+        .press("Enter", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Confirm withdrawal"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(page.locator("main"))
+        .to_contain_text("Care sharing withdrawn")
+        .await
+        .unwrap();
+    let withdrawal = med_tracker::models::_entities::versions::Entity::find()
+        .filter(
+            med_tracker::models::_entities::versions::Column::ItemType
+                .eq("PersonHouseholdApproval"),
+        )
+        .filter(med_tracker::models::_entities::versions::Column::ItemId.eq(prior.id))
+        .filter(med_tracker::models::_entities::versions::Column::Event.eq("withdraw"))
+        .one(&journey.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(withdrawal.whodunnit.as_deref(), Some("71001"));
+    assert!(withdrawal.actor_membership_id.is_none());
+    let member = household_memberships::Entity::find()
+        .filter(household_memberships::Column::HouseholdId.eq(prior.household_id))
+        .filter(household_memberships::Column::PersonId.eq(prior.person_id))
+        .one(&journey.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    let left = api_client()
+        .delete(format!(
+            "{}/api/v1/households/{}/admin/memberships/{}",
+            journey.origin, prior.household_id, member.id
+        ))
+        .bearer_auth(crate::fixtures::browser::FOREIGN_BIND_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        left.status().is_success(),
+        "departure failed: {}",
+        left.status()
+    );
+    let mut fresh = household_invitations::Entity::find_by_id(prior.invitation_id)
+        .one(&journey.admin)
+        .await
+        .unwrap()
+        .unwrap()
+        .into_active_model()
+        .reset_all();
+    let token = uuid::Uuid::new_v4().to_string();
+    fresh.id = sea_orm::NotSet;
+    fresh.accepted_at = Set(None);
+    fresh.token_digest = Set(hex::encode(Sha256::digest(token.as_bytes())));
+    fresh.insert(&journey.admin).await.unwrap();
+    page.goto(
+        &format!("{}/invitations/accept?token={token}", journey.origin),
+        None,
+    )
+    .await
+    .unwrap();
+    page.get_by_label("Dependent whose care will be shared", true)
+        .select_option(dependent_option(journey).await, None)
+        .await
+        .unwrap();
+    page.locator("input[name=sharing_consent]")
+        .check(None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Accept invitation"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(page.get_by_role(AriaRole::Heading, named("Care sharing approved")))
+        .to_be_visible()
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn guardian_discovery_manager_binds_only_eligible_household_stock() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                crate::fixtures::browser::seed_dependent_sharing(&journey.admin).await;
+                harness::sign_in(journey).await;
+                let (_, plan) = create_dependent_plan(journey).await;
+                create_dependent_plan_with_amount(journey, "3").await;
+                accept_dependent_sharing(journey).await;
+                let context = journey.page.context().unwrap();
+                let guardian = context
+                    .browser()
+                    .unwrap()
+                    .new_context_with_options(
+                        playwright_rs::protocol::BrowserContextOptions::builder()
+                            .storage_state(context.storage_state(None).await.unwrap())
+                            .build(),
+                    )
+                    .await
+                    .unwrap();
+                foreign_sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!("{}/households/foreign-fixture/admin/users", journey.origin),
+                    None,
+                )
+                .await
+                .unwrap();
+                page.get_by_role(AriaRole::Link, named("Shared care plans"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .not()
+                    .to_contain_text(GUARDIAN_NOTE)
+                    .await
+                    .unwrap();
+                expect(page.locator("[name=medication_id][value='80001']"))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+                let binding_button = |amount: u8| page.get_by_role(AriaRole::Button, named(&format!(
+                    "Use this stock Synthetic dependent adult · Synthetic tablets {amount} tablet · 2026-01-01 – 2027-12-31"
+                )));
+                expect(binding_button(2)).to_be_visible().await.unwrap();
+                expect(binding_button(3)).to_be_visible().await.unwrap();
+                let stock = binding_button(2).locator("xpath=..").get_by_role(
+                    AriaRole::Radio,
+                    named("Synthetic foreign medicine (Synthetic foreign cabinet)"),
+                );
+                expect(stock.clone()).to_be_visible().await.unwrap();
+                stock.press("Space", None).await.unwrap();
+                expect(stock.clone()).to_be_checked().await.unwrap();
+                for width in [1440, 320] {
+                    page.set_viewport_size(Viewport { width, height: 900 })
+                        .await
+                        .unwrap();
+                    capture_sharing(page, "manager-stock", width).await;
+                }
+                assert_no_violations(&[audit(page, "manager-stock").await]);
+                let guardian_page = guardian.new_page().await.unwrap();
+                renew_guardian_approval(journey, &guardian_page).await;
+                binding_button(2)
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("body"))
+                    .to_contain_text("You are not authorized to perform this action")
+                    .await
+                    .unwrap();
+                assert!(
+                    schedules::Entity::find()
+                        .filter(schedules::Column::HouseholdId.eq(72002))
+                        .filter(schedules::Column::PersonScheduleId.eq(&plan.id))
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
+                use med_tracker::models::_entities::versions;
+                assert!(
+                    versions::Entity::find()
+                        .filter(versions::Column::HouseholdId.eq(72002))
+                        .filter(versions::Column::ItemType.eq("SharedStockBinding"))
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
+                page.goto(
+                    &format!(
+                        "{}/households/foreign-fixture/admin/shared-plans",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                stock.press("Space", None).await.unwrap();
+                binding_button(2)
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Stock linked")
+                    .await
+                    .unwrap();
+                let bound = schedules::Entity::find()
+                    .filter(schedules::Column::HouseholdId.eq(72002))
+                    .filter(schedules::Column::PersonScheduleId.eq(plan.id))
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(bound.medication_id, 80002);
+                let audit_row = versions::Entity::find()
+                    .filter(versions::Column::HouseholdId.eq(72002))
+                    .filter(versions::Column::ItemType.eq("SharedStockBinding"))
+                    .filter(versions::Column::ItemId.eq(bound.id))
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(audit_row.actor_membership_id, Some(74002));
+                let changes: serde_json::Value =
+                    serde_json::from_str(audit_row.object_changes.as_deref().unwrap()).unwrap();
+                assert_eq!(
+                    changes["approval_id"][1].as_i64().unwrap(),
+                    bound.sharing_approval_id.unwrap()
+                );
+                guardian_page
+                    .goto(&format!("{}/profile/care-sharing", journey.origin), None)
+                    .await
+                    .unwrap();
+                guardian_page
+                    .locator("button[name=review]")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                let confirmation =
+                    guardian_page.get_by_role(AriaRole::Button, named("Confirm withdrawal"));
+                expect(confirmation.clone()).to_be_visible().await.unwrap();
+                let declaration = guardian.new_page().await.unwrap();
+                declaration
+                    .goto(
+                        &format!("{}/profile/guardian-declarations", journey.origin),
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                declaration
+                    .get_by_role(AriaRole::Button, named("Withdraw my declaration"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(declaration.locator("main"))
+                    .to_contain_text("Withdrawn")
+                    .await
+                    .unwrap();
+                confirmation.press("Enter", None).await.unwrap();
+                expect(guardian_page.locator("body"))
+                    .to_contain_text("Record not found")
+                    .await
+                    .unwrap();
+                guardian_page
+                    .goto(&format!("{}/profile/care-sharing", journey.origin), None)
+                    .await
+                    .unwrap();
+                expect(guardian_page.locator("main"))
+                    .not()
+                    .to_contain_text("Synthetic foreign household")
+                    .await
+                    .unwrap();
+                let ended = schedules::Entity::find_by_id(bound.id)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert!(ended.execution_ended_at.is_some());
+                guardian.close().await.unwrap();
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn guardian_discovers_and_withdraws_care_sharing_from_profile() {
+    for width in [1440, 320] {
+        harness::journey(Viewport { width, height: 900 }, |journey| {
+            Box::pin(async move {
+                crate::fixtures::browser::seed_dependent_sharing(&journey.admin).await;
+                harness::sign_in(journey).await;
+                let (_, plan) = create_dependent_plan(journey).await;
+                accept_dependent_sharing(journey).await;
+                let dependent = people::Entity::find_by_id(73003)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let page = &journey.page;
+                page.get_by_role(AriaRole::Link, named("Return to your account"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Care sharing"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                let destination = "Synthetic foreign household";
+                let action = format!("Withdraw sharing for {} with {destination}", dependent.name);
+                let withdraw = page.get_by_role(AriaRole::Button, named(&action));
+                expect(withdraw.clone()).to_be_visible().await.unwrap();
+                expect(page.locator("main time"))
+                    .to_contain_text("UTC")
+                    .await
+                    .unwrap();
+                capture_sharing(page, "guardian-shares", width).await;
+                assert_no_violations(&[audit(page, "guardian-shares").await]);
+                expect(page.locator("main"))
+                    .not()
+                    .to_contain_text(GUARDIAN_NOTE)
+                    .await
+                    .unwrap();
+                let binding = bind_stock(&journey.origin, &plan.id, 80002, 1).await;
+                assert_eq!(binding.status(), reqwest::StatusCode::OK);
+                withdraw.press("Enter", None).await.unwrap();
+                page.get_by_role(AriaRole::Button, named("Confirm withdrawal"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Care sharing withdrawn")
+                    .await
+                    .unwrap();
+                expect(withdraw).to_have_count(0).await.unwrap();
+                let stale = bind_stock(&journey.origin, &plan.id, 80002, 1).await;
+                assert!(matches!(stale.status().as_u16(), 403 | 404 | 409));
+                let guardian_membership = household_memberships::Entity::find()
+                    .filter(household_memberships::Column::HouseholdId.eq(72002))
+                    .filter(household_memberships::Column::PersonId.eq(73001))
+                    .one(&journey.admin)
+                    .await
+                    .unwrap();
+                assert!(guardian_membership.is_none());
+            })
+        })
+        .await;
+    }
 }
 
 #[tokio::test]
