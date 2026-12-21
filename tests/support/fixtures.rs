@@ -295,55 +295,6 @@ pub async fn seed_care_medications(db: &DatabaseConnection) {
     .expect("seed medication");
 }
 
-pub async fn seed_identity_oauth(db: &DatabaseConnection) {
-    seed_verified_user(db).await;
-    let application = oauth_applications::Entity::find_by_id(75001)
-        .one(db)
-        .await
-        .expect("find fixture client")
-        .expect("fixture client");
-    let mut application = application.into_active_model();
-    application.client_id = Set("native".into());
-    application.redirect_uri = Set("https://example.test/oauth/callback".into());
-    application.scopes = Set("patient/*.rs offline_access".into());
-    application
-        .update(db)
-        .await
-        .expect("configure OAuth client");
-    let grant = oauth_grants::Entity::find_by_id(76001)
-        .one(db)
-        .await
-        .expect("find fixture grant")
-        .expect("fixture grant");
-    let mut grant = grant.into_active_model();
-    grant.code = Set(Some("synthetic-legacy-code".into()));
-    grant.code_challenge = Set(Some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM".into()));
-    grant.code_challenge_method = Set(Some("S256".into()));
-    grant.redirect_uri = Set(Some("https://example.test/oauth/callback".into()));
-    grant.scopes = Set("patient/*.rs offline_access".into());
-    grant.token = Set(None);
-    grant.refresh_token = Set(None);
-    grant.token_hash = Set(None);
-    grant.refresh_token_hash = Set(None);
-    grant.expires_in = Set(now() + chrono::Duration::minutes(5));
-    grant.update(db).await.expect("configure OAuth grant");
-}
-
-/// The care API suite exchanges its authorization code against client id
-/// `native`; repoint application 75001 after `seed_core` created it as
-/// `synthetic-client`.
-#[allow(dead_code)]
-pub async fn set_native_client_id(db: &DatabaseConnection) {
-    let application = oauth_applications::Entity::find_by_id(75001)
-        .one(db)
-        .await
-        .expect("find oauth application")
-        .expect("oauth application 75001");
-    let mut active = application.into_active_model();
-    active.client_id = Set("native".into());
-    active.update(db).await.expect("set native client id");
-}
-
 /// Seed native and SMART OAuth clients.
 #[allow(dead_code)]
 pub async fn seed_oauth_clients(db: &DatabaseConnection) {
@@ -542,47 +493,6 @@ pub async fn seed_barcode_metadata(db: &DatabaseConnection) {
     let mut active = medication.into_active_model();
     active.barcode = Set(Some("1234567890123".into()));
     active.update(db).await.expect("set medication barcode");
-}
-
-/// Swap the integration grant for a mobile grant on the same ids.
-#[allow(dead_code)]
-pub async fn seed_mobile_grant(db: &DatabaseConnection) {
-    oauth_grants::Entity::delete_by_id(76001)
-        .exec(db)
-        .await
-        .expect("delete integration grant");
-
-    let application = oauth_applications::Entity::find_by_id(75001)
-        .one(db)
-        .await
-        .expect("find oauth application")
-        .expect("oauth application 75001");
-    let mut active = application.into_active_model();
-    active.client_kind = Set("mobile".into());
-    active.redirect_uri = Set("io.damacus.medtracker:/oauth2redirect".into());
-    active.scopes = Set("medtracker offline_access".into());
-    active.update(db).await.expect("switch client to mobile");
-
-    oauth_grants::Entity::insert(oauth_grants::ActiveModel {
-        id: Set(76001),
-        account_id: Set(71001),
-        oauth_application_id: Set(75001),
-        client_kind: Set("mobile".into()),
-        code: Set(Some("synthetic-legacy-code".into())),
-        code_challenge: Set(Some("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM".into())),
-        code_challenge_method: Set(Some("S256".into())),
-        redirect_uri: Set(Some("io.damacus.medtracker:/oauth2redirect".into())),
-        scopes: Set("medtracker offline_access".into()),
-        expires_in: Set(now() + chrono::Duration::minutes(5)),
-        authenticated_at: Set(Some(now() - chrono::Duration::days(2))),
-        last_used_at: Set(Some(now() - chrono::Duration::days(2))),
-        created_at: Set(now()),
-        updated_at: Set(now()),
-        ..Default::default()
-    })
-    .exec(db)
-    .await
-    .expect("seed mobile grant");
 }
 
 pub async fn seed_tenant_access(db: &DatabaseConnection) {

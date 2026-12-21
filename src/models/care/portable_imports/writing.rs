@@ -371,7 +371,6 @@ pub(crate) async fn write_records(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn write_med2_join(
     db: &DatabaseTransaction,
     tenant: &TenantTransaction,

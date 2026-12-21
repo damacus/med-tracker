@@ -142,10 +142,3 @@ fn database_fixture_endpoints_require_exact_synthetic_control_identity() {
         );
     }
 }
-
-#[allow(dead_code)]
-pub fn test_settings() -> Option<serde_json::Value> {
-    loco_rs::config::Config::new(&loco_rs::environment::Environment::Test)
-        .ok()
-        .and_then(|config| config.settings)
-}
