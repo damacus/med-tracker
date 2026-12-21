@@ -195,32 +195,12 @@ pub async fn gp_history(
             .or_default()
             .push(row.medication_name);
     }
-    let active_condition_rows = condition::Entity::find()
-        .in_tenant(household_id)
-        .filter(condition::Column::PersonId.eq(person.id))
-        .filter(condition::Column::ActivityStatus.eq(0))
-        .order_by_with_nulls(
-            condition::Column::StartedOn,
-            Order::Desc,
-            NullOrdering::Last,
-        )
-        .order_by_desc(condition::Column::Id)
-        .all(db)
-        .await?;
-    let active_conditions: Vec<GpCondition> = active_condition_rows
-        .into_iter()
-        .map(|c| GpCondition {
-            id: c.id,
-            title: c.title,
-            activity_status: ConditionActivityStatus::from_db(c.activity_status).as_str(),
-            certainty: ConditionCertainty::from_db(c.certainty).as_str(),
-            provenance: ConditionProvenance::from_db(c.provenance).as_str(),
-            started_on: c.started_on,
-            ended_on: c.ended_on,
-        })
-        .collect();
-
-    let (mut entries_by_event, mut conditions_by_event, mut doses_by_event, mut relations_by_event) =
+    let GpConditions {
+        active: active_conditions,
+        linked_inactive: linked_inactive_conditions,
+        titles_by_event: mut conditions_by_event,
+    } = gp_conditions(tenant, person.id, &event_ids).await?;
+    let (mut entries_by_event, mut doses_by_event, mut relations_by_event) =
         gp_event_details(db, household_id, &event_ids).await?;
 
     let chronology = events
@@ -278,6 +258,7 @@ pub async fn gp_history(
         generated_at: ReportUtc(generated_at),
         current_medicines,
         active_conditions,
+        linked_inactive_conditions,
         chronology,
         medication_takes,
         weekly_weight: None,
@@ -298,6 +279,82 @@ pub fn gp_history_pdf(mut data: GpHistoryReport, zone: Tz, include_takes: bool) 
     data
 }
 
+struct GpConditions {
+    active: Vec<GpCondition>,
+    linked_inactive: Vec<GpCondition>,
+    titles_by_event: HashMap<i64, Vec<String>>,
+}
+
+async fn gp_conditions(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    event_ids: &[i64],
+) -> Result<GpConditions, OperationError> {
+    let household_id = tenant.scope().household_id;
+    let db = tenant.transaction();
+    let links = if event_ids.is_empty() {
+        Vec::new()
+    } else {
+        health_event_condition::Entity::find()
+            .in_tenant(household_id)
+            .filter(health_event_condition::Column::PersonId.eq(person_id))
+            .filter(health_event_condition::Column::HealthEventId.is_in(event_ids.iter().copied()))
+            .order_by_asc(health_event_condition::Column::Id)
+            .all(db)
+            .await?
+    };
+    let mut relevant = Condition::any()
+        .add(condition::Column::ActivityStatus.eq(ConditionActivityStatus::Active.to_db()));
+    if !links.is_empty() {
+        relevant =
+            relevant.add(condition::Column::Id.is_in(links.iter().map(|link| link.condition_id)));
+    }
+    let rows = condition::Entity::find()
+        .in_tenant(household_id)
+        .filter(condition::Column::PersonId.eq(person_id))
+        .filter(relevant)
+        .order_by_with_nulls(
+            condition::Column::StartedOn,
+            Order::Desc,
+            NullOrdering::Last,
+        )
+        .order_by_desc(condition::Column::Id)
+        .all(db)
+        .await?;
+    let titles: HashMap<_, _> = rows.iter().map(|row| (row.id, &row.title)).collect();
+    let mut titles_by_event = HashMap::<i64, Vec<String>>::new();
+    for link in links {
+        if let Some(&title) = titles.get(&link.condition_id) {
+            titles_by_event
+                .entry(link.health_event_id)
+                .or_default()
+                .push(title.clone());
+        }
+    }
+    let (active, linked_inactive) = rows
+        .into_iter()
+        .map(|c| GpCondition {
+            id: c.id,
+            title: c.title,
+            activity_status: ConditionActivityStatus::from_db(c.activity_status).as_str(),
+            certainty: ConditionCertainty::from_db(c.certainty).as_str(),
+            provenance: ConditionProvenance::from_db(c.provenance).as_str(),
+            diagnostic_source: c.diagnostic_source,
+            consulted_on: c.consulted_on,
+            service_type: c.service_type,
+            started_on: c.started_on,
+            ended_on: c.ended_on,
+        })
+        .partition(|condition| {
+            condition.activity_status == ConditionActivityStatus::Active.as_str()
+        });
+    Ok(GpConditions {
+        active,
+        linked_inactive,
+        titles_by_event,
+    })
+}
+
 #[allow(clippy::type_complexity)]
 async fn gp_event_details(
     db: &sea_orm::DatabaseTransaction,
@@ -306,23 +363,17 @@ async fn gp_event_details(
 ) -> Result<
     (
         HashMap<i64, Vec<GpEntry>>,
-        HashMap<i64, Vec<String>>,
         HashMap<i64, Vec<GpLinkedDose>>,
         HashMap<i64, Vec<GpRelatedEpisode>>,
     ),
     OperationError,
 > {
     let mut entries_by_event: HashMap<i64, Vec<GpEntry>> = HashMap::new();
-    let mut conditions_by_event: HashMap<i64, Vec<String>> = HashMap::new();
+
     let mut doses_by_event: HashMap<i64, Vec<GpLinkedDose>> = HashMap::new();
     let mut relations_by_event: HashMap<i64, Vec<GpRelatedEpisode>> = HashMap::new();
     if event_ids.is_empty() {
-        return Ok((
-            entries_by_event,
-            conditions_by_event,
-            doses_by_event,
-            relations_by_event,
-        ));
+        return Ok((entries_by_event, doses_by_event, relations_by_event));
     }
 
     let entry_rows = health_event_entry::Entity::find()
@@ -363,37 +414,6 @@ async fn gp_event_details(
                 practice_name: row.practice_name,
                 action_taken: row.action_taken,
             });
-    }
-
-    let cond_links = health_event_condition::Entity::find()
-        .in_tenant(household_id)
-        .filter(health_event_condition::Column::HealthEventId.is_in(event_ids.iter().copied()))
-        .order_by_asc(health_event_condition::Column::Id)
-        .all(db)
-        .await?;
-    if !cond_links.is_empty() {
-        let cond_ids: Vec<i64> = cond_links
-            .iter()
-            .map(|l| l.condition_id)
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        let cond_titles: HashMap<i64, String> = condition::Entity::find()
-            .in_tenant(household_id)
-            .filter(condition::Column::Id.is_in(cond_ids))
-            .all(db)
-            .await?
-            .into_iter()
-            .map(|c| (c.id, c.title))
-            .collect();
-        for link in cond_links {
-            if let Some(title) = cond_titles.get(&link.condition_id) {
-                conditions_by_event
-                    .entry(link.health_event_id)
-                    .or_default()
-                    .push(title.clone());
-            }
-        }
     }
 
     let dose_links = health_event_dose_link::Entity::find()
@@ -567,12 +587,7 @@ async fn gp_event_details(
         }
     }
 
-    Ok((
-        entries_by_event,
-        conditions_by_event,
-        doses_by_event,
-        relations_by_event,
-    ))
+    Ok((entries_by_event, doses_by_event, relations_by_event))
 }
 
 pub(crate) async fn gp_takes(
@@ -1630,6 +1645,7 @@ mod typed_report_tests {
             generated_at: ReportUtc(at),
             current_medicines: vec![GpMedicine { id: 80, name: None }],
             active_conditions: Vec::new(),
+            linked_inactive_conditions: Vec::new(),
             chronology: Vec::new(),
             medication_takes: vec![GpTake {
                 taken_at: GpTakeTime {

@@ -139,6 +139,7 @@ mod locale_tests {
             ),
             current_medicines: Vec::new(),
             active_conditions: Vec::new(),
+            linked_inactive_conditions: Vec::new(),
             chronology: Vec::new(),
             medication_takes: Vec::new(),
             weekly_weight: None,
@@ -662,6 +663,28 @@ fn font_directory() -> Result<PathBuf, RenderError> {
         .ok_or(RenderError::Font)
 }
 
+fn condition_rows(data: &GpHistoryReport, labels: &Value) -> Vec<Value> {
+    let date = |day| crate::views::local_date(day, labels);
+    data.active_conditions.iter().chain(&data.linked_inactive_conditions).map(|condition| {
+        let source = match condition.diagnostic_source.as_deref() {
+            Some("unknown") => Some(label(labels, "conditions.diagnosis.unknown")),
+            Some("consultation") => Some(label(labels, "conditions.diagnosis.consultation")),
+            _ => None,
+        };
+        json!({
+            "title": condition.title,
+            "status": label(labels, &format!("conditions.activity_statuses.{}", condition.activity_status)),
+            "certainty": label(labels, &format!("conditions.certainties.{}", condition.certainty)),
+            "provenance": label(labels, &format!("conditions.provenances.{}", condition.provenance)),
+            "started": condition.started_on.map(date),
+            "ended": condition.ended_on.map(date),
+            "diagnosis": source,
+            "consulted": condition.consulted_on.map(date),
+            "service": condition.service_type,
+        })
+    }).collect()
+}
+
 pub fn render(
     view: &TeraView,
     mut report: Document,
@@ -674,6 +697,10 @@ pub fn render(
     let subject = label(&labels, kind.subject_key());
     let page_counter_css = page_counter_css(&labels)?;
     localize_report(&mut report, &labels);
+    let gp_conditions = match &report {
+        Document::Gp(data) => condition_rows(data, &labels),
+        _ => Vec::new(),
+    };
     let weekly_weight_chart = match &report {
         Document::Gp(data) => {
             weekly_weight::chart(data.weekly_weight.as_deref().unwrap_or_default(), &labels)?
@@ -689,6 +716,7 @@ pub fn render(
                 "labels": labels,
                 "page_counter_css": page_counter_css,
                 "weekly_weight_chart": weekly_weight_chart,
+                "gp_conditions": gp_conditions,
                 "report": report,
             }),
         )

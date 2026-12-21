@@ -2563,6 +2563,8 @@ pt:
           title: Medicamentos atuais
         conditions:
           title: Condições de saúde
+          date: "Data da consulta"
+          service: "Tipo de serviço"
         chronology:
           title: Cronologia
           kind_heading: Tipo
