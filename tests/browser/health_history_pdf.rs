@@ -1,3 +1,6 @@
+#[path = "health_history_pdf/linked_doses.rs"]
+mod linked_doses;
+
 use crate::harness::{self, Journey};
 use med_tracker::models::_entities::{medication_takes, security_audit_events as audit};
 use playwright_rs::{

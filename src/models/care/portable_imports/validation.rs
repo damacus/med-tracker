@@ -68,10 +68,26 @@ fn validate_episode_entry(object: &Map<String, Value>, label: &str, errors: &mut
     }
 }
 
+pub(super) fn valid_recorded_name(row: &Value) -> bool {
+    let Some(name) = row
+        .get("recorded_medication_name")
+        .filter(|name| !name.is_null())
+    else {
+        return true;
+    };
+    row["historical_entry"] != true
+        && name
+            .as_str()
+            .is_some_and(|name| !name.trim().is_empty() && !name.chars().any(char::is_control))
+}
+
 pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String> {
     let mut errors = Vec::new();
     let object = row.as_object().expect("validated object");
     let label = format!("{kind}[{index}]");
+    if kind == "medication_takes" && !valid_recorded_name(row) {
+        errors.push(format!("{label}.recorded_medication_name is invalid"));
+    }
     if let Some(slots) = object.get("dose_slot_times")
         && crate::models::care::dose_slots::portable::profile_times(slots).is_err()
     {

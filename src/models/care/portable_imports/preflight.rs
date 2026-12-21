@@ -37,6 +37,31 @@ fn reference(
     }
 }
 
+fn alternate_product(
+    row: &Value,
+) -> Option<(
+    crate::models::care::stock_identity::ExactProductIdentity<'_>,
+    Option<Decimal>,
+)> {
+    use crate::models::care::stock_identity::ExactProductIdentity;
+    let identity = ExactProductIdentity::from_parts(
+        row["dmd_system"].as_str(),
+        row["dmd_concept_class"].as_str(),
+        row["dmd_code"].as_str(),
+        row["dose_unit"].as_str(),
+    )?;
+    let amount = match row.get("dose_amount")? {
+        Value::Null => None,
+        value => Some(decimal(value)?),
+    };
+    Some((identity, amount))
+}
+
+fn alternate_stock_matches(plan: &ImportPlan, source: &str, stock: &str) -> bool {
+    let product = |id: &str| plan.row("medications", id).and_then(alternate_product);
+    product(source).is_some_and(|expected| Some(expected) == product(stock))
+}
+
 pub(crate) async fn preflight(
     db: &DatabaseTransaction,
     tenant: &TenantTransaction,
@@ -194,7 +219,14 @@ pub(crate) async fn preflight(
             continue;
         };
         if let Some(stock_medication) = row[RecordLink::StockMedication.field()].as_str() {
-            if stock_medication != source_medication {
+            let replay = row["portable_id"]
+                .as_str()
+                .is_some_and(|id| index.get("medication_takes", id).is_some());
+            if stock_medication != source_medication
+                && !(plan.format == crate::models::care::sync::PortableFormat::V6
+                    && (replay
+                        || alternate_stock_matches(plan, source_medication, stock_medication)))
+            {
                 errors.push(format!("medication_takes[{i}].taken_from_medication_portable_id does not match source medication"));
             }
             if RecordLink::stock_location_must_match_medication(plan.format)
@@ -223,9 +255,14 @@ pub(crate) async fn preflight(
             if index.get(kind, portable_id).is_none() {
                 continue;
             }
-            if let Ok(fields) = mapped_row(kind, row, index, tenant)
-                && let Err(error) = verify_immutable(db, kind, &fields).await
-            {
+            let fields = match mapped_row(kind, row, index, tenant) {
+                Ok(fields) => fields,
+                Err(message) => {
+                    errors.push(format!("{kind}[{i}] {message}"));
+                    continue;
+                }
+            };
+            if let Err(error) = verify_immutable(db, kind, &fields).await {
                 match error {
                     OperationError::Validation { details } => {
                         let message = details

@@ -299,6 +299,7 @@ open class PortabilityApi(basePath: kotlin.String = defaultBasePath, client: Cal
          @Json(name = "3") _3("3"),
          @Json(name = "4") _4("4"),
          @Json(name = "5") _5("5"),
+         @Json(name = "6") _6("6"),
          @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
 
         /**
@@ -320,6 +321,7 @@ open class PortabilityApi(basePath: kotlin.String = defaultBasePath, client: Cal
          @Json(name = "medtracker.portable.v3") medtrackerPeriodPortablePeriodV3("medtracker.portable.v3"),
          @Json(name = "medtracker.portable.v4") medtrackerPeriodPortablePeriodV4("medtracker.portable.v4"),
          @Json(name = "medtracker.portable.v5") medtrackerPeriodPortablePeriodV5("medtracker.portable.v5"),
+         @Json(name = "medtracker.portable.v6") medtrackerPeriodPortablePeriodV6("medtracker.portable.v6"),
          @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
 
         /**
@@ -338,8 +340,8 @@ open class PortabilityApi(basePath: kotlin.String = defaultBasePath, client: Cal
      * Non-managers receive their own participating person and dependants covered by current eligible guardian declarations in this household. Legacy per-person Manage grants do not authorise export. The request is rejected if the included stock has active reservations that the portable format cannot preserve.
      * @param householdId 
      * @param xMedTrackerPortablePassphrase Passphrase used to encrypt or decrypt the portable bundle. It is never accepted in the URL.
-     * @param version Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. (optional, default to Version._1)
-     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements or v5 to add current care action snapshots. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
+     * @param version Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. Version 6 adds the nullable recorded_medication_name on medication takes for the original stock label. (optional, default to Version._1)
+     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements, v5 to add current care action snapshots or v6 to retain recorded medication names. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
      * @return ExportPortableHouseholdBundle202Response
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -373,8 +375,8 @@ open class PortabilityApi(basePath: kotlin.String = defaultBasePath, client: Cal
      * Non-managers receive their own participating person and dependants covered by current eligible guardian declarations in this household. Legacy per-person Manage grants do not authorise export. The request is rejected if the included stock has active reservations that the portable format cannot preserve.
      * @param householdId 
      * @param xMedTrackerPortablePassphrase Passphrase used to encrypt or decrypt the portable bundle. It is never accepted in the URL.
-     * @param version Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. (optional, default to Version._1)
-     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements or v5 to add current care action snapshots. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
+     * @param version Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. Version 6 adds the nullable recorded_medication_name on medication takes for the original stock label. (optional, default to Version._1)
+     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements, v5 to add current care action snapshots or v6 to retain recorded medication names. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
      * @return ApiResponse<ExportPortableHouseholdBundle202Response?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -394,8 +396,8 @@ open class PortabilityApi(basePath: kotlin.String = defaultBasePath, client: Cal
      *
      * @param householdId 
      * @param xMedTrackerPortablePassphrase Passphrase used to encrypt or decrypt the portable bundle. It is never accepted in the URL.
-     * @param version Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. (optional, default to Version._1)
-     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements or v5 to add current care action snapshots. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
+     * @param version Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. Version 6 adds the nullable recorded_medication_name on medication takes for the original stock label. (optional, default to Version._1)
+     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements, v5 to add current care action snapshots or v6 to retain recorded medication names. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
      * @return RequestConfig
      */
     fun exportPortableHouseholdBundleRequestConfig(householdId: kotlin.Int, xMedTrackerPortablePassphrase: kotlin.String, version: VersionExportPortableHouseholdBundle?, portableFormat: PortableFormatExportPortableHouseholdBundle?) : RequestConfig<Unit> {

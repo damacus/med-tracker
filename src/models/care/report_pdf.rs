@@ -675,7 +675,24 @@ fn localize_report(report: &mut Document, labels: &Value) {
                     let summary = event
                         .linked_doses
                         .iter()
-                        .map(|dose| dose.medication_name.as_deref().unwrap_or("Dose").to_owned())
+                        .map(|dose| {
+                            let mut facts =
+                                vec![dose.recorded_medication_name.clone().unwrap_or_else(|| {
+                                    label(labels, "reports.health_history.gp.not_recorded")
+                                })];
+                            if let Some(amount) = dose.dose_amount {
+                                let unit = dose.dose_unit.as_deref().unwrap_or_default();
+                                facts.push(
+                                    format!("{} {unit}", amount.normalize())
+                                        .trim_end()
+                                        .to_owned(),
+                                );
+                            }
+                            if let Some(time) = &dose.taken_at {
+                                facts.push(time.0.format("%Y-%m-%d %H:%M:%S UTC").to_string());
+                            }
+                            facts.join(" · ")
+                        })
                         .collect::<Vec<_>>()
                         .join(", ");
                     details.push(interpolate(

@@ -1,4 +1,6 @@
 use super::*;
+#[path = "recorded_dose.rs"]
+mod recorded_dose;
 use med_tracker::models::{
     _entities::{
         shared_schedule_administrations as administrations,

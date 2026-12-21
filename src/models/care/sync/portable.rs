@@ -17,6 +17,7 @@ pub(crate) enum PortableFormat {
     V3,
     V4,
     V5,
+    V6,
 }
 
 impl PortableFormat {
@@ -27,6 +28,7 @@ impl PortableFormat {
             "medtracker.portable.v3" => Some(Self::V3),
             "medtracker.portable.v4" => Some(Self::V4),
             "medtracker.portable.v5" => Some(Self::V5),
+            "medtracker.portable.v6" => Some(Self::V6),
             _ => None,
         }
     }
@@ -38,19 +40,24 @@ impl PortableFormat {
             Self::V3 => "medtracker.portable.v3",
             Self::V4 => "medtracker.portable.v4",
             Self::V5 => "medtracker.portable.v5",
+            Self::V6 => "medtracker.portable.v6",
         }
     }
 
     pub(crate) const fn includes_extended_records(self) -> bool {
-        matches!(self, Self::V2 | Self::V3 | Self::V4 | Self::V5)
+        matches!(self, Self::V2 | Self::V3 | Self::V4 | Self::V5 | Self::V6)
     }
 
     pub(crate) const fn includes_episode_graph(self) -> bool {
-        matches!(self, Self::V3 | Self::V4 | Self::V5)
+        matches!(self, Self::V3 | Self::V4 | Self::V5 | Self::V6)
     }
 
     pub(crate) const fn includes_measurements(self) -> bool {
-        matches!(self, Self::V4 | Self::V5)
+        matches!(self, Self::V4 | Self::V5 | Self::V6)
+    }
+
+    pub(crate) const fn includes_care_actions(self) -> bool {
+        matches!(self, Self::V5 | Self::V6)
     }
 
     pub(crate) const fn includes_person_locations(self) -> bool {
@@ -411,6 +418,17 @@ async fn scoped_payload(
             .map(|row| row.medication_id)
             .chain(assignments.iter().map(|row| row.medication_id))
             .collect();
+        if format == PortableFormat::V6 && access::can_manage_household(tenant) {
+            let fulfilled = takes.iter().filter_map(|row| row.taken_from_medication_id);
+            let visible: Vec<i64> = access::medication_scope(tenant)
+                .filter(medication::Column::Id.is_in(fulfilled))
+                .select_only()
+                .column(medication::Column::Id)
+                .into_tuple()
+                .all(db)
+                .await?;
+            referenced.extend(visible);
+        }
         if health_event_content.is_some() {
             let health_links = health_event_medication::Entity::find()
                 .in_tenant(household_id)
@@ -674,7 +692,11 @@ async fn scoped_payload(
         let (source_type, source_id) = if let Some(id) = row.schedule_id {
             ("schedule", source_ids.get(&id))
         } else { ("person_medication", row.person_medication_id.and_then(|id| assignment_source_ids.get(&id))) };
-        merge(identity(&row.portable_id, row.updated_at), json!({
+        let mut fields = identity(&row.portable_id, row.updated_at);
+        if exporting && format == PortableFormat::V6 {
+            fields["recorded_medication_name"] = json!(row.recorded_medication_name);
+        }
+        merge(fields, json!({
             "client_uuid": row.client_uuid, "source_type": source_type, "source_portable_id": source_id,
             "taken_at": row.taken_at.map(timestamp),
             "dose_amount": row.dose_amount.map(|value| medications::decimal_string(value.to_string())),
@@ -776,7 +798,7 @@ async fn scoped_payload(
             "notes": row.notes,
         }))}).collect::<Vec<_>>());
 
-        let actions = format == PortableFormat::V5
+        let actions = format.includes_care_actions()
             || health_event_content == Some(HealthEventContent::Detailed { care_actions: true });
         records["health_event_entries"] = json!(entry_rows.iter().map(|row| {
             let mut fields = identity(&row.portable_id, row.updated_at);

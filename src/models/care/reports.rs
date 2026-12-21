@@ -518,6 +518,7 @@ async fn gp_event_details(
                     .entry(link.health_event_id)
                     .or_default()
                     .push(GpLinkedDose {
+                        recorded_medication_name: take.recorded_medication_name.clone(),
                         medication_name: med_id.and_then(|id| med_names.get(&id).cloned()),
                         dose_amount: take.dose_amount,
                         dose_unit: take.dose_unit.clone(),

@@ -637,6 +637,7 @@ pub(super) async fn verify_immutable(
             "dose_amount",
             "dose_unit",
             "historical_entry",
+            "recorded_medication_name",
             "taken_from_medication_id",
             "taken_from_location_id",
         ][..]
@@ -657,6 +658,7 @@ pub(super) async fn verify_immutable(
     };
     let comparison = columns
         .iter()
+        .filter(|column| **column != "recorded_medication_name" || fields.contains_key("recorded_medication_name"))
         .map(|column| {
             if *column == "window_ends_on" {
                 "(existing.window_ends_on IS NULL OR existing.window_ends_on IS NOT DISTINCT FROM incoming.window_ends_on)".to_owned()

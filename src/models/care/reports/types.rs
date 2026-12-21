@@ -112,6 +112,8 @@ pub struct GpEntry {
 
 #[derive(Serialize)]
 pub struct GpLinkedDose {
+    #[serde(skip)]
+    pub(crate) recorded_medication_name: Option<String>,
     pub medication_name: Option<String>,
     #[serde(serialize_with = "decimal_text")]
     pub dose_amount: Option<Decimal>,
