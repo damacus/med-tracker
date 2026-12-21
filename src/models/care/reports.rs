@@ -355,7 +355,6 @@ async fn gp_conditions(
     })
 }
 
-#[allow(clippy::type_complexity)]
 async fn gp_event_details(
     db: &sea_orm::DatabaseTransaction,
     household_id: i64,
