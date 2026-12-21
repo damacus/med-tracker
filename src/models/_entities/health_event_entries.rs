@@ -41,6 +41,12 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub action_taken: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
+    pub action_jurisdiction: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub action_code: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub action_display: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
     pub source: Option<String>,
     #[sea_orm(column_type = "JsonBinary")]
     pub tags: Json,

@@ -597,6 +597,15 @@ pt:
         note: "Nota"
         observation: "Sintoma ou medição"
         care_contact: "Consulta ou contacto de saúde"
+      care_actions:
+        label: "Ação de cuidado"
+        self_care: "Autocuidado"
+        pharmacy_advice: "Aconselhamento na farmácia"
+        gp_contact: "Contacto com o médico de família"
+        urgent_care: "Cuidados urgentes"
+        hospital_care: "Cuidados hospitalares"
+        nhs_111: "NHS 111"
+        a_and_e: "Urgência hospitalar"
       contact_kinds:
         gp_visit: "Consulta de medicina geral"
         clinic_visit: "Consulta clínica"

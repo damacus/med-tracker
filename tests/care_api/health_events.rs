@@ -1,3 +1,5 @@
+#[path = "health_events/care_actions.rs"]
+mod care_actions;
 #[path = "health_events/dose_link_audit.rs"]
 mod dose_link_audit;
 #[path = "health_events/validation.rs"]
@@ -4504,7 +4506,7 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         .client
         .post(format!("{base}/health_events/{ev_id}/entries"))
         .bearer_auth(&token)
-        .json(&json!({"health_event_entry": {"entry_kind": "care_contact", "occurred_on": "2026-10-01", "occurred_time": "14:20", "contact_kind": "gp_visit", "clinician_name": "Dr Patel", "practice_name": "Oak Clinic", "body": "Advised hydration"}}))
+        .json(&json!({"health_event_entry": {"entry_kind": "care_contact", "occurred_on": "2026-10-01", "occurred_time": "14:20", "contact_kind": "gp_visit", "clinician_name": "Dr Patel", "practice_name": "Oak Clinic", "body": "Advised hydration", "care_action":{"code":"gp_contact","catalogue":"neutral.en.v1"}}}))
         .send()
         .await
         .unwrap();
@@ -4731,7 +4733,7 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
     let target_events = target
         .client
         .get(format!(
-            "{target_base}/health_events?include_details=true&include_entries=true"
+            "{target_base}/health_events?include_details=true&include_entries=true&include_care_actions=true"
         ))
         .bearer_auth(&target_token)
         .send()
@@ -4759,6 +4761,20 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
     assert_eq!(prior["related_episodes"][0]["title"], "Migraine aura");
     assert_eq!(current["started_time"], "08:45:00");
     assert_eq!(current["entries"].as_array().unwrap().len(), 2);
+    let action = json!({"code":"gp_contact","jurisdiction":"neutral","display":"GP contact"});
+    for entries in [
+        &v3_payload["records"]["health_event_entries"],
+        &current["entries"],
+    ] {
+        let contact = entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["entry_kind"] == "care_contact")
+            .unwrap();
+        assert!(contact.get("care_action").is_none());
+        assert_eq!(contact["body"], "Advised hydration");
+    }
     assert_eq!(current["conditions"].as_array().unwrap().len(), 1);
     let condition = &current["conditions"][0];
     assert_eq!(condition["provenance"], "clinician_documented");
@@ -4826,6 +4842,97 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         );
     }
 
+    let contact = target_v3["records"]["health_event_entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["entry_kind"] == "care_contact")
+        .unwrap();
+    let submitted = app
+        .client
+        .post(format!("{base}/portable_export?version=5"))
+        .bearer_auth(&token)
+        .header("x-medtracker-portable-passphrase", passphrase)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(submitted.status().as_u16(), 202);
+    let download = portable_export::complete_export(&app, &token, submitted).await;
+    let body = Application::assert_status(download, 200).await;
+    let exported = portable_crypto::decrypt(&body["data"], passphrase).unwrap();
+    assert_eq!(exported["format"], "medtracker.portable.v5");
+    let snapshot_action = &exported["records"]["health_event_entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["entry_kind"] == "care_contact")
+        .unwrap()["care_action"];
+    assert_eq!(snapshot_action, &action);
+    let restore_contact = |row: Value| {
+        let bundle = portable_crypto::encrypt(
+            &json!({
+                "format":if row.get("care_action").is_some() {"medtracker.portable.v5"} else {"medtracker.portable.v3"},"scope":"household",
+                "records":{"health_event_entries":[row]}
+            }),
+            passphrase,
+        )
+        .unwrap();
+        target
+            .client
+            .post(format!("{target_base}/portable_imports"))
+            .bearer_auth(&target_token)
+            .header("x-medtracker-portable-passphrase", passphrase)
+            .json(&json!({"bundle":bundle}))
+            .send()
+    };
+    let read_contact = || {
+        target
+            .client
+            .get(format!(
+                "{target_base}/sync/snapshot?include_details=true&include_care_actions=true"
+            ))
+            .bearer_auth(&target_token)
+            .send()
+    };
+    let mut row = contact.clone();
+    row["care_action"] = snapshot_action.clone();
+    row["care_action"]["display"] = json!("Earlier practice wording");
+    Application::assert_status(restore_contact(row.clone()).await.unwrap(), 201).await;
+    let mut positional = row.clone();
+    positional["care_action"] = json!(["neutral", "gp_contact", "Earlier practice wording"]);
+    Application::assert_status(restore_contact(positional).await.unwrap(), 422).await;
+    let mut malformed = row.clone();
+    malformed["care_action"]["code"] = json!("unrecognised");
+    Application::assert_status(restore_contact(malformed).await.unwrap(), 422).await;
+    row["care_action"]["display"] = Value::Null;
+    Application::assert_status(restore_contact(row.clone()).await.unwrap(), 422).await;
+    row.as_object_mut().unwrap().remove("care_action");
+    let mut incompatible = row.clone();
+    incompatible["entry_kind"] = json!("note");
+    for field in ["contact_kind", "practice_name", "clinician_name"] {
+        incompatible[field] = Value::Null;
+    }
+    Application::assert_status(restore_contact(incompatible).await.unwrap(), 422).await;
+    let mut saved = action;
+    saved["display"] = json!("Earlier practice wording");
+    for expected in [saved, Value::Null] {
+        row["body"] = json!(if expected == Value::Null {
+            "Clear"
+        } else {
+            "Preserve"
+        });
+        Application::assert_status(restore_contact(row.clone()).await.unwrap(), 201).await;
+        let snapshot = Application::assert_status(read_contact().await.unwrap(), 200).await;
+        let entry = snapshot["data"]["records"]["health_event_entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["portable_id"] == contact["portable_id"])
+            .unwrap();
+        assert_eq!(entry["body"], row["body"]);
+        assert_eq!(entry["care_action"], expected);
+        row["care_action"] = Value::Null;
+    }
     let original = &target_v3["records"]["conditions"][0];
     let fields = ["diagnostic_source", "consulted_on", "service_type"];
     let restore = |row: Value| {

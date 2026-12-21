@@ -411,10 +411,12 @@ pub(crate) async fn snapshot(
     measurement_write: Option<bool>,
     measurement_catalogue: bool,
     include_details: bool,
+    include_care_actions: bool,
 ) -> Result<AppliedBatch<DataResponse<Value>>, OperationError> {
     lock(tenant).await?;
     super::super::person_schedules::projection::refresh(tenant).await?;
-    let mut payload = super::portable::payload(tenant, zone, include_details).await?;
+    let mut payload =
+        super::portable::payload(tenant, zone, include_details, include_care_actions).await?;
     if let Some(credential_write) = measurement_write {
         let mut people: Vec<_> = store::household_visible_people(tenant)
             .await?

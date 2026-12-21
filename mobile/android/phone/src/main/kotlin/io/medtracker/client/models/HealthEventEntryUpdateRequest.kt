@@ -22,12 +22,13 @@ import com.squareup.moshi.JsonClass
 /**
  * 
  *
- * @param healthEventEntry 
+ * @param healthEventEntry For a care_contact only, care_action accepts code and catalogue. The catalogue combines the deployment jurisdiction (neutral or uk), current display language (en, cy, ga, es or pt) and version, for example neutral.en.v1. Codes are self_care, pharmacy_advice, gp_contact, urgent_care and hospital_care. UK also offers nhs_111 and a_and_e. The server stores the offered label. Omit care_action on correction to retain it or send null to clear it. The free text action_taken field is independent.
  */
 
 
 data class HealthEventEntryUpdateRequest (
 
+    /* For a care_contact only, care_action accepts code and catalogue. The catalogue combines the deployment jurisdiction (neutral or uk), current display language (en, cy, ga, es or pt) and version, for example neutral.en.v1. Codes are self_care, pharmacy_advice, gp_contact, urgent_care and hospital_care. UK also offers nhs_111 and a_and_e. The server stores the offered label. Omit care_action on correction to retain it or send null to clear it. The free text action_taken field is independent. */
     @Json(name = "health_event_entry")
     val healthEventEntry: kotlin.collections.Map<kotlin.String, kotlin.Any>
 

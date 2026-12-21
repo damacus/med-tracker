@@ -1214,7 +1214,7 @@ async fn portable_import_rejects_unsupported_and_inconsistent_payloads() {
     let mut messages = Vec::new();
     let effects_before = import_effects(&app).await;
     for (index, payload) in [
-        json!({"format": "medtracker.portable.v5", "records": {}}),
+        json!({"format": "medtracker.portable.v6", "records": {}}),
         json!({"format": "medtracker.portable.v1"}),
         json!({"format": "medtracker.portable.v1", "records": {"widgets": []}, "unexpected": true}),
         json!({"format": "medtracker.portable.v1", "records": {"widgets": []}}),

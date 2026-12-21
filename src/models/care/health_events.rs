@@ -1,6 +1,7 @@
 use loco_rs::model::TenantQueryExt;
 pub mod ai_summary;
 pub mod browser;
+pub mod care_actions;
 pub mod entries;
 pub mod links;
 

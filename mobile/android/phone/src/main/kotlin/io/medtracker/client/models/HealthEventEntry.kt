@@ -15,6 +15,7 @@
 
 package io.medtracker.client.models
 
+import io.medtracker.client.models.CareActionSnapshot
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -48,6 +49,7 @@ import com.squareup.moshi.JsonClass
  * @param recordedByMembershipId 
  * @param createdAt 
  * @param updatedAt 
+ * @param careAction 
  */
 
 
@@ -129,7 +131,10 @@ data class HealthEventEntry (
     val createdAt: java.time.OffsetDateTime,
 
     @Json(name = "updated_at")
-    val updatedAt: java.time.OffsetDateTime
+    val updatedAt: java.time.OffsetDateTime,
+
+    @Json(name = "care_action")
+    val careAction: CareActionSnapshot? = null
 
 ) {
 

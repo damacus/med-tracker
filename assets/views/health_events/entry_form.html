@@ -64,6 +64,8 @@
         </div>
       </fieldset>
       <fieldset class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="care_contact" {% if draft.entry_kind | default(value="note") != "care_contact" %}disabled hidden{% endif %}>
+        {% set choice = draft.care_action | default(value="saved") %}
+        {% include "health_events/care_action.html" %}
         <div class="grid gap-1">
           <label for="edit-entry-contact-kind" class="text-sm font-semibold">{{ health_labels.entries.form.contact_kind }}</label>
           <select id="edit-entry-contact-kind" name="contact_kind" class="select w-full">

@@ -134,7 +134,7 @@ data class Capabilities (
     /**
      * 
      *
-     * Values: medtrackerPeriodPortablePeriodV1,medtrackerPeriodPortablePeriodEncryptedPeriodV1,medtrackerPeriodPortablePeriodV2,medtrackerPeriodPortablePeriodV3,medtrackerPeriodPortablePeriodV4,unknown_default_open_api
+     * Values: medtrackerPeriodPortablePeriodV1,medtrackerPeriodPortablePeriodEncryptedPeriodV1,medtrackerPeriodPortablePeriodV2,medtrackerPeriodPortablePeriodV3,medtrackerPeriodPortablePeriodV4,medtrackerPeriodPortablePeriodV5,unknown_default_open_api
      */
     @JsonClass(generateAdapter = false)
     enum class PortableFormats(val value: kotlin.String) {
@@ -143,6 +143,7 @@ data class Capabilities (
         @Json(name = "medtracker.portable.v2") medtrackerPeriodPortablePeriodV2("medtracker.portable.v2"),
         @Json(name = "medtracker.portable.v3") medtrackerPeriodPortablePeriodV3("medtracker.portable.v3"),
         @Json(name = "medtracker.portable.v4") medtrackerPeriodPortablePeriodV4("medtracker.portable.v4"),
+        @Json(name = "medtracker.portable.v5") medtrackerPeriodPortablePeriodV5("medtracker.portable.v5"),
         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
     }
 

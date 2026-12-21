@@ -75,10 +75,15 @@ impl HealthEvent {
         mut self,
         include_entries: bool,
         include_details: bool,
+        include_care_actions: bool,
     ) -> ApiHealthEvent {
         if include_details {
             if !include_entries {
                 self.entries.clear();
+            } else if !include_care_actions {
+                for entry in &mut self.entries {
+                    entry.care_action = None;
+                }
             }
             return ApiHealthEvent::Detailed(Box::new(self));
         }
@@ -285,6 +290,14 @@ impl HealthEventRelationKind {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CareAction {
+    pub jurisdiction: String,
+    pub code: String,
+    pub display: String,
+}
+
 #[derive(Serialize)]
 pub struct HealthEventEntry {
     pub id: i64,
@@ -305,6 +318,8 @@ pub struct HealthEventEntry {
     pub measurement_unit: Option<String>,
     pub measurement_source: Option<String>,
     pub contact_kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub care_action: Option<CareAction>,
     pub clinician_name: Option<String>,
     pub practice_name: Option<String>,
     pub action_taken: Option<String>,

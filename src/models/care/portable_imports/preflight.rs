@@ -374,6 +374,30 @@ async fn preflight_med2(
 
     let household_id = tenant.scope().household_id;
 
+    use crate::models::entities::health_event_entry;
+    use sea_orm::{ColumnTrait, QueryFilter, QuerySelect};
+
+    let changing_kind: Vec<_> = plan
+        .rows("health_event_entries")
+        .iter()
+        .filter(|row| row["entry_kind"] != "care_contact" && row.get("care_action").is_none())
+        .filter_map(|row| index.get("health_event_entries", row["portable_id"].as_str()?))
+        .collect();
+    if !changing_kind.is_empty()
+        && health_event_entry::Entity::find()
+            .in_tenant(household_id)
+            .filter(health_event_entry::Column::Id.is_in(changing_kind))
+            .filter(health_event_entry::Column::ActionCode.is_not_null())
+            .select_only()
+            .column(health_event_entry::Column::Id)
+            .into_tuple::<i64>()
+            .one(db)
+            .await?
+            .is_some()
+    {
+        errors.push("Clear the recorded care action before changing the entry type".to_owned());
+    }
+
     for (i, row) in plan.rows("health_event_entries").iter().enumerate() {
         if let (Some(person), Some(he_id)) = (
             row[RecordLink::Person.field()].as_str(),

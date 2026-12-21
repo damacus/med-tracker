@@ -347,6 +347,9 @@ A chronological update recorded inside a `HealthEvent` episode.
   or `clinician` source), and `care_contact` (a care visit or contact such as a
   GP visit, clinic visit, phone call, urgent care, hospital, or pharmacy visit
   with optional clinician, practice, and action taken).
+- A care action records the selected code, the deployment jurisdiction and
+  the wording shown when the person selected it. The free-text outcome stays
+  separate. Older contacts without a selection keep their original wording.
 - Each entry has an `occurred_on` date and optional `occurred_time`; date-only
   entries never receive an invented time.
 - Appending an entry requires `Record` access, whereas editing or removing an

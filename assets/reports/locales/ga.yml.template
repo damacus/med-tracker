@@ -597,6 +597,15 @@ ga:
         note: "Nóta"
         observation: "Siomptóm nó tomhas"
         care_contact: "Cuairt nó teagmháil cúraim"
+      care_actions:
+        label: "Gníomh cúraim"
+        self_care: "Féinchúram"
+        pharmacy_advice: "Comhairle ón gcógaslann"
+        gp_contact: "Teagmháil leis an dochtúir teaghlaigh"
+        urgent_care: "Cúram práinneach"
+        hospital_care: "Cúram ospidéil"
+        nhs_111: "NHS 111"
+        a_and_e: "Rannóg éigeandála"
       contact_kinds:
         gp_visit: "Cuairt ar dhochtúir teaghlaigh"
         clinic_visit: "Cuairt chlinice"

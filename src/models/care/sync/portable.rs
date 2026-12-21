@@ -16,6 +16,7 @@ pub(crate) enum PortableFormat {
     V2,
     V3,
     V4,
+    V5,
 }
 
 impl PortableFormat {
@@ -25,6 +26,7 @@ impl PortableFormat {
             "medtracker.portable.v2" => Some(Self::V2),
             "medtracker.portable.v3" => Some(Self::V3),
             "medtracker.portable.v4" => Some(Self::V4),
+            "medtracker.portable.v5" => Some(Self::V5),
             _ => None,
         }
     }
@@ -35,15 +37,20 @@ impl PortableFormat {
             Self::V2 => "medtracker.portable.v2",
             Self::V3 => "medtracker.portable.v3",
             Self::V4 => "medtracker.portable.v4",
+            Self::V5 => "medtracker.portable.v5",
         }
     }
 
     pub(crate) const fn includes_extended_records(self) -> bool {
-        matches!(self, Self::V2 | Self::V3 | Self::V4)
+        matches!(self, Self::V2 | Self::V3 | Self::V4 | Self::V5)
     }
 
     pub(crate) const fn includes_episode_graph(self) -> bool {
-        matches!(self, Self::V3 | Self::V4)
+        matches!(self, Self::V3 | Self::V4 | Self::V5)
+    }
+
+    pub(crate) const fn includes_measurements(self) -> bool {
+        matches!(self, Self::V4 | Self::V5)
     }
 
     pub(crate) const fn includes_person_locations(self) -> bool {
@@ -164,13 +171,14 @@ pub(super) fn occurrence_etag(row: &dose_occurrence::Model) -> String {
 enum HealthEventContent {
     Legacy,
     Journal,
-    Detailed,
+    Detailed { care_actions: bool },
 }
 
 pub(super) async fn payload(
     tenant: &TenantTransaction,
     zone: chrono_tz::Tz,
     include_details: bool,
+    include_care_actions: bool,
 ) -> Result<AppliedBatch, OperationError> {
     scoped_payload(
         tenant,
@@ -179,7 +187,9 @@ pub(super) async fn payload(
         false,
         PortableFormat::V2,
         Some(if include_details {
-            HealthEventContent::Detailed
+            HealthEventContent::Detailed {
+                care_actions: include_care_actions,
+            }
         } else {
             HealthEventContent::Legacy
         }),
@@ -339,7 +349,10 @@ async fn scoped_payload(
         Vec::new()
     };
     let include_med2 = format.includes_episode_graph()
-        || health_event_content == Some(HealthEventContent::Detailed);
+        || matches!(
+            health_event_content,
+            Some(HealthEventContent::Detailed { .. })
+        );
     let conditions_rows = if include_med2 {
         condition::Entity::find()
             .in_tenant(household_id)
@@ -763,7 +776,17 @@ async fn scoped_payload(
             "notes": row.notes,
         }))}).collect::<Vec<_>>());
 
-        records["health_event_entries"] = json!(entry_rows.iter().map(|row| merge(identity(&row.portable_id, row.updated_at), json!({
+        let actions = format == PortableFormat::V5
+            || health_event_content == Some(HealthEventContent::Detailed { care_actions: true });
+        records["health_event_entries"] = json!(entry_rows.iter().map(|row| {
+            let mut fields = identity(&row.portable_id, row.updated_at);
+            if actions {
+                let snapshot = crate::models::care::health_events::care_actions::snapshot(row);
+                if exporting || snapshot.is_some() {
+                    fields["care_action"] = json!(snapshot);
+                }
+            }
+            merge(fields, json!({
             "health_event_portable_id": health_pid_by_id.get(&row.health_event_id),
             "person_portable_id": person_ids_by_id.get(&row.person_id),
             "entry_kind": crate::views::health_events::HealthEventEntryKind::from_db(row.entry_kind).as_str(),
@@ -784,7 +807,7 @@ async fn scoped_payload(
             "source": row.source,
             "tags": entry_domain::tags_from_json(&row.tags),
             "created_at": row.created_at.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
-        }))).collect::<Vec<_>>());
+        }))}).collect::<Vec<_>>());
 
         records["health_event_conditions"] = json!(
             event_cond_rows
@@ -967,7 +990,7 @@ async fn scoped_payload(
             }
         }
     }
-    if format == PortableFormat::V4 {
+    if format.includes_measurements() {
         records["measurements"] = measurement_records(tenant, &people).await?;
     }
     Ok(AppliedBatch {

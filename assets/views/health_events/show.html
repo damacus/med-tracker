@@ -130,6 +130,7 @@
                 {% if item.subtitle %}<span class="text-xs text-base-content/70">{{ item.subtitle }}</span>{% endif %}
               </div>
               {% if item.title %}<h3 class="font-semibold break-words">{{ item.title }}</h3>{% endif %}
+              {% if item.care_action and item.care_action != item.title %}<p class="text-sm break-words">{{ item.care_action }}</p>{% endif %}
               {% if item.body %}<p class="text-sm whitespace-pre-wrap break-words">{{ item.body }}</p>{% endif %}
               {% if item.action_taken %}<p class="text-sm text-base-content/80">{{ health_labels.form.action_taken }}: {{ item.action_taken }}</p>{% endif %}
             </div>
@@ -386,6 +387,8 @@
           </div>
         </fieldset>
         <fieldset class="grid gap-4 border-t border-base-300 pt-3" data-entry-section="care_contact" {% if entry_draft.entry_kind | default(value="note") != "care_contact" %}disabled hidden{% endif %}>
+          {% set choice = entry_draft.care_action | default(value="") %}
+          {% include "health_events/care_action.html" %}
           <div class="grid gap-1">
             <label for="entry-contact-kind" class="text-sm font-semibold">{{ health_labels.entries.form.contact_kind }}</label>
             <select id="entry-contact-kind" name="contact_kind" class="select w-full">

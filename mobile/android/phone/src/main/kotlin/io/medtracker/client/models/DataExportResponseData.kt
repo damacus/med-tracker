@@ -93,7 +93,7 @@ data class DataExportResponseData (
     /**
      * 
      *
-     * Values: medtrackerPeriodPortablePeriodV1,medtrackerPeriodPortablePeriodV2,medtrackerPeriodPortablePeriodV3,medtrackerPeriodPortablePeriodV4,medtrackerPeriodHealth_dataPeriodV1,medtrackerPeriodPortablePeriodEncryptedPeriodV1,unknown_default_open_api
+     * Values: medtrackerPeriodPortablePeriodV1,medtrackerPeriodPortablePeriodV2,medtrackerPeriodPortablePeriodV3,medtrackerPeriodPortablePeriodV4,medtrackerPeriodPortablePeriodV5,medtrackerPeriodHealth_dataPeriodV1,medtrackerPeriodPortablePeriodEncryptedPeriodV1,unknown_default_open_api
      */
     @JsonClass(generateAdapter = false)
     enum class Format(val value: kotlin.String) {
@@ -101,6 +101,7 @@ data class DataExportResponseData (
         @Json(name = "medtracker.portable.v2") medtrackerPeriodPortablePeriodV2("medtracker.portable.v2"),
         @Json(name = "medtracker.portable.v3") medtrackerPeriodPortablePeriodV3("medtracker.portable.v3"),
         @Json(name = "medtracker.portable.v4") medtrackerPeriodPortablePeriodV4("medtracker.portable.v4"),
+        @Json(name = "medtracker.portable.v5") medtrackerPeriodPortablePeriodV5("medtracker.portable.v5"),
         @Json(name = "medtracker.health_data.v1") medtrackerPeriodHealth_dataPeriodV1("medtracker.health_data.v1"),
         @Json(name = "medtracker.portable.encrypted.v1") medtrackerPeriodPortablePeriodEncryptedPeriodV1("medtracker.portable.encrypted.v1"),
         @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");

@@ -597,6 +597,15 @@ cy:
         note: "Nodyn"
         observation: "Symptom neu fesuriad"
         care_contact: "Ymweliad neu gyswllt gofal"
+      care_actions:
+        label: "Cam gofal"
+        self_care: "Hunanofal"
+        pharmacy_advice: "Cyngor fferyllfa"
+        gp_contact: "Cyswllt â meddyg teulu"
+        urgent_care: "Gofal brys"
+        hospital_care: "Gofal ysbyty"
+        nhs_111: "GIG 111"
+        a_and_e: "Damweiniau ac achosion brys"
       contact_kinds:
         gp_visit: "Ymweliad meddyg teulu"
         clinic_visit: "Ymweliad clinig"

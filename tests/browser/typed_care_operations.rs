@@ -2677,6 +2677,11 @@ async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
         .await
         .unwrap();
     dialog
+        .get_by_label("Care action", true)
+        .select_option("gp_contact", None)
+        .await
+        .unwrap();
+    dialog
         .get_by_label("Clinician", true)
         .fill("Dr Khan", None)
         .await
@@ -2790,6 +2795,8 @@ async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
     );
     assert!(
         item_texts[2].contains("Care visit or contact")
+            && item_texts[2].contains("GP contact")
+            && item_texts[2].contains("Advised rest and inhalers")
             && item_texts[2].contains("14:30")
             && item_texts[2].contains("Dr Khan · Bay Medical Centre"),
         "expected care contact at 14:30 third: {:?}",
@@ -2810,6 +2817,17 @@ async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
 
     assert_no_violations(&[audit(page, "med2-episode-show").await]);
     capture_med2_matrix(page, "episode-timeline").await;
+    let detail = page.url();
+    let path = detail.split('?').next().unwrap();
+    page.goto(&format!("{path}?locale=es"), None).await.unwrap();
+    expect(
+        page.locator("#episode-timeline")
+            .get_by_text("GP contact", true),
+    )
+    .to_be_visible()
+    .await
+    .unwrap();
+    page.goto(&detail, None).await.unwrap();
 }
 
 async fn verify_search_filters_and_closure(

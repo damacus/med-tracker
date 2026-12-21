@@ -63,6 +63,7 @@ pub struct BrowserEntryView {
     pub measurement_unit: Option<String>,
     pub measurement_source: Option<String>,
     pub contact_kind: Option<String>,
+    pub care_action: Option<crate::views::health_events::CareAction>,
     pub clinician_name: Option<String>,
     pub practice_name: Option<String>,
     pub action_taken: Option<String>,
@@ -529,6 +530,7 @@ pub async fn show(
             measurement_unit: er.measurement_unit.clone(),
             measurement_source: er.measurement_source.clone(),
             contact_kind: er.contact_kind.clone(),
+            care_action: super::care_actions::snapshot(er),
             clinician_name: er.clinician_name.clone(),
             practice_name: er.practice_name.clone(),
             action_taken: er.action_taken.clone(),
@@ -904,6 +906,19 @@ fn entry_attrs_from_draft(
             }
         }
     }
+    if let Some(code) = draft.get("care_action")
+        && (create || code != "saved")
+    {
+        let choice = if code.is_empty() {
+            Value::Null
+        } else {
+            let catalogue = draft
+                .get("care_catalogue")
+                .ok_or_else(|| invalid("care_action"))?;
+            serde_json::json!({"code":code,"catalogue":catalogue})
+        };
+        map.insert("care_action".into(), choice);
+    }
     if let Some(raw) = draft.get("tags") {
         let tags: Vec<Value> = raw
             .split(',')
@@ -931,6 +946,7 @@ fn entry_attrs_from_draft(
             (
                 "care_contact",
                 &[
+                    "care_action",
                     "contact_kind",
                     "clinician_name",
                     "practice_name",

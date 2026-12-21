@@ -591,7 +591,7 @@ async fn portable_export_rejects_invalid_options_and_foreign_households() {
     let mut statuses = Vec::new();
     let mut messages = Vec::new();
     for query in [
-        "?version=5",
+        "?version=6",
         "?portable_format=medtracker.portable.invalid",
         "?version=1&version=2",
     ] {
