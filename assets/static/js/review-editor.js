@@ -37,8 +37,10 @@
   editor.querySelector('[data-cancel]')?.addEventListener('click', () => editor.querySelector('[data-cancel-form]').submit());
   editor.querySelector('[data-accept-version]')?.addEventListener('click', event => {
     form.elements.namedItem('etag').value = event.currentTarget.dataset.currentEtag;
-    form.querySelector('[type=submit]').disabled = false;
+    const save = form.querySelector('[type=submit]');
+    save.disabled = false;
     event.currentTarget.remove();
+    save.focus();
   });
   const reacquire = editor.querySelector('[data-reacquire]');
   reacquire?.addEventListener('submit', () => {
