@@ -153,6 +153,8 @@ mod session_fixture;
 mod signup;
 #[path = "care_api/signup_timezone.rs"]
 mod signup_timezone;
+#[path = "care_api/startup_diagnostics.rs"]
+mod startup_diagnostics;
 #[path = "care_api/stock_allocations.rs"]
 mod stock_allocations;
 #[path = "care_api/stock_orders.rs"]
@@ -343,9 +345,19 @@ impl Application {
             panic!("PostgreSQL queue required")
         };
         queue.uri = fixture.runtime_uri.clone();
+        let boot_started = std::time::Instant::now();
         let boot = med_tracker::app::App::boot(StartMode::ServerOnly, &Environment::Test, config)
             .await
-            .unwrap();
+            .unwrap_or_else(|error| {
+                panic!(
+                    "{}",
+                    startup_diagnostics::boot_failure(
+                        fixture.preparation_elapsed,
+                        boot_started.elapsed(),
+                        startup_diagnostics::boot_error_category(&error),
+                    )
+                );
+            });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let router = boot.router.unwrap();

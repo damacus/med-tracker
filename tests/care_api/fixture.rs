@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use crate::scenario::Scenario;
 use med_tracker::models::_entities::{
     api_change_events, household_memberships, households, locations, medication_takes, medications,
@@ -11,6 +13,7 @@ use sea_orm::{
 pub struct Fixture {
     pub scenario: Scenario,
     pub runtime_uri: String,
+    pub preparation_elapsed: Duration,
     pub adult: people::Model,
     pub minor: people::Model,
     pub dependent: people::Model,
@@ -36,6 +39,7 @@ impl std::ops::Deref for Fixture {
 
 impl Fixture {
     pub async fn new() -> Self {
+        let preparation_started = Instant::now();
         let scenario = Scenario::new().await;
         let transaction = scenario.admin.begin().await.unwrap();
         let now = chrono::Utc::now().naive_utc();
@@ -141,6 +145,7 @@ impl Fixture {
         Self {
             scenario,
             runtime_uri,
+            preparation_elapsed: preparation_started.elapsed(),
             adult,
             minor,
             dependent,

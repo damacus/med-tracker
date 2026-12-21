@@ -110,11 +110,11 @@ async fn dashboard_opens_authorised_medication_tools_and_person_search() {
                     .unwrap();
 
                 dashboard(journey).await;
-                page.locator("[data-global-search-trigger]:visible")
+                page.locator("[data-global-search-trigger][aria-keyshortcuts]:visible")
                     .click(None)
                     .await
                     .unwrap();
-                page.locator("#global_search_query")
+                page.locator("#global_search_panel[open] #global_search_query")
                     .fill("Synthetic", None)
                     .await
                     .unwrap();
