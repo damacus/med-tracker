@@ -1,3 +1,5 @@
+#[path = "health_events/dose_link_audit.rs"]
+mod dose_link_audit;
 #[path = "health_events/validation.rs"]
 mod validation;
 
