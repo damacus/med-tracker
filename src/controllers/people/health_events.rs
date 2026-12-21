@@ -6,7 +6,7 @@ use crate::models::{
         conditions::browser as conditions_browser,
         health_events::{
             browser::{self, BrowserEntryView, BrowserEventFilter, BrowserHealthEventDetail},
-            entries,
+            care_actions, entries,
         },
         report_pdf,
     },
@@ -68,6 +68,7 @@ struct TimelineItem {
     subtitle: Option<String>,
     body: Option<String>,
     action_taken: Option<String>,
+    care_action: Option<String>,
     etag: String,
     #[serde(skip)]
     is_onset: bool,
@@ -174,6 +175,7 @@ fn build_timeline(
             subtitle,
             body: entry.body.clone(),
             action_taken: entry.action_taken.clone(),
+            care_action: entry.care_action.as_ref().map(|a| a.display.clone()),
             etag: entry.etag.clone(),
             is_onset: false,
         });
@@ -206,6 +208,7 @@ fn build_timeline(
             subtitle: Some(dose_label.clone()),
             body: link.reason.clone(),
             action_taken: None,
+            care_action: None,
             etag: detail.event.api_etag.clone(),
             is_onset: false,
         });
@@ -226,6 +229,7 @@ fn build_timeline(
         subtitle: None,
         body: None,
         action_taken: None,
+        care_action: None,
         etag: String::new(),
         is_onset: true,
     });
@@ -669,6 +673,10 @@ impl ShowContext<'_> {
             data["labels"] = labels.clone();
             data["event"] = event_json;
             data["timeline"] = json!(timeline);
+            let region = care_actions::jurisdiction(tenant.settings());
+            data["care_catalogue"] = json!(format!("{region}.{language}.v1"));
+            data["care_codes"] = json!(care_actions::codes(region).collect::<Vec<_>>());
+            data["saved_action"] = Value::Null;
             data["related_episodes"] = json!(related_episodes);
             data["available_related_episodes"] = json!(detail.related_episode_options);
             data["linked_conditions"] = json!(detail.conditions);
@@ -1440,6 +1448,10 @@ impl ShowContext<'_> {
             data["person"] = json!(person.data);
             data["event"] = json!(detail.event);
             data["title"] = health_labels["show"]["edit_update_heading"].clone();
+            let region = care_actions::jurisdiction(tenant.settings());
+            data["care_catalogue"] = json!(format!("{region}.{language}.v1"));
+            data["care_codes"] = json!(care_actions::codes(region).collect::<Vec<_>>());
+            data["saved_action"] = json!(entry.care_action);
             data["lang"] = json!(language);
             data["health_labels"] = health_labels.clone();
             data["labels"] = labels.clone();

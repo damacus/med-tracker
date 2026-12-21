@@ -4,7 +4,10 @@ use crate::models::care::{
     health_events::{self, HealthEventListFilter, ai_summary, entries, links},
     people::Pagination,
 };
-use crate::views::{DataResponse, health_events::HealthEventRelationKind};
+use crate::views::{
+    DataResponse,
+    health_events::{HealthEventRelationKind, HealthEventResponse},
+};
 use axum::body::Bytes;
 use serde::Deserialize;
 
@@ -19,6 +22,8 @@ pub(super) struct HealthEventQuery {
     pub condition_id: Option<String>,
     pub q: Option<String>,
     #[serde(default)]
+    include_care_actions: bool,
+    #[serde(default)]
     include_entries: bool,
     #[serde(default)]
     include_details: bool,
@@ -26,6 +31,8 @@ pub(super) struct HealthEventQuery {
 
 #[derive(Deserialize)]
 pub(super) struct ShowQuery {
+    #[serde(default)]
+    include_care_actions: bool,
     #[serde(default)]
     include_entries: bool,
     #[serde(default)]
@@ -43,6 +50,15 @@ fn operation(error: OperationError) -> response::Failure {
 
 fn if_match(headers: &HeaderMap) -> Option<&str> {
     headers.get("if-match").and_then(|v| v.to_str().ok())
+}
+
+fn mutation_response(
+    (mut body, etag): (HealthEventResponse, String),
+) -> (StatusCode, HealthEventResponse, Option<String>) {
+    for entry in &mut body.data.entries {
+        entry.care_action = None;
+    }
+    (StatusCode::OK, body, Some(etag))
 }
 
 pub(super) async fn index(
@@ -84,7 +100,9 @@ pub(super) async fn index(
             let data = body
                 .data
                 .into_iter()
-                .map(|event| event.for_api(q.include_entries, q.include_details))
+                .map(|event| {
+                    event.for_api(q.include_entries, q.include_details, q.include_care_actions)
+                })
                 .collect();
             (
                 StatusCode::OK,
@@ -130,9 +148,11 @@ pub(super) async fn show(
         Ok(axum::extract::Query(query)) => health_events::read(&tenant, &id)
             .await
             .map(|(body, etag)| {
-                let data = body
-                    .data
-                    .for_api(query.include_entries, query.include_details);
+                let data = body.data.for_api(
+                    query.include_entries,
+                    query.include_details,
+                    query.include_care_actions,
+                );
                 (StatusCode::OK, DataResponse { data }, Some(etag))
             })
             .map_err(operation),
@@ -214,7 +234,7 @@ async fn mutate(
         )
         .await
         .map(|(body, etag)| {
-            let data = body.data.for_api(false, false);
+            let data = body.data.for_api(false, false, false);
             (
                 if id.is_some() {
                     StatusCode::OK
@@ -284,7 +304,7 @@ pub(super) async fn close(
             principal.provenance(),
         )
         .await
-        .map(|(body, etag)| (StatusCode::OK, body, Some(etag)))
+        .map(mutation_response)
         .map_err(operation),
         Err(_) => Err(response::Failure::bad_request("Invalid JSON request body")),
     };
@@ -370,7 +390,12 @@ pub(super) async fn entries_index(
     };
     let reply = entries::list(&tenant, &event_id)
         .await
-        .map(|body| (StatusCode::OK, body, None))
+        .map(|mut body| {
+            for entry in &mut body.data {
+                entry.care_action = None;
+            }
+            (StatusCode::OK, body, None)
+        })
         .map_err(operation);
     finish_typed(
         tenant,
@@ -450,18 +475,26 @@ pub(super) async fn entries_update(
     };
     let result = match body {
         Ok(AxumJson(body)) => match entries::parse_api_body(&body, false) {
-            Ok(attrs) => entries::update(
-                &tenant,
-                &event_id,
-                &entry_id,
-                None,
-                if_match(&headers),
-                attrs,
-                principal.provenance(),
-            )
-            .await
-            .map(|(_, body, etag, _)| (StatusCode::OK, body, Some(etag)))
-            .map_err(operation),
+            Ok(attrs) => {
+                let selected_action = attrs.care_action.is_some();
+                entries::update(
+                    &tenant,
+                    &event_id,
+                    &entry_id,
+                    None,
+                    if_match(&headers),
+                    attrs,
+                    principal.provenance(),
+                )
+                .await
+                .map(|(_, mut body, etag, _)| {
+                    if !selected_action {
+                        body.data.care_action = None;
+                    }
+                    (StatusCode::OK, body, Some(etag))
+                })
+                .map_err(operation)
+            }
             Err(err) => Err(operation(err)),
         },
         Err(_) => Err(response::Failure::bad_request("Invalid JSON request body")),
@@ -511,7 +544,7 @@ pub(super) async fn entries_delete(
         principal.provenance(),
     )
     .await
-    .map(|(body, etag)| (StatusCode::OK, body, Some(etag)))
+    .map(mutation_response)
     .map_err(operation);
     let saved = if result.is_ok() {
         savepoint.commit().await
@@ -655,7 +688,7 @@ pub(super) async fn dose_links_delete(
         principal.provenance(),
     )
     .await
-    .map(|(body, etag)| (StatusCode::OK, body, Some(etag)))
+    .map(mutation_response)
     .map_err(operation);
     let saved = if result.is_ok() {
         savepoint.commit().await
@@ -784,7 +817,7 @@ pub(super) async fn conditions_delete(
         principal.provenance(),
     )
     .await
-    .map(|(body, etag)| (StatusCode::OK, body, Some(etag)))
+    .map(mutation_response)
     .map_err(operation);
     let saved = if result.is_ok() {
         savepoint.commit().await
@@ -919,7 +952,7 @@ pub(super) async fn relations_delete(
         principal.provenance(),
     )
     .await
-    .map(|(body, etag)| (StatusCode::OK, body, Some(etag)))
+    .map(mutation_response)
     .map_err(operation);
     let saved = if result.is_ok() {
         savepoint.commit().await

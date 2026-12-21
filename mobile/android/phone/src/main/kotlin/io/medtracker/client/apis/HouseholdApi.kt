@@ -3018,6 +3018,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
          @Json(name = "2") _2("2"),
          @Json(name = "3") _3("3"),
          @Json(name = "4") _4("4"),
+         @Json(name = "5") _5("5"),
          @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
 
         /**
@@ -3038,6 +3039,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
          @Json(name = "medtracker.portable.v2") medtrackerPeriodPortablePeriodV2("medtracker.portable.v2"),
          @Json(name = "medtracker.portable.v3") medtrackerPeriodPortablePeriodV3("medtracker.portable.v3"),
          @Json(name = "medtracker.portable.v4") medtrackerPeriodPortablePeriodV4("medtracker.portable.v4"),
+         @Json(name = "medtracker.portable.v5") medtrackerPeriodPortablePeriodV5("medtracker.portable.v5"),
          @Json(name = "unknown_default_open_api") unknown_default_open_api("unknown_default_open_api");
 
         /**
@@ -3056,8 +3058,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * Non-managers receive their own participating person and dependants covered by current eligible guardian declarations in this household. Legacy per-person Manage grants do not authorise export. The request is rejected if the included stock has active reservations that the portable format cannot preserve.
      * @param householdId 
      * @param xMedTrackerPortablePassphrase Passphrase used to encrypt or decrypt the portable bundle. It is never accepted in the URL.
-     * @param version Portable export format. Omit or use &#x60;1&#x60; for the original format; &#x60;2&#x60; includes pause history; &#x60;3&#x60; retains clinical history and inventory locations without person-to-location memberships. Use &#x60;4&#x60; to also include standalone measurements. (optional, default to Version._1)
-     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, or v4 to include standalone measurements. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
+     * @param version Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. (optional, default to Version._1)
+     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements or v5 to add current care action snapshots. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
      * @return ExportPortableHouseholdBundle202Response
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -3091,8 +3093,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * Non-managers receive their own participating person and dependants covered by current eligible guardian declarations in this household. Legacy per-person Manage grants do not authorise export. The request is rejected if the included stock has active reservations that the portable format cannot preserve.
      * @param householdId 
      * @param xMedTrackerPortablePassphrase Passphrase used to encrypt or decrypt the portable bundle. It is never accepted in the URL.
-     * @param version Portable export format. Omit or use &#x60;1&#x60; for the original format; &#x60;2&#x60; includes pause history; &#x60;3&#x60; retains clinical history and inventory locations without person-to-location memberships. Use &#x60;4&#x60; to also include standalone measurements. (optional, default to Version._1)
-     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, or v4 to include standalone measurements. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
+     * @param version Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. (optional, default to Version._1)
+     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements or v5 to add current care action snapshots. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
      * @return ApiResponse<ExportPortableHouseholdBundle202Response?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -3112,8 +3114,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      *
      * @param householdId 
      * @param xMedTrackerPortablePassphrase Passphrase used to encrypt or decrypt the portable bundle. It is never accepted in the URL.
-     * @param version Portable export format. Omit or use &#x60;1&#x60; for the original format; &#x60;2&#x60; includes pause history; &#x60;3&#x60; retains clinical history and inventory locations without person-to-location memberships. Use &#x60;4&#x60; to also include standalone measurements. (optional, default to Version._1)
-     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, or v4 to include standalone measurements. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
+     * @param version Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. (optional, default to Version._1)
+     * @param portableFormat Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements or v5 to add current care action snapshots. Omitted requests retain the v1 collection shape. (optional, default to PortableFormat.medtrackerPeriodPortablePeriodV1)
      * @return RequestConfig
      */
     fun exportPortableHouseholdBundleRequestConfig(householdId: kotlin.Int, xMedTrackerPortablePassphrase: kotlin.String, version: VersionExportPortableHouseholdBundle?, portableFormat: PortableFormatExportPortableHouseholdBundle?) : RequestConfig<Unit> {
@@ -3625,6 +3627,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param id 
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return HealthEventResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -3634,8 +3637,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getHealthEvent(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean? = null, includeDetails: kotlin.Boolean? = null) : HealthEventResponse {
-        val localVarResponse = getHealthEventWithHttpInfo(householdId = householdId, id = id, includeEntries = includeEntries, includeDetails = includeDetails)
+    fun getHealthEvent(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean? = null, includeDetails: kotlin.Boolean? = null, includeCareActions: kotlin.Boolean? = null) : HealthEventResponse {
+        val localVarResponse = getHealthEventWithHttpInfo(householdId = householdId, id = id, includeEntries = includeEntries, includeDetails = includeDetails, includeCareActions = includeCareActions)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventResponse
@@ -3660,14 +3663,15 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param id 
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return ApiResponse<HealthEventResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : ApiResponse<HealthEventResponse?> {
-        val localVariableConfig = getHealthEventRequestConfig(householdId = householdId, id = id, includeEntries = includeEntries, includeDetails = includeDetails)
+    fun getHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : ApiResponse<HealthEventResponse?> {
+        val localVariableConfig = getHealthEventRequestConfig(householdId = householdId, id = id, includeEntries = includeEntries, includeDetails = includeDetails, includeCareActions = includeCareActions)
 
         return request<Unit, HealthEventResponse>(
             localVariableConfig
@@ -3681,9 +3685,10 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param id 
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return RequestConfig
      */
-    fun getHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun getHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -3692,6 +3697,9 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
                 }
                 if (includeDetails != null) {
                     put("include_details", listOf(includeDetails.toString()))
+                }
+                if (includeCareActions != null) {
+                    put("include_care_actions", listOf(includeCareActions.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
@@ -5161,6 +5169,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param measurements Include current authorised manual weights by default. Enable measurement_catalogue to include all kinds. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @param measurementCatalogue On measurement reads, return entered stone and pounds for compound weights. Otherwise compound weights are presented as a single mass in pounds. On sync with measurements enabled, also include all manual measurement kinds. Obtain a new sync snapshot when first enabling this option.  (optional, default to false)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return SyncSnapshotResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -5170,8 +5179,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getSyncSnapshot(householdId: kotlin.Int, measurements: kotlin.Boolean? = false, includeDetails: kotlin.Boolean? = null, measurementCatalogue: kotlin.Boolean? = false) : SyncSnapshotResponse {
-        val localVarResponse = getSyncSnapshotWithHttpInfo(householdId = householdId, measurements = measurements, includeDetails = includeDetails, measurementCatalogue = measurementCatalogue)
+    fun getSyncSnapshot(householdId: kotlin.Int, measurements: kotlin.Boolean? = false, includeDetails: kotlin.Boolean? = null, measurementCatalogue: kotlin.Boolean? = false, includeCareActions: kotlin.Boolean? = null) : SyncSnapshotResponse {
+        val localVarResponse = getSyncSnapshotWithHttpInfo(householdId = householdId, measurements = measurements, includeDetails = includeDetails, measurementCatalogue = measurementCatalogue, includeCareActions = includeCareActions)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SyncSnapshotResponse
@@ -5196,14 +5205,15 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param measurements Include current authorised manual weights by default. Enable measurement_catalogue to include all kinds. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @param measurementCatalogue On measurement reads, return entered stone and pounds for compound weights. Otherwise compound weights are presented as a single mass in pounds. On sync with measurements enabled, also include all manual measurement kinds. Obtain a new sync snapshot when first enabling this option.  (optional, default to false)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return ApiResponse<SyncSnapshotResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getSyncSnapshotWithHttpInfo(householdId: kotlin.Int, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?, measurementCatalogue: kotlin.Boolean?) : ApiResponse<SyncSnapshotResponse?> {
-        val localVariableConfig = getSyncSnapshotRequestConfig(householdId = householdId, measurements = measurements, includeDetails = includeDetails, measurementCatalogue = measurementCatalogue)
+    fun getSyncSnapshotWithHttpInfo(householdId: kotlin.Int, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?, measurementCatalogue: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : ApiResponse<SyncSnapshotResponse?> {
+        val localVariableConfig = getSyncSnapshotRequestConfig(householdId = householdId, measurements = measurements, includeDetails = includeDetails, measurementCatalogue = measurementCatalogue, includeCareActions = includeCareActions)
 
         return request<Unit, SyncSnapshotResponse>(
             localVariableConfig
@@ -5217,9 +5227,10 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param measurements Include current authorised manual weights by default. Enable measurement_catalogue to include all kinds. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @param measurementCatalogue On measurement reads, return entered stone and pounds for compound weights. Otherwise compound weights are presented as a single mass in pounds. On sync with measurements enabled, also include all manual measurement kinds. Obtain a new sync snapshot when first enabling this option.  (optional, default to false)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return RequestConfig
      */
-    fun getSyncSnapshotRequestConfig(householdId: kotlin.Int, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?, measurementCatalogue: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun getSyncSnapshotRequestConfig(householdId: kotlin.Int, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?, measurementCatalogue: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -5231,6 +5242,9 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
                 }
                 if (measurementCatalogue != null) {
                     put("measurement_catalogue", listOf(measurementCatalogue.toString()))
+                }
+                if (includeCareActions != null) {
+                    put("include_care_actions", listOf(includeCareActions.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
@@ -5831,6 +5845,7 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param q  (optional)
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return HealthEventCollectionResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -5840,8 +5855,8 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun listHealthEvents(householdId: kotlin.Int, page: kotlin.Int? = 1, perPage: kotlin.Int? = 20, updatedSince: java.time.OffsetDateTime? = null, personId: kotlin.String? = null, status: StatusListHealthEvents? = null, eventKind: EventKindListHealthEvents? = null, conditionId: kotlin.String? = null, q: kotlin.String? = null, includeEntries: kotlin.Boolean? = null, includeDetails: kotlin.Boolean? = null) : HealthEventCollectionResponse {
-        val localVarResponse = listHealthEventsWithHttpInfo(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, personId = personId, status = status, eventKind = eventKind, conditionId = conditionId, q = q, includeEntries = includeEntries, includeDetails = includeDetails)
+    fun listHealthEvents(householdId: kotlin.Int, page: kotlin.Int? = 1, perPage: kotlin.Int? = 20, updatedSince: java.time.OffsetDateTime? = null, personId: kotlin.String? = null, status: StatusListHealthEvents? = null, eventKind: EventKindListHealthEvents? = null, conditionId: kotlin.String? = null, q: kotlin.String? = null, includeEntries: kotlin.Boolean? = null, includeDetails: kotlin.Boolean? = null, includeCareActions: kotlin.Boolean? = null) : HealthEventCollectionResponse {
+        val localVarResponse = listHealthEventsWithHttpInfo(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, personId = personId, status = status, eventKind = eventKind, conditionId = conditionId, q = q, includeEntries = includeEntries, includeDetails = includeDetails, includeCareActions = includeCareActions)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventCollectionResponse
@@ -5873,14 +5888,15 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param q  (optional)
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return ApiResponse<HealthEventCollectionResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun listHealthEventsWithHttpInfo(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, personId: kotlin.String?, status: StatusListHealthEvents?, eventKind: EventKindListHealthEvents?, conditionId: kotlin.String?, q: kotlin.String?, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : ApiResponse<HealthEventCollectionResponse?> {
-        val localVariableConfig = listHealthEventsRequestConfig(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, personId = personId, status = status, eventKind = eventKind, conditionId = conditionId, q = q, includeEntries = includeEntries, includeDetails = includeDetails)
+    fun listHealthEventsWithHttpInfo(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, personId: kotlin.String?, status: StatusListHealthEvents?, eventKind: EventKindListHealthEvents?, conditionId: kotlin.String?, q: kotlin.String?, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : ApiResponse<HealthEventCollectionResponse?> {
+        val localVariableConfig = listHealthEventsRequestConfig(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, personId = personId, status = status, eventKind = eventKind, conditionId = conditionId, q = q, includeEntries = includeEntries, includeDetails = includeDetails, includeCareActions = includeCareActions)
 
         return request<Unit, HealthEventCollectionResponse>(
             localVariableConfig
@@ -5901,9 +5917,10 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
      * @param q  (optional)
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return RequestConfig
      */
-    fun listHealthEventsRequestConfig(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, personId: kotlin.String?, status: StatusListHealthEvents?, eventKind: EventKindListHealthEvents?, conditionId: kotlin.String?, q: kotlin.String?, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun listHealthEventsRequestConfig(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, personId: kotlin.String?, status: StatusListHealthEvents?, eventKind: EventKindListHealthEvents?, conditionId: kotlin.String?, q: kotlin.String?, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -5936,6 +5953,9 @@ open class HouseholdApi(basePath: kotlin.String = defaultBasePath, client: Call.
                 }
                 if (includeDetails != null) {
                     put("include_details", listOf(includeDetails.toString()))
+                }
+                if (includeCareActions != null) {
+                    put("include_care_actions", listOf(includeCareActions.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()

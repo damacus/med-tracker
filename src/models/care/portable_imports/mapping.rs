@@ -401,6 +401,11 @@ pub(super) fn mapped_row(
                     "source",
                 ],
             );
+            if let Some(action) = row.get("care_action") {
+                for key in ["jurisdiction", "code", "display"] {
+                    fields.insert(format!("action_{key}"), action[key].clone());
+                }
+            }
             fields.insert(
                 "body".to_owned(),
                 json!(row["body"].as_str().unwrap_or_default()),

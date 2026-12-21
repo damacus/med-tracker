@@ -546,6 +546,7 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param id 
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return HealthEventResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -555,8 +556,8 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getHealthEvent(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean? = null, includeDetails: kotlin.Boolean? = null) : HealthEventResponse {
-        val localVarResponse = getHealthEventWithHttpInfo(householdId = householdId, id = id, includeEntries = includeEntries, includeDetails = includeDetails)
+    fun getHealthEvent(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean? = null, includeDetails: kotlin.Boolean? = null, includeCareActions: kotlin.Boolean? = null) : HealthEventResponse {
+        val localVarResponse = getHealthEventWithHttpInfo(householdId = householdId, id = id, includeEntries = includeEntries, includeDetails = includeDetails, includeCareActions = includeCareActions)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventResponse
@@ -581,14 +582,15 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param id 
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return ApiResponse<HealthEventResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : ApiResponse<HealthEventResponse?> {
-        val localVariableConfig = getHealthEventRequestConfig(householdId = householdId, id = id, includeEntries = includeEntries, includeDetails = includeDetails)
+    fun getHealthEventWithHttpInfo(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : ApiResponse<HealthEventResponse?> {
+        val localVariableConfig = getHealthEventRequestConfig(householdId = householdId, id = id, includeEntries = includeEntries, includeDetails = includeDetails, includeCareActions = includeCareActions)
 
         return request<Unit, HealthEventResponse>(
             localVariableConfig
@@ -602,9 +604,10 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param id 
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return RequestConfig
      */
-    fun getHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun getHealthEventRequestConfig(householdId: kotlin.Int, id: kotlin.String, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -613,6 +616,9 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
                 }
                 if (includeDetails != null) {
                     put("include_details", listOf(includeDetails.toString()))
+                }
+                if (includeCareActions != null) {
+                    put("include_care_actions", listOf(includeCareActions.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
@@ -1071,6 +1077,7 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param q  (optional)
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return HealthEventCollectionResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -1080,8 +1087,8 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun listHealthEvents(householdId: kotlin.Int, page: kotlin.Int? = 1, perPage: kotlin.Int? = 20, updatedSince: java.time.OffsetDateTime? = null, personId: kotlin.String? = null, status: StatusListHealthEvents? = null, eventKind: EventKindListHealthEvents? = null, conditionId: kotlin.String? = null, q: kotlin.String? = null, includeEntries: kotlin.Boolean? = null, includeDetails: kotlin.Boolean? = null) : HealthEventCollectionResponse {
-        val localVarResponse = listHealthEventsWithHttpInfo(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, personId = personId, status = status, eventKind = eventKind, conditionId = conditionId, q = q, includeEntries = includeEntries, includeDetails = includeDetails)
+    fun listHealthEvents(householdId: kotlin.Int, page: kotlin.Int? = 1, perPage: kotlin.Int? = 20, updatedSince: java.time.OffsetDateTime? = null, personId: kotlin.String? = null, status: StatusListHealthEvents? = null, eventKind: EventKindListHealthEvents? = null, conditionId: kotlin.String? = null, q: kotlin.String? = null, includeEntries: kotlin.Boolean? = null, includeDetails: kotlin.Boolean? = null, includeCareActions: kotlin.Boolean? = null) : HealthEventCollectionResponse {
+        val localVarResponse = listHealthEventsWithHttpInfo(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, personId = personId, status = status, eventKind = eventKind, conditionId = conditionId, q = q, includeEntries = includeEntries, includeDetails = includeDetails, includeCareActions = includeCareActions)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as HealthEventCollectionResponse
@@ -1113,14 +1120,15 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param q  (optional)
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return ApiResponse<HealthEventCollectionResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun listHealthEventsWithHttpInfo(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, personId: kotlin.String?, status: StatusListHealthEvents?, eventKind: EventKindListHealthEvents?, conditionId: kotlin.String?, q: kotlin.String?, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : ApiResponse<HealthEventCollectionResponse?> {
-        val localVariableConfig = listHealthEventsRequestConfig(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, personId = personId, status = status, eventKind = eventKind, conditionId = conditionId, q = q, includeEntries = includeEntries, includeDetails = includeDetails)
+    fun listHealthEventsWithHttpInfo(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, personId: kotlin.String?, status: StatusListHealthEvents?, eventKind: EventKindListHealthEvents?, conditionId: kotlin.String?, q: kotlin.String?, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : ApiResponse<HealthEventCollectionResponse?> {
+        val localVariableConfig = listHealthEventsRequestConfig(householdId = householdId, page = page, perPage = perPage, updatedSince = updatedSince, personId = personId, status = status, eventKind = eventKind, conditionId = conditionId, q = q, includeEntries = includeEntries, includeDetails = includeDetails, includeCareActions = includeCareActions)
 
         return request<Unit, HealthEventCollectionResponse>(
             localVariableConfig
@@ -1141,9 +1149,10 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
      * @param q  (optional)
      * @param includeEntries Include dated episode notes in this response. Omitted by default. (optional)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return RequestConfig
      */
-    fun listHealthEventsRequestConfig(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, personId: kotlin.String?, status: StatusListHealthEvents?, eventKind: EventKindListHealthEvents?, conditionId: kotlin.String?, q: kotlin.String?, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun listHealthEventsRequestConfig(householdId: kotlin.Int, page: kotlin.Int?, perPage: kotlin.Int?, updatedSince: java.time.OffsetDateTime?, personId: kotlin.String?, status: StatusListHealthEvents?, eventKind: EventKindListHealthEvents?, conditionId: kotlin.String?, q: kotlin.String?, includeEntries: kotlin.Boolean?, includeDetails: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -1176,6 +1185,9 @@ open class HealthEventsApi(basePath: kotlin.String = defaultBasePath, client: Ca
                 }
                 if (includeDetails != null) {
                     put("include_details", listOf(includeDetails.toString()))
+                }
+                if (includeCareActions != null) {
+                    put("include_care_actions", listOf(includeCareActions.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()

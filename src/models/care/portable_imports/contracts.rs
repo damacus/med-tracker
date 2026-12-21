@@ -70,7 +70,7 @@ impl ImportPlan {
             if !BASE_TYPES.contains(&kind.as_str())
                 && !(format.includes_extended_records() && V2_TYPES.contains(&kind.as_str()))
                 && !(format.includes_episode_graph() && V3_TYPES.contains(&kind.as_str()))
-                && !(format == PortableFormat::V4 && kind == "measurements")
+                && !(format.includes_measurements() && kind == "measurements")
             {
                 return Err(format!("Unsupported portable record type: {kind}"));
             }
@@ -135,6 +135,9 @@ impl ImportPlan {
                 }
                 if object.keys().any(|key| {
                     !allowed.contains(&key.as_str())
+                        && !(format == PortableFormat::V5
+                            && kind == "health_event_entries"
+                            && key == "care_action")
                         && !forbidden.contains(&key.as_str())
                         && !links.iter().any(|link| {
                             key == link.field()

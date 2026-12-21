@@ -1,0 +1,15 @@
+<div class="grid gap-1">
+  <input type="hidden" name="care_catalogue" value="{{ care_catalogue }}">
+  <label for="entry-care-action" class="text-sm font-semibold">{{ health_labels.entries.care_actions.label }}</label>
+  <select id="entry-care-action" name="care_action" class="select w-full">
+    <option value="">{{ health_labels.form.sources.not_specified }}</option>
+    {% if saved_action %}
+      <option value="saved" {% if choice == "saved" %}selected{% endif %}>{{ saved_action.display }}</option>
+    {% endif %}
+    {% for code in care_codes %}
+      {% if not saved_action or saved_action.code != code %}
+        <option value="{{ code }}" {% if choice == code %}selected{% endif %}>{{ health_labels.entries.care_actions[code] }}</option>
+      {% endif %}
+    {% endfor %}
+  </select>
+</div>

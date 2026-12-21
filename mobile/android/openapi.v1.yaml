@@ -3408,6 +3408,7 @@ paths:
             type: string
         - $ref: "#/components/parameters/include_entries"
         - $ref: "#/components/parameters/include_details"
+        - $ref: "#/components/parameters/include_care_actions"
       responses:
         "200":
           description: Health event collection.
@@ -3477,6 +3478,7 @@ paths:
         - $ref: "#/components/parameters/resource_id"
         - $ref: "#/components/parameters/include_entries"
         - $ref: "#/components/parameters/include_details"
+        - $ref: "#/components/parameters/include_care_actions"
       responses:
         "200":
           description: Health event resource.
@@ -5895,18 +5897,18 @@ paths:
         - $ref: "#/components/parameters/portable_passphrase"
         - name: version
           in: query
-          description: Portable export format. Omit or use `1` for the original format; `2` includes pause history; `3` retains clinical history and inventory locations without person-to-location memberships. Use `4` to also include standalone measurements.
+          description: Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots.
           schema:
             type: string
-            enum: ["1", "2", "3", "4"]
+            enum: ["1", "2", "3", "4", "5"]
             default: "1"
         - name: portable_format
           in: query
           required: false
-          description: Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, or v4 to include standalone measurements. Omitted requests retain the v1 collection shape.
+          description: Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements or v5 to add current care action snapshots. Omitted requests retain the v1 collection shape.
           schema:
             type: string
-            enum: [medtracker.portable.v1, medtracker.portable.v2, medtracker.portable.v3, medtracker.portable.v4]
+            enum: [medtracker.portable.v1, medtracker.portable.v2, medtracker.portable.v3, medtracker.portable.v4, medtracker.portable.v5]
             default: medtracker.portable.v1
       responses:
         "202":
@@ -6229,6 +6231,7 @@ paths:
         - $ref: "#/components/parameters/include_details"
         - $ref: "#/components/parameters/household_id"
         - $ref: "#/components/parameters/measurement_catalogue"
+        - $ref: "#/components/parameters/include_care_actions"
       responses:
         "200":
           description: Sync snapshot.
@@ -6984,6 +6987,11 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    include_care_actions:
+      name: include_care_actions
+      in: query
+      description: Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries.
+      schema: { type: boolean }
     include_details:
       name: include_details
       in: query
@@ -10440,6 +10448,8 @@ components:
         - body
         - created_at
       properties:
+        care_action:
+          $ref: "#/components/schemas/CareActionSnapshot"
         id:
           $ref: "#/components/schemas/NumericId"
         portable_id:
@@ -10725,6 +10735,17 @@ components:
             time_zone:
               type: string
               nullable: true
+    CareActionSnapshot:
+      type: object
+      additionalProperties: false
+      required: [jurisdiction, code, display]
+      properties:
+        jurisdiction:
+          type: string
+        code:
+          type: string
+        display:
+          type: string
     HealthEventEntry:
       type: object
       additionalProperties: false
@@ -10756,6 +10777,8 @@ components:
         - created_at
         - updated_at
       properties:
+        care_action:
+          $ref: "#/components/schemas/CareActionSnapshot"
         id:
           $ref: "#/components/schemas/NumericId"
         portable_id:
@@ -10860,6 +10883,14 @@ components:
           $ref: "#/components/schemas/HealthEventEntryAttributes"
     HealthEventEntryAttributes:
       type: object
+      description: >-
+        For a care_contact only, care_action accepts code and catalogue.
+        The catalogue combines the deployment jurisdiction (neutral or uk),
+        current display language (en, cy, ga, es or pt) and version, for example neutral.en.v1.
+        Codes are self_care, pharmacy_advice, gp_contact, urgent_care and hospital_care.
+        UK also offers nhs_111 and a_and_e. The server stores the offered label.
+        Omit care_action on correction to retain it or send null to clear it.
+        The free text action_taken field is independent.
       additionalProperties: true
     HealthEventConditionLink:
       type: object
@@ -12628,6 +12659,7 @@ components:
               - medtracker.portable.v2
               - medtracker.portable.v3
               - medtracker.portable.v4
+              - medtracker.portable.v5
         backups:
           $ref: "#/components/schemas/CapabilityBackups"
         fhir:
@@ -13651,6 +13683,7 @@ components:
             - medtracker.portable.v2
             - medtracker.portable.v3
             - medtracker.portable.v4
+            - medtracker.portable.v5
         scope:
           type: string
           enum:
@@ -13797,6 +13830,7 @@ components:
                 - medtracker.portable.v2
                 - medtracker.portable.v3
                 - medtracker.portable.v4
+                - medtracker.portable.v5
                 - medtracker.health_data.v1
                 - medtracker.portable.encrypted.v1
             scope:

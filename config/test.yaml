@@ -4,6 +4,7 @@ logger:
   level: info
   format: compact
 settings:
+  care_jurisdiction: '<%= get_env(name="MEDTRACKER_CARE_JURISDICTION", default="neutral") %>'
   open_food_facts:
     enabled: false
   portable_export_concurrency: <%= get_env(name="MEDTRACKER_PORTABLE_EXPORT_CONCURRENCY", default="1") %>

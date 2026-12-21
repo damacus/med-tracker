@@ -10,7 +10,22 @@ pub(super) fn decimal(value: &Value) -> Option<Decimal> {
 }
 
 fn validate_episode_entry(object: &Map<String, Value>, label: &str, errors: &mut Vec<String>) {
-    use crate::models::care::health_events::entries;
+    use crate::models::care::health_events::{care_actions, entries};
+    use crate::views::health_events::CareAction;
+
+    if let Some(value) = object.get("care_action").filter(|value| !value.is_null()) {
+        let valid = serde_json::from_value::<CareAction>(value.clone()).is_ok_and(|action| {
+            object.get("entry_kind").and_then(Value::as_str) == Some("care_contact")
+                && matches!(action.jurisdiction.as_str(), "neutral" | "uk")
+                && care_actions::codes(&action.jurisdiction).any(|code| code == action.code)
+                && !action.display.trim().is_empty()
+                && !action.display.chars().any(char::is_control)
+                && action.display.chars().count() <= 160
+        });
+        if !valid {
+            errors.push(format!("{label}.care_action is invalid"));
+        }
+    }
 
     let attributes = object
         .iter()
@@ -23,6 +38,7 @@ fn validate_episode_entry(object: &Map<String, Value>, label: &str, errors: &mut
                     | "created_at"
                     | "person_portable_id"
                     | "health_event_portable_id"
+                    | "care_action"
             ) || key.as_str() == "tags" && **value == Value::Null)
         })
         .map(|(key, value)| (key.clone(), value.clone()))

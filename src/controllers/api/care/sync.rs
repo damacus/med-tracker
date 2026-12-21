@@ -24,6 +24,8 @@ pub(super) struct ChangeQuery {
 #[derive(serde::Deserialize)]
 pub(super) struct SnapshotQuery {
     #[serde(default)]
+    include_care_actions: bool,
+    #[serde(default)]
     measurements: bool,
     #[serde(default)]
     measurement_catalogue: bool,
@@ -94,11 +96,12 @@ pub(super) async fn snapshot(
         Ok(value) => value,
         Err(error) => return response::error(error, &request_id),
     };
-    let (measurements, measurement_catalogue, include_details) = match query {
+    let (measurements, measurement_catalogue, include_details, include_care_actions) = match query {
         Ok(Query(query)) => (
             query.measurements,
             query.measurement_catalogue,
             query.include_details,
+            query.include_care_actions,
         ),
         Err(_) => {
             return finish_typed(
@@ -133,6 +136,7 @@ pub(super) async fn snapshot(
         measurement_write,
         measurement_catalogue,
         include_details,
+        include_care_actions,
     )
     .await
     .map(|mut snapshot| {

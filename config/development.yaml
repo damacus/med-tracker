@@ -4,6 +4,7 @@ logger:
   level: info
   format: compact
 settings:
+  care_jurisdiction: '<%= get_env(name="MEDTRACKER_CARE_JURISDICTION", default="neutral") %>'
   open_food_facts:
     enabled: <%= get_env(name="OPEN_FOOD_FACTS_ENABLED", default="true") %>
     contact_email: "<%= get_env(name="OPEN_FOOD_FACTS_CONTACT_EMAIL", default="support@medtracker.app") %>"

@@ -2370,6 +2370,15 @@ en:
         note: "Note"
         observation: "Symptom or measurement"
         care_contact: "Care visit or contact"
+      care_actions:
+        label: "Care action"
+        self_care: "Self-care"
+        pharmacy_advice: "Pharmacy advice"
+        gp_contact: "GP contact"
+        urgent_care: "Urgent care"
+        hospital_care: "Hospital care"
+        nhs_111: "NHS 111"
+        a_and_e: "A&E"
       contact_kinds:
         gp_visit: "GP visit"
         clinic_visit: "Clinic visit"

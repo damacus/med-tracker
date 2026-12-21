@@ -310,6 +310,7 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * @param measurements Include current authorised manual weights by default. Enable measurement_catalogue to include all kinds. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @param measurementCatalogue On measurement reads, return entered stone and pounds for compound weights. Otherwise compound weights are presented as a single mass in pounds. On sync with measurements enabled, also include all manual measurement kinds. Obtain a new sync snapshot when first enabling this option.  (optional, default to false)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return SyncSnapshotResponse
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
@@ -319,8 +320,8 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
-    fun getSyncSnapshot(householdId: kotlin.Int, measurements: kotlin.Boolean? = false, includeDetails: kotlin.Boolean? = null, measurementCatalogue: kotlin.Boolean? = false) : SyncSnapshotResponse {
-        val localVarResponse = getSyncSnapshotWithHttpInfo(householdId = householdId, measurements = measurements, includeDetails = includeDetails, measurementCatalogue = measurementCatalogue)
+    fun getSyncSnapshot(householdId: kotlin.Int, measurements: kotlin.Boolean? = false, includeDetails: kotlin.Boolean? = null, measurementCatalogue: kotlin.Boolean? = false, includeCareActions: kotlin.Boolean? = null) : SyncSnapshotResponse {
+        val localVarResponse = getSyncSnapshotWithHttpInfo(householdId = householdId, measurements = measurements, includeDetails = includeDetails, measurementCatalogue = measurementCatalogue, includeCareActions = includeCareActions)
 
         return when (localVarResponse.responseType) {
             ResponseType.Success -> (localVarResponse as Success<*>).data as SyncSnapshotResponse
@@ -345,14 +346,15 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * @param measurements Include current authorised manual weights by default. Enable measurement_catalogue to include all kinds. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @param measurementCatalogue On measurement reads, return entered stone and pounds for compound weights. Otherwise compound weights are presented as a single mass in pounds. On sync with measurements enabled, also include all manual measurement kinds. Obtain a new sync snapshot when first enabling this option.  (optional, default to false)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return ApiResponse<SyncSnapshotResponse?>
      * @throws IllegalStateException If the request is not correctly configured
      * @throws IOException Rethrows the OkHttp execute method exception
      */
     @Suppress("UNCHECKED_CAST")
     @Throws(IllegalStateException::class, IOException::class)
-    fun getSyncSnapshotWithHttpInfo(householdId: kotlin.Int, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?, measurementCatalogue: kotlin.Boolean?) : ApiResponse<SyncSnapshotResponse?> {
-        val localVariableConfig = getSyncSnapshotRequestConfig(householdId = householdId, measurements = measurements, includeDetails = includeDetails, measurementCatalogue = measurementCatalogue)
+    fun getSyncSnapshotWithHttpInfo(householdId: kotlin.Int, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?, measurementCatalogue: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : ApiResponse<SyncSnapshotResponse?> {
+        val localVariableConfig = getSyncSnapshotRequestConfig(householdId = householdId, measurements = measurements, includeDetails = includeDetails, measurementCatalogue = measurementCatalogue, includeCareActions = includeCareActions)
 
         return request<Unit, SyncSnapshotResponse>(
             localVariableConfig
@@ -366,9 +368,10 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
      * @param measurements Include current authorised manual weights by default. Enable measurement_catalogue to include all kinds. On reconnect refresh the snapshot before processing queued writes and replay changes inclusively. (optional, default to false)
      * @param includeDetails Include episode metadata and links. Combine with include_entries for typed journal entries. (optional)
      * @param measurementCatalogue On measurement reads, return entered stone and pounds for compound weights. Otherwise compound weights are presented as a single mass in pounds. On sync with measurements enabled, also include all manual measurement kinds. Obtain a new sync snapshot when first enabling this option.  (optional, default to false)
+     * @param includeCareActions Include recorded care action snapshots in detailed journal entries. Requires include_details and, for episode reads, include_entries. (optional)
      * @return RequestConfig
      */
-    fun getSyncSnapshotRequestConfig(householdId: kotlin.Int, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?, measurementCatalogue: kotlin.Boolean?) : RequestConfig<Unit> {
+    fun getSyncSnapshotRequestConfig(householdId: kotlin.Int, measurements: kotlin.Boolean?, includeDetails: kotlin.Boolean?, measurementCatalogue: kotlin.Boolean?, includeCareActions: kotlin.Boolean?) : RequestConfig<Unit> {
         val localVariableBody = null
         val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
             .apply {
@@ -380,6 +383,9 @@ open class SynchronizationApi(basePath: kotlin.String = defaultBasePath, client:
                 }
                 if (measurementCatalogue != null) {
                     put("measurement_catalogue", listOf(measurementCatalogue.toString()))
+                }
+                if (includeCareActions != null) {
+                    put("include_care_actions", listOf(includeCareActions.toString()))
                 }
             }
         val localVariableHeaders: MutableMap<String, String> = mutableMapOf()

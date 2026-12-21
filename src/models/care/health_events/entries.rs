@@ -1,3 +1,4 @@
+use super::care_actions;
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
     care::{administration::persistence::record_version_as, doses, sync},
@@ -38,12 +39,13 @@ pub(crate) struct EntryAttributes {
     pub clinician_name: Option<Option<String>>,
     pub practice_name: Option<Option<String>>,
     pub action_taken: Option<Option<String>>,
+    pub care_action: Option<Option<care_actions::Selection>>,
     pub source: Option<Option<String>>,
     pub tags: Option<Vec<String>>,
     pub health_event_id: Option<String>,
 }
 
-fn validation_err(field: &str, message: &str) -> OperationError {
+pub(super) fn validation_err(field: &str, message: &str) -> OperationError {
     OperationError::Validation {
         details: json!({"errors":{field:[message]}}),
     }
@@ -143,6 +145,7 @@ pub(crate) fn parse_attributes(
                     | "clinician_name"
                     | "practice_name"
                     | "action_taken"
+                    | "care_action"
                     | "source"
                     | "tags"
             )
@@ -312,6 +315,13 @@ pub(crate) fn parse_attributes(
         clinician_name,
         practice_name,
         action_taken,
+        care_action: fields
+            .get("care_action")
+            .map(|value| {
+                serde_json::from_value(value.clone())
+                    .map_err(|_| validation_err("care_action", "is invalid"))
+            })
+            .transpose()?,
         source,
         tags,
         health_event_id,
@@ -355,6 +365,7 @@ pub(crate) fn snapshot(row: &health_event_entry::Model) -> Value {
         "clinician_name": row.clinician_name,
         "practice_name": row.practice_name,
         "action_taken": row.action_taken,
+        "care_action": care_actions::snapshot(row),
         "source": row.source,
         "tags": row.tags,
         "recorded_by_membership_id": row.recorded_by_membership_id,
@@ -403,6 +414,7 @@ pub(crate) fn to_view(
         clinician_name: row.clinician_name.clone(),
         practice_name: row.practice_name.clone(),
         action_taken: row.action_taken.clone(),
+        care_action: care_actions::snapshot(row),
         source: row.source.clone(),
         tags: tags_from_json(&row.tags),
         recorded_by_membership_id: row.recorded_by_membership_id,
@@ -732,6 +744,7 @@ async fn create_for_event(
         .occurred_on
         .ok_or_else(|| validation_err("occurred_on", "is required"))?;
     validate_entry_fields(kind, &attrs)?;
+    let action = care_actions::resolve(tenant.settings(), kind, attrs.care_action, None)?;
     let occurred_time = attrs.occurred_time.flatten();
     let time_zone = validate_entry_occurrence(
         tenant,
@@ -766,6 +779,9 @@ async fn create_for_event(
         clinician_name: Set(attrs.clinician_name.flatten()),
         practice_name: Set(attrs.practice_name.flatten()),
         action_taken: Set(attrs.action_taken.flatten()),
+        action_jurisdiction: Set(action.as_ref().map(|a| a.jurisdiction.clone())),
+        action_code: Set(action.as_ref().map(|a| a.code.clone())),
+        action_display: Set(action.map(|a| a.display)),
         source: Set(attrs.source.flatten()),
         tags: Set(json!(attrs.tags.unwrap_or_default())),
         recorded_by_membership_id: Set(Some(tenant.membership().id)),
@@ -891,6 +907,8 @@ pub(crate) async fn update(
         .action_taken
         .get_or_insert_with(|| record.action_taken.clone());
     validate_entry_fields(kind, &attrs)?;
+    let saved = care_actions::snapshot(&record);
+    let action = care_actions::resolve(tenant.settings(), kind, attrs.care_action, saved.clone())?;
 
     let entry_kind = kind.to_db();
     let occurred_on = attrs.occurred_on.unwrap_or(record.occurred_on);
@@ -936,6 +954,7 @@ pub(crate) async fn update(
         && clinician_name == record.clinician_name
         && practice_name == record.practice_name
         && action_taken == record.action_taken
+        && action == saved
         && source == record.source
         && tags == record.tags;
 
@@ -962,6 +981,9 @@ pub(crate) async fn update(
     active.clinician_name = Set(clinician_name);
     active.practice_name = Set(practice_name);
     active.action_taken = Set(action_taken);
+    active.action_jurisdiction = Set(action.as_ref().map(|a| a.jurisdiction.clone()));
+    active.action_code = Set(action.as_ref().map(|a| a.code.clone()));
+    active.action_display = Set(action.map(|a| a.display));
     active.source = Set(source);
     active.tags = Set(tags);
     active.updated_at = Set(now);
