@@ -621,11 +621,17 @@ fn localize_report(report: &mut Document, labels: &Value) {
                     .as_deref()
                     .filter(|value| !value.is_empty())
                 {
-                    details.push(interpolate(
+                    let is_title = action.trim() == event.title.trim();
+                    let caption = interpolate(
                         labels,
                         "reports.health_history.gp.chronology.action",
-                        &[("action", action)],
-                    ));
+                        &[("action", if is_title { event.title.trim() } else { action })],
+                    );
+                    if is_title {
+                        event.title = caption;
+                    } else {
+                        details.push(caption);
+                    }
                 }
                 let help = if event.medical_help_sought {
                     "yes"
@@ -1104,6 +1110,47 @@ mod tests {
                     "{language}"
                 );
             }
+            let Document::Gp(data) = &mut report else {
+                unreachable!()
+            };
+            let episode = &mut data.chronology[0];
+            episode.title = "Booked assessment".into();
+            episode.action_taken = Some(if language == "en" {
+                "Booked assessment".into()
+            } else {
+                " Booked assessment\n".into()
+            });
+            episode.notes = Some("Distinct episode note".into());
+            episode.entries.clear();
+            localize_report(&mut report, &labels);
+            let repeated = view
+                .render(
+                    "reports/gp_history.html",
+                    json!({
+                        "lang":language, "title":label(&labels,"reports.health_history.title"),
+                        "labels":labels, "page_counter_css":page_counter, "report":report,
+                    }),
+                )
+                .unwrap();
+            let action = interpolate(
+                &labels,
+                "reports.health_history.gp.chronology.action",
+                &[("action", "Booked assessment")],
+            );
+            assert_eq!(
+                repeated.matches("Booked assessment").count(),
+                1,
+                "{language}"
+            );
+            assert_eq!(repeated.matches(action.as_str()).count(), 1, "{language}");
+            assert!(repeated.contains("Distinct episode note"), "{language}");
+            let heading = repeated.split_once("<article>").unwrap().1;
+            let heading = heading.split_once("</h3>").unwrap().0;
+            assert!(heading.contains("Booked assessment"), "{language}");
+            assert!(
+                heading
+                    .contains(label(&labels, "health_events.kinds.suspected_side_effect").as_str())
+            );
             if language == "en" {
                 assert!(html.contains("Duration: 3 days"));
                 assert!(html.contains("Medical help sought: Yes"));
