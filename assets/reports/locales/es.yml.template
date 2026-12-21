@@ -13,6 +13,26 @@ es:
     save: "Guardar los horarios de las dosis"
     unused: "Deje en blanco los horarios que no use."
     effect: "Al cambiar una hora se mueven las dosis futuras y las que siguen pendientes hoy. Cada pauta utiliza su propia zona horaria."
+  care_sharing:
+    plans: "Planes de cuidados compartidos"
+    paused: "En pausa"
+    linked: "Existencias vinculadas"
+    stock: "Existencias del hogar"
+    use: "Usar estas existencias"
+    no_stock: "No hay existencias compatibles en este hogar."
+    no_plans: "No hay planes compartidos."
+    title: "Compartir cuidados"
+    profile: "Perfil"
+    scope: "Usa la invitación del hogar receptor para compartir los cuidados de una persona a tu cargo. No tienes que unirte al hogar."
+    with: "con"
+    approved: "Aprobado"
+    withdraw: "Retirar permiso"
+    withdraw_for: "Retirar permiso para"
+    effect: "Se dejarán de compartir los planes actuales y futuros. La persona seguirá en el hogar y se conservará su historial."
+    confirm: "Confirmar retirada"
+    cancel: "Cancelar"
+    withdrawn: "Permiso retirado"
+    empty: "No compartes cuidados de personas a tu cargo."
   guardian_declarations:
     title: "Declaraciones de tutela"
     statement: "Declaro que soy tutor o tutora de esta persona."
@@ -990,6 +1010,7 @@ es:
       acceptance:
         title: Aceptar invitación
         account_title: Completa tu cuenta
+        share_with: "Puedes compartir los cuidados de una persona a tu cargo sin unirte a este hogar."
         invited_to_join: Te han invitado a unirte a
         as_role: como
         invitation_for: Invitación para

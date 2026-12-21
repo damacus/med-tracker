@@ -325,6 +325,7 @@ impl Hooks for App {
                 crate::controllers::profile::account_profile::routes(),
             ))
             .add_route(browser(crate::controllers::guardian_declarations::routes()))
+            .add_route(browser(crate::controllers::care_sharing::routes()))
             .add_route(browser(crate::controllers::profile::avatar::routes()))
             .add_route(browser(crate::controllers::treatments::routes()))
             .add_route(browser(crate::controllers::reports::routes()))

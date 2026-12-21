@@ -521,7 +521,13 @@ pub(crate) async fn list(
         .map_err(Into::into)
 }
 
+pub(crate) enum BindingApproval {
+    CurrentApi,
+    Reviewed(i64),
+}
+
 pub(crate) struct BindStock {
+    pub(crate) approval: BindingApproval,
     pub(crate) plan: PersonScheduleId,
     pub(crate) revision: ClinicalRevision,
     pub(crate) medication: crate::models::ids::MedicationId,
@@ -559,6 +565,11 @@ pub(crate) async fn bind(
         .one(db)
         .await?
         .ok_or(OperationError::Forbidden)?;
+    if let BindingApproval::Reviewed(expected) = command.approval
+        && approval.id != expected
+    {
+        return Err(OperationError::Forbidden);
+    }
     let stock = medication::Entity::find_by_id(command.medication.get())
         .filter(medication::Column::HouseholdId.eq(tenant.scope().household_id))
         .lock_shared()

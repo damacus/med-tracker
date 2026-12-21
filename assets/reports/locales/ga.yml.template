@@ -13,6 +13,26 @@ ga:
     save: "Sábháil amanna na ndáileog"
     unused: "Fág na hamanna nach n-úsáidtear bán."
     effect: "Má athraíonn tú am, bogfar dáileoga amach anseo agus dáileoga atá fós oscailte inniu. Úsáideann gach sceideal a chrios ama féin."
+  care_sharing:
+    plans: "Pleananna cúraim roinnte"
+    paused: "Ar sos"
+    linked: "Stoc nasctha"
+    stock: "Stoc an teaghlaigh"
+    use: "Úsáid an stoc seo"
+    no_stock: "Níl aon stoc oiriúnach sa teaghlach seo."
+    no_plans: "Níl aon phlean comhroinnte ann."
+    title: "Comhroinnt cúraim"
+    profile: "Próifíl"
+    scope: "Úsáid cuireadh an teaghlaigh eile chun cúram cleithiúnaí a roinnt. Ní gá duit dul isteach sa teaghlach."
+    with: "le"
+    approved: "Ceadaithe"
+    withdraw: "Stop an chomhroinnt"
+    withdraw_for: "Stop an chomhroinnt do"
+    effect: "Stopfaidh comhroinnt na bpleananna reatha agus na bpleananna amach anseo. Fanfaidh an duine sa teaghlach agus coimeádfar an stair."
+    confirm: "Deimhnigh an tarraingt siar"
+    cancel: "Cealaigh"
+    withdrawn: "Stopadh comhroinnt cúraim"
+    empty: "Níl aon chomhroinnt cúraim do chleithiúnaí gníomhach."
   guardian_declarations:
     title: "Dearbhuithe caomhnóireachta"
     statement: "Dearbhaím gur mise caomhnóir an duine seo."
@@ -768,6 +788,7 @@ ga:
       acceptance:
         title: Glac le cuireadh
         account_title: Críochnaigh do chuntas
+        share_with: "Féadfaidh tú cúram cleithiúnaí a roinnt gan dul isteach sa teaghlach seo."
         invited_to_join: Tugadh cuireadh duit dul isteach i
         as_role: mar
         invitation_for: Cuireadh do

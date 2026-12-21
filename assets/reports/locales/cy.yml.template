@@ -13,6 +13,26 @@ cy:
     save: "Cadw amseroedd dosau"
     unused: "Gadewch amseroedd nas defnyddir yn wag."
     effect: "Mae newid amser yn symud dosau yn y dyfodol a dosau sydd ar agor heddiw. Mae pob amserlen yn defnyddio ei chylchfa amser ei hun."
+  care_sharing:
+    plans: "Cynlluniau gofal a rennir"
+    paused: "Wedi seibio"
+    linked: "Stoc wedi’i chysylltu"
+    stock: "Stoc yr aelwyd"
+    use: "Defnyddio’r stoc hon"
+    no_stock: "Nid oes stoc addas ar yr aelwyd hon."
+    no_plans: "Dim cynlluniau a rennir."
+    title: "Rhannu gofal"
+    profile: "Proffil"
+    scope: "Defnyddiwch wahoddiad yr aelwyd sy’n derbyn i rannu gofal dibynnydd. Nid oes angen ymuno â’r aelwyd."
+    with: "gyda"
+    approved: "Cymeradwywyd"
+    withdraw: "Atal rhannu"
+    withdraw_for: "Atal rhannu ar gyfer"
+    effect: "Bydd hyn yn atal rhannu cynlluniau presennol ac yn y dyfodol. Bydd y person yn aros ar yr aelwyd a chedwir yr hanes."
+    confirm: "Cadarnhau atal rhannu"
+    cancel: "Canslo"
+    withdrawn: "Rhannu gofal wedi dod i ben"
+    empty: "Nid oes gofal dibynyddion yn cael ei rannu."
   guardian_declarations:
     title: "Datganiadau gwarcheidiaeth"
     statement: "Rwy’n datgan mai fi yw gwarcheidwad y person hwn."
@@ -985,6 +1005,7 @@ cy:
       acceptance:
         title: Derbyn gwahoddiad
         account_title: Cwblhau eich cyfrif
+        share_with: "Gallwch rannu gofal dibynnydd heb ymuno â’r aelwyd hon."
         invited_to_join: Rydych wedi cael gwahoddiad i ymuno â
         as_role: fel
         invitation_for: Gwahoddiad ar gyfer

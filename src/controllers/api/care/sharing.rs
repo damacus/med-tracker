@@ -60,6 +60,7 @@ pub(super) async fn bind(
         let AxumJson(input) =
             body.map_err(|_| response::Failure::bad_request("Invalid stock binding"))?;
         let command = projection::BindStock {
+            approval: projection::BindingApproval::CurrentApi,
             plan: person_schedules::PersonScheduleId::parse(&id).map_err(response::operation)?,
             revision: person_schedules::ClinicalRevision::parse(input.clinical_revision)
                 .map_err(response::operation)?,

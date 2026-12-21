@@ -99,7 +99,7 @@ pub(super) fn presentation_language(
     }))
 }
 
-fn supported_language(value: &str) -> Option<&'static str> {
+pub(super) fn supported_language(value: &str) -> Option<&'static str> {
     match value {
         "en" => Some("en"),
         "cy" => Some("cy"),

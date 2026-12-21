@@ -11,6 +11,7 @@ use sea_orm::{
 };
 use uuid::Uuid;
 mod adoption_history;
+pub(crate) mod binding_choices;
 pub(crate) mod legacy;
 mod pauses;
 mod personal;
