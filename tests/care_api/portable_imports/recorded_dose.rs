@@ -113,6 +113,10 @@ async fn restore_after_edit(same_name: bool) {
         let meds = conflict["records"]["medications"].as_array_mut().unwrap();
         meds[0]["location_portable_id"] = meds[1]["location_portable_id"].clone();
         let before = other.fixture.effect().await;
+        let mut one_conflict = payload.clone();
+        one_conflict["records"] = json!({"medications":[meds[0]]});
+        Application::assert_status(import(&other, &owner, &one_conflict, false).await, 422).await;
+        assert_eq!(other.fixture.effect().await, before);
         Application::assert_status(import(&other, &owner, &conflict, false).await, 422).await;
         assert_eq!(other.fixture.effect().await, before);
     }
@@ -148,6 +152,33 @@ async fn recorded_dose_does_not_reconstruct_changed_products() {
     let mut payload = export(&app, &token, 6).await;
     let take = payload["records"]["medication_takes"][0].clone();
     assert!(take.get("taken_from_medication_portable_id").is_none());
+    assert!(take.get("recorded_alternate_stock").is_none());
+    assert!(
+        payload["records"]["medications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["portable_id"] != stock.portable_id)
+    );
+    let other = Application::new().await;
+    let owner = other.token().await;
+    let mut fresh = payload.clone();
+    fresh["records"] = target_records(&payload["records"], &other);
+    Application::assert_status(import(&other, &owner, &fresh, false).await, 201).await;
+    let restored = export(&other, &owner, 6).await;
+    let restored_take = &restored["records"]["medication_takes"][0];
+    assert_eq!(restored_take["recorded_medication_name"], "Alternate stock");
+    assert_eq!(
+        restored_take["taken_from_location_portable_id"],
+        take["taken_from_location_portable_id"]
+    );
+    assert!(
+        restored_take
+            .get("taken_from_medication_portable_id")
+            .is_none()
+    );
+    assert!(restored_take.get("recorded_alternate_stock").is_none());
+    other.close().await;
     assert_eq!(take["recorded_medication_name"], "Alternate stock");
     let before = app.fixture.effect().await;
     payload["records"] = json!({"medication_takes":[take]});
@@ -179,6 +210,12 @@ async fn recorded_dose_rejects_reserved_alternate_before_queueing() {
         .await
         .unwrap();
     Application::assert_status(response, 201).await;
+    let queued = || {
+        rows::household_exports::Entity::find()
+            .filter(rows::household_exports::Column::HouseholdId.eq(app.fixture.household.id))
+            .count(&app.fixture.admin)
+    };
+    let jobs = queued().await.unwrap();
     let before = app.fixture.effect().await;
     let response = app
         .client
@@ -195,6 +232,7 @@ async fn recorded_dose_rejects_reserved_alternate_before_queueing() {
             .is_some_and(|message| message.contains("cannot preserve active stock reservations"))
     );
     assert_eq!(app.fixture.effect().await, before);
+    assert_eq!(queued().await.unwrap(), jobs);
     app.close().await;
 }
 
@@ -250,10 +288,8 @@ async fn recorded_dose_survives_alternate_stock_restore_without_relabelling() {
     let restricted = export(&app, &token, 6).await;
     let personal = &restricted["records"]["medication_takes"][0];
     assert_eq!(personal["recorded_medication_name"], "Alternate stock");
-    assert_eq!(
-        personal.get("taken_from_medication_portable_id"),
-        Some(&Value::Null)
-    );
+    assert!(personal.get("taken_from_medication_portable_id").is_none());
+    assert!(personal.get("recorded_alternate_stock").is_none());
     assert!(
         restricted["records"]["medications"]
             .as_array()
@@ -278,6 +314,14 @@ async fn recorded_dose_survives_alternate_stock_restore_without_relabelling() {
     let mut legacy = payload.clone();
     legacy["format"] = json!("medtracker.portable.v5");
     Application::assert_status(import(&other, &other_token, &legacy, false).await, 422).await;
+    let mut no_evidence = payload.clone();
+    no_evidence["records"]["medication_takes"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("recorded_alternate_stock");
+    let before = other.fixture.effect().await;
+    Application::assert_status(import(&other, &other_token, &no_evidence, false).await, 422).await;
+    assert_eq!(other.fixture.effect().await, before);
     let mut mismatched = payload.clone();
     mismatched["records"]["medications"]
         .as_array_mut()
@@ -289,6 +333,32 @@ async fn recorded_dose_survives_alternate_stock_restore_without_relabelling() {
     Application::assert_status(import(&other, &other_token, &payload, false).await, 201).await;
     payload["records"] = json!({"medication_takes":[take]});
     Application::assert_status(import(&other, &other_token, &payload, false).await, 201).await;
+    let mut malformed = take["recorded_alternate_stock"].clone();
+    malformed["dmd_code"] = json!("Invalid\u{0}product");
+    let before = other.fixture.effect().await;
+    for invalid in [
+        malformed,
+        json!({"invalid\u{0}key":"value"}),
+        json!([]),
+        Value::Null,
+    ] {
+        let mut replay = payload.clone();
+        replay["records"]["medication_takes"][0]["recorded_alternate_stock"] = invalid;
+        let preview =
+            Application::assert_status(import(&other, &other_token, &replay, true).await, 200)
+                .await;
+        assert!(
+            preview["data"]["errors"]
+                .as_array()
+                .is_some_and(|errors| !errors.is_empty())
+        );
+        Application::assert_status(import(&other, &other_token, &replay, false).await, 422).await;
+        assert_eq!(other.fixture.effect().await, before);
+    }
+    let mut forged = payload.clone();
+    forged["records"]["medication_takes"][0]["recorded_alternate_stock"]["dmd_code"] =
+        json!("654321");
+    Application::assert_status(import(&other, &other_token, &forged, false).await, 422).await;
     for invalid in [Value::Null, json!("Replacement display")] {
         payload["records"]["medication_takes"][0]["recorded_medication_name"] = invalid;
         let preview =

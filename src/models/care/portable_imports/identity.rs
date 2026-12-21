@@ -4,6 +4,7 @@ use sea_orm::sea_query::{Alias, Expr, ExprTrait, JoinType, Query};
 
 pub(crate) struct ExistingIndex {
     pub(super) ids: HashMap<&'static str, HashMap<String, i64>>,
+    pub(super) medication_names: HashMap<String, String>,
     pub(super) names: HashMap<&'static str, HashMap<String, String>>,
     pub(super) owners: HashMap<&'static str, HashMap<String, String>>,
     pub(super) source_medications: HashMap<&'static str, HashMap<String, String>>,
@@ -20,6 +21,7 @@ impl ExistingIndex {
     ) -> Result<Self, OperationError> {
         let mut ids = HashMap::new();
         let mut names = HashMap::new();
+        let mut medication_names = HashMap::new();
         for kind in BASE_TYPES
             .iter()
             .chain(V2_TYPES)
@@ -55,6 +57,9 @@ impl ExistingIndex {
                 if matches!(*kind, "locations" | "medications" | "people")
                     && let Ok(Some(name)) = row.try_get::<Option<String>>("", "match_name")
                 {
+                    if *kind == "medications" {
+                        medication_names.insert(portable_id.clone(), name.clone());
+                    }
                     type_names.insert(name, portable_id.clone());
                 }
                 type_ids.insert(portable_id, id);
@@ -201,6 +206,7 @@ impl ExistingIndex {
         Ok(Self {
             ids,
             names,
+            medication_names,
             owners,
             source_medications,
             dosage_medications,

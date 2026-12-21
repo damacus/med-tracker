@@ -22,6 +22,8 @@ pub struct Model {
     pub person_medication_id: Option<i64>,
     #[sea_orm(unique_key = "index_medication_takes_on_household_id_and_portable_id")]
     pub portable_id: String,
+    #[sea_orm(column_type = "JsonBinary", nullable)]
+    pub recorded_alternate_stock: Option<Json>,
     #[sea_orm(column_type = "Text", nullable)]
     pub recorded_medication_name: Option<String>,
     pub schedule_id: Option<i64>,

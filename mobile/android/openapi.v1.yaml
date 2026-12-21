@@ -5897,7 +5897,7 @@ paths:
         - $ref: "#/components/parameters/portable_passphrase"
         - name: version
           in: query
-          description: Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. Version 6 adds the nullable recorded_medication_name on medication takes for the original stock label.
+          description: Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. Version 6 adds a nullable recorded_medication_name to medication takes. For a verified alternate stock link, recorded_alternate_stock preserves the source and fulfilled medication portable IDs, dm+d system, concept class, code and stock unit at recording. If the original product or current access cannot be verified, the export omits the alternate stock reference and evidence while keeping the recorded label and dose details. Omission preserves an existing link on replay. Explicit changes to recorded facts are rejected.
           schema:
             type: string
             enum: ["1", "2", "3", "4", "5", "6"]

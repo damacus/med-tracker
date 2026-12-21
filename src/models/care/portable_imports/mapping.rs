@@ -222,6 +222,7 @@ pub(super) fn mapped_row(
                     "dose_amount",
                     "dose_unit",
                     "recorded_medication_name",
+                    "recorded_alternate_stock",
                 ],
             );
             let historical = match row.get("historical_entry") {
@@ -230,6 +231,9 @@ pub(super) fn mapped_row(
                     .as_bool()
                     .ok_or_else(|| "historical_entry is invalid".to_owned())?,
             };
+            if !validation::valid_recorded_stock(row) {
+                return Err("recorded_alternate_stock is invalid".to_owned());
+            }
             if !validation::valid_recorded_name(row) {
                 return Err("recorded_medication_name is invalid".to_owned());
             }

@@ -925,6 +925,7 @@ mod tests {
                 household_id: 1,
                 person_medication_id: None,
                 portable_id: format!("take-{id}"),
+                recorded_alternate_stock: None,
                 recorded_medication_name: None,
                 schedule_id: Some(schedule.id),
                 taken_at: Some(at),

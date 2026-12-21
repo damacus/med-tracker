@@ -585,6 +585,7 @@ mod tests {
             household_id: 1,
             person_medication_id: None,
             portable_id: "take-1".to_string(),
+            recorded_alternate_stock: None,
             recorded_medication_name: None,
             schedule_id: Some(1),
             taken_at: Some(time),

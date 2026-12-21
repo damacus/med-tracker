@@ -13,6 +13,7 @@ pub(super) struct ProposedTake {
     pub(super) amount: Decimal,
     pub(super) unit: String,
     pub(super) selected: medication::Model,
+    pub(super) source_stock_portable_id: String,
     pub(super) historical_entry: bool,
 }
 
@@ -209,6 +210,7 @@ pub(super) async fn prepare(
         amount,
         unit,
         selected,
+        source_stock_portable_id: original.portable_id,
         historical_entry: command.historical_entry,
     })
 }

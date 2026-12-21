@@ -11,6 +11,11 @@ impl MigrationTrait for Migration {
                 Table::alter()
                     .table("medication_takes")
                     .add_column(ColumnDef::new("recorded_medication_name").text().null())
+                    .add_column(
+                        ColumnDef::new("recorded_alternate_stock")
+                            .json_binary()
+                            .null(),
+                    )
                     .to_owned(),
             )
             .await

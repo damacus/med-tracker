@@ -1,3 +1,6 @@
+mod inventory;
+pub(crate) use inventory::check_submission as ensure_bundle_stock_exportable;
+
 use super::*;
 use crate::models::care::conditions as condition_domain;
 use crate::models::care::health_events::entries as entry_domain;
@@ -263,41 +266,6 @@ pub(crate) async fn bundle_payload(
     api_export_payload(tenant, zone, format, format.includes_episode_graph()).await
 }
 
-pub(crate) async fn ensure_bundle_stock_exportable(
-    tenant: &TenantTransaction,
-) -> Result<(), OperationError> {
-    super::lock(tenant).await?;
-    super::super::person_schedules::projection::refresh(tenant).await?;
-    let household_id = tenant.scope().household_id;
-    let db = tenant.transaction();
-    let people: Vec<i64> = export_people(tenant)
-        .await?
-        .into_iter()
-        .map(|person| person.id)
-        .collect();
-    let scheduled: Vec<i64> = schedule::Entity::find()
-        .in_tenant(household_id)
-        .filter(schedule::Column::PersonId.is_in(people.iter().copied()))
-        .select_only()
-        .column(schedule::Column::MedicationId)
-        .into_tuple()
-        .all(db)
-        .await?;
-    let assigned: Vec<i64> = person_medication::Entity::find()
-        .in_tenant(household_id)
-        .filter(person_medication::Column::PersonId.is_in(people))
-        .select_only()
-        .column(person_medication::Column::MedicationId)
-        .into_tuple()
-        .all(db)
-        .await?;
-    super::super::medications::allocations::ensure_exportable(
-        tenant,
-        &scheduled.into_iter().chain(assigned).collect(),
-    )
-    .await
-}
-
 async fn scoped_payload(
     tenant: &TenantTransaction,
     zone: chrono_tz::Tz,
@@ -412,35 +380,26 @@ async fn scoped_payload(
     } else {
         Vec::new()
     };
+    let mut verified_takes = HashSet::new();
     let medication_ids = if exporting && !(household_wide && access::can_manage_household(tenant)) {
-        let mut referenced: HashSet<i64> = schedules
-            .iter()
-            .map(|row| row.medication_id)
-            .chain(assignments.iter().map(|row| row.medication_id))
-            .collect();
-        if format == PortableFormat::V6 && access::can_manage_household(tenant) {
-            let fulfilled = takes.iter().filter_map(|row| row.taken_from_medication_id);
-            let visible: Vec<i64> = access::medication_scope(tenant)
-                .filter(medication::Column::Id.is_in(fulfilled))
-                .select_only()
-                .column(medication::Column::Id)
-                .into_tuple()
-                .all(db)
-                .await?;
-            referenced.extend(visible);
-        }
-        if health_event_content.is_some() {
-            let health_links = health_event_medication::Entity::find()
-                .in_tenant(household_id)
-                .filter(
-                    health_event_medication::Column::HealthEventId
-                        .is_in(health.iter().map(|row| row.id).collect::<Vec<_>>()),
-                )
-                .all(db)
-                .await?;
-            referenced.extend(health_links.iter().filter_map(|row| row.medication_id));
-        }
-        referenced
+        let events: Vec<_> = health.iter().map(|row| row.id).collect();
+        let referenced = inventory::references(
+            tenant,
+            format,
+            schedules
+                .iter()
+                .map(|row| (row.id, row.medication_id))
+                .collect(),
+            assignments
+                .iter()
+                .map(|row| (row.id, row.medication_id))
+                .collect(),
+            &takes,
+            &events,
+        )
+        .await?;
+        verified_takes = referenced.verified_takes;
+        referenced.medications
     } else {
         super::reading::visible_medication_ids(db, tenant).await?
     };
@@ -693,8 +652,15 @@ async fn scoped_payload(
             ("schedule", source_ids.get(&id))
         } else { ("person_medication", row.person_medication_id.and_then(|id| assignment_source_ids.get(&id))) };
         let mut fields = identity(&row.portable_id, row.updated_at);
-        if exporting && format == PortableFormat::V6 {
+        let recorded = exporting && format == PortableFormat::V6;
+        if recorded {
             fields["recorded_medication_name"] = json!(row.recorded_medication_name);
+            if verified_takes.contains(&row.id) && let Some(stock) = &row.recorded_alternate_stock {
+                fields["recorded_alternate_stock"] = stock.clone();
+            }
+        }
+        if !recorded || verified_takes.contains(&row.id) {
+            fields["taken_from_medication_portable_id"] = json!(row.taken_from_medication_id.and_then(|id| medication_ids_by_id.get(&id)));
         }
         merge(fields, json!({
             "client_uuid": row.client_uuid, "source_type": source_type, "source_portable_id": source_id,
@@ -702,7 +668,6 @@ async fn scoped_payload(
             "dose_amount": row.dose_amount.map(|value| medications::decimal_string(value.to_string())),
             "dose_unit": row.dose_unit,
             "historical_entry": row.historical_entry,
-            "taken_from_medication_portable_id": row.taken_from_medication_id.and_then(|id| medication_ids_by_id.get(&id)),
             "taken_from_location_portable_id": row.taken_from_location_id.and_then(|id| location_ids_by_id.get(&id)),
         }))
     }).collect();

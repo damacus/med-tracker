@@ -137,7 +137,10 @@ impl ImportPlan {
                     !allowed.contains(&key.as_str())
                         && !(format == PortableFormat::V6
                             && kind == "medication_takes"
-                            && key == "recorded_medication_name")
+                            && matches!(
+                                key.as_str(),
+                                "recorded_medication_name" | "recorded_alternate_stock"
+                            ))
                         && !(format.includes_care_actions()
                             && kind == "health_event_entries"
                             && key == "care_action")

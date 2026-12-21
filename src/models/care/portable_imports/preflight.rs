@@ -1,5 +1,6 @@
 use super::links::{HEALTH_MEDICATION_TARGET, RecordLink, SourceKind, record_links, source_link};
 use super::*;
+use crate::models::care::{stock_identity::ExactProductIdentity, sync::PortableFormat};
 use crate::views::portable::{ImportConflict, ImportResult};
 
 pub(crate) struct Preflight {
@@ -37,29 +38,59 @@ fn reference(
     }
 }
 
-fn alternate_product(
-    row: &Value,
-) -> Option<(
-    crate::models::care::stock_identity::ExactProductIdentity<'_>,
-    Option<Decimal>,
-)> {
-    use crate::models::care::stock_identity::ExactProductIdentity;
-    let identity = ExactProductIdentity::from_parts(
+fn alternate_product(row: &Value) -> Option<ExactProductIdentity<'_>> {
+    ExactProductIdentity::from_parts(
         row["dmd_system"].as_str(),
         row["dmd_concept_class"].as_str(),
         row["dmd_code"].as_str(),
         row["dose_unit"].as_str(),
-    )?;
-    let amount = match row.get("dose_amount")? {
-        Value::Null => None,
-        value => Some(decimal(value)?),
-    };
-    Some((identity, amount))
+    )
 }
 
-fn alternate_stock_matches(plan: &ImportPlan, source: &str, stock: &str) -> bool {
+fn alternate_stock_matches(plan: &ImportPlan, row: &Value, source: &str, stock: &str) -> bool {
     let product = |id: &str| plan.row("medications", id).and_then(alternate_product);
-    product(source).is_some_and(|expected| Some(expected) == product(stock))
+    product(source).is_some_and(|expected| {
+        Some(expected) == product(stock)
+            && row["recorded_alternate_stock"] == expected.recorded_alternate(source, stock)
+            && row["historical_entry"] != true
+    })
+}
+
+fn medication_name_conflicts(
+    plan: &ImportPlan,
+    index: &ExistingIndex,
+    conflicts: &mut Vec<ImportConflict>,
+) {
+    let mut names = HashMap::new();
+    for (id, name) in &index.medication_names {
+        if plan.row("medications", id).is_none() {
+            names.insert(
+                (name.clone(), index.medication_location(plan, id)),
+                id.as_str(),
+            );
+        }
+    }
+    for row in plan.rows("medications") {
+        let Some(id) = row["portable_id"].as_str() else {
+            continue;
+        };
+        let name = match row.get("name") {
+            Some(value) => value.as_str().map(str::to_lowercase),
+            None => index.medication_names.get(id).cloned(),
+        };
+        let Some(name) = name.filter(|name| !name.is_empty()) else {
+            continue;
+        };
+        let key = (name, index.medication_location(plan, id));
+        if let Some(other) = names.insert(key, id) {
+            conflicts.push(ImportConflict {
+                record_type: "medications",
+                portable_id: id.to_owned(),
+                field: "name",
+                existing_portable_id: other.to_owned(),
+            });
+        }
+    }
 }
 
 pub(crate) async fn preflight(
@@ -106,6 +137,10 @@ pub(crate) async fn preflight(
         }
     }
     for kind in ["locations", "people", "medications"] {
+        if kind == "medications" && plan.format == PortableFormat::V6 {
+            medication_name_conflicts(plan, index, &mut conflicts);
+            continue;
+        }
         let mut names = HashMap::new();
         let field = if kind == "people" { "email" } else { "name" };
         for row in plan.rows(kind) {
@@ -218,14 +253,22 @@ pub(crate) async fn preflight(
         else {
             continue;
         };
-        if let Some(stock_medication) = row[RecordLink::StockMedication.field()].as_str() {
+        let stock = row[RecordLink::StockMedication.field()].as_str();
+        if !row["recorded_alternate_stock"].is_null()
+            && (stock.is_none() || stock == Some(source_medication))
+        {
+            errors.push(format!(
+                "medication_takes[{i}].recorded_alternate_stock requires alternate stock"
+            ));
+        }
+        if let Some(stock_medication) = stock {
             let replay = row["portable_id"]
                 .as_str()
                 .is_some_and(|id| index.get("medication_takes", id).is_some());
             if stock_medication != source_medication
-                && !(plan.format == crate::models::care::sync::PortableFormat::V6
+                && !(plan.format == PortableFormat::V6
                     && (replay
-                        || alternate_stock_matches(plan, source_medication, stock_medication)))
+                        || alternate_stock_matches(plan, row, source_medication, stock_medication)))
             {
                 errors.push(format!("medication_takes[{i}].taken_from_medication_portable_id does not match source medication"));
             }
@@ -262,7 +305,7 @@ pub(crate) async fn preflight(
                     continue;
                 }
             };
-            if let Err(error) = verify_immutable(db, kind, &fields).await {
+            if let Err(error) = verify_immutable(db, kind, &fields, plan.format).await {
                 match error {
                     OperationError::Validation { details } => {
                         let message = details
