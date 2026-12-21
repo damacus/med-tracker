@@ -135,7 +135,13 @@ impl ImportPlan {
                 }
                 if object.keys().any(|key| {
                     !allowed.contains(&key.as_str())
-                        && !(format == PortableFormat::V5
+                        && !(format == PortableFormat::V6
+                            && kind == "medication_takes"
+                            && matches!(
+                                key.as_str(),
+                                "recorded_medication_name" | "recorded_alternate_stock"
+                            ))
+                        && !(format.includes_care_actions()
                             && kind == "health_event_entries"
                             && key == "care_action")
                         && !forbidden.contains(&key.as_str())

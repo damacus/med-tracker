@@ -251,7 +251,7 @@ pub(crate) async fn write_records(
                 .await?;
             }
             if existed && matches!(kind, "medication_takes" | "dose_occurrences") {
-                verify_immutable(db, kind, &fields).await?;
+                verify_immutable(db, kind, &fields, plan.format).await?;
                 if kind == "medication_takes" {
                     let id = index
                         .get(kind, &portable_id)
@@ -626,6 +626,7 @@ pub(super) async fn verify_immutable(
     db: &DatabaseTransaction,
     kind: &str,
     fields: &Map<String, Value>,
+    format: crate::models::care::sync::PortableFormat,
 ) -> Result<(), OperationError> {
     let table = table(kind);
     let columns = if kind == "medication_takes" {
@@ -637,6 +638,8 @@ pub(super) async fn verify_immutable(
             "dose_amount",
             "dose_unit",
             "historical_entry",
+            "recorded_medication_name",
+            "recorded_alternate_stock",
             "taken_from_medication_id",
             "taken_from_location_id",
         ][..]
@@ -657,6 +660,11 @@ pub(super) async fn verify_immutable(
     };
     let comparison = columns
         .iter()
+        .filter(|column| match **column {
+            "recorded_medication_name" | "recorded_alternate_stock" => fields.contains_key(**column),
+            "taken_from_medication_id" if format == crate::models::care::sync::PortableFormat::V6 => fields.contains_key(**column),
+            _ => true,
+        })
         .map(|column| {
             if *column == "window_ends_on" {
                 "(existing.window_ends_on IS NULL OR existing.window_ends_on IS NOT DISTINCT FROM incoming.window_ends_on)".to_owned()

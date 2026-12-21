@@ -80,6 +80,17 @@ impl<'a> ExactProductIdentity<'a> {
             plan.stock_unit.as_deref(),
         )
     }
+    pub(crate) fn recorded_alternate(self, source: &str, stock: &str) -> serde_json::Value {
+        serde_json::json!({
+            "source_medication_portable_id": source,
+            "taken_from_medication_portable_id": stock,
+            "dmd_system": NHS_DMD_SYSTEM,
+            "dmd_concept_class": self.class.as_str(),
+            "dmd_code": self.code,
+            "dose_unit": self.stock_unit,
+        })
+    }
+
     pub(crate) fn condition(self) -> Condition {
         Condition::all()
             .add(medication::Column::DmdSystem.eq(NHS_DMD_SYSTEM))

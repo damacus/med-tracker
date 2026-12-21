@@ -14,13 +14,7 @@ pub(super) async fn decrement_stock(
     request_id: &str,
     proposed: &ProposedTake,
 ) -> Result<(), ApiError> {
-    lock_medication(db, proposed.selected.id).await?;
-    let selected = medication::Entity::find_by_id(proposed.selected.id)
-        .in_tenant(context.scope().household_id)
-        .one(db)
-        .await
-        .map_err(OperationError::from)?
-        .ok_or(OperationError::NotFound)?;
+    let selected = proposed.selected.clone();
     let tracked = dosage::Entity::find()
         .in_tenant(context.scope().household_id)
         .filter(dosage::Column::MedicationId.eq(selected.id))

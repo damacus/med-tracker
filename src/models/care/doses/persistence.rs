@@ -7,7 +7,35 @@ pub(super) async fn insert_take(
     client_uuid: Option<&str>,
 ) -> Result<Option<medication_take::Model>, ApiError> {
     let now = Utc::now().naive_utc();
+    let recorded_name = if proposed.historical_entry {
+        None
+    } else {
+        [
+            proposed.selected.friendly_name.as_deref(),
+            proposed.selected.name.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|name| !name.is_empty() && !name.chars().any(char::is_control))
+        .map(str::to_owned)
+    };
+    let alternate = if !proposed.historical_entry
+        && proposed.source.medication_id != proposed.selected.id
+    {
+        crate::models::care::stock_identity::ExactProductIdentity::from_stock(&proposed.selected)
+            .map(|product| {
+                product.recorded_alternate(
+                    &proposed.source_stock_portable_id,
+                    &proposed.selected.portable_id,
+                )
+            })
+    } else {
+        None
+    };
     let model = medication_take::ActiveModel {
+        recorded_alternate_stock: Set(alternate),
+        recorded_medication_name: Set(recorded_name),
         household_id: Set(household_id),
         client_uuid: Set(client_uuid.map(str::to_owned)),
         schedule_id: Set((proposed.source.kind == "schedule").then_some(proposed.source.id)),

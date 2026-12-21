@@ -216,7 +216,14 @@ pub(super) fn mapped_row(
         "medication_takes" => {
             let mut fields = copy_fields(
                 row,
-                &["client_uuid", "taken_at", "dose_amount", "dose_unit"],
+                &[
+                    "client_uuid",
+                    "taken_at",
+                    "dose_amount",
+                    "dose_unit",
+                    "recorded_medication_name",
+                    "recorded_alternate_stock",
+                ],
             );
             let historical = match row.get("historical_entry") {
                 None => false,
@@ -224,6 +231,12 @@ pub(super) fn mapped_row(
                     .as_bool()
                     .ok_or_else(|| "historical_entry is invalid".to_owned())?,
             };
+            if !validation::valid_recorded_stock(row) {
+                return Err("recorded_alternate_stock is invalid".to_owned());
+            }
+            if !validation::valid_recorded_name(row) {
+                return Err("recorded_medication_name is invalid".to_owned());
+            }
             fields.insert("historical_entry".to_owned(), json!(historical));
             fields
         }

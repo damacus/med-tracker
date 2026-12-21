@@ -70,8 +70,13 @@ pub async fn submit(
     migration_bundle: bool,
 ) -> Result<i64, OperationError> {
     access::recheck(tenant).await?;
-    export_format(&query)?;
-    sync::ensure_bundle_stock_exportable(tenant).await?;
+    let requested = export_format(&query)?;
+    let format = if migration_bundle {
+        sync::PortableFormat::V1
+    } else {
+        requested
+    };
+    sync::ensure_bundle_stock_exportable(tenant, format).await?;
     limit(ctx)?;
     let cipher = cipher(ctx)?;
     let now = Utc::now().naive_utc();

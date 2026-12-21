@@ -67,6 +67,7 @@ mod m20261220_000061_gp_appointment_publications;
 mod m20261220_000062_guardian_referrals;
 mod m20261221_000063_condition_consultation;
 mod m20261221_000064_care_action_snapshot;
+mod m20261221_000065_recorded_medication_name;
 mod native_authentication;
 pub mod provision;
 pub use m20261006_000003_canonical_take_identity::CANONICAL_CLIENT_UUID_SQL;
@@ -143,6 +144,7 @@ impl MigratorTrait for StandardMigrator {
             Box::new(m20261220_000062_guardian_referrals::Migration),
             Box::new(m20261221_000063_condition_consultation::Migration),
             Box::new(m20261221_000064_care_action_snapshot::Migration),
+            Box::new(m20261221_000065_recorded_medication_name::Migration),
         ]
     }
 }

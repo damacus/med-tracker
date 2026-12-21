@@ -68,10 +68,67 @@ fn validate_episode_entry(object: &Map<String, Value>, label: &str, errors: &mut
     }
 }
 
+pub(super) fn valid_recorded_stock(row: &Value) -> bool {
+    use crate::models::care::stock_identity::ExactProductIdentity;
+    let Some(value) = row
+        .get("recorded_alternate_stock")
+        .filter(|value| !value.is_null())
+    else {
+        return true;
+    };
+    let Some(fields) = value.as_object() else {
+        return false;
+    };
+    if fields.len() != 6
+        || fields.values().any(|value| {
+            value
+                .as_str()
+                .is_none_or(|text| text.trim().is_empty() || text.chars().any(char::is_control))
+        })
+    {
+        return false;
+    }
+    let (Some(source), Some(stock), Some(product)) = (
+        value["source_medication_portable_id"].as_str(),
+        value["taken_from_medication_portable_id"].as_str(),
+        ExactProductIdentity::from_parts(
+            value["dmd_system"].as_str(),
+            value["dmd_concept_class"].as_str(),
+            value["dmd_code"].as_str(),
+            value["dose_unit"].as_str(),
+        ),
+    ) else {
+        return false;
+    };
+    source != stock
+        && row["historical_entry"] != true
+        && row["taken_from_medication_portable_id"] == stock
+        && *value == product.recorded_alternate(source, stock)
+}
+
+pub(super) fn valid_recorded_name(row: &Value) -> bool {
+    let Some(name) = row
+        .get("recorded_medication_name")
+        .filter(|name| !name.is_null())
+    else {
+        return true;
+    };
+    row["historical_entry"] != true
+        && name
+            .as_str()
+            .is_some_and(|name| !name.trim().is_empty() && !name.chars().any(char::is_control))
+}
+
 pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String> {
     let mut errors = Vec::new();
     let object = row.as_object().expect("validated object");
     let label = format!("{kind}[{index}]");
+    if kind == "medication_takes" && !valid_recorded_stock(row) {
+        errors.push(format!("{label}.recorded_alternate_stock is invalid"));
+    }
+    if kind == "medication_takes" && !valid_recorded_name(row) {
+        errors.push(format!("{label}.recorded_medication_name is invalid"));
+    }
     if let Some(slots) = object.get("dose_slot_times")
         && crate::models::care::dose_slots::portable::profile_times(slots).is_err()
     {

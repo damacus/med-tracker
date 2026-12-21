@@ -78,6 +78,16 @@ pub(crate) async fn create_with_failure(
         )
         .into());
     }
+    if !proposed.historical_entry {
+        let locked = lock_medication(db, household_id, proposed.selected.id).await?;
+        if locked != proposed.selected {
+            return Err(error(
+                ErrorKind::Validation,
+                "Selected location is unavailable for this medication.",
+            )
+            .into());
+        }
+    }
     let take = insert_take(db, household_id, &proposed, client_uuid)
         .await?
         .ok_or_else(|| OperationError::Conflict {
