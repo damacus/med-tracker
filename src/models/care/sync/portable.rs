@@ -741,14 +741,14 @@ async fn scoped_payload(
 
         records["conditions"] = json!(conditions_rows.iter().map(|row| {
             let mut fields = identity(&row.portable_id, row.updated_at);
-            if let Some(source) = &row.diagnostic_source {
-                fields["diagnostic_source"] = json!(source);
+            if exporting || row.diagnostic_source.is_some() {
+                fields["diagnostic_source"] = json!(row.diagnostic_source);
             }
-            if let Some(day) = row.consulted_on {
-                fields["consulted_on"] = json!(day);
+            if exporting || row.consulted_on.is_some() {
+                fields["consulted_on"] = json!(row.consulted_on);
             }
-            if let Some(service) = &row.service_type {
-                fields["service_type"] = json!(service);
+            if exporting || row.service_type.is_some() {
+                fields["service_type"] = json!(row.service_type);
             }
             merge(fields, json!({
             "person_portable_id": person_ids_by_id.get(&row.person_id),

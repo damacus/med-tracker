@@ -4346,7 +4346,7 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         .client
         .post(format!("{base}/conditions"))
         .bearer_auth(&token)
-        .json(&json!({"condition": {"person_id": adult_id.to_string(), "title": "Migraine", "activity_status": "active", "certainty": "confirmed", "provenance": "clinician_documented", "diagnostic_source": "consultation", "consulted_on": "2024-06-02", "service_type": "Neurology"}}))
+        .json(&json!({"condition": {"person_id": adult_id.to_string(), "title": "Migraine", "activity_status": "active", "certainty": "confirmed", "provenance": "clinician_documented", "diagnostic_source": "consultation", "consulted_on": "2024-06-02", "service_type": "Neurology", "clinician_name": "Dr Patel"}}))
         .send()
         .await
         .unwrap()
@@ -4745,6 +4745,83 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
         );
     }
 
+    let original = &target_v3["records"]["conditions"][0];
+    let fields = ["diagnostic_source", "consulted_on", "service_type"];
+    let restore = |row: Value| {
+        let bundle = portable_crypto::encrypt(
+            &json!({
+                "format": "medtracker.portable.v3",
+                "scope": "household",
+                "records": {"conditions": [row]}
+            }),
+            passphrase,
+        )
+        .unwrap();
+        target
+            .client
+            .post(format!("{target_base}/portable_imports"))
+            .bearer_auth(&target_token)
+            .header("x-medtracker-portable-passphrase", passphrase)
+            .json(&json!({"bundle": bundle}))
+            .send()
+    };
+    let read = || {
+        target
+            .client
+            .get(format!("{target_base}/conditions/{id}"))
+            .bearer_auth(&target_token)
+            .send()
+    };
+    let mut legacy = original.clone();
+    for field in fields {
+        legacy.as_object_mut().unwrap().remove(field);
+    }
+    legacy["notes"] = json!("Restored older note");
+    Application::assert_status(restore(legacy).await.unwrap(), 201).await;
+    let retained = Application::assert_status(read().await.unwrap(), 200).await;
+    assert_eq!(retained["data"]["notes"], "Restored older note");
+    for field in fields {
+        assert_eq!(retained["data"][field], original[field]);
+    }
+    let source = format!("{base}/conditions/{cond_id}");
+    let current = app
+        .client
+        .get(&source)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    let cleared = app.client.patch(&source).bearer_auth(&token)
+        .header("if-match", current.headers()["etag"].clone())
+        .json(&json!({"condition":{"diagnostic_source":null,"consulted_on":null,"service_type":null}}))
+        .send().await.unwrap();
+    let cleared = Application::assert_status(cleared, 200).await;
+    for field in fields {
+        assert!(cleared["data"].get(field).is_none());
+    }
+    let submitted = app
+        .client
+        .post(format!("{base}/portable_export?version=3"))
+        .bearer_auth(&token)
+        .header("x-medtracker-portable-passphrase", passphrase)
+        .send()
+        .await
+        .unwrap();
+    let download = portable_export::complete_export(&app, &token, submitted).await;
+    let body = Application::assert_status(download, 200).await;
+    let payload = portable_crypto::decrypt(&body["data"], passphrase).unwrap();
+    let mut row = payload["records"]["conditions"][0].clone();
+    assert_eq!(row["portable_id"], original["portable_id"]);
+    row["person_portable_id"] = original["person_portable_id"].clone();
+    Application::assert_status(restore(row.clone()).await.unwrap(), 201).await;
+    let restored = Application::assert_status(read().await.unwrap(), 200).await;
+    assert_eq!(restored["data"]["portable_id"], original["portable_id"]);
+    assert_eq!(restored["data"]["clinician_name"], "Dr Patel");
+    assert_eq!(restored["data"]["provenance"], "clinician_documented");
+    for field in fields {
+        assert_eq!(row.get(field), Some(&Value::Null));
+        assert!(restored["data"].get(field).is_none());
+    }
     target.close().await;
     app.close().await;
 }
