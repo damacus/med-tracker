@@ -2624,6 +2624,8 @@ en:
           service: "Service type"
         chronology:
           title: Chronology
+          source: "Source"
+          scope: "Each episode includes all its recorded updates, even those outside the reporting period."
           kind_heading: Type
           details_heading: Details
           duration: "Duration: %{duration}"

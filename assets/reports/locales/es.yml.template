@@ -3539,6 +3539,8 @@ es:
           service: "Tipo de servicio"
         chronology:
           title: Cronología
+          source: "Fuente"
+          scope: "Cada episodio incluye todas sus actualizaciones registradas, incluso las que quedan fuera del período del informe."
           kind_heading: Tipo
           details_heading: Detalles
           duration: "Duración: %{duration}"

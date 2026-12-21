@@ -90,6 +90,12 @@ pub struct GpEntry {
     pub entry_kind: &'static str,
     pub occurred_on: NaiveDate,
     pub occurred_time: Option<chrono::NaiveTime>,
+    #[serde(skip)]
+    pub(crate) time_zone: Option<String>,
+    #[serde(skip)]
+    pub(crate) source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) heading: Option<String>,
     pub title: Option<String>,
     pub body: Option<String>,
     pub severity: Option<&'static str>,
