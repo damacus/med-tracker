@@ -683,7 +683,9 @@ async fn enter_medication_wizard_draft(page: &Page, name: &str, invalid_field: &
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
 async fn medication_wizard_person_context_is_opt_in_and_follows_the_selected_person() {
-    use med_tracker::models::_entities::{accounts, household_memberships, person_medications};
+    use med_tracker::models::_entities::{
+        accounts, household_memberships, medications, person_medications,
+    };
 
     harness::journey(
         Viewport {
@@ -797,6 +799,29 @@ async fn medication_wizard_person_context_is_opt_in_and_follows_the_selected_per
                     );
                 }
 
+                medications::Entity::insert(medications::ActiveModel {
+                    id: Set(80019),
+                    household_id: Set(72001),
+                    location_id: Set(79001),
+                    name: Set(Some("Synthetic withdrawn assignment".into())),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                })
+                .exec(&journey.admin).await.unwrap();
+                person_medications::Entity::insert(person_medications::ActiveModel {
+                    household_id: Set(72001),
+                    person_id: Set(73003),
+                    medication_id: Set(80019),
+                    position: Set(0),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                })
+                .exec(&journey.admin).await.unwrap();
+                let withdrawn_assignment_in_dom = "() => document.querySelector('[data-medication-wizard]').textContent.includes('Synthetic withdrawn assignment')";
+                page.goto(&url, None).await.unwrap();
+                assert!(page.evaluate::<bool>(withdrawn_assignment_in_dom, None::<()>).await.unwrap());
                 for id in [74980, 74981] {
                     household_memberships::ActiveModel {
                         id: Set(id),
@@ -809,6 +834,7 @@ async fn medication_wizard_person_context_is_opt_in_and_follows_the_selected_per
                     .unwrap();
                 }
                 page.goto(&url, None).await.unwrap();
+                assert!(!page.evaluate::<bool>(withdrawn_assignment_in_dom, None::<()>).await.unwrap());
                 page.locator("#name").fill("Synthetic single-person medicine", None).await.unwrap();
                 page.locator("[data-continue]").press("Enter", None).await.unwrap();
                 expect(page.locator("#person_id option")).to_have_count(2).await.unwrap();
