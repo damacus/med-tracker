@@ -1,24 +1,115 @@
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
-    care::{people, treatments::projection},
+    care::{
+        dose_occurrences::SourceKey,
+        people,
+        treatment_command::{AdministrationKind, DoseCycle, ScheduleType},
+        treatments::projection,
+    },
     entities::{dosage, medication, pause_period, person, person_medication, schedule},
     errors::OperationError,
     ids::PersonId,
 };
-use chrono::NaiveDate;
+use crate::views::treatments::{Assignment, PauseSummary, Schedule, TreatmentSource};
+use chrono::{Datelike, NaiveDate};
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-pub async fn person_cards(
+#[derive(Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CardKind {
+    Assignments,
+    Schedules,
+}
+
+struct CardSource {
+    source: TreatmentSource,
+    kind: CardKind,
+    assignment_position: i32,
+    schedule_type: Option<ScheduleType>,
+    frequency: Option<String>,
+    start_date: Option<String>,
+    end_date: Option<String>,
+}
+
+impl From<Schedule> for CardSource {
+    fn from(card: Schedule) -> Self {
+        Self {
+            source: card.source,
+            kind: CardKind::Schedules,
+            assignment_position: 0,
+            schedule_type: Some(card.schedule_type),
+            frequency: card.frequency,
+            start_date: card.start_date,
+            end_date: card.end_date,
+        }
+    }
+}
+
+impl From<Assignment> for CardSource {
+    fn from(card: Assignment) -> Self {
+        Self {
+            source: card.source,
+            kind: CardKind::Assignments,
+            assignment_position: card.position,
+            schedule_type: (card.administration_kind == AdministrationKind::AsNeeded)
+                .then_some(ScheduleType::AsNeeded),
+            frequency: None,
+            start_date: None,
+            end_date: None,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct TreatmentCard {
+    id: i64,
+    medication_id: i64,
+    source_kind: CardKind,
+    #[serde(skip)]
+    assignment_position: i32,
+    active: bool,
+    paused: bool,
+    can_manage: bool,
+    can_record: bool,
+    notes: Option<String>,
+    current_pause_period: Option<PauseSummary>,
+    medication_name: String,
+    stock_label: String,
+    timing_summary: Option<String>,
+    dose_label: String,
+    limit_summary: Option<String>,
+    date_range: Option<String>,
+    pause_history: Vec<PauseHistoryEntry>,
+}
+
+#[derive(Serialize)]
+struct PauseHistoryEntry {
+    reason: String,
+    note: Option<String>,
+    started_at: Option<String>,
+    started_at_iso: Option<String>,
+    ended_at: String,
+    ended_at_iso: String,
+}
+
+struct CardLabels<'a> {
+    browser: &'a Value,
+    limits: &'a Value,
+    months: &'a Value,
+}
+
+pub(crate) async fn person_cards(
     tenant: &TenantTransaction,
     person_id: i64,
     zone: chrono_tz::Tz,
     labels: &Value,
-) -> Result<Vec<Value>, OperationError> {
+) -> Result<Vec<TreatmentCard>, OperationError> {
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
     let schedules = access::schedule_scope(tenant)
         .filter(schedule::Column::PersonId.eq(person_id))
@@ -33,31 +124,26 @@ pub async fn person_cards(
         .order_by_asc(person_medication::Column::Id)
         .all(tenant.transaction())
         .await?;
-    let mut cards: Vec<_> =
-        projection::serialize_schedules(tenant.transaction(), tenant, schedules)
-            .await?
-            .into_iter()
-            .map(|card| json!(card))
-            .collect();
-    for card in &mut cards {
-        card["source_kind"] = json!("schedules");
-        card["source_label"] = json!("scheduled treatment");
-    }
-    let mut ongoing: Vec<_> =
-        projection::serialize_assignments(tenant.transaction(), tenant, assignments)
-            .await?
-            .into_iter()
-            .map(|card| json!(card))
-            .collect();
-    for card in &mut ongoing {
-        card["source_kind"] = json!("assignments");
-        card["source_label"] = json!("ongoing medication");
-    }
-    cards.append(&mut ongoing);
-    let medication_ids: Vec<i64> = cards
+    let schedules =
+        projection::serialize_schedules(tenant.transaction(), tenant, schedules).await?;
+    let assignments =
+        projection::serialize_assignments(tenant.transaction(), tenant, assignments).await?;
+    let medication_ids: Vec<_> = schedules
         .iter()
-        .filter_map(|card| card["medication_id"].as_i64())
+        .map(|card| card.source.medication_id)
+        .chain(assignments.iter().map(|card| card.source.medication_id))
         .collect();
+    let labels = CardLabels {
+        browser: &labels["people"]["show"]["browser"],
+        limits: &labels["medications"]["show"]["browser"],
+        months: &labels["reports"]["medication_review"]["months"],
+    };
+    let stock_untracked = labels.browser["stock_untracked"]
+        .as_str()
+        .unwrap_or("Supply not tracked");
+    let stock_remaining = labels.browser["stock_remaining"]
+        .as_str()
+        .unwrap_or("%{amount} in stock");
     let medications: HashMap<i64, (String, String)> = access::medication_scope(tenant)
         .filter(medication::Column::Id.is_in(medication_ids))
         .all(tenant.transaction())
@@ -70,34 +156,18 @@ pub async fn person_cards(
                 .or(record.name)
                 .unwrap_or_else(|| "Medication".into());
             let supply = record.current_supply.map_or_else(
-                || {
-                    labels["people"]["show"]["browser"]["stock_untracked"]
-                        .as_str()
-                        .unwrap_or("Supply not tracked")
-                        .to_owned()
-                },
+                || stock_untracked.to_owned(),
                 |amount| {
                     let amount = amount.normalize().to_string();
                     let unit = record.dose_unit.as_deref().unwrap_or("units");
-                    labels["people"]["show"]["browser"]["stock_remaining"]
-                        .as_str()
-                        .unwrap_or("%{amount} in stock")
-                        .replace("%{amount}", &amount_and_unit(&amount, unit))
+                    stock_remaining.replace("%{amount}", &amount_and_unit(&amount, unit))
                 },
             );
             (record.id, (name, supply))
         })
         .collect();
-    let schedule_ids: Vec<i64> = cards
-        .iter()
-        .filter(|card| card["source_kind"] == "schedules")
-        .filter_map(|card| card["id"].as_i64())
-        .collect();
-    let assignment_ids: Vec<i64> = cards
-        .iter()
-        .filter(|card| card["source_kind"] == "assignments")
-        .filter_map(|card| card["id"].as_i64())
-        .collect();
+    let schedule_ids: Vec<_> = schedules.iter().map(|card| card.source.id).collect();
+    let assignment_ids: Vec<_> = assignments.iter().map(|card| card.source.id).collect();
     let periods = if schedule_ids.is_empty() && assignment_ids.is_empty() {
         Vec::new()
     } else {
@@ -113,86 +183,130 @@ pub async fn person_cards(
             .all(tenant.transaction())
             .await?
     };
-    let mut pause_history: HashMap<(bool, i64), Vec<Value>> = HashMap::new();
+    let mut pause_history: HashMap<SourceKey, Vec<PauseHistoryEntry>> = HashMap::new();
     for period in periods {
         let source = period
             .schedule_id
-            .map(|id| (true, id))
-            .or_else(|| period.person_medication_id.map(|id| (false, id)));
-        if let Some(source) = source
-            && period.ended_at.is_some()
-        {
-            pause_history.entry(source).or_default().push(json!({
-                "reason": period.reason,
-                "note": period.note,
-                "started_at": period.started_at.map(|value| value.and_utc().with_timezone(&zone).format("%d %b %Y").to_string()),
-                "started_at_iso": period.started_at.map(|value| value.and_utc().to_rfc3339()),
-                "ended_at": period.ended_at.map(|value| value.and_utc().with_timezone(&zone).format("%d %b %Y").to_string()),
-                "ended_at_iso": period.ended_at.map(|value| value.and_utc().to_rfc3339())
-            }));
+            .map(SourceKey::Schedule)
+            .or_else(|| period.person_medication_id.map(SourceKey::Assignment));
+        if let (Some(source), Some(ended_at)) = (source, period.ended_at) {
+            let display = |value: chrono::NaiveDateTime| {
+                value
+                    .and_utc()
+                    .with_timezone(&zone)
+                    .format("%d %b %Y")
+                    .to_string()
+            };
+            pause_history
+                .entry(source)
+                .or_default()
+                .push(PauseHistoryEntry {
+                    reason: period.reason,
+                    note: period.note,
+                    started_at: period.started_at.map(display),
+                    started_at_iso: period.started_at.map(|value| value.and_utc().to_rfc3339()),
+                    ended_at: display(ended_at),
+                    ended_at_iso: ended_at.and_utc().to_rfc3339(),
+                });
         }
     }
-    cards.retain_mut(|card| {
-        let Some((name, supply)) = card["medication_id"]
-            .as_i64()
-            .and_then(|id| medications.get(&id))
-        else {
-            return false;
-        };
-        card["medication_name"] = json!(name);
-        card["stock_label"] = json!(supply);
-        card["timing_summary"] = json!(timing_summary(card, labels));
-        card["dose_label"] = json!(dose_label(card));
-        card["limit_summary"] = json!(limit_summary(card, labels));
-        card["date_range"] = json!(date_range(card, labels));
-        let source = (
-            card["source_kind"] == "schedules",
-            card["id"].as_i64().unwrap_or_default(),
-        );
-        card["pause_history"] = json!(pause_history.remove(&source).unwrap_or_default());
-        true
-    });
-    cards.sort_by_key(|card| {
-        (
-            card["paused"].as_bool().unwrap_or(false),
-            card["medication_name"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned(),
-            card["source_kind"].as_str().unwrap_or_default().to_owned(),
-        )
-    });
-    Ok(cards)
+    Ok(build_cards(
+        schedules,
+        assignments,
+        &medications,
+        pause_history,
+        &labels,
+    ))
 }
 
-fn timing_summary(card: &Value, labels: &Value) -> Option<String> {
-    let key = match card["schedule_type"].as_str() {
-        Some("every_other_day") => "every_other_day",
-        Some("multiple_daily") => "multiple_daily",
-        Some("weekly") => "weekly",
-        Some("monthly") => "monthly",
-        Some("specific_dates") => "specific_dates",
-        Some("prn") => "prn",
-        Some("tapering") => "tapering",
-        Some(_) => "daily",
-        None if card["administration_kind"] == "as_needed" => "prn",
-        None => "empty",
+fn build_cards(
+    schedules: Vec<Schedule>,
+    assignments: Vec<Assignment>,
+    medications: &HashMap<i64, (String, String)>,
+    mut pause_history: HashMap<SourceKey, Vec<PauseHistoryEntry>>,
+    labels: &CardLabels<'_>,
+) -> Vec<TreatmentCard> {
+    let mut cards = Vec::with_capacity(schedules.len() + assignments.len());
+    cards.extend(
+        schedules
+            .into_iter()
+            .map(CardSource::from)
+            .chain(assignments.into_iter().map(CardSource::from))
+            .filter_map(|card| build_card(card, medications, &mut pause_history, labels)),
+    );
+    cards.sort_unstable_by(|left, right| card_order(left).cmp(&card_order(right)));
+    cards
+}
+
+fn card_order(card: &TreatmentCard) -> (bool, &str, CardKind, i32, i64) {
+    (
+        card.paused,
+        &card.medication_name,
+        card.source_kind,
+        card.assignment_position,
+        card.id,
+    )
+}
+
+fn build_card(
+    card: CardSource,
+    medications: &HashMap<i64, (String, String)>,
+    pause_history: &mut HashMap<SourceKey, Vec<PauseHistoryEntry>>,
+    labels: &CardLabels<'_>,
+) -> Option<TreatmentCard> {
+    let source = card.source;
+    let (name, supply) = medications.get(&source.medication_id)?;
+    let key = match card.kind {
+        CardKind::Schedules => SourceKey::Schedule(source.id),
+        CardKind::Assignments => SourceKey::Assignment(source.id),
     };
-    let schedule = labels["people"]["show"]["browser"]["timing"][key]
-        .as_str()
-        .unwrap_or("");
-    let frequency = card["frequency"].as_str().filter(|value| !value.is_empty());
-    let english = match key {
-        "every_other_day" => "Every other day",
-        "multiple_daily" => "Several times a day",
-        "weekly" => "Weekly",
-        "monthly" => "Monthly",
-        "specific_dates" => "On specific dates",
-        "prn" => "As needed",
-        "tapering" => "Taper plan",
-        "daily" => "Daily",
-        _ => "",
+    Some(TreatmentCard {
+        id: source.id,
+        medication_id: source.medication_id,
+        source_kind: card.kind,
+        assignment_position: card.assignment_position,
+        active: source.active,
+        paused: source.paused,
+        can_manage: source.can_manage,
+        can_record: source.can_record,
+        dose_label: dose_label(source.dose_amount.as_deref(), source.dose_unit.as_deref()),
+        limit_summary: limit_summary(
+            source.max_daily_doses,
+            source.min_hours_between_doses.as_deref(),
+            source.dose_cycle,
+            labels.limits,
+        ),
+        notes: source.notes,
+        current_pause_period: source.current_pause_period,
+        medication_name: name.clone(),
+        stock_label: supply.clone(),
+        timing_summary: timing_summary(
+            card.schedule_type,
+            card.frequency.as_deref(),
+            labels.browser,
+        ),
+        date_range: date_range(card.start_date.as_deref(), card.end_date.as_deref(), labels),
+        pause_history: pause_history.remove(&key).unwrap_or_default(),
+    })
+}
+
+fn timing_summary(
+    schedule_type: Option<ScheduleType>,
+    frequency: Option<&str>,
+    browser: &Value,
+) -> Option<String> {
+    let (key, english) = match schedule_type {
+        Some(ScheduleType::EveryOtherDay) => ("every_other_day", "Every other day"),
+        Some(ScheduleType::MultipleDaily) => ("multiple_daily", "Several times a day"),
+        Some(ScheduleType::Weekly) => ("weekly", "Weekly"),
+        Some(ScheduleType::SpecificDates) => ("specific_dates", "On specific dates"),
+        Some(ScheduleType::AsNeeded) => ("prn", "As needed"),
+        Some(ScheduleType::Tapering) => ("tapering", "Taper plan"),
+        Some(ScheduleType::Daily) => ("daily", "Daily"),
+        None => ("empty", ""),
     };
+    let schedule = browser["timing"][key].as_str().unwrap_or("");
+    let frequency = frequency.filter(|value| !value.is_empty());
     let summary = match (schedule, frequency) {
         ("", None) => return None,
         ("", Some(frequency)) => frequency.to_owned(),
@@ -207,12 +321,12 @@ fn timing_summary(card: &Value, labels: &Value) -> Option<String> {
     Some(summary)
 }
 
-fn dose_label(card: &Value) -> String {
-    let Some(amount) = card["dose_amount"].as_str() else {
+fn dose_label(amount: Option<&str>, unit: Option<&str>) -> String {
+    let Some(amount) = amount else {
         return "Dose not set".into();
     };
     let amount = display_decimal(amount);
-    let Some(unit) = card["dose_unit"].as_str() else {
+    let Some(unit) = unit else {
         return amount.into();
     };
     amount_and_unit(amount, unit)
@@ -227,14 +341,10 @@ fn amount_and_unit(amount: &str, unit: &str) -> String {
     format!("{amount} {unit}{suffix}")
 }
 
-fn date_range(card: &Value, labels: &Value) -> Option<String> {
-    let start = card["start_date"]
-        .as_str()
-        .map(|date| display_date(date, labels));
-    let end = card["end_date"]
-        .as_str()
-        .map(|date| display_date(date, labels));
-    let browser = &labels["people"]["show"]["browser"];
+fn date_range(start: Option<&str>, end: Option<&str>, labels: &CardLabels<'_>) -> Option<String> {
+    let start = start.map(|date| display_date(date, labels.months));
+    let end = end.map(|date| display_date(date, labels.months));
+    let browser = labels.browser;
     match (start, end) {
         (Some(start), Some(end)) => Some(format!(
             "{start} {} {end}",
@@ -252,14 +362,11 @@ fn date_range(card: &Value, labels: &Value) -> Option<String> {
     }
 }
 
-fn display_date(value: &str, labels: &Value) -> String {
+fn display_date(value: &str, months: &Value) -> String {
     NaiveDate::parse_from_str(value, "%Y-%m-%d").map_or_else(
         |_| value.to_owned(),
         |date| {
-            use chrono::Datelike;
-            let month = labels["reports"]["medication_review"]["months"][date.month0() as usize]
-                .as_str()
-                .unwrap_or("");
+            let month = months[date.month0() as usize].as_str().unwrap_or("");
             format!("{} {month} {}", date.day(), date.year())
         },
     )
@@ -269,38 +376,44 @@ fn display_decimal(value: &str) -> &str {
     value.strip_suffix(".0").unwrap_or(value)
 }
 
-fn limit_summary(card: &Value, labels: &Value) -> Option<String> {
-    let maximum = card["max_daily_doses"].as_i64();
-    let spacing = card["min_hours_between_doses"]
-        .as_str()
-        .filter(|value| !matches!(*value, "0" | "0.0"));
-    if maximum.is_none_or(|value| value <= 0) && spacing.is_none() {
+fn limit_summary(
+    maximum: Option<i32>,
+    spacing: Option<&str>,
+    cycle: Option<DoseCycle>,
+    limits: &Value,
+) -> Option<String> {
+    let maximum = maximum.filter(|&value| value > 0);
+    let spacing = spacing.filter(|value| !matches!(*value, "0" | "0.0"));
+    if maximum.is_none() && spacing.is_none() {
         return None;
     }
-    let mut parts = Vec::new();
-    if let Some(maximum) = maximum.filter(|value| *value > 0) {
-        let period = match card["dose_cycle"].as_str() {
-            Some("weekly") => "weekly",
-            Some("monthly") => "monthly",
-            _ => "daily",
+    let maximum = maximum.and_then(|maximum| {
+        let period = match cycle {
+            Some(DoseCycle::Weekly) => "weekly",
+            Some(DoseCycle::Monthly) => "monthly",
+            Some(DoseCycle::Daily) | None => "daily",
         };
         let form = if maximum == 1 { "one" } else { "other" };
-        if let Some(template) =
-            labels["medications"]["show"]["browser"]["max_doses"][period][form].as_str()
-        {
-            parts.push(template.replace("%{count}", &maximum.to_string()));
-        }
-    }
-    if let Some(spacing) = spacing {
+        limits["max_doses"][period][form]
+            .as_str()
+            .map(|template| template.replace("%{count}", &maximum.to_string()))
+    });
+    let spacing = spacing.and_then(|spacing| {
         let spacing = display_decimal(spacing);
         let form = if spacing == "1" { "one" } else { "other" };
-        if let Some(template) =
-            labels["medications"]["show"]["browser"]["minimum_hours"][form].as_str()
-        {
-            parts.push(template.replace("%{hours}", spacing));
+        limits["minimum_hours"][form]
+            .as_str()
+            .map(|template| template.replace("%{hours}", spacing))
+    });
+    Some(match (maximum, spacing) {
+        (Some(mut maximum), Some(spacing)) => {
+            maximum.push_str(" · ");
+            maximum.push_str(&spacing);
+            maximum
         }
-    }
-    Some(parts.join(" · "))
+        (Some(summary), None) | (None, Some(summary)) => summary,
+        (None, None) => String::new(),
+    })
 }
 
 pub async fn index(

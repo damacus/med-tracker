@@ -73,7 +73,7 @@ pub(super) async fn attach_person_avatar(
 pub(super) fn detail(
     slug: &str,
     person: &Person,
-    medications: &[Value],
+    medications: &[crate::models::care::browser_treatments::TreatmentCard],
     can_manage: bool,
     can_manage_household: bool,
 ) -> Value {
