@@ -2354,7 +2354,7 @@ async fn location_put_matches_documented_version_and_permission_contract() {
         "#/components/headers/etag"
     );
     assert_eq!(
-        resolve(&contract, &success["headers"]["ETag"])["required"],
+        resolve(contract, &success["headers"]["ETag"])["required"],
         true
     );
 
@@ -2384,8 +2384,8 @@ async fn location_put_matches_documented_version_and_permission_contract() {
     assert_ne!(accepted_etag, original_etag);
     let body: Value = accepted.json().await.unwrap();
     assert_value(
-        &contract,
-        resolve(&contract, &success["content"]["application/json"]["schema"]),
+        contract,
+        resolve(contract, &success["content"]["application/json"]["schema"]),
         &body,
         "location PUT success",
     );
@@ -2447,13 +2447,10 @@ async fn location_put_matches_documented_version_and_permission_contract() {
             .to_owned();
         assert_eq!(rejected.status().as_u16(), status);
         let rejected_body: Value = rejected.json().await.unwrap();
-        let response = resolve(&contract, &operation["responses"][status.to_string()]);
+        let response = resolve(contract, &operation["responses"][status.to_string()]);
         assert_value(
-            &contract,
-            resolve(
-                &contract,
-                &response["content"]["application/json"]["schema"],
-            ),
+            contract,
+            resolve(contract, &response["content"]["application/json"]["schema"]),
             &rejected_body,
             "location PUT rejection",
         );
