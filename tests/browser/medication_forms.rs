@@ -356,10 +356,10 @@ async fn medication_wizard_saves_options_and_details_edit_preserves_them() {
 }
 
 async fn open_edit(page: &Page) {
-    page.get_by_role(AriaRole::Link, named("Edit Medication"))
-        .click(None)
-        .await
-        .unwrap();
+    let edit = page.get_by_role(AriaRole::Link, named("Edit Medication"));
+    expect(edit.clone()).to_be_visible().await.unwrap();
+    page.wait_for_load_state(None).await.unwrap();
+    edit.click(None).await.unwrap();
     expect(page.locator("[data-medication-inline] #medication-form"))
         .to_be_visible()
         .await
