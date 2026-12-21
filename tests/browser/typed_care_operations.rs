@@ -3815,6 +3815,7 @@ async fn standalone_measurement_catalogue_keeps_context_and_entered_units() {
                     AriaRole::Button,
                     Some(GetByRoleOptions::default().name("Delete 35 cm").exact(false)),
                 );
+                page.wait_for_load_state(None).await.unwrap();
                 delete.press("Enter", None).await.unwrap();
                 page.get_by_role(AriaRole::Dialog, None)
                     .get_by_role(AriaRole::Button, named("Delete"))

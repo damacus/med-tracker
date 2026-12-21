@@ -108,6 +108,7 @@ async fn rejected_challenge(rejection: Rejection) {
 }
 
 async fn hold_verification(page: &Page, replay: &Value) {
+    page.wait_for_load_state(None).await.unwrap();
     let _: Value = page.evaluate(r#"replay => {
         const fetch = window.fetch.bind(window);
         window.restorePasskeyFetch = () => { window.fetch = fetch; };

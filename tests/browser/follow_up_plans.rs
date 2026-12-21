@@ -151,6 +151,7 @@ async fn reports_opens_the_signed_in_persons_manual_follow_up_plan() {
                     .to_be_visible()
                     .await
                     .unwrap();
+                page.wait_for_load_state(None).await.unwrap();
                 let incomplete = "Note which nights";
                 page.get_by_label("Action wording", true)
                     .fill(incomplete, None)
