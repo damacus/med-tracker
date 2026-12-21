@@ -275,14 +275,14 @@
           <h2 id="link-dose-heading" tabindex="-1" class="card-title text-lg">{{ health_labels.show.linked_doses }}</h2>
           <div class="flex flex-wrap items-center gap-3 text-sm">
             {% if other_dates %}
-            <a class="link" href="?locale={{ lang }}#link-dose-heading">{{ health_labels.show.episode_dates }}</a>
+            <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}#link-dose-heading">{{ health_labels.show.episode_dates }}</a>
             <strong>{{ health_labels.show.other_dates }}</strong>
             {% else %}
             <strong>{{ health_labels.show.episode_dates }}</strong>
-            <a class="link" href="?locale={{ lang }}&amp;other_dates=true#link-dose-heading">{{ health_labels.show.other_dates }}</a>
+            <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}&amp;other_dates=true#link-dose-heading">{{ health_labels.show.other_dates }}</a>
             {% endif %}
             {% if older_doses_before %}
-            <a class="link" href="?locale={{ lang }}&amp;other_dates={{ other_dates }}&amp;before_dose={{ older_doses_before }}#link-dose-heading">{{ health_labels.show.older_doses }}</a>
+            <a class="link" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}&amp;other_dates={{ other_dates }}&amp;before_dose={{ older_doses_before }}#link-dose-heading">{{ health_labels.show.older_doses }}</a>
             {% endif %}
           </div>
           {% if available_doses | default(value=[]) | length == 0 %}

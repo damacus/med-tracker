@@ -1987,6 +1987,8 @@ async fn episode_dose_picker_prioritises_episode_dates_and_reaches_older_takes()
                     updated_at: Set(now),
                     ..Default::default()
                 }.insert(db).await.unwrap();
+                let path = format!("/households/persistence-fixture/people/73001/health_events/{}", episode.id);
+                verify_dose_links_after_rejected_update(page, &journey.origin, &path).await;
                 let linked = ids[2..].iter().copied().chain([seed.first_prn_take_id, seed.second_prn_take_id]);
                 health_event_dose_links::Entity::insert_many(linked.map(|id| health_event_dose_links::ActiveModel {
                     household_id: Set(72001),
@@ -2004,6 +2006,70 @@ async fn episode_dose_picker_prioritises_episode_dates_and_reaches_older_takes()
         },
     )
     .await;
+}
+
+async fn verify_dose_links_after_rejected_update(page: &Page, origin: &str, path: &str) {
+    page.goto(&format!("{origin}{path}?locale=en"), None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Add update"))
+        .click(None)
+        .await
+        .unwrap();
+    let dialog = page.locator("#add-entry-dialog");
+    dialog
+        .get_by_label("Date", true)
+        .fill("2099-12-31", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Summary or title", true)
+        .fill("Future note", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_label("Notes", true)
+        .fill("Private draft", None)
+        .await
+        .unwrap();
+    dialog
+        .get_by_role(AriaRole::Button, named("Save"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(dialog.locator("[role=alert]"))
+        .to_be_visible()
+        .await
+        .unwrap();
+    expect(dialog.get_by_label("Notes", true))
+        .to_have_value("Private draft")
+        .await
+        .unwrap();
+    dialog
+        .get_by_role(AriaRole::Button, named("Cancel"))
+        .click(None)
+        .await
+        .unwrap();
+    let picker = page.locator("section[aria-labelledby='link-dose-heading']");
+    let other = picker.get_by_role(AriaRole::Link, named("Other dates"));
+    for link in [
+        other.clone(),
+        picker.get_by_role(AriaRole::Link, named("Older doses")),
+    ] {
+        let href = link.get_attribute("href").await.unwrap().unwrap();
+        assert!(href.starts_with(&format!("{path}?locale=en")));
+        assert!(href.ends_with("#link-dose-heading") && !href.contains("Private"));
+    }
+    other.press("Enter", None).await.unwrap();
+    picker
+        .get_by_role(AriaRole::Link, named("Episode dates"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(picker.get_by_role(AriaRole::Link, named("Older doses")))
+        .to_be_visible()
+        .await
+        .unwrap();
 }
 
 async fn capture_med2_matrix(page: &Page, name: &str) {
