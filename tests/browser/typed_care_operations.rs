@@ -4598,10 +4598,20 @@ async fn stale_episode_edit_focuses_error_and_retains_draft() {
                     .click(None)
                     .await
                     .unwrap();
-                expect(second.get_by_role(AriaRole::Link, named("Newer saved episode title")))
-                    .to_be_visible()
+                let history_url = format!(
+                    "{}/households/persistence-fixture/people/73001/health_events?locale=en",
+                    journey.origin
+                );
+                expect_page(&second)
+                    .to_have_url(&history_url)
                     .await
                     .unwrap();
+                let saved = health_events::Entity::find_by_id(seed.legacy_event_id)
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(saved.title, "Newer saved episode title");
                 second.close().await.unwrap();
 
                 page.locator("main form:has(#health-title) button[type=submit]")
