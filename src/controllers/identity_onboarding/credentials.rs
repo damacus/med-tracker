@@ -1,5 +1,5 @@
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
-use crate::models::identity::better_auth::{IdentityService, dispatch};
+use crate::models::identity::better_auth::{IdentityService, dispatch, rename_passkey};
 use axum::{
     Extension,
     extract::Form,
@@ -13,8 +13,10 @@ use serde_json::json;
 
 #[derive(Deserialize)]
 pub(super) struct Start {
+    #[serde(alias = "passkey_action")]
     action: String,
     target: Option<String>,
+    name: Option<String>,
     authenticity_token: String,
 }
 pub(super) async fn start(
@@ -34,6 +36,24 @@ pub(super) async fn start(
     request
         .headers
         .insert("content-type".into(), "application/json".into());
+    if form.action == "rename_passkey" {
+        let result = rename_passkey(
+            &service,
+            request,
+            crate::controllers::medications::request_id(request_id),
+            form.target.as_deref().unwrap_or_default(),
+            form.name.as_deref().unwrap_or_default(),
+        )
+        .await;
+        return match result {
+            Ok(()) => view.profile_redirect("/account/security"),
+            Err(_) => {
+                let message = "Could not rename this passkey. Use a name of 1 to 100 characters and check your session.";
+                view.profile_error(StatusCode::BAD_REQUEST, message)
+                    .unwrap_or_else(|| (StatusCode::BAD_REQUEST, message).into_response())
+            }
+        };
+    }
     if matches!(
         form.action.as_str(),
         "remove_password" | "remove_passkey" | "unlink_provider"

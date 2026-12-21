@@ -2657,6 +2657,7 @@ es:
       unlink_provider: "Desvincular %{provider}"
       no_passkeys: "Todavía no hay claves de acceso."
       add_passkey: "Añadir clave de acceso"
+      rename_passkey: "Renombrar clave de acceso"
       remove_passkey: "Eliminar clave de acceso"
       added: "Añadida el %{date}"
       recovery_count: "%{count} códigos de recuperación disponibles"

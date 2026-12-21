@@ -2658,6 +2658,7 @@ ga:
       unlink_provider: "Dícheangail %{provider}"
       no_passkeys: "Níl aon eochracha pas ann fós."
       add_passkey: "Cuir eochair phas leis"
+      rename_passkey: "Athainmnigh paseochair"
       remove_passkey: "Bain eochair phas"
       added: "Curtha leis %{date}"
       recovery_count: "%{count} cód athshlánaithe ar fáil"

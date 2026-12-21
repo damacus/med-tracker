@@ -29,6 +29,41 @@ struct RequestContext {
 
 tokio::task_local! {
     static REQUEST: RefCell<RequestContext>;
+    static PROFILE_RENAME: ();
+}
+
+const UPDATE_PASSKEY: &str = "/passkey/update-passkey";
+
+pub(crate) async fn rename_passkey(
+    service: &IdentityService,
+    mut request: AuthRequest,
+    request_id: String,
+    id: &str,
+    name: &str,
+) -> AuthResult<()> {
+    if id.is_empty()
+        || name.chars().any(char::is_control)
+        || !(1..=100).contains(&name.trim().chars().count())
+    {
+        return Err(AuthError::validation("Invalid passkey name"));
+    }
+    request.path = UPDATE_PASSKEY.into();
+    request.body = Some(serde_json::to_vec(
+        &serde_json::json!({"id": id, "name": name.trim()}),
+    )?);
+    if !matches!(
+        browser_identity(service, &request).await?,
+        BrowserIdentity::Authenticated { .. }
+    ) {
+        return Err(AuthError::Unauthenticated);
+    }
+    let response = PROFILE_RENAME
+        .scope((), dispatch(service, request, request_id))
+        .await?;
+    if response.status != 200 {
+        return Err(AuthError::InvalidCredentials);
+    }
+    Ok(())
 }
 
 pub(super) fn authenticated() -> AuthResult<AuthenticatedRequest> {
@@ -126,7 +161,10 @@ impl AuthPlugin<ClinicalAuthSchema> for ClinicalRequest {
                 | "/security/passkey/start"
                 | "/security/passkey/confirm"
         );
+        let profile_rename =
+            request.path() == UPDATE_PASSKEY && PROFILE_RENAME.try_with(|()| ()).is_ok();
         if !totp
+            && !profile_rename
             && !request.path().starts_with("/reset-password/")
             && !matches!(
                 request.path(),

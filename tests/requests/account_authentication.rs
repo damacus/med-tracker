@@ -13,6 +13,9 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, Set,
 };
 
+#[path = "passkey_names.rs"]
+mod passkey_names;
+
 fn is_auth_session_cookie(header: &str) -> bool {
     matches!(
         header.split('=').next(),

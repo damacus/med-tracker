@@ -2685,6 +2685,7 @@ cy:
       unlink_provider: "Datgysylltu %{provider}"
       no_passkeys: "Dim allweddi pas eto."
       add_passkey: "Ychwanegu allwedd bas"
+      rename_passkey: "Ailenwi allwedd basio"
       remove_passkey: "Tynnu allwedd bas"
       added: "Ychwanegwyd %{date}"
       recovery_count: "%{count} cod adfer ar gael"

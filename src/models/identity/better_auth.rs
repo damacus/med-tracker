@@ -28,8 +28,8 @@ pub use http::boundary as http_boundary;
 pub(crate) use http::normalize_cookie_headers;
 pub use passwords::validate_new_password;
 pub(crate) use policy::clinical_id;
-pub(crate) use request::trusted;
 pub use request::{BrowserIdentity, browser_identity, dispatch, router};
+pub(crate) use request::{rename_passkey, trusted};
 pub use schema::AccountSchema as ClinicalAuthSchema;
 
 pub(crate) fn session_digest(token: &str) -> String {
