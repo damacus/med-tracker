@@ -403,6 +403,7 @@ fn localize_updates(event: &mut crate::models::care::reports::GpEvent, labels: &
         let labelled = [
             entry.action_taken.as_deref().map(str::trim),
             entry.measurement_kind.as_deref().map(str::trim),
+            entry.care_action_display.as_deref().map(str::trim),
         ];
         if body == title || labelled.contains(&body) {
             entry.body = None;
@@ -450,6 +451,15 @@ fn localize_updates(event: &mut crate::models::care::reports::GpEvent, labels: &
                     &format!("health_events.entries.measurement_sources.{source}")
                 )
             ));
+        }
+        if let Some(display) = &entry.care_action_display {
+            let mut caption = label(labels, "health_events.entries.care_actions.label");
+            if entry.action_taken.as_deref().map(str::trim) == Some(display.trim()) {
+                caption.push_str(" · ");
+                caption.push_str(&label(labels, "health_events.entries.form.action_taken"));
+                entry.action_taken = None;
+            }
+            heading.push(format!("{caption}: {display}"));
         }
         entry.heading = Some(heading.join(" · "));
     }
@@ -595,7 +605,11 @@ fn localize_report(report: &mut Document, labels: &Value) {
                         )],
                     ));
                 }
-                if let Some(note) = event.notes.as_deref().filter(|value| !value.is_empty()) {
+                if let Some(note) = event.notes.as_deref()
+                    && !note.trim().is_empty()
+                    && note.trim() != event.title.trim()
+                    && Some(note.trim()) != event.action_taken.as_deref().map(str::trim)
+                {
                     details.push(interpolate(
                         labels,
                         "reports.health_history.gp.chronology.notes",
@@ -864,11 +878,25 @@ mod tests {
 
         let view = TeraView::build().unwrap();
         let labels = translations("en").unwrap();
-        let render = |weeks: Option<Vec<ReportWeek>>| {
+        let render = |weeks: Option<Vec<ReportWeek>>, with_take: bool| {
             let chart =
                 weekly_weight::chart(weeks.as_deref().unwrap_or_default(), &labels).unwrap();
             let mut data = locale_tests::gp_fixture();
             data.include_medication_takes = Some(true);
+            if with_take {
+                use crate::models::care::reports::{GpTake, GpTakeTime};
+                data.medication_takes.push(GpTake {
+                    taken_at: GpTakeTime {
+                        at: data.generated_at.0.fixed_offset(),
+                        pdf: true,
+                    },
+                    medication_name: Some("Synthetic medicine".into()),
+                    dose_amount: Some(1.into()),
+                    dose_unit: Some("tablet".into()),
+                    source_type: "scheduled",
+                    location_name: Some("Home".into()),
+                });
+            }
             data.weekly_weight = weeks;
             let mut report = Document::Gp(data);
             localize_report(&mut report, &labels);
@@ -881,29 +909,41 @@ mod tests {
             )
             .unwrap()
         };
-        let ordinary = render(None);
+        let no_rows = render(None, false);
+        for absent in [
+            "Medication administrations appendix",
+            "Current medicines",
+            "No records in this section.",
+        ] {
+            assert!(!no_rows.contains(absent), "{absent}");
+        }
+        let ordinary = render(None, true);
         assert!(ordinary.contains("Medication administrations appendix"));
+        assert!(ordinary.contains("Synthetic medicine"));
         assert!(!ordinary.contains("Weekly weight averages"));
         assert!(!ordinary.contains("data:image/png;base64,"));
         let date = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).unwrap();
-        let included = render(Some(vec![
-            ReportWeek {
-                start_date: date(2025, 12, 30),
-                end_date: date(2026, 1, 4),
-                period_label: None,
-                recorded_days: 2,
-                possible_days: 6,
-                average_kg: Some("80.31".into()),
-            },
-            ReportWeek {
-                start_date: date(2026, 1, 5),
-                end_date: date(2026, 1, 11),
-                period_label: None,
-                recorded_days: 0,
-                possible_days: 7,
-                average_kg: None,
-            },
-        ]));
+        let included = render(
+            Some(vec![
+                ReportWeek {
+                    start_date: date(2025, 12, 30),
+                    end_date: date(2026, 1, 4),
+                    period_label: None,
+                    recorded_days: 2,
+                    possible_days: 6,
+                    average_kg: Some("80.31".into()),
+                },
+                ReportWeek {
+                    start_date: date(2026, 1, 5),
+                    end_date: date(2026, 1, 11),
+                    period_label: None,
+                    recorded_days: 0,
+                    possible_days: 7,
+                    average_kg: None,
+                },
+            ]),
+            true,
+        );
         for visible in [
             "Weekly weight averages",
             "30 December 2025 – 4 January 2026",
@@ -922,7 +962,7 @@ mod tests {
             included[weekly..].find("data:image/png").unwrap()
                 < included[weekly..].find("<table>").unwrap()
         );
-        let empty = render(Some(Vec::new()));
+        let empty = render(Some(Vec::new()), false);
         assert!(empty.contains("No readings"));
         assert!(!empty.contains("data:image/png;base64,"));
     }
@@ -976,6 +1016,7 @@ mod tests {
                         measurement_value: None,
                         measurement_unit: None,
                         measurement_source: None,
+                        care_action_display: None,
                         contact_kind: Some("phone_call".into()),
                         clinician_name: None,
                         practice_name: None,
@@ -989,7 +1030,13 @@ mod tests {
                     details: None,
                 });
             let entry = json!(&report.chronology[0].entries[0]);
-            for key in ["source", "measurement_source", "time_zone", "heading"] {
+            for key in [
+                "source",
+                "measurement_source",
+                "care_action_display",
+                "time_zone",
+                "heading",
+            ] {
                 assert!(entry.get(key).is_none());
             }
             let mut report = Document::Gp(report);
@@ -1020,6 +1067,43 @@ mod tests {
             assert!(html.contains(
                 label(&labels, "health_events.entries.contact_kinds.phone_call").as_str()
             ));
+            let care_action = label(&labels, "health_events.entries.care_actions.label");
+            assert!(!html.contains(&format!("{care_action}:")));
+            for note in [" Example symptom\n", " Recorded event\n"] {
+                let Document::Gp(data) = &mut report else {
+                    unreachable!()
+                };
+                data.chronology[0].notes = Some(note.into());
+                let entry = &mut data.chronology[0].entries[0];
+                entry.care_action_display = Some("Repeated fact".into());
+                entry.action_taken = Some(" Repeated fact\n".into());
+                localize_report(&mut report, &labels);
+                let Document::Gp(data) = &report else {
+                    unreachable!()
+                };
+                let entry = &data.chronology[0].entries[0];
+                assert!(
+                    entry
+                        .heading
+                        .as_ref()
+                        .unwrap()
+                        .contains(&format!("{care_action} · {outcome}: Repeated fact"))
+                );
+                assert!(entry.action_taken.is_none());
+                let details = data.chronology[0].details.as_ref().unwrap();
+                let action = interpolate(
+                    &labels,
+                    "reports.health_history.gp.chronology.action",
+                    &[("action", "Recorded event")],
+                );
+                assert!(details.contains(&action), "{language}");
+                assert!(!details.join(" ").contains("Example symptom"), "{language}");
+                assert_eq!(
+                    details.join(" ").matches("Recorded event").count(),
+                    1,
+                    "{language}"
+                );
+            }
             if language == "en" {
                 assert!(html.contains("Duration: 3 days"));
                 assert!(html.contains("Medical help sought: Yes"));

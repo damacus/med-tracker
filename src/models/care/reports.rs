@@ -390,12 +390,20 @@ async fn gp_event_details(
         .all(db)
         .await?;
     for row in entry_rows {
+        let kind = HealthEventEntryKind::from_db(row.entry_kind);
+        let care_action_display = match kind {
+            HealthEventEntryKind::CareContact => {
+                super::health_events::care_actions::snapshot(&row).map(|action| action.display)
+            }
+            _ => None,
+        };
         entries_by_event
             .entry(row.health_event_id)
             .or_default()
             .push(GpEntry {
+                care_action_display,
                 id: row.id,
-                entry_kind: HealthEventEntryKind::from_db(row.entry_kind).as_str(),
+                entry_kind: kind.as_str(),
                 occurred_on: row.occurred_on,
                 occurred_time: row.occurred_time,
                 time_zone: row.time_zone,
