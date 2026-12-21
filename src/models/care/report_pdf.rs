@@ -621,11 +621,17 @@ fn localize_report(report: &mut Document, labels: &Value) {
                     .as_deref()
                     .filter(|value| !value.is_empty())
                 {
-                    details.push(interpolate(
+                    let is_title = action.trim() == event.title.trim();
+                    let caption = interpolate(
                         labels,
                         "reports.health_history.gp.chronology.action",
-                        &[("action", action)],
-                    ));
+                        &[("action", if is_title { event.title.trim() } else { action })],
+                    );
+                    if is_title {
+                        event.title = caption;
+                    } else {
+                        details.push(caption);
+                    }
                 }
                 let help = if event.medical_help_sought {
                     "yes"
@@ -1109,7 +1115,11 @@ mod tests {
             };
             let episode = &mut data.chronology[0];
             episode.title = "Booked assessment".into();
-            episode.action_taken = Some("Booked assessment".into());
+            episode.action_taken = Some(if language == "en" {
+                "Booked assessment".into()
+            } else {
+                " Booked assessment\n".into()
+            });
             episode.notes = Some("Distinct episode note".into());
             episode.entries.clear();
             localize_report(&mut report, &labels);
