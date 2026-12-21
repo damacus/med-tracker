@@ -30,6 +30,7 @@
   let composing = false;
   let controller;
   let timer;
+  let requestTimeout;
   let generation = 0;
   let searchOpen = false;
 
@@ -99,6 +100,7 @@
     controller?.abort();
     controller = undefined;
     clearTimeout(timer);
+    clearTimeout(requestTimeout);
   }
 
   function open(event) {
@@ -197,13 +199,21 @@
     const sequence = generation;
     clear();
     status.textContent = labels.loading;
-    controller = new AbortController();
+    const request = new AbortController();
+    controller = request;
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      request.abort();
+    }, 15000);
+    requestTimeout = deadline;
     const url = new URL(panel.dataset.searchUrl, location.origin);
     url.searchParams.set('q', query);
     try {
-      const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
+      const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: request.signal });
       if (!response.ok) throw new Error('Search unavailable');
       const data = await response.json();
+      if (request.signal.aborted) throw request.signal.reason;
       if (!Array.isArray(data.results)) throw new Error('Invalid search response');
       if (generation !== sequence) return;
       clear();
@@ -211,7 +221,7 @@
       status.textContent = rows().length ? (rows().length === 1 ? labels.resultOne : labels.resultOther).replace('%{count}', rows().length) : labels.noResults;
       if (!rows().length) results.textContent = labels.noResults;
     } catch (error) {
-      if (error.name === 'AbortError' || generation !== sequence) return;
+      if (generation !== sequence || (error.name === 'AbortError' && !timedOut)) return;
       clear();
       const message = document.createElement('p');
       message.textContent = labels.error;
@@ -222,6 +232,8 @@
       retry.addEventListener('click', () => { search(input.value.trim()); input.focus(); });
       results.append(message, retry);
       status.textContent = labels.error;
+    } finally {
+      clearTimeout(deadline);
     }
   }
 

@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 
-function fixture({ native = true, enhanced = true } = {}) {
+function fixture({ native = true, enhanced = true, fetchResult, timers = { setTimeout, clearTimeout } } = {}) {
   let document;
   const queued = [];
   const searches = [];
   class Element {
-    constructor() { this.attributes = new Map(); this.listeners = new Map(); this.textContent = ''; }
+    constructor() { this.children = []; this.attributes = new Map(); this.listeners = new Map(); this.textContent = ''; }
     setAttribute(name, value) { this.attributes.set(name, String(value)); }
     getAttribute(name) { return this.attributes.get(name) ?? null; }
     hasAttribute(name) { return this.attributes.has(name); }
@@ -22,8 +22,8 @@ function fixture({ native = true, enhanced = true } = {}) {
     querySelector() { return null; }
     querySelectorAll() { return []; }
     closest() { return null; }
-    append() {}
-    replaceChildren() {}
+    append(...children) { this.children.push(...children); }
+    replaceChildren() { this.children = []; }
   }
   const search = new Element();
   search.textContent = 'Search';
@@ -47,7 +47,7 @@ function fixture({ native = true, enhanced = true } = {}) {
     navigation.dispatch('close');
   };
   const panel = new Element();
-  panel.dataset = { labelsReady: 'true', household: 'synthetic-household', searchUrl: '/households/synthetic-household/search.json' };
+  panel.dataset = { labelsReady: 'true', household: 'synthetic-household', loading: "Loading", error: "Search unavailable", retry: "Retry", noResults: "No results", searchUrl: '/households/synthetic-household/search.json' };
   panel.open = false;
   panel.showModal = () => { panel.open = true; };
   panel.close = () => { panel.open = false; queued.push(() => panel.dispatch('close')); };
@@ -63,6 +63,7 @@ function fixture({ native = true, enhanced = true } = {}) {
     addEventListener: events.addEventListener.bind(events),
     dispatch(name, extra) { events.dispatch(name, { ...extra, currentTarget: document }); },
   };
+  document.createElement = () => new Element();
   document.querySelector = () => panel;
   document.querySelectorAll = selector => {
     if (selector === '[data-global-search-trigger]') return [search];
@@ -72,15 +73,16 @@ function fixture({ native = true, enhanced = true } = {}) {
     return [];
   };
   runInNewContext(readFileSync('assets/static/js/global-search.js', 'utf8'), {
-    document, Element, navigator: { platform: 'Linux' }, setTimeout, clearTimeout,
+    document, Element, navigator: { platform: 'Linux' }, ...timers,
     AbortController, URL, location: { origin: 'https://example.test' },
     async fetch(url, { signal }) {
       searches.push({ url, signal });
+      if (fetchResult) return fetchResult(signal);
       return { ok: true, json: async () => ({ results: [] }) };
     },
   });
   return {
-    search, summary, disclosure, navigation, panel, input, document, searches,
+    search, summary, disclosure, navigation, panel, input, document, searches, results, status,
     openSearch() { document.dispatch('keydown', { key: 'k', ctrlKey: true, currentTarget: document }); },
     escapeSearch() { panel.dispatch('cancel'); },
     deliverQueuedClose() { const callback = queued.shift(); assert.ok(callback, 'search close event was not queued'); callback(); },
@@ -161,4 +163,86 @@ test('search closes the fallback disclosure when its native dialog was never ope
   ui.openSearch();
   assert.equal(ui.disclosure.open, false);
   assert.equal(ui.panel.open, true);
+});
+
+function controlledTimers() {
+  const pending = new Map();
+  let id = 0;
+  return {
+    pending,
+    setTimeout(callback, delay) {
+      pending.set(++id, { callback, delay });
+      return id;
+    },
+    clearTimeout(handle) { pending.delete(handle); },
+    fire(delay) {
+      const match = [...pending].find(([, timer]) => timer.delay === delay);
+      assert.ok(match, `expected a ${delay}ms timer`);
+      pending.delete(match[0]);
+      match[1].callback();
+    },
+  };
+}
+
+function untilAborted(signal) {
+  return new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+}
+
+test('stalled search body times out and Retry keeps the query', async () => {
+  const timers = controlledTimers();
+  let requests = 0;
+  const ui = fixture({ timers, fetchResult: signal => ({
+    ok: true,
+    json: () => ++requests === 2 ? untilAborted(signal) : { results: [] },
+  }) });
+  ui.openSearch();
+  await new Promise(setImmediate);
+  ui.input.value = 'synthetic query';
+  ui.input.dispatch('input');
+  timers.fire(150);
+  await new Promise(setImmediate);
+  timers.fire(15000);
+  await new Promise(setImmediate);
+  assert.equal(ui.status.textContent, 'Search unavailable');
+  assert.equal(ui.input.value, 'synthetic query');
+  assert.equal(timers.pending.size, 0);
+  const retry = ui.results.children.at(-1);
+  assert.equal(retry.textContent, 'Retry');
+  retry.dispatch('click');
+  await new Promise(setImmediate);
+  assert.equal(ui.searches.at(-1).url.searchParams.get('q'), 'synthetic query');
+  assert.equal(ui.status.textContent, 'No results');
+  assert.equal(timers.pending.size, 0);
+});
+
+test('superseding and closing a stalled search clear its timeout without showing an error', async () => {
+  const timers = controlledTimers();
+  const late = [];
+  const ui = fixture({ timers, fetchResult: () => ({
+    ok: true,
+    json: () => new Promise(resolve => late.push(resolve)),
+  }) });
+  ui.openSearch();
+  await new Promise(setImmediate);
+  ui.input.value = 'replacement';
+  ui.input.dispatch('input');
+  assert.equal(ui.searches[0].signal.aborted, true);
+  assert.deepEqual([...timers.pending.values()].map(timer => timer.delay), [150]);
+
+  timers.fire(150);
+  await new Promise(setImmediate);
+  late[0]({ results: [] });
+  await new Promise(setImmediate);
+  assert.equal(ui.status.textContent, 'Loading');
+  assert.equal(timers.pending.size, 1);
+
+  ui.escapeSearch();
+  assert.equal(ui.searches[1].signal.aborted, true);
+  assert.equal(timers.pending.size, 0);
+  late[1]({ results: [] });
+  await new Promise(setImmediate);
+  assert.equal(ui.status.textContent, 'Loading');
+  assert.equal(ui.results.children.length, 0);
 });
