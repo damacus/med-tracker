@@ -1,4 +1,4 @@
-<script src="/static/js/referrals.js?v={{ asset_version }}" defer></script>
+<script src="/assets/{{ asset_version }}/js/referrals.js" defer></script>
 <div hidden data-referrals data-viewer="{{ viewer }}" data-check="{{ base }}?check=true"{% if action %} data-fresh="{{ action }}?locale={{ lang }}&amp;form=true"{% endif %}></div>
 <p id="referrals-unavailable" role="alert" hidden>{{ r.unavailable }}</p>
 <noscript><p>{{ r.unavailable }}</p></noscript>

@@ -1,7 +1,7 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 {% set base = "/households/" ~ slug ~ "/reports/gp-appointment" %}
-<link rel="stylesheet" href="/static/css/gp-appointment.css?v={{ asset_version }}">
+<link rel="stylesheet" href="/assets/{{ asset_version }}/css/gp-appointment.css">
 <section class="mx-auto max-w-4xl space-y-5">
   <a class="link" data-gp-back href="{{ base }}?person_id={{ person.id }}&amp;draft_id={{ draft.id }}">Back to editing</a>
   <h1 class="text-3xl font-semibold">GP appointment preview</h1>
@@ -18,5 +18,5 @@
     {% endif %}
   </div>
 </section>
-<script src="/static/js/gp-appointment.js?v={{ asset_version }}" defer></script>
+<script src="/assets/{{ asset_version }}/js/gp-appointment.js" defer></script>
 {% endblock content %}

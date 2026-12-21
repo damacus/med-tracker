@@ -1,6 +1,6 @@
 {% extends "layouts/base.html" %}
 {% block content %}
-<script src="/static/js/care-history-restore.js?v={{ asset_version }}" defer></script>
+<script src="/assets/{{ asset_version }}/js/care-history-restore.js" defer></script>
 <div class="grid grid-cols-1 max-w-4xl gap-6 [overflow-wrap:anywhere]" data-private-care-history>
   {% set personal = labels.profiles.personal %}
   {% set history = personal.care_history %}

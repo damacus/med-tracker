@@ -448,7 +448,7 @@ impl Hooks for App {
             .shared_store
             .get::<Arc<crate::models::rate_limit::RateLimitState>>()
             .ok_or_else(|| Error::string("API rate-limit state is unavailable"))?;
-        let router = router
+        let router = crate::initializers::mount_versioned_assets(router, ctx)?
             .layer(axum::middleware::from_fn_with_state(
                 rate_limit.clone(),
                 crate::models::identity::better_auth::http_boundary,

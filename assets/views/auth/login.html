@@ -8,21 +8,21 @@
   <section class="card shell-card login-surface">
     <div class="login-brand">
       <div class="login-brand-name">
-        <svg class="login-brand-mark" viewBox="0 0 192 96" data-login-logo="mt" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#brand"></use></svg>
+        <svg class="login-brand-mark" viewBox="0 0 192 96" data-login-logo="mt" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#brand"></use></svg>
         <span>{{ wordmark }}</span>
       </div>
       {% block welcome %}<div class="login-welcome-group"><h1 class="login-welcome">Welcome back</h1><p class="shell-muted">Sign in to your account to continue</p></div>{% endblock welcome %}
       <ul class="login-benefits">
-        <li><svg viewBox="0 0 48 48" data-login-benefit-icon="stay-on-track" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#stay-on-track"></use></svg><div><strong>Stay on track</strong><span>Never miss a dose</span></div></li>
-        <li><svg viewBox="0 0 48 48" data-login-benefit-icon="schedule" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#schedule"></use></svg><div><strong>Your schedule</strong><span>All your meds in one place</span></div></li>
-        <li><svg viewBox="0 0 48 48" data-login-benefit-icon="progress" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#progress"></use></svg><div><strong>Track your progress</strong><span>Better habits, better health</span></div></li>
-        <li><svg viewBox="0 0 48 48" data-login-benefit-icon="insights" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#insights"></use></svg><div><strong>Insights that help</strong><span>Understand your health</span></div></li>
+        <li><svg viewBox="0 0 48 48" data-login-benefit-icon="stay-on-track" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#stay-on-track"></use></svg><div><strong>Stay on track</strong><span>Never miss a dose</span></div></li>
+        <li><svg viewBox="0 0 48 48" data-login-benefit-icon="schedule" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#schedule"></use></svg><div><strong>Your schedule</strong><span>All your meds in one place</span></div></li>
+        <li><svg viewBox="0 0 48 48" data-login-benefit-icon="progress" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#progress"></use></svg><div><strong>Track your progress</strong><span>Better habits, better health</span></div></li>
+        <li><svg viewBox="0 0 48 48" data-login-benefit-icon="insights" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#insights"></use></svg><div><strong>Insights that help</strong><span>Understand your health</span></div></li>
       </ul>
       <picture class="login-illustration" data-login-illustration
-        data-light-desktop="/static/images/auth/login-med-illustration-light-desktop.webp"
-        data-light-mobile="/static/images/auth/login-med-illustration-light-mobile.webp"
-        data-dark-desktop="/static/images/auth/login-med-illustration-dark-desktop.webp"
-        data-dark-mobile="/static/images/auth/login-med-illustration-dark-mobile.webp">
+        data-light-desktop="/assets/{{ asset_version }}/images/auth/login-med-illustration-light-desktop.webp"
+        data-light-mobile="/assets/{{ asset_version }}/images/auth/login-med-illustration-light-mobile.webp"
+        data-dark-desktop="/assets/{{ asset_version }}/images/auth/login-med-illustration-dark-desktop.webp"
+        data-dark-mobile="/assets/{{ asset_version }}/images/auth/login-med-illustration-dark-mobile.webp">
         <source media="(max-width: 520px)" width="384" height="576">
         <img alt="" width="896" height="672" loading="eager" fetchpriority="high" decoding="async">
       </picture>
@@ -35,18 +35,18 @@
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
         <div class="login-field">
           <label for="email">Email address</label>
-          <div class="login-input"><input class="input shell-input" id="email" name="email" type="email" autocomplete="username" maxlength="320" placeholder="your@email.com" required><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#user"></use></svg></div>
+          <div class="login-input"><input class="input shell-input" id="email" name="email" type="email" autocomplete="username" maxlength="320" placeholder="your@email.com" required><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#user"></use></svg></div>
         </div>
         <div class="login-field">
           <div class="login-field-heading"><label for="password">Password</label><a href="/reset-password">Forgot?<span class="sr-only"> Reset your password</span></a></div>
-          <div class="login-input"><input class="input shell-input" id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" placeholder="Enter your password" required><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#lock"></use></svg></div>
+          <div class="login-input"><input class="input shell-input" id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" placeholder="Enter your password" required><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#lock"></use></svg></div>
         </div>
-        <button class="btn btn-primary login-primary" type="submit"><span>Sign in</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#chevron"></use></svg></button>
+        <button class="btn btn-primary login-primary" type="submit"><span>Sign in</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#chevron"></use></svg></button>
       </form>
       <div class="login-options">
         <p>Other sign-in options</p>
-        <button type="button" class="btn btn-outline enabled:border-base-300 login-secondary" data-passkey-login><svg class="login-option-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#passkey"></use></svg><span>Sign in with a passkey</span><svg class="login-option-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#chevron"></use></svg></button>
-        {% if oidc %}<form method="post" action="/auth/oidc"><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><button class="btn btn-outline login-secondary" type="submit"><svg class="login-option-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#sso"></use></svg><span>Sign in with {{ provider_name }}</span><svg class="login-option-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/auth-icons.svg#chevron"></use></svg></button></form>{% endif %}
+        <button type="button" class="btn btn-outline enabled:border-base-300 login-secondary" data-passkey-login><svg class="login-option-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#passkey"></use></svg><span>Sign in with a passkey</span><svg class="login-option-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#chevron"></use></svg></button>
+        {% if oidc %}<form method="post" action="/auth/oidc"><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><button class="btn btn-outline login-secondary" type="submit"><svg class="login-option-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#sso"></use></svg><span>Sign in with {{ provider_name }}</span><svg class="login-option-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/assets/{{ asset_version }}/auth-icons.svg#chevron"></use></svg></button></form>{% endif %}
       </div>
       {% endblock auth_form %}
     </div>
@@ -56,5 +56,5 @@
     <p><a href="/verify-account-resend">Resend verification email</a></p>
   </div>{% endblock auth_footer %}
 </div>
-{% block auth_scripts %}<script src="/static/js/passkeys.js?v={{ asset_version }}" defer></script>{% endblock auth_scripts %}
+{% block auth_scripts %}<script src="/assets/{{ asset_version }}/js/passkeys.js" defer></script>{% endblock auth_scripts %}
 {% endblock content %}

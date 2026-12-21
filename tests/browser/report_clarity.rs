@@ -28,7 +28,7 @@ async fn gp_appointment_waits_for_autosave_before_accepting_input() {
                 let requested = std::sync::Arc::new(tokio::sync::Notify::new());
                 let signal = requested.clone();
                 let release = ready.clone();
-                page.route("**/static/js/gp-appointment.js*", move |route| {
+                page.route("**/assets/*/js/gp-appointment.js", move |route| {
                     signal.notify_one();
                     let release = release.clone();
                     async move {
@@ -58,7 +58,7 @@ async fn gp_appointment_waits_for_autosave_before_accepting_input() {
                     disabled.unwrap(),
                     "editing must wait for the autosave listener"
                 );
-                page.unroute("**/static/js/gp-appointment.js*")
+                page.unroute("**/assets/*/js/gp-appointment.js")
                     .await
                     .unwrap();
                 reason.fill("Fictional early input", None).await.unwrap();

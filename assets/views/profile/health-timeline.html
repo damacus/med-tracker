@@ -1,7 +1,7 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 {% set words = labels.profiles.personal.timeline %}
-<script src="/static/js/care-history-restore.js?v={{ asset_version }}" defer></script>
+<script src="/assets/{{ asset_version }}/js/care-history-restore.js" defer></script>
 <div data-private-care-history data-timeline-check="{{ timeline_check }}" data-timeline-state="{{ timeline_state }}" data-timeline-url="{{ current_url }}"></div>
 <p id="timeline-unavailable" role="alert" hidden>{{ words.unavailable }}</p>
 <noscript><p>{{ words.unavailable }}</p></noscript>

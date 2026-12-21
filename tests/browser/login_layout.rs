@@ -11,6 +11,66 @@ use crate::{
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn login_reuses_public_assets_on_a_second_visit() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                let login = format!("{}/login", journey.origin);
+                let mut visits = Vec::new();
+                for _ in 0..2 {
+                    journey.page.goto(&login, None).await.unwrap();
+                    let transfers: Value = journey
+                        .page
+                        .evaluate(
+                            r#"async () => {
+                                await document.fonts.ready;
+                                await document.querySelector(".login-illustration img").decode();
+                                const metrics = () => ({requests: 0, bytes: 0, paths: []});
+                                const totals = { all: metrics(), css: metrics(), fonts: metrics() };
+                                for (const resource of performance.getEntriesByType("resource")) {
+                                    const path = new URL(resource.name).pathname;
+                                    if (!path.startsWith("/assets/") && !path.startsWith("/static/")) continue;
+                                    const categories = [totals.all];
+                                    if (path.endsWith(".css")) categories.push(totals.css);
+                                    if (path.endsWith(".woff2")) categories.push(totals.fonts);
+                                    for (const category of categories) {
+                                        category.paths.push(path);
+                                        if (resource.transferSize > 0) category.requests += 1;
+                                        category.bytes += resource.transferSize;
+                                    }
+                                }
+                                for (const category of Object.values(totals)) category.paths.sort();
+                                return totals;
+                            }"#,
+                            None::<&()>,
+                        )
+                        .await
+                        .unwrap();
+                    visits.push(transfers);
+                    journey.page.goto("about:blank", None).await.unwrap();
+                }
+                let [cold, warm] = visits.as_slice() else {
+                    unreachable!("two login visits were measured")
+                };
+                println!("Login HTTP Resource Timing. Cold {cold}. Warm {warm}.");
+                assert_eq!(cold["css"]["requests"], 1);
+                assert_eq!(cold["fonts"]["requests"], 4);
+                assert_eq!(cold["css"]["paths"], warm["css"]["paths"]);
+                assert_eq!(cold["fonts"]["paths"], warm["fonts"]["paths"]);
+                assert_eq!(warm["all"]["requests"], 0);
+                assert_eq!(warm["all"]["bytes"], 0);
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn oidc_signin_error_remains_on_accessible_login_at_desktop_and_mobile_sizes() {
     harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {
         Box::pin(async move {
@@ -81,7 +141,7 @@ async fn login_images_follow_viewport_and_selected_appearance() {
                             desktop: Boolean(brand && form && brand.right <= form.left && brand.top < form.bottom && form.top < brand.bottom),
                             stacked: Boolean(brand && form && brand.bottom <= form.top),
                             fits: document.documentElement.scrollWidth <= innerWidth,
-                            referenceBrand: Boolean(document.querySelector('[data-login-logo="mt"] use[href="/static/auth-icons.svg#brand"]')),
+                            referenceBrand: Boolean(document.querySelector('[data-login-logo="mt"] use[href$="/auth-icons.svg#brand"]')),
                             benefitIcons: document.querySelectorAll('[data-login-benefit-icon]').length,
                             appHeader: Boolean(document.querySelector('.shell-header')),
                             fieldHeight: document.getElementById('email').getBoundingClientRect().height,
@@ -107,7 +167,7 @@ async fn login_images_follow_viewport_and_selected_appearance() {
             std::fs::create_dir_all("tmp/login-layout").unwrap();
             std::fs::write("tmp/login-layout/observations.json", serde_json::to_vec_pretty(&observations).unwrap()).unwrap();
             for (width, appearance, size, observation) in observations {
-                let expected = format!("/static/images/auth/login-med-illustration-{appearance}-{size}.webp");
+                let expected = format!("/images/auth/login-med-illustration-{appearance}-{size}.webp");
                 assert!(observation["source"].as_str().unwrap().ends_with(&expected), "{width}/{appearance}: {observation}");
                 assert_eq!(observation["loaded"], true);
                 assert_eq!(observation["decorative"], true);

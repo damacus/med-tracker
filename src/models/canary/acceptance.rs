@@ -339,11 +339,14 @@ async fn seeded_care_full_boot_gate_and_replay() {
     assert_eq!(server.get("/login").await.status_code(), StatusCode::OK);
     let notice = server.get("/__test/canary-notice").await.text();
     assert!(notice.contains("All edits are deleted at the weekly reset"));
-    assert!(notice.contains("/static/js/canary.js"));
+    let notice_html = scraper::Html::parse_document(&notice);
+    let script = scraper::Selector::parse(r#"script[src^="/assets/"][src$="/js/canary.js"]"#)
+        .expect("static canary script selector");
+    assert_eq!(notice_html.select(&script).count(), 1);
     assert!(!notice.contains("synthetic-smoke-key-independent"));
     let ordinary = server.get("/__test/ordinary").await.text();
     assert!(!ordinary.contains("data-canary-notice"));
-    assert!(!ordinary.contains("/static/js/canary.js"));
+    assert!(!ordinary.contains("/js/canary.js"));
     let status = server.get("/canary/status").await;
     assert_eq!(status.headers().get("cache-control").unwrap(), "no-store");
     let status = status.json::<serde_json::Value>();
