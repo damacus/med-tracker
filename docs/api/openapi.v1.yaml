@@ -5897,18 +5897,18 @@ paths:
         - $ref: "#/components/parameters/portable_passphrase"
         - name: version
           in: query
-          description: Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots.
+          description: Omit or use 1 for the original format. Version 2 includes pause history. Version 3 retains clinical history and inventory locations without person-to-location memberships. Version 4 adds standalone measurements. Version 5 also preserves current journal care action snapshots. Version 6 adds the nullable recorded_medication_name on medication takes for the original stock label.
           schema:
             type: string
-            enum: ["1", "2", "3", "4", "5"]
+            enum: ["1", "2", "3", "4", "5", "6"]
             default: "1"
         - name: portable_format
           in: query
           required: false
-          description: Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements or v5 to add current care action snapshots. Omitted requests retain the v1 collection shape.
+          description: Select v2 for persisted dose outcomes, v3 to also omit obsolete person-to-location memberships, v4 to include standalone measurements, v5 to add current care action snapshots or v6 to retain recorded medication names. Omitted requests retain the v1 collection shape.
           schema:
             type: string
-            enum: [medtracker.portable.v1, medtracker.portable.v2, medtracker.portable.v3, medtracker.portable.v4, medtracker.portable.v5]
+            enum: [medtracker.portable.v1, medtracker.portable.v2, medtracker.portable.v3, medtracker.portable.v4, medtracker.portable.v5, medtracker.portable.v6]
             default: medtracker.portable.v1
       responses:
         "202":
@@ -12660,6 +12660,7 @@ components:
               - medtracker.portable.v3
               - medtracker.portable.v4
               - medtracker.portable.v5
+              - medtracker.portable.v6
         backups:
           $ref: "#/components/schemas/CapabilityBackups"
         fhir:
@@ -13684,6 +13685,7 @@ components:
             - medtracker.portable.v3
             - medtracker.portable.v4
             - medtracker.portable.v5
+            - medtracker.portable.v6
         scope:
           type: string
           enum:
@@ -13831,6 +13833,7 @@ components:
                 - medtracker.portable.v3
                 - medtracker.portable.v4
                 - medtracker.portable.v5
+                - medtracker.portable.v6
                 - medtracker.health_data.v1
                 - medtracker.portable.encrypted.v1
             scope:
