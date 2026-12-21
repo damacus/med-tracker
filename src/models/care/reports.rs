@@ -398,6 +398,9 @@ async fn gp_event_details(
                 entry_kind: HealthEventEntryKind::from_db(row.entry_kind).as_str(),
                 occurred_on: row.occurred_on,
                 occurred_time: row.occurred_time,
+                time_zone: row.time_zone,
+                source: row.source,
+                heading: None,
                 title: row.title,
                 body: (!row.body.is_empty()).then_some(row.body),
                 severity: match row.severity {

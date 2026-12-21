@@ -3477,6 +3477,8 @@ cy:
           service: "Math o wasanaeth"
         chronology:
           title: Cronoleg
+          source: "Ffynhonnell"
+          scope: "Mae pob cyfnod yn cynnwys yr holl ddiweddariadau a gofnodwyd ar ei gyfer, hyd yn oed y rhai y tu allan i gyfnod yr adroddiad."
           kind_heading: Math
           details_heading: Manylion
           duration: "Hyd: %{duration}"

@@ -3181,6 +3181,8 @@ ga:
           service: "Cineál seirbhíse"
         chronology:
           title: Croineolaíocht
+          source: "Foinse"
+          scope: "Áirítear gach nuashonrú a taifeadadh do gach eachtra, fiú na cinn lasmuigh den tréimhse tuairiscithe."
           kind_heading: Cineál
           details_heading: Sonraí
           duration: "Fad: %{duration}"

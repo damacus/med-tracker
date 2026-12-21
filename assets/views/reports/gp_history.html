@@ -19,8 +19,31 @@
   {% endfor %}
 </section>
 {% endif %}
-<section><h2>{{ labels.reports.health_history.gp.chronology.title }}</h2>{% if report.chronology | length > 0 %}<table><thead><tr><th>{{ labels.reports.health_history.events.dates }}</th><th>{{ labels.reports.health_history.gp.chronology.kind_heading }}</th><th>{{ labels.reports.health_history.events.title }}</th><th>{{ labels.reports.health_history.gp.chronology.details_heading }}</th></tr></thead><tbody>{% for event in report.chronology %}<tr><td>{{ event.date_range_label }}</td><td>{{ event.kind_label }}</td><td>{{ event.title }}</td><td><ul>{% for detail in event.details %}<li>{{ detail }}</li>{% endfor %}</ul></td></tr>{% endfor %}</tbody></table>{% else %}<p class="empty-state">{{ labels.reports.health_history.empty_section }}</p>{% endif %}</section>
-<section class="callout"><h2>{{ labels.reports.health_history.disclaimer.title }}</h2><p>{{ labels.reports.health_history.disclaimer.entered_information }}</p><p>{{ labels.reports.health_history.disclaimer.causation }}</p><p>{{ labels.reports.health_history.disclaimer.medical_advice }}</p></section>
+{% if report.chronology %}
+<section class="gp-episodes">
+  <h2>{{ labels.reports.health_history.gp.chronology.title }}</h2>
+  <p class="episode-scope">{{ labels.reports.health_history.gp.chronology.scope }}</p>
+  {% for event in report.chronology %}
+  <article>
+    <h3>{{ event.title }} · {{ event.kind_label }}</h3>
+    <p class="episode-dates">{{ event.date_range_label }}</p>
+    {% for detail in event.details %}<p>{{ detail }}</p>{% endfor %}
+    {% for entry in event.entries %}
+    <div class="episode-update">
+      <p class="update-heading">{{ entry.heading }}</p>
+      {% if entry.title %}<p><strong>{{ entry.title }}</strong></p>{% endif %}
+      {% if entry.body %}<p class="update-body">{{ entry.body }}</p>{% endif %}
+      {% if not entry.title and not entry.body and entry.measurement_kind %}<p>{{ entry.measurement_kind }}</p>{% endif %}
+      {% if entry.action_taken %}
+      <p>{{ labels.health_events.entries.form.action_taken }}: {{ entry.action_taken }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+<section class="callout gp-disclaimer"><h2>{{ labels.reports.health_history.disclaimer.title }}</h2><p>{{ labels.reports.health_history.disclaimer.entered_information }}</p><p>{{ labels.reports.health_history.disclaimer.causation }}</p><p>{{ labels.reports.health_history.disclaimer.medical_advice }}</p></section>
 {% if report.include_medication_takes %}<section class="pdf-appendix"><h2>{{ labels.reports.health_history.gp.medication_takes_appendix }}</h2>{% if report.medication_takes | length > 0 %}<table><thead><tr><th>{{ labels.reports.health_history.medication_takes.time }}</th><th>{{ labels.reports.health_history.medication_takes.person }}</th><th>{{ labels.reports.health_history.medication_takes.medication }}</th><th>{{ labels.reports.health_history.medication_takes.dose }}</th><th>{{ labels.reports.health_history.medication_takes.source }}</th><th>{{ labels.reports.health_history.medication_takes.location }}</th></tr></thead><tbody>{% for take in report.medication_takes %}<tr><td>{{ take.taken_at }}</td><td>{{ report.person.name }}</td><td>{{ take.medication_name }}</td><td>{{ take.dose_amount }} {{ take.dose_unit }}</td><td>{{ labels.reports.health_history.sources[take.source_type] }}</td><td>{{ take.location_name }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="empty-state">{{ labels.reports.health_history.empty_section }}</p>{% endif %}</section>{% endif %}
 {% if report.weekly_weight is defined %}
 <section class="pdf-appendix weekly-weight">

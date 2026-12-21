@@ -155,7 +155,7 @@ fn compact(text: &str) -> String {
     text.split_whitespace().collect::<String>().to_lowercase()
 }
 
-async fn pdf_text(download: Download) -> String {
+async fn pdf_pages(download: Download) -> Vec<String> {
     assert_eq!(download.suggested_filename(), FILE);
     let path = download.path().await.unwrap().unwrap();
     let bytes = tokio::fs::read(&path).await.unwrap();
@@ -173,7 +173,15 @@ async fn pdf_text(download: Download) -> String {
     assert!(bytes.starts_with(b"%PDF-1.7"));
     assert!(bytes.windows(10).any(|window| window == b"/FontFile2"));
     assert!(output.status.success());
-    compact(&String::from_utf8(output.stdout).unwrap())
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .split_terminator('\u{c}')
+        .map(compact)
+        .collect()
+}
+
+async fn pdf_text(download: Download) -> String {
+    pdf_pages(download).await.concat()
 }
 
 async fn check_file(download: Download, locale: &Locale, include: bool) {
@@ -381,7 +389,7 @@ async fn health_history_pdf_rejects_invalid_dates_and_lost_access() {
     .await;
 }
 
-async fn download_history_text(journey: &Journey) -> String {
+async fn download_history(journey: &Journey) -> Download {
     let page = &journey.page;
     open_report(journey, page, "en").await;
     let pending = page.expect_download(None).await.unwrap();
@@ -390,7 +398,24 @@ async fn download_history_text(journey: &Journey) -> String {
         .press("Enter", None)
         .await
         .unwrap();
-    pdf_text(pending.wait().await.unwrap()).await
+    pending.wait().await.unwrap()
+}
+
+async fn download_history_text(journey: &Journey) -> String {
+    pdf_text(download_history(journey).await).await
+}
+
+async fn episode_example(journey: &Journey, name: &str) -> Download {
+    let download = download_history(journey).await;
+    let directory = std::path::Path::new("docs/screenshots/gp-history");
+    tokio::fs::create_dir_all(directory).await.unwrap();
+    tokio::fs::copy(
+        download.path().await.unwrap().unwrap(),
+        directory.join(format!("{name}.pdf")),
+    )
+    .await
+    .unwrap();
+    download
 }
 
 async fn seed_report_conditions(journey: &Journey) {
@@ -528,6 +553,178 @@ async fn health_history_pdf_scopes_conditions_and_separates_reporting_from_diagn
                 ] {
                     assert!(!text.contains(&compact(excluded)), "unexpected {excluded}");
                 }
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn health_history_pdf_episode_preserves_dated_updates_for_an_overlapping_episode() {
+    use med_tracker::models::_entities::{health_event_entries, health_events};
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                seed_history(journey).await;
+                let now = chrono::Utc::now().naive_utc();
+                let event = health_events::ActiveModel {
+                    household_id: Set(72001),
+                    person_id: Set(73003),
+                    portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                    event_kind: Set(0),
+                    title: Set("Synthetic episode".into()),
+                    started_on: Set("2025-06-29".parse().unwrap()),
+                    ended_on: Set(Some("2025-07-03".parse().unwrap())),
+                    tags: Set(json!([])),
+                    medical_help_sought: Set(true),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(&journey.admin)
+                .await
+                .unwrap();
+                for (day, title, body, contact) in [
+                    ("2025-07-02", "Return call", "Advice recorded", true),
+                    ("2025-06-30", "First symptoms", "Unable to sleep", false),
+                ] {
+                    health_event_entries::ActiveModel {
+                        household_id: Set(72001),
+                        person_id: Set(73003),
+                        health_event_id: Set(event.id),
+                        portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                        entry_kind: Set(if contact { 2 } else { 1 }),
+                        occurred_on: Set(day.parse().unwrap()),
+                        occurred_time: Set(
+                            contact.then(|| chrono::NaiveTime::from_hms_opt(10, 25, 0).unwrap())
+                        ),
+                        time_zone: Set(contact.then(|| "Europe/London".into())),
+                        title: Set(Some(title.into())),
+                        body: Set(body.into()),
+                        severity: Set((!contact).then_some(2)),
+                        contact_kind: Set(contact.then(|| "phone_call".into())),
+                        action_taken: Set(contact.then(|| "Booked review".into())),
+                        source: Set(Some(if contact { "clinician" } else { "patient" }.into())),
+                        tags: Set(json!([])),
+                        created_at: Set(now.and_utc().fixed_offset()),
+                        updated_at: Set(now),
+                        ..Default::default()
+                    }
+                    .insert(&journey.admin)
+                    .await
+                    .unwrap();
+                }
+                let pages = pdf_pages(episode_example(journey, "dated-updates").await).await;
+                assert!(
+                    pages
+                        .iter()
+                        .any(|page| page.contains("bookedreview") && page.contains("disclaimer"))
+                );
+                let text = pages.concat();
+                assert!(!text.contains("00:00"));
+                for fact in [
+                    "Synthetic episode",
+                    "2025-06-30",
+                    "2025-07-02",
+                    "2025-07-03",
+                    "First symptoms",
+                    "Unable to sleep",
+                    "Severe",
+                    "Return call",
+                    "Phone call",
+                    "10:25 Europe/London",
+                    "Source: Person",
+                    "Source: Clinician",
+                    "Advice recorded",
+                    "Booked review",
+                ] {
+                    assert_eq!(text.matches(compact(fact).as_str()).count(), 1, "{fact}");
+                }
+                assert!(text.find("firstsymptoms").unwrap() < text.find("returncall").unwrap());
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn health_history_pdf_episode_keeps_every_dated_note_across_pages() {
+    use med_tracker::models::_entities::{health_event_entries, health_events};
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                seed_history(journey).await;
+                let now = chrono::Utc::now().naive_utc();
+                let first = chrono::NaiveDate::from_ymd_opt(2025, 8, 1).unwrap();
+                let episode = health_events::ActiveModel {
+                    household_id: Set(72001),
+                    person_id: Set(73003),
+                    portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                    event_kind: Set(0),
+                    title: Set("Synthetic ongoing episode".into()),
+                    started_on: Set(first),
+                    tags: Set(json!([])),
+                    medical_help_sought: Set(false),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                    ..Default::default()
+                }
+                .insert(&journey.admin)
+                .await
+                .unwrap();
+                let entries = (0..80)
+                    .rev()
+                    .map(|number| health_event_entries::ActiveModel {
+                        household_id: Set(72001),
+                        person_id: Set(73003),
+                        health_event_id: Set(episode.id),
+                        portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                        entry_kind: Set(0),
+                        occurred_on: Set(first + chrono::Duration::days(number)),
+                        body: Set(format!(
+                            "Marker{number:03} {}End{number:03}",
+                            "Synthetic daily note with a diary update and a second sentence. "
+                                .repeat(if number == 31 { 96 } else { 1 })
+                        )),
+                        tags: Set(json!([])),
+                        created_at: Set(now.and_utc().fixed_offset()),
+                        updated_at: Set(now),
+                        ..Default::default()
+                    });
+                health_event_entries::Entity::insert_many(entries)
+                    .exec(&journey.admin)
+                    .await
+                    .unwrap();
+                let pages = pdf_pages(episode_example(journey, "long-episode").await).await;
+                assert!(pages.last().unwrap().contains("disclaimer"));
+                assert_ne!(
+                    pages.iter().position(|p| p.contains("marker031")),
+                    pages.iter().position(|p| p.contains("end031"))
+                );
+                let text = pages.concat();
+                for word in ["daily", "diary", "sentence."] {
+                    assert_eq!(text.matches(word).count(), 175, "{word}");
+                }
+                let mut cursor = 0;
+                for number in 0..80 {
+                    for marker in [format!("marker{number:03}"), format!("end{number:03}")] {
+                        assert_eq!(text.matches(&marker).count(), 1, "{marker}");
+                        let position = text.find(&marker).unwrap();
+                        assert!(position >= cursor, "out-of-order text at {marker}");
+                        cursor = position + marker.len();
+                    }
+                }
+                assert!(pages.iter().filter(|page| page.contains("marker")).count() >= 2);
             })
         },
     )

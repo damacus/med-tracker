@@ -387,6 +387,62 @@ fn interpolate(source: &Value, path: &str, values: &[(&str, &str)]) -> String {
         })
 }
 
+fn recorded_date(date: chrono::NaiveDate, time: Option<chrono::NaiveTime>) -> String {
+    use chrono::Timelike;
+    match time {
+        None => date.to_string(),
+        Some(clock) if clock.second() == 0 => format!("{date} {}", clock.format("%H:%M")),
+        Some(clock) => format!("{date} {clock}"),
+    }
+}
+
+fn localize_updates(event: &mut crate::models::care::reports::GpEvent, labels: &Value) {
+    for entry in &mut event.entries {
+        let title = entry.title.as_deref().map(str::trim);
+        let body = entry.body.as_deref().map(str::trim);
+        if let Some(action) = entry.action_taken.as_deref().map(str::trim)
+            && (Some(action) == title || Some(action) == body)
+        {
+            entry.action_taken = None;
+        }
+        if body == title {
+            entry.body = None;
+        }
+        let mut day = recorded_date(entry.occurred_on, entry.occurred_time);
+        if entry.occurred_time.is_some()
+            && let Some(zone) = &entry.time_zone
+        {
+            day.push(' ');
+            day.push_str(zone);
+        }
+        let kind = match entry.contact_kind.as_deref() {
+            Some(contact) => label(
+                labels,
+                &format!("health_events.entries.contact_kinds.{contact}"),
+            ),
+            None => label(
+                labels,
+                &format!("health_events.entries.kinds.{}", entry.entry_kind),
+            ),
+        };
+        let mut heading = vec![day, kind];
+        if let Some(severity) = entry.severity {
+            heading.push(label(
+                labels,
+                &format!("health_events.severities.{severity}"),
+            ));
+        }
+        if let Some(source) = &entry.source {
+            heading.push(format!(
+                "{}: {}",
+                label(labels, "reports.health_history.gp.chronology.source"),
+                label(labels, &format!("health_events.entries.sources.{source}"))
+            ));
+        }
+        entry.heading = Some(heading.join(" · "));
+    }
+}
+
 fn localize_report(report: &mut Document, labels: &Value) {
     let (generated_at, zone, review) = match report {
         Document::Gp(data) => (data.generated_at.0, data.time_zone.as_deref(), false),
@@ -475,8 +531,8 @@ fn localize_report(report: &mut Document, labels: &Value) {
                     labels,
                     &format!("health_events.severities.{severity}"),
                 ));
-                let started = event.started_on.to_string();
-                event.date_range_label = Some(event.ended_on.map_or_else(
+                let started = recorded_date(event.started_on, event.started_time);
+                let mut date_range = event.ended_on.map_or_else(
                     || {
                         interpolate(
                             labels,
@@ -488,10 +544,20 @@ fn localize_report(report: &mut Document, labels: &Value) {
                         interpolate(
                             labels,
                             "reports.health_history.event_date_range",
-                            &[("started_on", &started), ("ended_on", &end.to_string())],
+                            &[
+                                ("started_on", &started),
+                                ("ended_on", &recorded_date(end, event.ended_time)),
+                            ],
                         )
                     },
-                ));
+                );
+                if (event.started_time.is_some() || event.ended_time.is_some())
+                    && let Some(zone) = &event.time_zone
+                {
+                    date_range.push(' ');
+                    date_range.push_str(zone);
+                }
+                event.date_range_label = Some(date_range);
                 let duration = event.duration_days.map_or_else(
                     || label(labels, "reports.health_history.gp.chronology.ongoing"),
                     |days| {
@@ -585,27 +651,14 @@ fn localize_report(report: &mut Document, labels: &Value) {
                         &[("conditions", &event.linked_conditions.join(", "))],
                     ));
                 }
-                if !event.entries.is_empty() {
-                    let summary = event
-                        .entries
-                        .iter()
-                        .map(|entry| {
-                            let base = entry
-                                .title
-                                .as_deref()
-                                .or(entry.body.as_deref())
-                                .or(entry.measurement_kind.as_deref())
-                                .unwrap_or(entry.entry_kind);
-                            format!("{} ({})", base, entry.occurred_on)
-                        })
-                        .collect::<Vec<_>>()
-                        .join("; ");
-                    details.push(interpolate(
-                        labels,
-                        "reports.health_history.gp.chronology.entries",
-                        &[("entries", &summary)],
+                if let Some(source) = &event.source {
+                    details.push(format!(
+                        "{}: {}",
+                        label(labels, "reports.health_history.gp.chronology.source"),
+                        label(labels, &format!("health_events.form.sources.{source}"))
                     ));
                 }
+                localize_updates(event, labels);
                 if !event.linked_doses.is_empty() {
                     let summary = event
                         .linked_doses
@@ -865,7 +918,7 @@ mod tests {
     #[test]
     fn gp_html_preserves_clinical_details_and_localizes_event_labels() {
         let view = TeraView::build().unwrap();
-        for language in ["en", "cy"] {
+        for language in ["en", "cy", "ga", "es", "pt"] {
             let labels = translations(language).unwrap();
             let page_counter = page_counter_css(&labels).unwrap();
             let mut report = locale_tests::gp_fixture();
@@ -881,9 +934,9 @@ mod tests {
                     title: "Example symptom".into(),
                     started_on: chrono::NaiveDate::from_ymd_opt(2026, 1, 3).unwrap(),
                     ended_on: Some(chrono::NaiveDate::from_ymd_opt(2026, 1, 5).unwrap()),
-                    started_time: None,
-                    ended_time: None,
-                    time_zone: None,
+                    started_time: chrono::NaiveTime::from_hms_opt(9, 30, 0),
+                    ended_time: chrono::NaiveTime::from_hms_opt(20, 15, 29),
+                    time_zone: Some("Europe/London".into()),
                     ongoing: false,
                     duration_days: Some(3),
                     severity: Some("moderate"),
@@ -896,7 +949,25 @@ mod tests {
                     tags: Vec::new(),
                     medication_names: vec!["Example medicine".into()],
                     linked_conditions: Vec::new(),
-                    entries: Vec::new(),
+                    entries: vec![crate::models::care::reports::GpEntry {
+                        id: 1,
+                        entry_kind: "care_contact",
+                        occurred_on: chrono::NaiveDate::from_ymd_opt(2026, 1, 4).unwrap(),
+                        occurred_time: chrono::NaiveTime::from_hms_opt(10, 25, 47),
+                        time_zone: Some("Europe/Dublin".into()),
+                        source: Some("patient".into()),
+                        heading: None,
+                        title: Some("Repeated fact".into()),
+                        body: Some(" Repeated fact\n".into()),
+                        severity: None,
+                        measurement_kind: None,
+                        measurement_value: None,
+                        measurement_unit: None,
+                        contact_kind: Some("phone_call".into()),
+                        clinician_name: None,
+                        practice_name: None,
+                        action_taken: Some("Repeated fact".into()),
+                    }],
                     linked_doses: Vec::new(),
                     related_episodes: Vec::new(),
                     kind_label: None,
@@ -904,6 +975,10 @@ mod tests {
                     date_range_label: None,
                     details: None,
                 });
+            let entry = json!(&report.chronology[0].entries[0]);
+            for key in ["source", "time_zone", "heading"] {
+                assert!(entry.get(key).is_none());
+            }
             let mut report = Document::Gp(report);
             localize_report(&mut report, &labels);
             let html = view.render("reports/gp_history.html", json!({"lang":language,"title":label(&labels,"reports.health_history.title"),"labels":labels.clone(),"page_counter_css":page_counter,"report":report})).unwrap();
@@ -914,6 +989,19 @@ mod tests {
             assert!(html.contains("Observed after lunch"));
             assert!(html.contains("Recorded event"));
             assert!(html.contains("Example medicine"));
+            for fact in [
+                "2026-01-03 09:30",
+                "2026-01-05 20:15:29",
+                "2026-01-04 10:25:47",
+                "London",
+                "Dublin",
+                "Repeated fact",
+            ] {
+                assert_eq!(html.matches(fact).count(), 1, "{fact} in {language}");
+            }
+            assert!(html.contains(
+                label(&labels, "health_events.entries.contact_kinds.phone_call").as_str()
+            ));
             if language == "en" {
                 assert!(html.contains("Duration: 3 days"));
                 assert!(html.contains("Medical help sought: Yes"));

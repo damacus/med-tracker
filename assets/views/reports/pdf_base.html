@@ -37,7 +37,17 @@ tr { break-inside: avoid; page-break-inside: avoid; }
 th, td { padding: 2.5mm; border: 0.3mm solid #D7DEDB; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
 th { font-size: 8pt; letter-spacing: 0.04em; text-transform: uppercase; }
 .weekly-weight th:first-child { width: 55%; }
-.gp-conditions { break-inside: auto; page-break-inside: auto; }
+.gp-conditions, .gp-episodes { break-inside: auto; page-break-inside: auto; }
+.gp-episodes { overflow-wrap: anywhere; margin-bottom: 3mm; }
+.gp-episodes article + article { margin-top: 6mm; }
+.gp-disclaimer { margin: 3mm 0; padding: 3mm; }
+.gp-disclaimer h2 { margin-bottom: 1.5mm; }
+.gp-disclaimer p { margin: 0.5mm 0; }
+.gp-episodes p { margin: 0 0 1mm; }
+.gp-episodes .episode-scope { color: #465752; margin-bottom: 4mm; break-after: avoid; }
+.episode-dates, .update-heading { color: #174A46; font-weight: 700; break-after: avoid; }
+.episode-update { padding-top: 2mm; margin-top: 2mm; border-top: 0.3mm solid #D7DEDB; }
+.update-body { white-space: pre-wrap; }
 .gp-conditions p { break-inside: avoid; page-break-inside: avoid; overflow-wrap: anywhere; }
 .weekly-weight { break-inside: auto; page-break-inside: auto; }
 .weekly-weight-person { margin: 0 0 4mm; }
