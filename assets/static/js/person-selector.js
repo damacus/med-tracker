@@ -57,9 +57,8 @@ document.addEventListener('keydown', event => {
   }
   const selector = disclosure;
   const option = event.target.closest('[data-person-id]');
-  if (!selector) return;
-  if (!option && event.key === 'ArrowDown' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
-      && event.target === selector.querySelector('summary')) {
+  if (!selector || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (!option && event.key === 'ArrowDown' && event.target === selector.querySelector('summary')) {
     event.preventDefault();
     setSelectorOpen(selector, true);
     selector.querySelector('a[aria-current="true"]')?.focus();
