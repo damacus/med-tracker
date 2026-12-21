@@ -65,7 +65,10 @@ export function mountMedicationManagement(document) {
     busy = mutation;
     status.hidden = true;
     target.setAttribute('aria-busy', 'true');
-    if (mutation) target.querySelectorAll('button[type="submit"], [data-medication-cancel]').forEach(button => { button.disabled = true; });
+    const disabledForSave = mutation
+      ? Array.from(target.querySelectorAll('button[type="submit"], [data-medication-cancel]')).filter(button => !button.disabled)
+      : [];
+    disabledForSave.forEach(button => { button.disabled = true; });
     try {
       const response = await fetch(url, { ...init, signal: current.signal, credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html', 'Accept-Language': document.documentElement.lang } });
       if (request !== current || current.signal.aborted) return;
@@ -99,6 +102,7 @@ export function mountMedicationManagement(document) {
     } catch (error) {
       if (request === current && error.name !== 'AbortError') fail(mutation);
     } finally {
+      disabledForSave.forEach(button => { button.disabled = false; });
       if (request === current) { busy = false; target?.removeAttribute('aria-busy'); }
     }
   };
