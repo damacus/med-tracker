@@ -38,7 +38,8 @@ th, td { padding: 2.5mm; border: 0.3mm solid #D7DEDB; overflow-wrap: anywhere; t
 th { font-size: 8pt; letter-spacing: 0.04em; text-transform: uppercase; }
 .weekly-weight th:first-child { width: 55%; }
 .gp-conditions, .gp-episodes { break-inside: auto; page-break-inside: auto; }
-.gp-episodes { overflow-wrap: anywhere; margin-bottom: 3mm; }
+.gp-episodes { overflow-wrap: anywhere; margin-bottom: 3mm; break-after: avoid; }
+.gp-episodes article:last-child .episode-update:last-child { break-inside: avoid; break-after: avoid; }
 .gp-episodes article + article { margin-top: 6mm; }
 .gp-disclaimer { margin: 3mm 0; padding: 3mm; }
 .gp-disclaimer h2 { margin-bottom: 1.5mm; }

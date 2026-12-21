@@ -412,6 +412,7 @@ async fn gp_event_details(
                 measurement_kind: row.measurement_kind,
                 measurement_value: row.measurement_value,
                 measurement_unit: row.measurement_unit,
+                measurement_source: row.measurement_source,
                 contact_kind: row.contact_kind,
                 clinician_name: row.clinician_name,
                 practice_name: row.practice_name,
