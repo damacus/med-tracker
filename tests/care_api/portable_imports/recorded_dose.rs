@@ -71,7 +71,10 @@ async fn recorded_dose_survives_alternate_stock_restore_without_relabelling() {
             .all(|row| row["portable_id"] != unrelated.portable_id)
     );
     let old = export(&app, &token, 5).await;
-    assert!(old["records"]["medication_takes"][0]["taken_from_medication_portable_id"].is_null());
+    assert_eq!(
+        old["records"]["medication_takes"][0].get("taken_from_medication_portable_id"),
+        Some(&Value::Null)
+    );
     assert!(
         old["records"]["medication_takes"][0]
             .get("recorded_medication_name")
@@ -97,7 +100,10 @@ async fn recorded_dose_survives_alternate_stock_restore_without_relabelling() {
     let restricted = export(&app, &token, 6).await;
     let personal = &restricted["records"]["medication_takes"][0];
     assert_eq!(personal["recorded_medication_name"], "Alternate stock");
-    assert_eq!(personal["taken_from_medication_portable_id"], Value::Null);
+    assert_eq!(
+        personal.get("taken_from_medication_portable_id"),
+        Some(&Value::Null)
+    );
     assert!(
         restricted["records"]["medications"]
             .as_array()
