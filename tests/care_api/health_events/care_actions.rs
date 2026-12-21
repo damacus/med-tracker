@@ -24,6 +24,7 @@ async fn care_action_snapshot_rejects_spoofing_and_preserves_original_on_correct
             .send()
     };
     for (kind, choice) in [
+        ("care_contact", json!(["self_care", "neutral.en.v1"])),
         (
             "note",
             json!({"code": "pharmacy_advice", "catalogue": "neutral.en.v1"}),

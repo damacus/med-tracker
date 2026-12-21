@@ -4898,6 +4898,9 @@ async fn med2_portable_v2_backward_compat_and_v3_round_trip() {
     row["care_action"] = snapshot_action.clone();
     row["care_action"]["display"] = json!("Earlier practice wording");
     Application::assert_status(restore_contact(row.clone()).await.unwrap(), 201).await;
+    let mut positional = row.clone();
+    positional["care_action"] = json!(["neutral", "gp_contact", "Earlier practice wording"]);
+    Application::assert_status(restore_contact(positional).await.unwrap(), 422).await;
     let mut malformed = row.clone();
     malformed["care_action"]["code"] = json!("unrecognised");
     Application::assert_status(restore_contact(malformed).await.unwrap(), 422).await;

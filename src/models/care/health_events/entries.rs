@@ -318,6 +318,9 @@ pub(crate) fn parse_attributes(
         care_action: fields
             .get("care_action")
             .map(|value| {
+                if !value.is_object() && !value.is_null() {
+                    return Err(validation_err("care_action", "is invalid"));
+                }
                 serde_json::from_value(value.clone())
                     .map_err(|_| validation_err("care_action", "is invalid"))
             })
