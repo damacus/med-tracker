@@ -9,6 +9,8 @@ use crate::harness::{self, named};
 mod challenges;
 #[path = "native_auth/oauth.rs"]
 mod oauth;
+#[path = "native_auth/passkey_names.rs"]
+mod passkey_names;
 
 async fn register_and_sign_out(journey: &harness::Journey) {
     let page = &journey.page;

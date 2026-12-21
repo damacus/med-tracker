@@ -3014,6 +3014,7 @@ pt:
       unlink_provider: "Desassociar %{provider}"
       no_passkeys: "Ainda não existem chaves de acesso."
       add_passkey: "Adicionar chave de acesso"
+      rename_passkey: "Mudar o nome da chave de acesso"
       remove_passkey: "Remover chave de acesso"
       added: "Adicionada em %{date}"
       recovery_count: "%{count} códigos de recuperação disponíveis"

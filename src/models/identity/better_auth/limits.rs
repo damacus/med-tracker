@@ -85,6 +85,7 @@ pub(super) async fn check(
                 | "/change-email"
                 | "/unlink-account"
                 | "/passkey/delete-passkey"
+                | "/passkey/update-passkey"
                 | "/passkey/generate-register-options"
                 | "/passkey/verify-registration"
                 | "/two-factor/enable"

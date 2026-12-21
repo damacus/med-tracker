@@ -3022,6 +3022,7 @@ en:
       unlink_provider: "Unlink %{provider}"
       no_passkeys: "No passkeys yet."
       add_passkey: "Add passkey"
+      rename_passkey: "Rename passkey"
       remove_passkey: "Remove passkey"
       added: "Added %{date}"
       recovery_count: "%{count} recovery codes available"
