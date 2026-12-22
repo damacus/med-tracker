@@ -53,9 +53,9 @@ test('only pages with the administration switcher load its module graph', () => 
   const views = 'assets/views';
   const sources = readdirSync(views, { recursive: true })
     .filter(path => path.endsWith('.html'))
-    .filter(path => read(`${views}/${path}`).includes('/static/js/administration.js'));
+    .filter(path => read(`${views}/${path}`).includes('/js/administration.js'));
   assert.deepEqual(sources, ['administration/navigation.html']);
-  assert.match(read(`${views}/${sources[0]}`), /<script type="module" src="\/static\/js\/administration\.js\?v={{ asset_version }}"/);
+  assert.match(read(`${views}/${sources[0]}`), /<script type="module" src="\/assets\/{{ asset_version }}\/js\/administration\.js"/);
 });
 
 test('member detail carries its validated filtered list return through the breadcrumb', () => {

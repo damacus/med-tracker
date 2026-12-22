@@ -78,6 +78,7 @@ axum_session_sqlx = { version = "=0.13.0", default-features = false, features = 
 axum_csrf = { version = "=0.12.0", features = ["layer"] }
 tower-http = { version = "=0.7.1", default-features = false, features = [
     "csrf",
+    "fs",
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }

@@ -58,7 +58,7 @@
       <p class="mt-4 rounded-box border border-base-300 bg-base-100 p-6" data-health-empty hidden>{{ filters.empty }}</p>
     </div>
   </div>
-  <script src="/static/js/health-filters.js?v={{ asset_version }}" defer></script>
+  <script src="/assets/{{ asset_version }}/js/health-filters.js" defer></script>
   <ol class="space-y-4">
     {% for event in events %}
     <li id="event-{{ event.id }}" tabindex="-1" class="scroll-mt-24 rounded-box target:ring-2 target:ring-primary target:ring-offset-2 target:ring-offset-base-100"><article class="card bg-base-100 border border-base-300" data-health-kind="{{ event.event_kind }}" data-health-conditions="{{ event.condition_ids | join(sep=',') }}" data-health-state="{% if event.ongoing %}ongoing{% else %}ended{% endif %}"><div class="card-body">

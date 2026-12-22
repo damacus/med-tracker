@@ -1229,7 +1229,7 @@ async fn dashboard_dose_network_recovery_distinguishes_confirmed_and_unknown_sav
             expect(page.locator("#dashboard")).to_be_hidden().await.unwrap();
 
             harness::sign_in(journey).await;
-            page.route("**/static/js/dashboard.js?*", |route| async move { route.abort(None).await }).await.unwrap();
+            page.route("**/assets/*/js/dashboard.js", |route| async move { route.abort(None).await }).await.unwrap();
             page.goto(&url, None).await.unwrap();
             next_opener.press("Enter", None).await.unwrap();
             expect_page(page).to_have_url(&url).await.unwrap();

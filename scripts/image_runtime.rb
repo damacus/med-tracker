@@ -38,9 +38,9 @@ class ImageRuntimeTest < Minitest::Test
     assert shell_error?(error.merge("attributes" => { "medtracker.telemetry.dropped_keys" => ["error"] }))
   end
 
-  def test_versioned_assets_require_nonempty_versions
-    assert_match versioned("passkeys"), '<script src="/static/js/passkeys.js?v=123"></script>'
-    refute_match versioned("passkeys"), '<script src="/static/js/passkeys.js?v="></script>'
+  def test_versioned_assets_require_a_content_digest
+    assert_match versioned("js/passkeys.js"), %(<script src="/assets/#{"a" * 64}/js/passkeys.js"></script>)
+    refute_match versioned("js/passkeys.js"), '<script src="/assets/123/js/passkeys.js"></script>'
   end
 
   def test_production_boot_and_restricted_upgrade
@@ -198,7 +198,7 @@ class ImageRuntimeTest < Minitest::Test
   end
 
   def versioned(asset)
-    %r{/static/js/#{Regexp.escape(asset)}\.js\?v=[^"\s]+}
+    %r{/assets/[a-f0-9]{64}/#{Regexp.escape(asset)}(?=")}
   end
 
   def healthy?(client)
@@ -218,13 +218,36 @@ class ImageRuntimeTest < Minitest::Test
     end
     assert healthy, -> { "Production server did not become healthy: #{docker("logs", server)}" }
     client.open_timeout = client.read_timeout = 5
-    css = client.get("/static/css/compiled.css")
-    assert_equal "200", css.code
-    assert_match(/no-store/, css["cache-control"].to_s)
-    assert_operator css.body.bytesize, :>, 1000
     login = client.get("/login")
     assert_equal "200", login.code
+    assert_equal "no-store", login["cache-control"]
     assert_includes login.body, "<form"
-    %w[app-navigation passkeys].each { |asset| assert_match versioned(asset), login.body }
+    assets = %w[css/compiled.css js/app-navigation.js js/passkeys.js]
+    urls = assets.map do |asset|
+      assert_match versioned(asset), login.body
+      login.body[versioned(asset)]
+    end
+    css = client.get(urls.first)
+    assert_operator css.body.bytesize, :>, 1000
+    fonts = css.body.scan(%r{url\(["']?\.\./(fonts/[a-z0-9./-]+\.woff2)["']?\)}).flatten.uniq
+    refute_empty fonts
+    prefix = urls.first.delete_suffix(assets.first)
+    urls.concat(fonts.map { |font| prefix + font })
+    urls.each do |url|
+      response = client.get(url)
+      assert_equal "200", response.code, url
+      assert_equal "public, max-age=31536000, immutable", response["cache-control"], url
+    end
+    assert_equal "no-store", client.get("/static/css/compiled.css")["cache-control"]
+    stale_version = "0" * 64
+    stale_version = "1" * 64 if prefix.include?(stale_version)
+    stale = client.get("/assets/#{stale_version}/js/passkeys.js")
+    assert_equal "200", stale.code
+    assert_equal "no-store", stale["cache-control"]
+    [prefix + "js/missing.js", "/assets/retired/js/passkeys.js"].each do |url|
+      response = client.get(url)
+      assert_equal "404", response.code, url
+      assert_equal "no-store", response["cache-control"], url
+    end
   end
 end

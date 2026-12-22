@@ -13,5 +13,5 @@
   {% if error %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
   {% include "people/weight-form.html" %}
 </section>
-<script src="/static/js/weight-trend.js?v={{ asset_version }}" defer></script>
+<script src="/assets/{{ asset_version }}/js/weight-trend.js" defer></script>
 {% endblock %}

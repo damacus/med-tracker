@@ -1,7 +1,7 @@
 {% extends "layouts/base.html" %}
 {% block content %}
-<script src="/static/js/health-filters.js?v={{ asset_version }}" defer></script>
-{% if can_record %}<script src="/static/js/health-episodes.js?v={{ asset_version }}" defer></script>{% endif %}
+<script src="/assets/{{ asset_version }}/js/health-filters.js" defer></script>
+{% if can_record %}<script src="/assets/{{ asset_version }}/js/health-episodes.js" defer></script>{% endif %}
 <section class="max-w-5xl mx-auto space-y-6 pb-24 md:pb-0">
   <div class="flex flex-wrap items-center justify-between gap-3">
     {{ <Breadcrumb

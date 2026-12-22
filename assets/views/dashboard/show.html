@@ -1,6 +1,6 @@
 {% extends "layouts/dashboard.html" %}
 {% block content %}
 {% include "dashboard/panel.html" %}
-<script src="/static/js/person-selector.js?v={{ asset_version }}" defer></script>
-<script src="/static/js/dashboard.js?v={{ asset_version }}" defer></script>
+<script src="/assets/{{ asset_version }}/js/person-selector.js" defer></script>
+<script src="/assets/{{ asset_version }}/js/dashboard.js" defer></script>
 {% endblock content %}
