@@ -20,16 +20,16 @@ We combined related account and membership reads, reused identity information af
 
 **Database calls to open an episode with ten updates**
 
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 504 216" width="100%" role="img" aria-label="Database calls to open ten updates fell from 197 to 172, 118, 91, 78 and finally 22. The target was 25." fill="currentColor" font-size="18">
-  <path d="M213 20V211" stroke="currentColor" stroke-dasharray="3 3" opacity=".65"/>
-  <text x="213" y="16" text-anchor="middle">Target 25</text>
-  <text x="0" y="43">Initial request</text><rect x="178" y="29" width="275" height="17" rx="3" opacity=".54"/><text x="461" y="43">197</text>
-  <text x="0" y="74">Reuse entries</text><rect x="178" y="60" width="240" height="17" rx="3" opacity=".54"/><text x="426" y="74">172</text>
-  <text x="0" y="105">Combine checks</text><rect x="178" y="91" width="165" height="17" rx="3" opacity=".54"/><text x="351" y="105">118</text>
-  <text x="0" y="136">Reuse identity</text><rect x="178" y="122" width="127" height="17" rx="3" opacity=".54"/><text x="313" y="136">91</text>
-  <text x="0" y="167">Simplify layout</text><rect x="178" y="153" width="109" height="17" rx="3" opacity=".54"/><text x="295" y="167">78</text>
-  <text x="0" y="198">Share admission</text><rect x="178" y="184" width="30" height="17" rx="3" fill="#0d9488"/><text x="222" y="198">22</text>
-</svg>
+| Step | Database calls |
+| --- | ---: |
+| Initial request | 197 |
+| Reuse loaded entries | 172 |
+| Combine access checks | 118 |
+| Reuse the verified identity | 91 |
+| Simplify layout queries | 78 |
+| Share household setup | **22** |
+
+The final request came in three calls below our target of 25.
 
 ### What can a page safely share?
 
