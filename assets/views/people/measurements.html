@@ -20,7 +20,7 @@
   <header class="flex flex-wrap items-center justify-between gap-4">
     {% if is_weight and not catalogue %}
     <div class="min-w-0"><h1 class="text-3xl font-semibold">{{ title }}</h1><p class="text-lg break-words">{{ person.name }}</p></div>
-    <a class="btn btn-ghost" href="{{ action }}/trend?locale={{ lang }}">{{ w.trends.link }} <span aria-hidden="true">→</span></a>
+    <a class="btn btn-soft btn-primary rounded-(--radius-field)!" href="{{ action }}/trend?locale={{ lang }}">{{ w.trends.link }}</a>
     {% else %}
     {% include "people/measurement-person.html" %}
     {% if can_record and not editing %}
@@ -34,8 +34,6 @@
     <a class="btn btn-ghost" href="/households/{{ slug }}/reports/measurements?person_id={{ person.id }}&amp;kind={{ kind }}&amp;locale={{ lang }}">{{ m.measurement_report }}</a>
   </nav>
   {% include "people/measurement-interval.html" %}
-  {% else %}
-  <a class="btn btn-ghost" href="{{ action }}?catalogue=true&amp;kind=body_weight&amp;locale={{ lang }}">{{ m.date_range }}</a>
   {% endif %}
   {% if error %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
   {% if can_record and editing %}
@@ -50,12 +48,19 @@
   {% endif %}
   <section class="card shell-panel" aria-labelledby="readings">
     <div class="card-body">
+      {% if is_weight and not catalogue %}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="card-title" id="readings">{{ w.readings }}</h2>
+        <a class="btn btn-soft" href="{{ action }}?catalogue=true&amp;kind=body_weight&amp;locale={{ lang }}">{{ m.date_range }}</a>
+      </div>
+      {% else %}
       <h2 class="card-title" id="readings">{{ w.readings }}</h2>
+      {% endif %}
       {% if rows | length == 0 %}<p>{{ w.empty }}</p>{% endif %}
       <ol class="divide-y divide-base-300">
         {% for row in rows %}
-        <li class="flex flex-wrap items-center justify-between gap-3 py-4">
-          <div class="min-w-0 space-y-1">
+        <li class="flex flex-wrap items-center justify-between {% if is_weight and not catalogue %}gap-x-3 gap-y-2 py-3{% else %}gap-3 py-4{% endif %}">
+          <div class="min-w-0 {% if not is_weight or catalogue %}space-y-1{% endif %}">
             <p class="text-xl font-semibold">{{ row.value }} {{ row.unit }}</p>
             {% if row.pulse %}<p>{{ m.pulse }} {{ row.pulse }} bpm</p>{% endif %}
             <p>{{ row.date }}{% if row.observation_zone %} · {{ row.observation_zone }}{% endif %}</p>

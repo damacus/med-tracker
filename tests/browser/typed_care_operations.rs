@@ -4230,7 +4230,7 @@ async fn standalone_measurement_catalogue_prompts_for_ten_percent_weight_change(
                     .await
                     .unwrap();
                 show_weight_history(page).await;
-                expect(page.locator("#readings + ol"))
+                expect(page.locator("section[aria-labelledby=readings] ol"))
                     .to_contain_text("63 kg")
                     .await
                     .unwrap();

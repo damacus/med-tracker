@@ -15,8 +15,8 @@
     </div>
     {% if not confirm_history %}
     <div class="flex flex-wrap gap-2">
-      {% if can_record %}<a class="btn btn-primary" href="{{ entry_url }}">{{ labels.weight.record }}</a>{% endif %}
-      <a class="btn btn-outline" href="{{ confirm_url }}"{% if needs_confirmation %} data-dialog-open="weight-trend-history"{% endif %}>{{ t.history }}</a>
+      {% if can_record %}<a class="btn btn-primary rounded-(--radius-field)!" href="{{ entry_url }}">{{ labels.weight.record }}</a>{% endif %}
+      <a class="btn btn-soft btn-primary rounded-(--radius-field)!" href="{{ confirm_url }}"{% if needs_confirmation %} data-dialog-open="weight-trend-history"{% endif %}>{{ t.history }}</a>
     </div>
     {% endif %}
   </header>
@@ -35,10 +35,10 @@
   {% else %}
   <form method="post" action="{{ trend_url }}" data-weight-trend-preference>
     {% include "people/weight-trend-context.html" %}
-    <div role="group" aria-label="{{ t.display }}" class="flex flex-wrap gap-1">
-      <button class="btn {% if choices.display == 'readings_and_average' %}btn-primary{% else %}btn-soft{% endif %}" name="display" value="readings_and_average" aria-pressed="{{ choices.display == 'readings_and_average' }}">{{ t.readings_average }}</button>
-      <button class="btn {% if choices.display == 'average_only' %}btn-primary{% else %}btn-soft{% endif %}" name="display" value="average_only" aria-pressed="{{ choices.display == 'average_only' }}">{{ t.average_only }}</button>
-      <button class="btn {% if hidden_figures %}btn-primary{% else %}btn-soft{% endif %}" name="display" value="direction_only" aria-pressed="{{ hidden_figures }}">{{ t.direction_only }}</button>
+    <div role="group" aria-label="{{ t.display }}" class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      <button class="btn btn-soft col-span-2 {% if choices.display == 'readings_and_average' %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="display" value="readings_and_average" aria-pressed="{{ choices.display == 'readings_and_average' }}">{{ t.readings_average }}</button>
+      <button class="btn btn-soft {% if choices.display == 'average_only' %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="display" value="average_only" aria-pressed="{{ choices.display == 'average_only' }}">{{ t.average_only }}</button>
+      <button class="btn btn-soft {% if hidden_figures %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="display" value="direction_only" aria-pressed="{{ hidden_figures }}">{{ t.direction_only }}</button>
     </div>
   </form>
   <section class="card shell-panel">
@@ -46,15 +46,15 @@
       <div class="flex flex-wrap items-center justify-between gap-3">
         <form method="post" action="{{ trend_url }}" data-weight-trend-preference>
           {% include "people/weight-trend-context.html" %}
-          <div role="group" aria-label="{{ t.period }}" class="flex flex-wrap gap-1">
-            <button class="btn {% if choices.period == 'rolling_7d' %}btn-primary{% else %}btn-soft{% endif %}" name="period" value="rolling_7d" aria-pressed="{{ choices.period == 'rolling_7d' }}">{{ t.rolling }}</button>
-            <button class="btn {% if choices.period == 'calendar_week' %}btn-primary{% else %}btn-soft{% endif %}" name="period" value="calendar_week" aria-pressed="{{ choices.period == 'calendar_week' }}">{{ t.calendar }}</button>
+          <div role="group" aria-label="{{ t.period }}" class="flex flex-wrap gap-2">
+            <button class="btn btn-soft {% if choices.period == 'rolling_7d' %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="period" value="rolling_7d" aria-pressed="{{ choices.period == 'rolling_7d' }}">{{ t.rolling }}</button>
+            <button class="btn btn-soft {% if choices.period == 'calendar_week' %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="period" value="calendar_week" aria-pressed="{{ choices.period == 'calendar_week' }}">{{ t.calendar }}</button>
           </div>
         </form>
         {% if point %}<a class="btn btn-ghost" href="{{ trend_url }}">{{ t.latest }}</a>{% endif %}
       </div>
-      <p data-weight-trend-checking role="status"{% if hidden_figures %} hidden{% endif %}>{{ t.checking }}</p>
-      <div data-weight-trend-invalidated hidden role="status">
+      <p data-weight-trend-checking class="min-h-80" role="status"{% if hidden_figures %} hidden{% endif %}>{{ t.checking }}</p>
+      <div data-weight-trend-invalidated class="min-h-80" hidden role="status">
         {{ t.unavailable }} <a class="link" href="{{ current_url }}">{{ t.retry }}</a>
       </div>
       <div data-weight-trend-content>
