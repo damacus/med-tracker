@@ -2,7 +2,7 @@
 <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
   <div class="min-w-0 space-y-2" role="group" aria-labelledby="weight-trend-summary">
     <div>
-      <p class="text-sm text-base-content/75">{{ chart.title }}</p>
+      <p class="text-sm text-base-content/75">{% if hidden_figures %}{{ t.trend }}{% else %}{{ t.average }}{% endif %} · {{ chart.selected_range }}</p>
       <h2 id="weight-trend-summary" class="text-2xl font-bold">
         {% if hidden_figures %}{{ chart.summary }}
         {% elif chart.average %}{{ chart.average }} kg
@@ -12,7 +12,10 @@
     </div>
     {% if chart.has_data %}
     <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-      <span class="inline-flex items-center gap-2"><span class="h-0.5 w-4 bg-primary" aria-hidden="true"></span>{{ t.average }}</span>
+      <span class="inline-flex items-center gap-2"><span class="flex h-0.5 w-5 items-center justify-center bg-primary" aria-hidden="true"><span class="size-1.5 rotate-45 bg-primary"></span></span>{% if hidden_figures %}{{ t.trend }}{% else %}{{ t.average }}{% endif %}</span>
+      {% if chart.has_readings %}
+      <span class="inline-flex items-center gap-2"><span class="size-3 rounded-full border-2 border-base-content" aria-hidden="true"></span>{{ labels.weight.readings }}</span>
+      {% endif %}
     </div>
     <svg class="w-full overflow-visible" viewBox="0 0 612 247" aria-labelledby="weight-trend-plot">
       <title id="weight-trend-plot">{{ chart.title }}</title>
@@ -22,6 +25,9 @@
       {% endfor %}
       {% for tick in chart.labels %}
       <text x="{{ tick.x }}" y="237" text-anchor="{{ tick.align }}" class="fill-base-content/75 text-[26px] sm:text-[16px]" aria-hidden="true">{{ tick.label }}</text>
+      {% endfor %}
+      {% for mark in chart.points %}
+      {% if mark.selected %}<path d="M{{ mark.x }} 12V208" class="stroke-primary" stroke-width="2" stroke-dasharray="5 5" aria-hidden="true"/>{% endif %}
       {% endfor %}
       <path d="{{ chart.line }}" class="fill-none stroke-primary" stroke-width="3" aria-hidden="true"/>
       {% for reading in chart.readings %}
@@ -33,16 +39,16 @@
       {% if mark.y %}
       <a href="{{ mark.href }}" aria-label="{{ mark.label }}"{% if mark.selected %} aria-current="true"{% endif %} class="group focus-visible:outline-none">
         <circle cx="{{ mark.x }}" cy="{{ mark.y }}" r="13" class="fill-transparent stroke-transparent group-focus-visible:stroke-primary" stroke-width="2"/>
-        <circle cx="{{ mark.x }}" cy="{{ mark.y }}" r="{% if mark.selected %}6{% else %}4{% endif %}" class="{% if mark.complete or mark.selected %}fill-primary{% else %}fill-base-100{% endif %} stroke-primary" stroke-width="2">
+        <path transform="translate({{ mark.x }} {{ mark.y }}){% if mark.selected %} scale(1.5){% endif %}" d="M0 -5L5 0 0 5 -5 0Z" class="{% if mark.complete or mark.selected %}fill-primary{% else %}fill-base-100{% endif %} stroke-primary" stroke-width="2">
           <title>{{ mark.label }}</title>
-        </circle>
+        </path>
       </a>
       {% endif %}
       {% endfor %}
     </svg>
     {% if chart.has_readings %}
     <details class="rounded-md border border-base-300">
-      <summary class="cursor-pointer rounded-md px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary"><span class="mx-1 inline-block size-3 rounded-full border-2 border-base-content align-middle" aria-hidden="true"></span>{{ labels.weight.readings }}</summary>
+      <summary class="cursor-pointer rounded-md px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary">{{ labels.weight.readings }}</summary>
       <ul class="divide-y divide-base-300 px-3 text-sm">
         {% for reading in chart.readings %}<li class="py-2">{{ reading.label }}</li>{% endfor %}
       </ul>
@@ -52,11 +58,11 @@
   </div>
   <aside class="space-y-4 lg:border-l lg:border-base-300 lg:pl-4" aria-labelledby="weight-trend-period">
     <div class="grid grid-cols-[auto_1fr_auto] items-center gap-1">
-      {% if chart.earlier %}<a class="btn btn-ghost btn-sm" href="{{ chart.earlier }}" aria-label="{{ t.previous }}">‹</a>
-      {% else %}<button type="button" class="btn btn-ghost btn-sm" aria-label="{{ t.previous }}" disabled>‹</button>{% endif %}
+      {% if chart.earlier %}<a class="btn btn-square text-xl" href="{{ chart.earlier }}" aria-label="{{ t.previous }}">‹</a>
+      {% else %}<button type="button" class="btn btn-square text-xl" aria-label="{{ t.previous }}" disabled>‹</button>{% endif %}
       <h2 id="weight-trend-period" class="text-center font-semibold">{{ chart.selected_range }}</h2>
-      {% if chart.later %}<a class="btn btn-ghost btn-sm" href="{{ chart.later }}" aria-label="{{ t.next }}">›</a>
-      {% else %}<button type="button" class="btn btn-ghost btn-sm" aria-label="{{ t.next }}" disabled>›</button>{% endif %}
+      {% if chart.later %}<a class="btn btn-square text-xl" href="{{ chart.later }}" aria-label="{{ t.next }}">›</a>
+      {% else %}<button type="button" class="btn btn-square text-xl" aria-label="{{ t.next }}" disabled>›</button>{% endif %}
     </div>
     <div class="flex gap-1" aria-hidden="true">
       {% for day in chart.days %}<span class="h-1.5 flex-1 rounded-full {% if day.recorded %}bg-primary{% else %}bg-base-300{% endif %}"></span>{% endfor %}
