@@ -403,12 +403,7 @@ pub async fn person_attachment(
         .one(tenant.transaction())
         .await?
         .ok_or_else(|| OperationError::unavailable("invariant"))?;
-    if !matches!(
-        blob.service_name.as_str(),
-        "s3" | "s3_with_persistent_mirror"
-    ) {
-        return Err(OperationError::unavailable("storage"));
-    }
+    require_supported_service(&blob.service_name)?;
     Ok(Some(Attachment {
         key: blob.key,
         content_type: blob.content_type.unwrap_or_else(|| "image/png".into()),
@@ -429,9 +424,7 @@ pub(crate) async fn account_attachment(
         .await?;
     row.map(|row| {
         let service_name: String = row.try_get("", "service_name")?;
-        if !matches!(service_name.as_str(), "s3" | "s3_with_persistent_mirror") {
-            return Err(OperationError::unavailable("storage"));
-        }
+        require_supported_service(&service_name)?;
         Ok(Attachment {
             key: row.try_get("", "key")?,
             content_type: row.try_get("", "content_type")?,
@@ -439,6 +432,14 @@ pub(crate) async fn account_attachment(
         })
     })
     .transpose()
+}
+
+pub(super) fn require_supported_service(service: &str) -> Result<(), OperationError> {
+    if matches!(service, "s3" | "s3_with_persistent_mirror") {
+        Ok(())
+    } else {
+        Err(OperationError::unavailable("storage"))
+    }
 }
 
 async fn lock_account(

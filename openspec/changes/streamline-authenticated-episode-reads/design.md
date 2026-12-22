@@ -33,3 +33,20 @@ Chromium ran warmed baseline, candidate, candidate and baseline batches on the s
 | Dashboard ready, 105 calls throughout | 92.6 / 106.1 | 92.9 / 105.9 |
 
 Median readiness improved 9.0 ms (9.0%) and p95 improved 10.1 ms (8.9%). Individual candidate batch p95 values differed by 13.3 ms. Treat the tail as descriptive. These are local measurements on synthetic fixtures. The request counter excludes transaction control and work outside SeaORM instrumentation. Revert the implementation and its regression ceilings together to roll back.
+
+## Episode layout results
+
+Against `4f8cf08c5`, the original ten-update GET fell from 91 to 78 measured calls. The linked episode now has a ceiling of 79 and the same count for zero, one, five and ten updates. The signed-in actor and avatar metadata are read under tenant RLS, with a separate live consent check. Platform navigation keeps an independent account transaction and Cedar decision. An absent person can still fall back to account details. A live permission failure aborts layout loading to avoid displaying stale manager controls.
+
+The same Chromium readiness protocol ran in baseline, candidate, candidate, baseline, candidate, baseline order. This includes a reverse-order repeat after the first 80 samples showed a higher candidate p95 on both pages. Each revision has 120 navigations per route. Preflight idle averaged 81.8% to 90.2% per batch and no compiler jobs were observed during measurements.
+
+| Metric, p50 / p95 in ms | Main | Candidate |
+| --- | ---: | ---: |
+| Episode ready | 91.5 / 104.7 | 86.0 / 102.9 |
+| Episode database time | 32.83 / 41.74 | 28.82 / 43.47 |
+| Episode server duration | 50.36 / 63.08 | 45.88 / 60.68 |
+| Dashboard ready, 105 calls throughout | 92.2 / 109.5 | 92.4 / 112.0 |
+
+Median readiness improved 5.5 ms (6.0%). The observed p95 fell 1.8 ms (1.7%), but the direction changed across batches and database p95 increased. No reliable tail improvement is established.
+
+The 25-call goal is still 53 calls away. The two independent setup phases each require nine calls, followed or preceded by seven roster and selection calls and two platform calls. Those 27 calls alone exceed 25 before initial admission, tenant presentation or clinical data. Merging all phases would change revocation windows, lock lifetime and error precedence. No approval or consent result is cached to meet the target. Revert the layout projection and its test ceilings together for rollback.

@@ -16,3 +16,9 @@
 - [x] 3.1 Compare matched signed-in browser and control runs, database time and HTTP duration for each delivered change.
 - [x] 3.2 Run queued full CI, review evidence and obtain independent Astra clearance for each implementation PR.
 - [x] 3.3 Record the achieved count and remaining gap against 20–25 with rollback instructions.
+
+## 4. Episode layout projections
+
+- [x] 4.1 Demonstrate the remaining layout cost and exercise separate platform and household authority, avatar choice and consent on the GET.
+- [x] 4.2 Consolidate presentation reads under tenant RLS and keep the platform decision in a separate live account scope.
+- [x] 4.3 Verify the new ceiling, matched browser timings, full CI and Astra review. Record remaining costs.

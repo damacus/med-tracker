@@ -6,6 +6,7 @@ pub mod gravatar;
 pub(crate) mod health_timeline;
 pub(crate) mod personal_history;
 pub(crate) mod self_account;
+pub(crate) mod shell_identity;
 
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},

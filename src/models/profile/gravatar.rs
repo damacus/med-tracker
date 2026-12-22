@@ -3,7 +3,7 @@ use crate::models::{
     entities::{account, person},
     errors::OperationError,
 };
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Select};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -25,6 +25,24 @@ pub async fn for_person(
     person_id: i64,
     uploaded: bool,
 ) -> Result<Option<String>, OperationError> {
+    for_person_with_account(tenant, person_id, uploaded, account::Entity::find()).await
+}
+
+pub(super) async fn for_shell_actor(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    uploaded: bool,
+) -> Result<Option<String>, OperationError> {
+    let actor = account::Entity::find_by_id(tenant.scope().actor.account_id);
+    for_person_with_account(tenant, person_id, uploaded, actor).await
+}
+
+async fn for_person_with_account(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    uploaded: bool,
+    account: Select<account::Entity>,
+) -> Result<Option<String>, OperationError> {
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
     let person = access::person_queries::household_people(tenant.scope())
         .filter(person::Column::Id.eq(person_id))
@@ -34,7 +52,7 @@ pub async fn for_person(
     if !Source::from_code(person.avatar_source).can_show_gravatar(uploaded) {
         return Ok(None);
     }
-    let Some(account) = account::Entity::find()
+    let Some(account) = account
         .filter(account::Column::PersonId.eq(person.id))
         .one(tenant.transaction())
         .await?
