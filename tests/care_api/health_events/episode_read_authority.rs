@@ -15,6 +15,9 @@ use std::time::Duration;
 use tracing::instrument::WithSubscriber;
 use tracing_subscriber::{filter::filter_fn, prelude::*};
 
+#[path = "episode_read_changes.rs"]
+mod changes;
+
 async fn assert_rechecks(
     standard: &TenantTransaction,
     read: &TenantTransaction,
@@ -209,6 +212,15 @@ async fn episode_page_database_excludes_an_active_foreign_household() {
     assert!(allowed.text().await.unwrap().as_str().contains(expected));
 
     let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
+    let malformed = app
+        .client
+        .get(format!("{}{}?before_dose=invalid", app.origin, episode))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(malformed.status().as_u16(), 400);
+    assert!(!malformed.text().await.unwrap().as_str().contains(expected));
     let denied = app
         .client
         .get(format!("{}{}", app.origin, episode))
@@ -320,13 +332,21 @@ async fn wait_for_observation(
 }
 
 async fn wait_for_session_reader(admin: &DatabaseConnection, session_lock: &DatabaseTransaction) {
+    wait_for_share(admin, session_lock, "%identity_sessions%FOR SHARE%").await;
+}
+
+async fn wait_for_share(
+    admin: &DatabaseConnection,
+    held: &DatabaseTransaction,
+    pattern: &'static str,
+) {
     use sea_orm::sea_query::{ExprTrait, extension::postgres::PgExpr};
 
     let backend_pid = Query::select()
         .expr_as(Func::cust("pg_backend_pid"), "pid")
         .to_owned();
-    let blocker: i32 = session_lock
-        .query_one_raw(session_lock.get_database_backend().build(&backend_pid))
+    let blocker: i32 = held
+        .query_one_raw(held.get_database_backend().build(&backend_pid))
         .await
         .unwrap()
         .unwrap()
@@ -337,7 +357,7 @@ async fn wait_for_session_reader(admin: &DatabaseConnection, session_lock: &Data
         .from(("pg_catalog", "pg_stat_activity"))
         .and_where(Expr::col("datname").eq(Func::cust("current_database")))
         .and_where(Expr::col("wait_event_type").eq("Lock"))
-        .and_where(Expr::col("query").ilike("%identity_sessions%FOR SHARE%"))
+        .and_where(Expr::col("query").ilike(pattern))
         .and_where(
             Expr::val(blocker)
                 .eq(Func::cust("ANY").arg(Func::cust("pg_blocking_pids").arg(Expr::col("pid")))),
@@ -348,7 +368,7 @@ async fn wait_for_session_reader(admin: &DatabaseConnection, session_lock: &Data
         admin,
         &waiting,
         3,
-        "episode read must wait for FOR SHARE on the held session row",
+        "episode read must wait for FOR SHARE on the held row",
     )
     .await;
 }
@@ -445,6 +465,20 @@ async fn assert_episode_read_denied_after_session_wait(change: SessionWait) {
 
 #[tokio::test]
 async fn episode_get_rechecks_the_session_after_actor_lookup() {
+    assert_denied_after_actor_lookup(ActorChange::RevokeSession).await;
+}
+
+#[tokio::test]
+async fn episode_get_denies_permission_version_drift_after_actor_lookup() {
+    assert_denied_after_actor_lookup(ActorChange::ChangePermissions).await;
+}
+
+enum ActorChange {
+    RevokeSession,
+    ChangePermissions,
+}
+
+async fn assert_denied_after_actor_lookup(change: ActorChange) {
     let app = Application::new_single_connection(None).await;
     let token = app.token().await;
     let episode = journal_episode(&app, app.fixture.adult.id, &token).await;
@@ -465,7 +499,7 @@ async fn episode_get_rechecks_the_session_after_actor_lookup() {
     let admin = &app.fixture.admin;
     let session = fixture_browser_session(&app).await;
     let session_lock = lock_session(admin, session.id).await;
-    let revoke = async {
+    let invalidate = async {
         wait_for_session_reader(admin, &session_lock).await;
         // Queue ahead of fresh tenant validation in this app's single-connection pool.
         let mut next_transaction = std::pin::pin!(boot.app_context.db.begin());
@@ -475,16 +509,33 @@ async fn episode_get_rechecks_the_session_after_actor_lookup() {
             .await
             .expect("actor lookup must release its connection before tenant validation")
             .unwrap();
-        let mut revoked = session.into_active_model();
-        revoked.active = Set(false);
-        revoked.update(admin).await.unwrap();
+        match change {
+            ActorChange::RevokeSession => {
+                let mut revoked = session.into_active_model();
+                revoked.active = Set(false);
+                revoked.update(admin).await.unwrap();
+            }
+            ActorChange::ChangePermissions => {
+                let mut member = app.fixture.membership.clone().into_active_model();
+                member.permissions_version = Set(app.fixture.membership.permissions_version + 1);
+                let changed = member.update(admin).await.unwrap();
+                assert_eq!(changed.status, "active");
+                assert!(changed.revoked_at.is_none());
+                assert_eq!(changed.role, app.fixture.membership.role);
+            }
+        }
         gate.rollback().await.unwrap();
     };
 
     let request = server.get(&episode).add_header("cookie", cookie);
-    let (denied, ()) = tokio::join!(request, revoke);
-    assert_eq!(denied.status_code(), StatusCode::SEE_OTHER);
-    assert_eq!(denied.header(header::LOCATION), "/login");
+    let (denied, ()) = tokio::join!(request, invalidate);
+    match change {
+        ActorChange::RevokeSession => {
+            assert_eq!(denied.status_code(), StatusCode::SEE_OTHER);
+            assert_eq!(denied.header(header::LOCATION), "/login");
+        }
+        ActorChange::ChangePermissions => assert_eq!(denied.status_code(), StatusCode::FORBIDDEN),
+    }
     assert!(!denied.text().as_str().contains("Synthetic episode journal"));
 
     close_episode_server(boot, server, app).await;
@@ -498,17 +549,22 @@ async fn episode_get_rejects_malformed_query_and_denies_missing_authority() {
     let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
     let (boot, server) = boot_episode_server(&app).await;
 
-    let malformed = server
-        .get(&format!("{episode}?before_dose=not-an-integer"))
-        .add_header("cookie", cookie.as_str())
-        .await;
-    assert_eq!(malformed.status_code(), StatusCode::BAD_REQUEST);
-    assert!(
-        !malformed
-            .text()
-            .as_str()
-            .contains("Synthetic episode journal")
-    );
+    let malformed = format!("{episode}?before_dose=not-an-integer");
+    for response in [
+        server
+            .get(&malformed)
+            .add_header("cookie", cookie.as_str())
+            .await,
+        server.get(&malformed).await,
+    ] {
+        assert_eq!(response.status_code(), StatusCode::BAD_REQUEST);
+        assert!(
+            !response
+                .text()
+                .as_str()
+                .contains("Synthetic episode journal")
+        );
+    }
 
     let missing_slug = episode.replace(
         &app.fixture.household.slug,
@@ -926,8 +982,8 @@ async fn episode_page_database_keeps_the_authenticated_detail_under_budget() {
 
     close_episode_server(boot, server, app).await;
     assert!(
-        calls <= 78,
-        "journal episode used {calls} database calls (ceiling 78)"
+        calls <= 25,
+        "journal episode used {calls} database calls (ceiling 25)"
     );
 }
 
@@ -966,7 +1022,7 @@ async fn linked_episode_page_database_calls_stay_flat_as_updates_grow() {
         "episode database calls grew with update count (0/1/5/10): {calls:?}"
     );
     assert!(
-        *ten <= 79,
-        "episode exceeded the 79-call ceiling (0/1/5/10): {calls:?}"
+        *ten <= 28,
+        "episode exceeded the 28-call ceiling (0/1/5/10): {calls:?}"
     );
 }

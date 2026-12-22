@@ -10,6 +10,11 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 
 mod audit;
+mod episode;
+
+pub(crate) use episode::{
+    EpisodePage, EpisodePresentation, begin_episode_page, episode_guardian, finish_episode_page,
+};
 
 use super::{resource::AuthenticationError, store::Lifetime};
 use crate::models::{
@@ -36,7 +41,7 @@ pub struct BrowserPrincipal {
     time_zone: chrono_tz::Tz,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, PartialEq, Serialize, sea_orm::FromQueryResult)]
 pub struct BrowserHousehold {
     pub id: i64,
     pub name: String,

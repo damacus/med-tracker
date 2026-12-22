@@ -1,7 +1,9 @@
 use super::*;
 use crate::controllers::{
     medications::begin_with_membership_lookup,
-    shell::{EpisodeReadShellView, ShellView as TeraView, ShellViewEngine as ViewEngine},
+    shell::{
+        EpisodeReadShellView, ShellData, ShellView as TeraView, ShellViewEngine as ViewEngine,
+    },
 };
 use crate::models::{
     access::{self, MembershipLookup, PersonAccess},
@@ -13,6 +15,7 @@ use crate::models::{
         },
         report_pdf,
     },
+    identity::browser::begin_episode_page,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -500,6 +503,201 @@ pub(super) async fn index<const OVERVIEW: bool>(
     response
 }
 
+struct EpisodeTemplate {
+    data: Value,
+    appendable: bool,
+}
+
+impl EpisodeTemplate {
+    fn build(
+        slug: &str,
+        person: &crate::views::people::Person,
+        detail: &BrowserHealthEventDetail,
+        locale: &str,
+        care_zone: chrono_tz::Tz,
+        other_dates: bool,
+        settings: Option<&Value>,
+    ) -> Result<Self, OperationError> {
+        let language = report_pdf::locale(locale);
+        let labels =
+            report_pdf::shared_translations(language).map_err(|_| OperationError::Unavailable)?;
+        let health_labels = &labels["health_events"];
+        let timeline = build_timeline(detail, health_labels, care_zone);
+
+        let related_episodes: Vec<Value> = detail
+            .related_episodes
+            .iter()
+            .map(|rel| {
+                let date_summary = match &rel.ended_on {
+                    Some(ended) => health_labels["index"]["date_range"]
+                        .as_str()
+                        .unwrap_or("%{started_on} to %{ended_on}")
+                        .replace("%{started_on}", &rel.started_on)
+                        .replace("%{ended_on}", ended),
+                    None => health_labels["index"]["ongoing_from"]
+                        .as_str()
+                        .unwrap_or("Ongoing since %{started_on}")
+                        .replace("%{started_on}", &rel.started_on),
+                };
+                json!({
+                    "id": rel.id,
+                    "related_health_event_id": rel.related_health_event_id,
+                    "related_health_event_portable_id": rel.related_health_event_portable_id,
+                    "title": rel.title,
+                    "event_kind": rel.event_kind,
+                    "relation_kind": rel.relation_kind,
+                    "date_summary": date_summary,
+                })
+            })
+            .collect();
+
+        let available_doses: Vec<Value> = detail
+            .prn_take_options
+            .iter()
+            .map(|take| {
+                let dose_label = match (&take.dose_amount, &take.dose_unit) {
+                    (Some(amt), Some(unit)) if !unit.is_empty() => format!("{amt} {unit}"),
+                    (Some(amt), _) => amt.clone(),
+                    _ => String::new(),
+                };
+                json!({
+                    "id": take.id,
+                    "medication_name": take.medication_name,
+                    "dose_label": dose_label,
+                    "taken_at_display": take.taken_at,
+                })
+            })
+            .collect();
+
+        let ai_summary = detail.ai_summary.as_ref().map(|summary| {
+            let mut source_links = Vec::new();
+            for entry_id in &summary.source_entry_ids {
+                let label = detail
+                    .entries
+                    .iter()
+                    .find(|e| e.id == *entry_id)
+                    .and_then(|e| {
+                        e.title
+                            .clone()
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| Some(e.occurred_on.clone()))
+                    })
+                    .unwrap_or_else(|| format!("Entry {entry_id}"));
+                source_links.push(json!({
+                    "href": format!("#entry-{entry_id}"),
+                    "label": label,
+                }));
+            }
+            for link_id in &summary.source_dose_link_ids {
+                let label = detail
+                    .dose_links
+                    .iter()
+                    .find(|d| d.id == *link_id)
+                    .and_then(|d| d.medication_name.clone())
+                    .unwrap_or_else(|| format!("Dose {link_id}"));
+                source_links.push(json!({
+                    "href": format!("#dose-link-{link_id}"),
+                    "label": label,
+                }));
+            }
+            json!({
+                "id": summary.id,
+                "is_ai_generated": summary.is_ai_generated,
+                "label": summary.label,
+                "summary_text": summary.summary_text,
+                "model_name": summary.model_name,
+                "generated_at": summary.generated_at,
+                "source_links": source_links,
+            })
+        });
+
+        let others = detail
+            .related_episode_options
+            .iter()
+            .take(3)
+            .map(|candidate| {
+                let mut event = json!(candidate);
+                event["ongoing"] = json!(candidate.ended_on.is_none());
+                localise_dates(&mut event, labels)?;
+                Ok(event)
+            })
+            .collect::<Result<Vec<Value>, OperationError>>()?;
+        let mut event_json = json!(detail.event);
+        localise_dates(&mut event_json, labels)?;
+        event_json["started_time"] = json!(trim_seconds(detail.event.started_time.as_deref()));
+        event_json["ended_time"] = json!(trim_seconds(detail.event.ended_time.as_deref()));
+
+        let today = Utc::now()
+            .with_timezone(&care_zone)
+            .date_naive()
+            .to_string();
+        let end_min = detail
+            .entries
+            .iter()
+            .map(|entry| entry.occurred_on.as_str())
+            .chain(std::iter::once(detail.event.started_on.as_str()))
+            .max()
+            .unwrap_or_default();
+        let timeline = timeline
+            .into_iter()
+            .map(|item| {
+                let date = item
+                    .occurred_on
+                    .parse()
+                    .map_err(|_| OperationError::Unavailable)?;
+                let mut data = json!(item);
+                data["date"] = json!(crate::views::local_date(date, labels));
+                Ok(data)
+            })
+            .collect::<Result<Vec<Value>, OperationError>>()?;
+
+        let mut data = super::super::medications::rendering::appearance_context();
+        data["slug"] = json!(slug);
+        data["person"] = json!(person);
+        data["title"] = health_labels["episode"]["details"].clone();
+        data["other_episodes"] = json!(others);
+        data["lang"] = json!(language);
+        data["health_labels"] = health_labels.clone();
+        data["conditions_labels"] = labels["conditions"].clone();
+        data["labels"] = labels.clone();
+        data["event"] = event_json;
+        data["timeline"] = json!(timeline);
+        let region = care_actions::jurisdiction(settings);
+        data["care_catalogue"] = json!(format!("{region}.{language}.v1"));
+        data["care_codes"] = json!(care_actions::codes(region).collect::<Vec<_>>());
+        data["saved_action"] = Value::Null;
+        data["related_episodes"] = json!(related_episodes);
+        data["available_related_episodes"] = json!(detail.related_episode_options);
+        data["linked_conditions"] = json!(detail.conditions);
+        data["available_conditions"] = json!(detail.condition_options);
+        data["available_doses"] = json!(available_doses);
+        data["other_dates"] = json!(other_dates);
+        data["older_doses_before"] = json!(detail.older_doses_before);
+        data["ai_summary_enabled"] = json!(detail.ai_summary_enabled);
+        data["ai_summary"] = ai_summary.unwrap_or(Value::Null);
+        data["today"] = json!(today);
+        data["end_min"] = json!(end_min);
+        data["can_end"] = json!(detail.event.ongoing && end_min <= today.as_str());
+        data["entry_zone"] = json!(care_zone.name());
+        data["notice"] = Value::Null;
+        data["error"] = Value::Null;
+        data["entry_error"] = json!(false);
+        data["entry_error_message"] = Value::Null;
+        data["entry_draft"] = json!({});
+        Ok(Self {
+            data,
+            appendable: detail.event.ongoing && detail.event.started_on <= today,
+        })
+    }
+
+    fn with_permissions(mut self, can_record: bool, can_manage: bool) -> Value {
+        self.data["can_record"] = json!(can_record);
+        self.data["can_append"] = json!(can_record && self.appendable);
+        self.data["can_manage"] = json!(can_manage);
+        self.data
+    }
+}
+
 struct ShowContext<'a> {
     ctx: &'a AppContext,
     session: &'a Session<SessionPgPool>,
@@ -513,6 +711,50 @@ struct ShowContext<'a> {
 }
 
 impl ShowContext<'_> {
+    async fn read(
+        &self,
+        locale: &str,
+        doses: browser::DosePage,
+    ) -> Result<(TenantTransaction, ShellData, Value), Box<Response>> {
+        let settings = self.ctx.config.settings.as_ref();
+        let page = begin_episode_page(
+            &self.ctx.db,
+            self.session,
+            self.slug,
+            self.request_id.clone(),
+            settings,
+        )
+        .await
+        .map_err(authentication_error)?;
+        let (read, presentation) =
+            browser::read_episode(self.ctx, &page, self.person_id, self.event_id, doses)
+                .await
+                .map_err(operation_error)?;
+        let mut template = EpisodeTemplate::build(
+            self.slug,
+            &read.person,
+            &read.detail,
+            locale,
+            read.care_zone,
+            doses.other_dates,
+            settings,
+        )
+        .map_err(operation_error)?;
+        template.data["avatar_initials"] = json!(rendering::initials(&read.person.name));
+        template.data["avatar_key"] = json!(presentation.avatar_key);
+        template.data["avatar_attached"] = json!(presentation.avatar_attached);
+        template.data["gravatar_url"] = json!(presentation.gravatar_url);
+        let data = template.with_permissions(presentation.can_record, presentation.can_manage);
+        let shell = ShellData {
+            identity: presentation.shell_identity,
+            can_manage: presentation.can_manage_household,
+            system_administrator: page.system_administrator,
+            households: page.households,
+            active_household: page.active_household,
+        };
+        Ok((page.tenant, shell, data))
+    }
+
     async fn render(
         &self,
         locale: &str,
@@ -546,181 +788,25 @@ impl ShowContext<'_> {
                     browser::show_for_read(self.ctx, &tenant, pid, self.event_id, page).await?
                 }
             };
-            let language = report_pdf::locale(locale);
-            let labels = report_pdf::shared_translations(language)
-                .map_err(|_| OperationError::Unavailable)?;
-            let health_labels = &labels["health_events"];
             let care_zone = browser::care_zone(&tenant).await?;
-            let timeline = build_timeline(&detail, health_labels, care_zone);
-
-            let related_episodes: Vec<Value> = detail
-                .related_episodes
-                .iter()
-                .map(|rel| {
-                    let date_summary = match &rel.ended_on {
-                        Some(ended) => health_labels["index"]["date_range"]
-                            .as_str()
-                            .unwrap_or("%{started_on} to %{ended_on}")
-                            .replace("%{started_on}", &rel.started_on)
-                            .replace("%{ended_on}", ended),
-                        None => health_labels["index"]["ongoing_from"]
-                            .as_str()
-                            .unwrap_or("Ongoing since %{started_on}")
-                            .replace("%{started_on}", &rel.started_on),
-                    };
-                    json!({
-                        "id": rel.id,
-                        "related_health_event_id": rel.related_health_event_id,
-                        "related_health_event_portable_id": rel.related_health_event_portable_id,
-                        "title": rel.title,
-                        "event_kind": rel.event_kind,
-                        "relation_kind": rel.relation_kind,
-                        "date_summary": date_summary,
-                    })
-                })
-                .collect();
-
-            let available_doses: Vec<Value> = detail
-                .prn_take_options
-                .iter()
-                .map(|take| {
-                    let dose_label = match (&take.dose_amount, &take.dose_unit) {
-                        (Some(amt), Some(unit)) if !unit.is_empty() => format!("{amt} {unit}"),
-                        (Some(amt), _) => amt.clone(),
-                        _ => String::new(),
-                    };
-                    json!({
-                        "id": take.id,
-                        "medication_name": take.medication_name,
-                        "dose_label": dose_label,
-                        "taken_at_display": take.taken_at,
-                    })
-                })
-                .collect();
-
-            let ai_summary = detail.ai_summary.as_ref().map(|summary| {
-                let mut source_links = Vec::new();
-                for entry_id in &summary.source_entry_ids {
-                    let label = detail
-                        .entries
-                        .iter()
-                        .find(|e| e.id == *entry_id)
-                        .and_then(|e| {
-                            e.title
-                                .clone()
-                                .filter(|s| !s.is_empty())
-                                .or_else(|| Some(e.occurred_on.clone()))
-                        })
-                        .unwrap_or_else(|| format!("Entry {entry_id}"));
-                    source_links.push(json!({
-                        "href": format!("#entry-{entry_id}"),
-                        "label": label,
-                    }));
-                }
-                for link_id in &summary.source_dose_link_ids {
-                    let label = detail
-                        .dose_links
-                        .iter()
-                        .find(|d| d.id == *link_id)
-                        .and_then(|d| d.medication_name.clone())
-                        .unwrap_or_else(|| format!("Dose {link_id}"));
-                    source_links.push(json!({
-                        "href": format!("#dose-link-{link_id}"),
-                        "label": label,
-                    }));
-                }
-                json!({
-                    "id": summary.id,
-                    "is_ai_generated": summary.is_ai_generated,
-                    "label": summary.label,
-                    "summary_text": summary.summary_text,
-                    "model_name": summary.model_name,
-                    "generated_at": summary.generated_at,
-                    "source_links": source_links,
-                })
-            });
-
-            let others = detail
-                .related_episode_options
-                .iter()
-                .take(3)
-                .map(|candidate| {
-                    let mut event = json!(candidate);
-                    event["ongoing"] = json!(candidate.ended_on.is_none());
-                    localise_dates(&mut event, labels)?;
-                    Ok(event)
-                })
-                .collect::<Result<Vec<Value>, OperationError>>()?;
-            let mut event_json = json!(detail.event);
-            localise_dates(&mut event_json, labels)?;
-            event_json["started_time"] = json!(trim_seconds(detail.event.started_time.as_deref()));
-            event_json["ended_time"] = json!(trim_seconds(detail.event.ended_time.as_deref()));
-
-            let today = Utc::now()
-                .with_timezone(&care_zone)
-                .date_naive()
-                .to_string();
-            let end_min = detail
-                .entries
-                .iter()
-                .map(|entry| entry.occurred_on.as_str())
-                .chain(std::iter::once(detail.event.started_on.as_str()))
-                .max()
-                .unwrap_or_default();
-            let timeline = timeline
-                .into_iter()
-                .map(|item| {
-                    let date = item
-                        .occurred_on
-                        .parse()
-                        .map_err(|_| OperationError::Unavailable)?;
-                    let mut data = json!(item);
-                    data["date"] = json!(crate::views::local_date(date, labels));
-                    Ok(data)
-                })
-                .collect::<Result<Vec<Value>, OperationError>>()?;
-
-            let mut data = super::super::medications::rendering::appearance_context();
-            data["slug"] = json!(self.slug);
-            data["person"] = json!(person);
-            rendering::attach_person_avatar(&tenant, &person, avatar_key, &mut data).await?;
-            data["title"] = health_labels["episode"]["details"].clone();
-            data["other_episodes"] = json!(others);
-            data["lang"] = json!(language);
-            data["health_labels"] = health_labels.clone();
-            data["conditions_labels"] = labels["conditions"].clone();
-            data["labels"] = labels.clone();
-            data["event"] = event_json;
-            data["timeline"] = json!(timeline);
-            let region = care_actions::jurisdiction(tenant.settings());
-            data["care_catalogue"] = json!(format!("{region}.{language}.v1"));
-            data["care_codes"] = json!(care_actions::codes(region).collect::<Vec<_>>());
-            data["saved_action"] = Value::Null;
-            data["related_episodes"] = json!(related_episodes);
-            data["available_related_episodes"] = json!(detail.related_episode_options);
-            data["linked_conditions"] = json!(detail.conditions);
-            data["available_conditions"] = json!(detail.condition_options);
-            data["available_doses"] = json!(available_doses);
-            data["other_dates"] = json!(page.other_dates);
-            data["older_doses_before"] = json!(detail.older_doses_before);
-            data["ai_summary_enabled"] = json!(detail.ai_summary_enabled);
-            data["ai_summary"] = ai_summary.unwrap_or(Value::Null);
-            data["today"] = json!(today);
-            data["end_min"] = json!(end_min);
-            data["can_end"] = json!(detail.event.ongoing && end_min <= today.as_str());
-            data["entry_zone"] = json!(care_zone.name());
-            data["notice"] = Value::Null;
-            data["error"] = error_message.unwrap_or(Value::Null);
-            data["entry_error"] = json!(entry_error_message.is_some());
-            data["entry_error_message"] = entry_error_message.unwrap_or(Value::Null);
-            data["entry_draft"] = json!(entry_draft.cloned().unwrap_or_default());
+            let mut template = EpisodeTemplate::build(
+                self.slug,
+                &person,
+                &detail,
+                locale,
+                care_zone,
+                page.other_dates,
+                tenant.settings(),
+            )?;
+            rendering::attach_person_avatar(&tenant, &person, avatar_key, &mut template.data)
+                .await?;
+            template.data["error"] = error_message.unwrap_or(Value::Null);
+            template.data["entry_error"] = json!(entry_error_message.is_some());
+            template.data["entry_error_message"] = entry_error_message.unwrap_or(Value::Null);
+            template.data["entry_draft"] = json!(entry_draft.cloned().unwrap_or_default());
             let can_record = access::can_access_person(&tenant, pid, PersonAccess::Record).await?;
-            data["can_record"] = json!(can_record);
-            data["can_append"] =
-                json!(can_record && detail.event.ongoing && detail.event.started_on <= today);
-            data["can_manage"] =
-                json!(access::can_access_person(&tenant, pid, PersonAccess::Manage).await?);
-            Ok::<_, OperationError>(data)
+            let can_manage = access::can_access_person(&tenant, pid, PersonAccess::Manage).await?;
+            Ok::<_, OperationError>(template.with_permissions(can_record, can_manage))
         }
         .await;
         let data = match result {
@@ -747,10 +833,14 @@ pub(super) async fn show(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    EpisodeReadShellView(view, membership_lookup): EpisodeReadShellView,
-    Query(filters): Query<Filters>,
+    EpisodeReadShellView {
+        mut view,
+        filters,
+        lookup,
+        deferred,
+    }: EpisodeReadShellView<Filters>,
 ) -> Response {
-    ShowContext {
+    let context = ShowContext {
         ctx: &ctx,
         session: &session,
         token: &token,
@@ -759,20 +849,28 @@ pub(super) async fn show(
         person_id: &person_id,
         event_id: &event_id,
         request_id: request_id(request),
-        membership_lookup,
+        membership_lookup: lookup,
+    };
+    let locale = filters.locale.as_deref().unwrap_or("en");
+    let doses = browser::DosePage {
+        other_dates: filters.other_dates.unwrap_or(false),
+        before: filters.before_dose,
+    };
+    let Some(shell) = deferred else {
+        return context.render(locale, None, None, None, None, doses).await;
+    };
+    let (tenant, layout, data) = match context.read(locale, doses).await {
+        Ok(result) => result,
+        Err(response) => return *response,
+    };
+    if let Err(response) = shell.attach(&mut view, &slug, &token, layout) {
+        return *response;
     }
-    .render(
-        filters.locale.as_deref().unwrap_or("en"),
-        None,
-        None,
-        None,
-        None,
-        browser::DosePage {
-            other_dates: filters.other_dates.unwrap_or(false),
-            before: filters.before_dose,
-        },
-    )
-    .await
+    let response = rendering::render(&view, &token, "health_events/show.html", data, None);
+    if tenant.commit().await.is_err() {
+        return unavailable();
+    }
+    response
 }
 
 fn localise_dates(event: &mut Value, labels: &Value) -> Result<(), OperationError> {
