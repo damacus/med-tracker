@@ -36,17 +36,50 @@ pub fn routes() -> Routes {
         .add("/{slug}/locations/{id}/destroy", post(destroy))
 }
 
+#[derive(serde::Deserialize)]
+struct ListQuery {}
+
+impl super::shell::ReadQuery for ListQuery {
+    const GET_LOOKUP: crate::models::access::MembershipLookup =
+        crate::models::access::MembershipLookup::Standard;
+}
+
 async fn index(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    super::shell::ReadShellView {
+        mut view, deferred, ..
+    }: super::shell::ReadShellView<ListQuery>,
 ) -> Response {
-    page::Page::new(&ctx, &session, &token, &view, &slug, request)
-        .index()
-        .await
+    let Some(shell) = deferred else {
+        return page::Page::new(&ctx, &session, &token, &view, &slug, request)
+            .index()
+            .await;
+    };
+    let page = match super::shell::start_page(&ctx, &session, &slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return *response,
+    };
+    let records = match locations::list(&page.tenant).await {
+        Ok(records) => records,
+        Err(error) => return operation_error(error),
+    };
+    let (tenant, layout) = match super::shell::ShellData::finish(page).await {
+        Ok(value) => value,
+        Err(response) => return *response,
+    };
+    let data = rendering::index(&slug, &records, layout.can_manage);
+    if let Err(response) = shell.attach(&mut view, &slug, &token, layout) {
+        return *response;
+    }
+    let response = rendering::render(&view, &token, "locations/index.html", data, None);
+    if tenant.commit().await.is_err() {
+        return unavailable();
+    }
+    response
 }
 
 async fn show(

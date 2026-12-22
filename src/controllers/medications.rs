@@ -9,7 +9,10 @@ mod workflow;
 
 use crate::models::{
     access::{self, MembershipLookup, PersonAccess, TenantTransaction},
-    care::{browser_query, doses, medications},
+    care::{
+        browser_query::{self, InventoryRead},
+        doses, medications,
+    },
     errors::OperationError,
     identity::{
         browser::{self, BrowserPrincipal},
@@ -167,7 +170,63 @@ async fn dose_preview(
         .into_response()
 }
 
-#[allow(clippy::too_many_arguments)]
+impl super::shell::ReadQuery for InventoryQuery {
+    const GET_LOOKUP: MembershipLookup = MembershipLookup::Standard;
+}
+
+async fn fallback_inventory(
+    tenant: &TenantTransaction,
+    filters: &InventoryQuery,
+) -> std::result::Result<InventoryRead, Box<Response>> {
+    let inventory =
+        browser_query::inventory(tenant, filters.location_id, filters.category.as_deref())
+            .await
+            .map_err(operation_error)?;
+    let can_create = medications::crud::can_create(tenant)
+        .await
+        .map_err(operation_error)?;
+    let can_manage = crate::models::care::administration::can_manage(tenant)
+        .await
+        .map_err(operation_error)?;
+    let can_assign = access::has_person_access(tenant, PersonAccess::Manage)
+        .await
+        .map_err(operation_error)?;
+    let moved = if let (Some(moved_id), Some(moved_from)) = (filters.moved_id, filters.moved_from)
+        && let Ok(snapshot) = medications::read_stock_snapshot(tenant, &moved_id.to_string()).await
+        && let Some(moved) = match browser_query::moved_locations(
+            tenant,
+            snapshot.medication.id,
+            moved_from,
+            filters.moved_to,
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(error) => return Err(operation_error(error).into()),
+        } {
+        let medication_name = snapshot
+            .representation
+            .data
+            .display_name
+            .as_deref()
+            .unwrap_or("Medication");
+        Some(browser_query::InventoryMove {
+            name: medication_name.to_owned(),
+            location_id: snapshot.medication.location_id,
+            locations: moved,
+        })
+    } else {
+        None
+    };
+    Ok(InventoryRead {
+        inventory,
+        moved,
+        can_create,
+        can_manage,
+        can_assign,
+    })
+}
+
 async fn index(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
@@ -175,31 +234,58 @@ async fn index(
     request: Option<Extension<LocoRequestId>>,
     headers: HeaderMap,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(filters): Query<InventoryQuery>,
+    super::shell::ReadShellView {
+        mut view,
+        filters,
+        deferred,
+        ..
+    }: super::shell::ReadShellView<InventoryQuery>,
 ) -> Response {
-    let (_, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
-    };
-    let inventory =
-        match browser_query::inventory(&tenant, filters.location_id, filters.category.as_deref())
-            .await
+    let id = request_id(request);
+    let (
+        tenant,
+        InventoryRead {
+            inventory,
+            moved,
+            can_create,
+            can_manage,
+            can_assign,
+        },
+    ) = if let Some(shell) = deferred {
+        let page = match super::shell::start_page(&ctx, &session, &slug, id).await {
+            Ok(page) => page,
+            Err(response) => return *response,
+        };
+        let movement = filters
+            .moved_id
+            .zip(filters.moved_from)
+            .map(|(id, from)| (id, from, filters.moved_to));
+        let (read, identity) = match browser_query::inventory_page(
+            &page,
+            filters.location_id,
+            filters.category.as_deref(),
+            movement,
+        )
+        .await
         {
-            Ok(value) => value,
+            Ok(read) => read,
             Err(error) => return operation_error(error),
         };
-    let can_create = match medications::crud::can_create(&tenant).await {
-        Ok(value) => value,
-        Err(error) => return operation_error(error),
-    };
-    let can_manage = match crate::models::care::administration::can_manage(&tenant).await {
-        Ok(value) => value,
-        Err(error) => return operation_error(error),
-    };
-    let can_assign = match access::has_person_access(&tenant, PersonAccess::Manage).await {
-        Ok(value) => value,
-        Err(error) => return operation_error(error),
+        let (tenant, layout) = super::shell::ShellData::from_page(page, identity);
+        if let Err(response) = shell.attach(&mut view, &slug, &token, layout) {
+            return *response;
+        }
+        (tenant, read)
+    } else {
+        let (_, tenant) = match begin(&ctx, &session, &slug, &id).await {
+            Ok(value) => value,
+            Err(error) => return authentication_error(error),
+        };
+        let read = match fallback_inventory(&tenant, &filters).await {
+            Ok(read) => read,
+            Err(response) => return *response,
+        };
+        (tenant, read)
     };
     let locale = crate::models::care::report_pdf::locale(
         headers
@@ -211,26 +297,9 @@ async fn index(
         Ok(value) => value,
         Err(_) => return unavailable(),
     };
-    let moved_notice = if let (Some(moved_id), Some(moved_from)) =
-        (filters.moved_id, filters.moved_from)
-        && let Ok(snapshot) = medications::read_stock_snapshot(&tenant, &moved_id.to_string()).await
-        && let Some(moved) = match browser_query::moved_locations(
-            &tenant,
-            snapshot.medication.id,
-            moved_from,
-            filters.moved_to,
-        )
-        .await
-        {
-            Ok(value) => value,
-            Err(error) => return operation_error(error),
-        } {
-        let medication_name = snapshot
-            .representation
-            .data
-            .display_name
-            .as_deref()
-            .unwrap_or("Medication");
+    let moved_notice = moved.map(|notice| {
+        let moved = notice.locations;
+        let medication_name = &notice.name;
         let mut banner = rendering::moved_banner(
             &labels,
             medication_name,
@@ -238,7 +307,7 @@ async fn index(
             &moved.to_name,
         );
         if let Some(filtered_id) = filters.location_id
-            && filtered_id != snapshot.medication.location_id
+            && filtered_id != notice.location_id
             && filtered_id != moved.to_id
             && let Some(filtered_name) = inventory
                 .locations
@@ -253,10 +322,8 @@ async fn index(
             banner.push(' ');
             banner.push_str(&hint);
         }
-        Some(banner)
-    } else {
-        None
-    };
+        banner
+    });
     let response = rendering::index(
         &view,
         &token,

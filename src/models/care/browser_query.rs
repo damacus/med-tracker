@@ -17,6 +17,9 @@ use sea_orm::{
 use serde::Serialize;
 use std::collections::HashMap;
 
+mod inventory_page;
+pub(crate) use inventory_page::{InventoryMove, InventoryRead, inventory_page};
+
 #[derive(Serialize)]
 pub struct Assignment {
     pub id: i64,
@@ -47,7 +50,7 @@ pub struct DoseHistory {
     pub historical_entry: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, sea_orm::FromQueryResult)]
 pub struct LocationChoice {
     pub id: i64,
     pub name: String,
@@ -109,6 +112,8 @@ pub struct MedicationCard {
 #[derive(Serialize)]
 pub struct InventoryCard {
     pub id: i64,
+    #[serde(skip)]
+    location_id: i64,
     pub name: String,
     pub description: Option<String>,
     pub location_name: String,
@@ -125,15 +130,46 @@ pub struct Inventory {
     pub categories: Vec<String>,
 }
 
+#[derive(sea_orm::FromQueryResult)]
+struct InventoryRecord {
+    id: i64,
+    location_id: i64,
+    name: Option<String>,
+    friendly_name: Option<String>,
+    description: Option<String>,
+    category: Option<String>,
+    current_supply: Option<sea_orm::prelude::Decimal>,
+    reorder_threshold: sea_orm::prelude::Decimal,
+    dose_unit: Option<String>,
+}
+
+fn inventory_name(friendly_name: Option<String>, name: Option<String>) -> String {
+    friendly_name
+        .filter(|value| !value.is_empty())
+        .or(name)
+        .unwrap_or_else(|| "Medication".to_owned())
+}
+
 pub async fn inventory(
     tenant: &TenantTransaction,
     location_id: Option<i64>,
     category: Option<&str>,
 ) -> Result<Inventory, OperationError> {
     access::recheck(tenant).await?;
+    inventory_rows(tenant, location_id, category).await
+}
+
+async fn inventory_rows(
+    tenant: &TenantTransaction,
+    location_id: Option<i64>,
+    category: Option<&str>,
+) -> Result<Inventory, OperationError> {
     let locations = location::Entity::find()
         .in_tenant(tenant.scope().household_id)
+        .select_only()
+        .columns([location::Column::Id, location::Column::Name])
         .order_by_asc(location::Column::Name)
+        .into_model::<LocationChoice>()
         .all(tenant.transaction())
         .await?;
     let location_names: HashMap<_, _> = locations
@@ -164,8 +200,21 @@ pub async fn inventory(
         query = query.filter(medication::Column::Category.eq(category));
     }
     let records = query
+        .select_only()
+        .columns([
+            medication::Column::Id,
+            medication::Column::LocationId,
+            medication::Column::Name,
+            medication::Column::FriendlyName,
+            medication::Column::Description,
+            medication::Column::Category,
+            medication::Column::CurrentSupply,
+            medication::Column::ReorderThreshold,
+            medication::Column::DoseUnit,
+        ])
         .order_by_asc(medication::Column::Name)
         .order_by_asc(medication::Column::Id)
+        .into_model::<InventoryRecord>()
         .all(tenant.transaction())
         .await?;
     let mut categories = filtered_categories.unwrap_or_else(|| {
@@ -188,13 +237,8 @@ pub async fn inventory(
                 .is_some_and(|quantity| quantity <= row.reorder_threshold);
             InventoryCard {
                 id: row.id,
-                name: row
-                    .friendly_name
-                    .as_deref()
-                    .filter(|value| !value.is_empty())
-                    .or(row.name.as_deref())
-                    .unwrap_or("Medication")
-                    .to_owned(),
+                location_id: row.location_id,
+                name: inventory_name(row.friendly_name, row.name),
                 description: row.description,
                 location_name: location_names
                     .get(&row.location_id)
@@ -213,13 +257,7 @@ pub async fn inventory(
         .collect();
     Ok(Inventory {
         medications,
-        locations: locations
-            .into_iter()
-            .map(|row| LocationChoice {
-                id: row.id,
-                name: row.name,
-            })
-            .collect(),
+        locations,
         categories,
     })
 }
@@ -676,17 +714,39 @@ pub async fn moved_locations(
     moved_to: Option<i64>,
 ) -> Result<Option<MovedLocations>, OperationError> {
     access::recheck(tenant).await?;
+    let Some(ids) = moved_location_ids(tenant, medication_id, moved_from, moved_to).await? else {
+        return Ok(None);
+    };
+    let rows = location::Entity::find()
+        .in_tenant(tenant.scope().household_id)
+        .filter(location::Column::Id.is_in([ids.0, ids.1]))
+        .select_only()
+        .columns([location::Column::Id, location::Column::Name])
+        .into_model::<LocationChoice>()
+        .all(tenant.transaction())
+        .await?;
+    Ok(moved_names(&rows, ids))
+}
+
+async fn moved_location_ids(
+    tenant: &TenantTransaction,
+    medication_id: i64,
+    moved_from: i64,
+    moved_to: Option<i64>,
+) -> Result<Option<(i64, i64)>, OperationError> {
     let revisions = version::Entity::find()
         .filter(version::Column::HouseholdId.eq(tenant.scope().household_id))
         .filter(version::Column::ItemType.eq("Medication"))
         .filter(version::Column::ItemId.eq(medication_id))
         .filter(version::Column::Event.eq("api_update"))
         .order_by_desc(version::Column::Id)
+        .select_only()
+        .column(version::Column::ObjectChanges)
+        .into_tuple::<Option<String>>()
         .all(tenant.transaction())
         .await?;
-    let Some((from_id, to_id)) = revisions.into_iter().find_map(|revision| {
-        let changes: serde_json::Value =
-            serde_json::from_str(revision.object_changes.as_deref()?).ok()?;
+    Ok(revisions.into_iter().flatten().find_map(|revision| {
+        let changes: serde_json::Value = serde_json::from_str(&revision).ok()?;
         let pair = changes.get("location_id")?.as_array()?;
         let from_id = pair.first()?.as_i64()?;
         let to_id = pair.get(1)?.as_i64()?;
@@ -694,28 +754,21 @@ pub async fn moved_locations(
             && from_id != to_id
             && moved_to.is_none_or(|expected| expected == to_id))
         .then_some((from_id, to_id))
-    }) else {
-        return Ok(None);
-    };
-    let rows = location::Entity::find()
-        .in_tenant(tenant.scope().household_id)
-        .filter(location::Column::Id.is_in([from_id, to_id]))
-        .all(tenant.transaction())
-        .await?;
+    }))
+}
+
+fn moved_names(rows: &[LocationChoice], (from_id, to_id): (i64, i64)) -> Option<MovedLocations> {
     let name_for = |target: i64| {
         rows.iter()
             .find(|row| row.id == target)
             .map(|row| row.name.clone())
     };
-    let (Some(from_name), Some(to_name)) = (name_for(from_id), name_for(to_id)) else {
-        return Ok(None);
-    };
-    Ok(Some(MovedLocations {
+    Some(MovedLocations {
         from_id,
-        from_name,
+        from_name: name_for(from_id)?,
         to_id,
-        to_name,
-    }))
+        to_name: name_for(to_id)?,
+    })
 }
 
 pub fn can_adjust(tenant: &TenantTransaction) -> bool {

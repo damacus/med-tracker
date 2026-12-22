@@ -20,7 +20,7 @@ use crate::models::{
     entities::account,
     errors::OperationError,
     identity::{
-        browser::{BrowserHousehold, BrowserPrincipal},
+        browser::{BrowserHousehold, BrowserPage, BrowserPrincipal, begin_browser_page},
         resource::AuthenticationError,
     },
     platform, profile,
@@ -96,6 +96,23 @@ pub(super) fn choices(slug: &str, labels: &Value, can_manage: bool) -> Vec<Navig
     .collect()
 }
 
+pub(super) async fn start_page(
+    ctx: &AppContext,
+    session: &Session<SessionPgPool>,
+    slug: &str,
+    request_id: String,
+) -> std::result::Result<BrowserPage, Box<Response>> {
+    Ok(begin_browser_page(
+        &ctx.db,
+        session,
+        slug,
+        request_id,
+        ctx.config.settings.as_ref(),
+    )
+    .await
+    .map_err(authentication_error)?)
+}
+
 pub(super) async fn load(
     ctx: &AppContext,
     session: &Session<SessionPgPool>,
@@ -103,8 +120,15 @@ pub(super) async fn load(
     headers: &HeaderMap,
     token: &CsrfToken,
     request_id: &str,
-    path: &str,
+    method: Method,
 ) -> std::result::Result<ShellContext, Box<Response>> {
+    if method == Method::GET {
+        let page = start_page(ctx, session, slug, request_id.to_owned()).await?;
+        let (tenant, layout) = ShellData::finish(page).await?;
+        let context = layout.into_context(headers, slug, "", token)?;
+        tenant.commit().await.map_err(|_| unavailable())?;
+        return Ok(context);
+    }
     let (principal, tenant) = begin(ctx, session, slug, request_id)
         .await
         .map_err(authentication_error)?;
@@ -114,7 +138,7 @@ pub(super) async fn load(
         slug,
         headers,
         token,
-        path,
+        "",
         MembershipLookup::Standard,
     )
     .await
@@ -208,6 +232,27 @@ pub(super) struct ShellData {
 }
 
 impl ShellData {
+    pub(super) async fn finish(
+        page: BrowserPage,
+    ) -> std::result::Result<(TenantTransaction, Self), Box<Response>> {
+        let identity = page.finish_layout().await.map_err(operation_error)?;
+        Ok(Self::from_page(page, identity))
+    }
+
+    pub(super) fn from_page(
+        page: BrowserPage,
+        identity: ShellIdentity,
+    ) -> (TenantTransaction, Self) {
+        let layout = Self {
+            identity,
+            can_manage: crate::models::access::can_manage_household(&page.tenant),
+            system_administrator: page.system_administrator,
+            households: page.households,
+            active_household: page.active_household,
+        };
+        (page.tenant, layout)
+    }
+
     pub(super) fn into_context(
         self,
         headers: &HeaderMap,
