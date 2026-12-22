@@ -1,12 +1,13 @@
 use super::{
     access, authorization,
-    entities::{account, platform_admin},
+    entities::{account, account_lockout, platform_admin},
     errors::OperationError,
 };
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, QueryResult, Statement, TransactionTrait,
-    sea_query::Expr,
+    PaginatorTrait, QueryFilter, QueryOrder, QueryResult, QuerySelect, QueryTrait, RelationTrait,
+    Statement, TransactionTrait,
+    sea_query::{Expr, JoinType},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -192,6 +193,34 @@ pub async fn administrator(
     account_id: i64,
 ) -> Result<Administrator, OperationError> {
     authorize(transaction, account_id, "read_platform_users").await
+}
+
+pub(crate) async fn episode_layout_administrator(
+    transaction: &DatabaseTransaction,
+    account_id: i64,
+) -> Result<Administrator, OperationError> {
+    account_scope(transaction, account_id).await?;
+    let lockout = account_lockout::Entity::find_by_id(account_id)
+        .select_only()
+        .column(account_lockout::Column::AccountId)
+        .filter(account_lockout::Column::Deadline.gt(chrono::Utc::now().naive_utc()))
+        .into_query();
+    let (account, admin) = account::Entity::find_by_id(account_id)
+        .filter(account::Column::Active.eq(true))
+        .filter(account::Column::Status.eq(2))
+        .filter(Expr::not_exists(lockout))
+        .join(JoinType::InnerJoin, account::Relation::People.def())
+        .find_also_related(platform_admin::Entity)
+        .one(transaction)
+        .await?
+        .ok_or(OperationError::Unauthenticated)?;
+    let admin = admin
+        .filter(|admin| authorization::platform_access(&account, admin, "read_platform_users"))
+        .ok_or(OperationError::Forbidden)?;
+    Ok(Administrator {
+        admin,
+        person_id: account.person_id,
+    })
 }
 
 pub async fn users(

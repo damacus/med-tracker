@@ -24,6 +24,7 @@ use crate::models::{
         resource::AuthenticationError,
     },
     platform, profile,
+    profile::shell_identity::ShellIdentity,
 };
 
 #[derive(Clone, Serialize)]
@@ -129,11 +130,16 @@ pub(super) async fn load_authorized(
     lookup: MembershipLookup,
 ) -> std::result::Result<ShellContext, Box<Response>> {
     let (principal, tenant) = authority;
-    let account = account::Entity::find_by_id(principal.account_id())
-        .one(tenant.transaction())
-        .await
-        .map_err(|error| operation_error(error.into()))?
-        .ok_or_else(|| operation_error(OperationError::Unauthenticated))?;
+    let standard_account = match lookup {
+        MembershipLookup::Standard => Some(
+            account::Entity::find_by_id(principal.account_id())
+                .one(tenant.transaction())
+                .await
+                .map_err(|error| operation_error(error.into()))?
+                .ok_or_else(|| operation_error(OperationError::Unauthenticated))?,
+        ),
+        MembershipLookup::BrowserRead => None,
+    };
     let can_manage = administration::can_manage(&tenant)
         .await
         .map_err(operation_error)?;
@@ -144,17 +150,22 @@ pub(super) async fn load_authorized(
             .unwrap_or("en"),
     );
     let labels = report_pdf::shared_translations(locale).map_err(|_| unavailable())?;
-    let person =
-        match profile::linked_person(&tenant, principal.account_id(), PersonAccess::View).await {
-            Ok(person) => Some(person),
-            Err(OperationError::Forbidden | OperationError::NotFound) => None,
-            Err(error) => return Err(Box::new(operation_error(error))),
-        };
+    let ShellIdentity {
+        account,
+        person_name,
+        avatar_key,
+        avatar_attached,
+        gravatar_url,
+    } = match standard_account {
+        Some(account) => standard_identity(&tenant, account).await,
+        None => profile::shell_identity::for_episode(&tenant).await,
+    }
+    .map_err(operation_error)?;
     let name = account
         .name
         .as_deref()
         .filter(|name| !name.trim().is_empty())
-        .or_else(|| person.as_ref().map(|person| person.name.as_str()))
+        .or(person_name.as_deref())
         .unwrap_or(&account.email)
         .to_owned();
     let initials = name
@@ -163,23 +174,6 @@ pub(super) async fn load_authorized(
         .take(2)
         .flat_map(char::to_uppercase)
         .collect();
-    let avatar_attached = if person.as_ref().is_some_and(|person| {
-        profile::avatar_choice::Source::from_code(person.avatar_source).shows_photo()
-    }) {
-        profile::avatar::attachment(&tenant, principal.account_id(), PersonAccess::View)
-            .await
-            .map_err(operation_error)?
-            .is_some()
-    } else {
-        false
-    };
-    let gravatar_url = if let Some(person) = &person {
-        profile::gravatar::for_person(&tenant, person.id, avatar_attached)
-            .await
-            .map_err(operation_error)?
-    } else {
-        None
-    };
     let authenticity_token = token.authenticity_token().map_err(|_| unavailable())?;
     tenant.commit().await.map_err(operation_error)?;
     let (households, active_household) = principal
@@ -191,24 +185,31 @@ pub(super) async fn load_authorized(
     }
     let active_household_id = active_household.map(|household| household.id.to_string());
     let transaction = platform::begin(&ctx.db).await.map_err(operation_error)?;
-    let system_administrator =
-        match platform::administrator(&transaction, principal.account_id()).await {
-            Ok(_) => {
-                transaction
-                    .commit()
-                    .await
-                    .map_err(|error| operation_error(error.into()))?;
-                true
-            }
-            Err(OperationError::Forbidden | OperationError::Unauthenticated) => {
-                transaction
-                    .rollback()
-                    .await
-                    .map_err(|error| operation_error(error.into()))?;
-                false
-            }
-            Err(error) => return Err(Box::new(operation_error(error))),
-        };
+    let administrator = match lookup {
+        MembershipLookup::Standard => {
+            platform::administrator(&transaction, principal.account_id()).await
+        }
+        MembershipLookup::BrowserRead => {
+            platform::episode_layout_administrator(&transaction, principal.account_id()).await
+        }
+    };
+    let system_administrator = match administrator {
+        Ok(_) => {
+            transaction
+                .commit()
+                .await
+                .map_err(|error| operation_error(error.into()))?;
+            true
+        }
+        Err(OperationError::Forbidden | OperationError::Unauthenticated) => {
+            transaction
+                .rollback()
+                .await
+                .map_err(|error| operation_error(error.into()))?;
+            false
+        }
+        Err(error) => return Err(Box::new(operation_error(error))),
+    };
     let mut choices = choices(slug, labels, can_manage || system_administrator);
     if !can_manage
         && let Some(administration) = choices.iter_mut().find(|link| link.id == "administration")
@@ -276,9 +277,7 @@ pub(super) async fn load_authorized(
     Ok(ShellContext {
         name,
         initials,
-        avatar_key: person
-            .as_ref()
-            .and_then(|person| profile::builtin_avatar::key(person.avatar_key)),
+        avatar_key,
         avatar_attached,
         gravatar_url,
         authenticity_token,
@@ -303,6 +302,40 @@ pub(super) async fn load_authorized(
         selected_section,
         sidebar_collapsed,
         links,
+    })
+}
+
+async fn standard_identity(
+    tenant: &TenantTransaction,
+    account: account::Model,
+) -> std::result::Result<ShellIdentity, OperationError> {
+    let person = match profile::linked_person(tenant, account.id, PersonAccess::View).await {
+        Ok(person) => Some(person),
+        Err(OperationError::Forbidden | OperationError::NotFound) => None,
+        Err(error) => return Err(error),
+    };
+    let avatar_attached = if person.as_ref().is_some_and(|person| {
+        profile::avatar_choice::Source::from_code(person.avatar_source).shows_photo()
+    }) {
+        profile::avatar::attachment(tenant, account.id, PersonAccess::View)
+            .await?
+            .is_some()
+    } else {
+        false
+    };
+    let gravatar_url = if let Some(person) = &person {
+        profile::gravatar::for_person(tenant, person.id, avatar_attached).await?
+    } else {
+        None
+    };
+    Ok(ShellIdentity {
+        account,
+        avatar_key: person
+            .as_ref()
+            .and_then(|person| profile::builtin_avatar::key(person.avatar_key)),
+        person_name: person.map(|person| person.name),
+        avatar_attached,
+        gravatar_url,
     })
 }
 

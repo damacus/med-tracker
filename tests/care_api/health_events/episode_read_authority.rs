@@ -633,6 +633,182 @@ async fn episode_html(server: &TestServer, episode: &str, cookie: &str) -> Strin
     response.text()
 }
 
+fn assert_episode_administration(html: &str, slug: &str, expected: Option<&str>) {
+    let document = scraper::Html::parse_document(html);
+    let body = scraper::Selector::parse("body[data-navigation-ready=true]").unwrap();
+    assert_eq!(
+        document
+            .select(&body)
+            .next()
+            .unwrap()
+            .attr("data-navigation-household"),
+        Some(slug),
+    );
+    for selector in [
+        "[data-sidebar-navigation] a[data-section=administration]",
+        "[data-mobile-drawer] a[data-section=administration]",
+        "[data-account-menu] a[data-account-section=administration]",
+        "[data-mobile-shortcuts] a",
+    ] {
+        let links = document
+            .select(&scraper::Selector::parse(selector).unwrap())
+            .map(|link| link.attr("href").expect("administration link destination"))
+            .collect::<Vec<_>>();
+        assert_eq!(links.as_slice(), expected.as_slice(), "{selector}");
+    }
+}
+
+#[tokio::test]
+async fn episode_get_projects_household_and_platform_administration_separately() {
+    use med_tracker::models::entities::platform_admin;
+
+    let app = Application::new().await;
+    let fixture = &app.fixture;
+    let admin = &fixture.admin;
+    let slug = &fixture.household.slug;
+    let household_admin = format!("/households/{slug}/admin");
+    let token = app.token().await;
+    let episode = journal_episode(&app, fixture.adult.id, &token).await;
+    let mut account = fixture.account.clone().into_active_model();
+    account.preferences = Set(json!({"mobile_shortcuts": ["administration"]}));
+    account.update(admin).await.unwrap();
+    let cookie = platform::fixture_session(&app, fixture.account.id).await;
+    let (boot, server) = boot_episode_server(&app).await;
+    let get = || episode_html(&server, &episode, &cookie);
+
+    assert_episode_administration(&get().await, slug, Some(&household_admin));
+
+    let now = chrono::Utc::now().naive_utc();
+    let grant = platform_admin::ActiveModel {
+        account_id: Set(fixture.account.id),
+        status: Set("active".into()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(admin)
+    .await
+    .unwrap();
+    assert_episode_administration(&get().await, slug, Some(&household_admin));
+
+    let mut membership = fixture.membership.clone().into_active_model();
+    membership.role = Set("member".into());
+    membership.permissions_version = Set(fixture.membership.permissions_version + 1);
+    membership.update(admin).await.unwrap();
+    assert_episode_administration(&get().await, slug, Some("/administration"));
+
+    let mut revoked = grant.into_active_model();
+    revoked.status = Set("disabled".into());
+    revoked.update(admin).await.unwrap();
+    assert_episode_administration(&get().await, slug, None);
+
+    close_episode_server(boot, server, app).await;
+}
+
+fn assert_episode_shell_identity(html: &str, name: &str, image: Option<&str>) {
+    let document = scraper::Html::parse_document(html);
+    let names = scraper::Selector::parse("[data-account-name], [data-sidebar-name]").unwrap();
+    let actual = document
+        .select(&names)
+        .map(|label| label.text().collect::<String>())
+        .collect::<Vec<_>>();
+    assert_eq!(actual, [name, name]);
+
+    for slot in ["data-profile-avatar", "data-sidebar-avatar"] {
+        let artwork =
+            scraper::Selector::parse(&format!("[{slot}] [data-avatar-key=rocket]")).unwrap();
+        let avatar = document.select(&artwork).next().expect(slot);
+        let images = scraper::Selector::parse("img[data-avatar-image]").unwrap();
+        let sources = avatar
+            .select(&images)
+            .map(|img| img.attr("src").expect("avatar image URL"))
+            .collect::<Vec<_>>();
+        assert_eq!(sources.as_slice(), image.as_slice(), "{slot}");
+    }
+}
+
+#[tokio::test]
+async fn episode_get_projects_the_signed_in_actor_avatar_and_live_consent() {
+    use sha2::Digest as _;
+
+    const AUTOMATIC: i32 = 0;
+    const BUILT_IN: i32 = 1;
+    const PHOTO: i32 = 2;
+    const GRAVATAR: i32 = 3;
+
+    let app = Application::new().await;
+    let fixture = &app.fixture;
+    let admin = &fixture.admin;
+    let account_id = fixture.account.id;
+    let account_name = "Synthetic signed-in carer";
+    let mut account = fixture.account.clone().into_active_model();
+    account.name = Set(Some(account_name.into()));
+    account.preferences = Set(json!({"gravatar_enabled": true}));
+    let account = account.update(admin).await.unwrap();
+    let mut actor = fixture.adult.clone().into_active_model();
+    actor.avatar_key = Set(7);
+    actor.update(admin).await.unwrap();
+    let mut subject = fixture.minor.clone().into_active_model();
+    subject.avatar_key = Set(2);
+    subject.update(admin).await.unwrap();
+
+    let token = app.token().await;
+    let episode = journal_episode(&app, fixture.minor.id, &token).await;
+    let cookie = platform::fixture_session(&app, account_id).await;
+    let (boot, server) = boot_episode_server(&app).await;
+    let get = || episode_html(&server, &episode, &cookie);
+    let set_source = |source| {
+        let mut actor = fixture.adult.clone().into_active_model();
+        actor.avatar_source = Set(source);
+        actor.update(admin)
+    };
+    let gravatar_digest = hex::encode(sha2::Sha256::digest(account.email.as_bytes()));
+    let gravatar = format!("https://www.gravatar.com/avatar/{gravatar_digest}?s=128&d=404&r=g");
+    let initial = get().await;
+    assert_episode_shell_identity(&initial, account_name, Some(&gravatar));
+    let document = scraper::Html::parse_document(&initial);
+    let main = scraper::Selector::parse("#main").unwrap();
+    let main = document.select(&main).next().unwrap();
+    assert!(main.text().any(|text| text == fixture.minor.name.as_str()));
+    let clinical_avatar = scraper::Selector::parse("[data-avatar-key=flower]").unwrap();
+    let clinical_avatar = main.select(&clinical_avatar).next().unwrap();
+    let images = scraper::Selector::parse("img[data-avatar-image]").unwrap();
+    assert!(clinical_avatar.select(&images).next().is_none());
+
+    set_source(PHOTO).await.unwrap();
+    assert_episode_shell_identity(&get().await, account_name, None);
+
+    avatar::insert_avatar(
+        admin,
+        account_id,
+        &format!("avatars/{}", uuid::Uuid::new_v4()),
+    )
+    .await;
+    for (source, image) in [
+        (PHOTO, Some("/profile/avatar")),
+        (AUTOMATIC, Some("/profile/avatar")),
+        (BUILT_IN, None),
+        (GRAVATAR, Some(gravatar.as_str())),
+    ] {
+        set_source(source).await.unwrap();
+        assert_episode_shell_identity(&get().await, account_name, image);
+    }
+
+    let mut account = account.into_active_model();
+    account.name = Set(None);
+    account.preferences = Set(json!({"gravatar_enabled": false}));
+    account.update(admin).await.unwrap();
+    let opted_out = get().await;
+    assert_episode_shell_identity(&opted_out, &fixture.adult.name, None);
+    assert!(
+        !opted_out.contains(gravatar_digest.as_str()),
+        "episode HTML exposed the signed-in actor's Gravatar digest after opt-out"
+    );
+
+    avatar::remove_avatar(admin, account_id).await;
+    close_episode_server(boot, server, app).await;
+}
+
 fn episode_collection(app: &Application) -> String {
     format!(
         "{}/api/v1/households/{}/health_events",
@@ -750,8 +926,8 @@ async fn episode_page_database_keeps_the_authenticated_detail_under_budget() {
 
     close_episode_server(boot, server, app).await;
     assert!(
-        calls <= 91,
-        "journal episode used {calls} database calls (ceiling 91)"
+        calls <= 78,
+        "journal episode used {calls} database calls (ceiling 78)"
     );
 }
 
@@ -790,7 +966,7 @@ async fn linked_episode_page_database_calls_stay_flat_as_updates_grow() {
         "episode database calls grew with update count (0/1/5/10): {calls:?}"
     );
     assert!(
-        *ten <= 92,
-        "episode exceeded the 92-call ceiling (0/1/5/10): {calls:?}"
+        *ten <= 79,
+        "episode exceeded the 79-call ceiling (0/1/5/10): {calls:?}"
     );
 }
