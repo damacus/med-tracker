@@ -55,6 +55,8 @@ mod dashboard_benchmark;
 mod dashboard_read;
 #[path = "care_api/data_exports.rs"]
 mod data_exports;
+#[path = "care_api/detail_read.rs"]
+mod detail_read;
 #[path = "care_api/dosages.rs"]
 mod dosages;
 #[path = "care_api/dose_history.rs"]

@@ -399,6 +399,20 @@ pub async fn browser_preview(
         return Err(OperationError::NotFound);
     }
     access::require_person_access(tenant, source.person_id, PersonAccess::Record).await?;
+    let source = if let Some(plan) = source.person_schedule_id.as_deref() {
+        source_from_schedule(
+            super::browser_treatments::preview_schedule(
+                tenant,
+                medication_id,
+                source.id,
+                source.person_id,
+                plan,
+            )
+            .await?,
+        )
+    } else {
+        source
+    };
     let source_date = taken_at
         .with_timezone(&source.zone.unwrap_or(zone))
         .date_naive();

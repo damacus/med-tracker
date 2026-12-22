@@ -8,7 +8,9 @@ use loco_rs::model::TenantQueryExt;
 use sea_orm::{QuerySelect, QueryTrait};
 use std::collections::HashSet;
 
+mod detail_read;
 mod page;
+pub(crate) use detail_read::read_detail;
 pub(crate) use page::read_page;
 
 pub(crate) async fn detail(

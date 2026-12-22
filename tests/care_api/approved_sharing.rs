@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "approved_sharing/dashboard_read.rs"]
 mod dashboard_read;
+#[path = "approved_sharing/detail_read.rs"]
+mod detail_read;
 
 async fn sharing_app() -> Application {
     let mut app = Application::new().await;

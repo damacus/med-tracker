@@ -126,7 +126,7 @@ pub(crate) async fn read_page<const HEALTH: bool>(
     })
 }
 
-fn disclosure(
+pub(super) fn disclosure(
     tenant: &TenantTransaction,
     people: &[person::Model],
     check_eligibility: bool,
@@ -173,7 +173,7 @@ fn disclosure(
     ))
 }
 
-fn assigned(tenant: &TenantTransaction, ids: &[i64]) -> Expr {
+pub(super) fn assigned(tenant: &TenantTransaction, ids: &[i64]) -> Expr {
     let current = link::Entity::find()
         .in_tenant(tenant.scope().household_id)
         .filter(link::Column::Active.eq(true))
@@ -237,15 +237,29 @@ impl Cards {
         record["age"] = json!(person.date_of_birth.map(|date| age(date, self.today)));
         record["active_medication_label"] = active_medication_label(count, labels);
         record["can_manage"] = json!(can_manage);
-        record["care_warning"] = if matches!(person.person_type, 1 | 2)
-            && !person.has_capacity
-            && !self.assigned.contains(&id)
-        {
-            let can_assign = authorization::may_delegate(tenant.membership(), person)
-                && (can_create || can_manage);
-            json!({"person_id": id, "person_name": person.name, "can_assign": can_assign})
-        } else {
-            Value::Null
-        };
+        record["care_warning"] = care_warning(
+            tenant,
+            person,
+            self.assigned.contains(&id),
+            can_create || can_manage,
+        );
+    }
+}
+
+pub(super) fn can_read_carers(person: &person::Model) -> bool {
+    matches!(person.person_type, 1 | 2) && !person.has_capacity
+}
+
+pub(super) fn care_warning(
+    tenant: &TenantTransaction,
+    person: &person::Model,
+    assigned: bool,
+    can_manage: bool,
+) -> Value {
+    if can_read_carers(person) && !assigned {
+        let can_assign = authorization::may_delegate(tenant.membership(), person) && can_manage;
+        json!({"person_id": person.id, "person_name": person.name, "can_assign": can_assign})
+    } else {
+        Value::Null
     }
 }

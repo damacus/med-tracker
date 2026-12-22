@@ -57,6 +57,7 @@ impl<'a> Page<'a> {
         let medications = browser_query::dose_stock_cards(
             tenant,
             source.medication_id,
+            source.original_product_matches,
             &source.eligible_stock_medication_ids,
         )
         .await?;

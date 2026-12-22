@@ -47,13 +47,13 @@
         <article id="{% if medication.source_kind == 'schedules' %}schedule{% else %}person_medication{% endif %}_{{ medication.id }}" class="card shell-panel min-w-0" aria-label="{{ medication.medication_name }} {% if medication.source_kind == 'schedules' %}{{ labels.medications.dose_dialog.scheduled_treatment | lower }}{% else %}{{ labels.medications.dose_dialog.ongoing_medication | lower }}{% endif %}">
           <div class="card-body gap-3">
             <div class="flex flex-wrap items-start justify-between gap-2">
-              <h3 class="card-title min-w-0"><a class="link break-words" href="/households/{{ slug }}/medications/{{ medication.medication_id }}">{{ medication.medication_name }}</a></h3>
+              <h3 class="card-title min-w-0">{% if medication.medication_id %}<a class="link break-words" href="/households/{{ slug }}/medications/{{ medication.medication_id }}">{{ medication.medication_name }}</a>{% else %}<span class="break-words">{{ medication.medication_name }}</span>{% endif %}</h3>
               <span class="badge badge-outline">{% if medication.paused %}{{ labels.people.show.browser.paused }}{% elif medication.active %}{{ labels.people.show.browser.active }}{% else %}{{ labels.people.show.browser.outside_dates }}{% endif %}</span>
             </div>
             <div class="space-y-2">
               <p class="text-sm text-base-content/70">{% if medication.source_kind == "schedules" %}{{ labels.medications.dose_dialog.scheduled_treatment }}{% else %}{{ labels.medications.dose_dialog.ongoing_medication }}{% endif %}</p>
               <p class="font-semibold">{{ medication.dose_label }}</p>
-              <p class="badge badge-ghost">{{ medication.stock_label }}</p>
+              {% if medication.stock_label %}<p class="badge badge-ghost">{{ medication.stock_label }}</p>{% endif %}
               {% if medication.timing_summary %}<p>{{ medication.timing_summary }}</p>{% endif %}
               {% if medication.date_range %}<p class="text-sm">{{ medication.date_range }}</p>{% endif %}
               {% if medication.notes %}<p class="text-sm">{{ medication.notes }}</p>{% endif %}
@@ -62,7 +62,7 @@
               {% if medication.pause_history | length > 0 %}<details class="text-sm"><summary class="cursor-pointer font-medium">{{ labels.people.show.browser.pause_history }}</summary><ol class="list-disc ml-5 mt-2 space-y-2">{% for period in medication.pause_history %}<li>{{ period.reason | replace(from="_",to=" ") }}{% if period.note %} · {{ period.note }}{% endif %}{% if period.started_at %} · <time datetime="{{ period.started_at_iso }}">{{ period.started_at }}</time>{% endif %} {{ labels.people.show.browser.to }} <time datetime="{{ period.ended_at_iso }}">{{ period.ended_at }}</time></li>{% endfor %}</ol></details>{% endif %}
             </div>
             <div class="flex flex-wrap gap-2 mt-auto pt-2">
-              {% if medication.can_record and medication.active and not medication.paused %}<a class="btn btn-primary w-fit" href="/households/{{ slug }}/medications/{{ medication.medication_id }}?record_source_type={% if medication.source_kind == 'schedules' %}schedule{% else %}person_medication{% endif %}&record_source_id={{ medication.id }}&record_person_id={{ person.id }}">{{ labels.medications.dose_dialog.record }}</a>{% endif %}
+              {% if medication.medication_id and medication.can_record and medication.active and not medication.paused %}<a class="btn btn-primary w-fit" href="/households/{{ slug }}/medications/{{ medication.medication_id }}?record_source_type={% if medication.source_kind == 'schedules' %}schedule{% else %}person_medication{% endif %}&record_source_id={{ medication.id }}&record_person_id={{ person.id }}">{{ labels.medications.dose_dialog.record }}</a>{% endif %}
               <a class="btn btn-outline w-fit" href="/households/{{ slug }}/people/{{ person.id }}/treatments/{{ medication.source_kind }}/{{ medication.id }}/doses">{{ labels.people.show.browser.dose_records }}</a>
               {% if medication.can_manage %}<a class="btn btn-ghost w-fit" href="/households/{{ slug }}/people/{{ person.id }}/treatments/{{ medication.source_kind }}/{{ medication.id }}/edit">{{ labels.people.show.browser.edit_treatment }}</a>{% endif %}
             </div>

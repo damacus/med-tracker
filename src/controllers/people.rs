@@ -232,13 +232,27 @@ async fn index<const HEALTH: bool>(
     response
 }
 
+#[derive(serde::Deserialize)]
+struct DetailQuery {}
+
+impl super::shell::ReadQuery for DetailQuery {
+    const GET_LOOKUP: crate::models::access::MembershipLookup =
+        crate::models::access::MembershipLookup::Standard;
+
+    fn can_defer(query: Option<&str>) -> bool {
+        <people::Pagination as super::shell::ReadQuery>::can_defer(query)
+    }
+}
+
 async fn show(
     State(ctx): State<AppContext>,
     Path((slug, id)): Path<(String, String)>,
     session: Session<SessionPgPool>,
     (request, headers, RawQuery(query)): (Option<Extension<LocoRequestId>>, HeaderMap, RawQuery),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<DetailQuery>,
 ) -> Response {
     let page = match page::Page::new(&ctx, &session, &token, &view, &slug, request).form_language(
         &headers,
@@ -248,7 +262,19 @@ async fn show(
         Ok(page) => page,
         Err(_) => return super::administration::presentation_invalid_link(&view, &headers),
     };
-    page.show(&id).await
+    let Some(shell) = deferred else {
+        return page.show(&id).await;
+    };
+    let (tenant, layout, data) = match page.read_show(&id).await {
+        Ok(result) => result,
+        Err(response) => return *response,
+    };
+    if let Err(response) = shell.attach(&mut view, &slug, &token, layout) {
+        return *response;
+    }
+    let notice_key = data["care_notice_key"].as_str().map(str::to_owned);
+    let response = rendering::render(&view, &token, "people/show.html", data, None);
+    page::commit_response(&session, tenant, notice_key, response).await
 }
 
 async fn new(
