@@ -1,9 +1,7 @@
 use super::*;
 use crate::controllers::{
     medications::begin_with_membership_lookup,
-    shell::{
-        EpisodeReadShellView, ShellData, ShellView as TeraView, ShellViewEngine as ViewEngine,
-    },
+    shell::{ReadShellView, ShellData, ShellView as TeraView, ShellViewEngine as ViewEngine},
 };
 use crate::models::{
     access::{self, MembershipLookup, PersonAccess},
@@ -20,6 +18,10 @@ use crate::models::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+
+impl crate::controllers::shell::ReadQuery for Filters {
+    const GET_LOOKUP: MembershipLookup = MembershipLookup::BrowserRead;
+}
 
 #[derive(Default, Deserialize)]
 pub(super) struct Filters {
@@ -833,12 +835,12 @@ pub(super) async fn show(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    EpisodeReadShellView {
+    ReadShellView {
         mut view,
         filters,
         lookup,
         deferred,
-    }: EpisodeReadShellView<Filters>,
+    }: ReadShellView<Filters>,
 ) -> Response {
     let context = ShowContext {
         ctx: &ctx,

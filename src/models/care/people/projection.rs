@@ -95,6 +95,18 @@ pub async fn list(
     zone: Tz,
 ) -> Result<PersonCollectionResponse, OperationError> {
     access::recheck(tenant).await?;
+    let (query, meta) = page_query(tenant, page).await?;
+    let rows = query.all(tenant.transaction()).await?;
+    Ok(PersonCollectionResponse {
+        data: values(tenant, &rows, zone).await?,
+        meta,
+    })
+}
+
+pub(super) async fn page_query(
+    tenant: &TenantTransaction,
+    page: Pagination,
+) -> Result<(sea_orm::Select<person::Entity>, PaginationMeta), OperationError> {
     let number = page.page.unwrap_or(1);
     let size = page.per_page.unwrap_or(20);
     if number < 1 || !(1..=100).contains(&size) {
@@ -111,20 +123,18 @@ pub async fn list(
         query = query.filter(person::Column::UpdatedAt.gte(timestamp));
     }
     let total = query.clone().count(tenant.transaction()).await?;
-    let rows = query
+    let query = query
         .order_by_asc(person::Column::Id)
         .limit(size as u64)
-        .offset(((number - 1) as u64).saturating_mul(size as u64))
-        .all(tenant.transaction())
-        .await?;
-    Ok(PersonCollectionResponse {
-        data: values(tenant, &rows, zone).await?,
-        meta: PaginationMeta {
+        .offset(((number - 1) as u64).saturating_mul(size as u64));
+    Ok((
+        query,
+        PaginationMeta {
             page: number,
             per_page: size,
             total_count: total,
         },
-    })
+    ))
 }
 
 pub async fn representation(

@@ -209,7 +209,7 @@ async fn platform_navigation(
 }
 
 impl BrowserPage {
-    async fn recheck(&self) -> Result<account::Model, OperationError> {
+    pub(crate) async fn recheck(&self) -> Result<account::Model, OperationError> {
         let current = roster(
             self.tenant.transaction(),
             &self.principal.identity,
@@ -236,7 +236,7 @@ impl BrowserPage {
         Ok(current.account)
     }
 
-    async fn finish_with<F: FromQueryResult>(
+    pub(crate) async fn finish_with<F: FromQueryResult>(
         &self,
         disclosure: Expr,
         project: impl FnOnce(&mut SelectStatement),

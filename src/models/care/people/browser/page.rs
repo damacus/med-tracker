@@ -1,0 +1,251 @@
+use super::{active_medication_label, active_source_counts, birth_date};
+use crate::{
+    models::{
+        access::{self, TenantTransaction},
+        authorization,
+        care::{
+            guardian_declarations::page as guardians,
+            people::{Pagination, age, projection},
+        },
+        entities::{carer_relationship as link, person},
+        errors::OperationError,
+        identity::browser::BrowserPage,
+        profile::shell_identity::{self, ShellIdentity},
+    },
+    views::PaginationMeta,
+};
+use chrono::{DateTime, NaiveDate, Utc};
+use loco_rs::model::TenantQueryExt;
+use sea_orm::{
+    ColumnTrait, EntityTrait, FromQueryResult, QueryFilter, QuerySelect, QueryTrait,
+    sea_query::{Asterisk, Expr, ExprTrait, Func, Query, extension::postgres::PgFunc},
+};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+
+pub(crate) struct PageRead {
+    pub records: Vec<Value>,
+    pub meta: PaginationMeta,
+    pub can_create: bool,
+    pub shell_identity: ShellIdentity,
+}
+
+#[derive(FromQueryResult)]
+struct PeopleFacts {
+    current_gravatars: Option<Vec<i64>>,
+    checked_at: DateTime<Utc>,
+    declared: Option<Vec<i64>>,
+    assigned: Option<Vec<i64>>,
+}
+
+struct Cards {
+    today: NaiveDate,
+    counts: HashMap<i64, i64>,
+    assigned: HashSet<i64>,
+    manageable: HashSet<i64>,
+}
+
+pub(crate) async fn read_page<const HEALTH: bool>(
+    page: &BrowserPage,
+    pagination: Pagination,
+    labels: &Value,
+) -> Result<PageRead, OperationError> {
+    let tenant = &page.tenant;
+    let member = tenant.membership();
+    let (query, meta) = projection::page_query(tenant, pagination).await?;
+    let ids = query
+        .select_only()
+        .column(person::Column::Id)
+        .into_tuple::<i64>()
+        .all(tenant.transaction())
+        .await?;
+    let locked = if HEALTH || ids.is_empty() {
+        None
+    } else {
+        let locked = guardians::lock(tenant, &ids).await?;
+        page.recheck().await?;
+        Some(locked)
+    };
+    let mut portraits = shell_identity::page_portraits(tenant, &ids).await?;
+    let people = &portraits.people;
+    if people.len() != ids.len() + usize::from(!ids.contains(&member.person_id)) {
+        return Err(OperationError::Forbidden);
+    }
+    let disclosure = disclosure(tenant, people, locked.is_some())?;
+    let (account, approved, cards) = if let Some(locked) = locked {
+        let counts = active_source_counts(tenant, &ids).await?;
+        let (account, facts) = page
+            .finish_with::<PeopleFacts>(disclosure, |query| {
+                query
+                    .expr_as(portraits.current_gravatars, "current_gravatars")
+                    .expr_as(Func::cust("clock_timestamp"), "checked_at")
+                    .expr_as(locked.current_subjects(), "declared")
+                    .expr_as(assigned(tenant, &ids), "assigned");
+            })
+            .await?;
+        let manageable = facts.manageable(tenant, people, &account)?;
+        let cards = Cards {
+            today: facts
+                .checked_at
+                .with_timezone(&page.principal.time_zone())
+                .date_naive(),
+            counts,
+            assigned: facts.assigned.into_iter().flatten().collect(),
+            manageable,
+        };
+        (account, facts.current_gravatars, Some(cards))
+    } else {
+        let (account, approved) = page
+            .finish_read(disclosure, portraits.current_gravatars)
+            .await?;
+        (account, approved, None)
+    };
+    let shell_identity = ShellIdentity::from_options(account, &mut portraits.options, approved);
+    let can_create = access::can_manage_household(tenant);
+    let records = people
+        .iter()
+        .zip(portraits.options)
+        .filter(|(person, _)| ids.binary_search(&person.id).is_ok())
+        .map(|(person, portrait)| {
+            let mut record = json!({
+                "id":person.id, "name":person.name, "avatar_key":portrait.avatar_key,
+                "avatar_attached":portrait.avatar, "avatar_initials":portrait.initials,
+                "gravatar_url":portrait.gravatar_url,
+            });
+            if let Some(cards) = &cards {
+                cards.populate(&mut record, tenant, person, can_create, labels);
+            }
+            record
+        })
+        .collect();
+    Ok(PageRead {
+        records,
+        meta,
+        can_create,
+        shell_identity,
+    })
+}
+
+fn disclosure(
+    tenant: &TenantTransaction,
+    people: &[person::Model],
+    check_eligibility: bool,
+) -> Result<Expr, OperationError> {
+    let count = i64::try_from(people.len()).map_err(|_| OperationError::Unavailable)?;
+    let mut participants = access::person_queries::household_people(tenant.scope());
+    if check_eligibility {
+        let expected = Query::select()
+            .column(Asterisk)
+            .from_values(
+                people.iter().map(|row| {
+                    (
+                        row.id,
+                        row.person_type,
+                        row.has_capacity,
+                        row.date_of_birth.is_none(),
+                        row.date_of_birth.unwrap_or_default(),
+                    )
+                }),
+                "displayed_people",
+            )
+            .to_owned();
+        participants = participants.filter(
+            Expr::tuple([
+                Expr::col(person::Column::Id.as_column_ref()),
+                Expr::col(person::Column::PersonType.as_column_ref()),
+                Expr::col(person::Column::HasCapacity.as_column_ref()),
+                person::Column::DateOfBirth.is_null(),
+                Expr::col(person::Column::DateOfBirth.as_column_ref())
+                    .if_null(NaiveDate::default()),
+            ])
+            .in_subquery(expected),
+        );
+    } else {
+        participants =
+            participants.filter(person::Column::Id.is_in(people.iter().map(|row| row.id)));
+    }
+    Ok(Expr::exists(
+        participants
+            .select_only()
+            .expr(Expr::val(1))
+            .having(Expr::col(Asterisk).count().eq(count))
+            .into_query(),
+    ))
+}
+
+fn assigned(tenant: &TenantTransaction, ids: &[i64]) -> Expr {
+    let current = link::Entity::find()
+        .in_tenant(tenant.scope().household_id)
+        .filter(link::Column::Active.eq(true))
+        .filter(link::Column::PatientId.is_in(ids.iter().copied()))
+        .select_only()
+        .expr(PgFunc::array_agg(Expr::col(
+            link::Column::PatientId.as_column_ref(),
+        )))
+        .into_query();
+    Expr::SubQuery(None, Box::new(current.into()))
+}
+
+impl PeopleFacts {
+    fn manageable(
+        &self,
+        tenant: &TenantTransaction,
+        people: &[person::Model],
+        owner: &crate::models::entities::account::Model,
+    ) -> Result<HashSet<i64>, OperationError> {
+        let member = tenant.membership();
+        let actor = people
+            .iter()
+            .find(|row| row.id == member.person_id)
+            .ok_or(OperationError::Forbidden)?;
+        let declared: HashSet<_> = self.declared.iter().flatten().copied().collect();
+        let mut manageable = HashSet::new();
+        for person in people {
+            if authorization::own_person_manage(member, person)
+                || (declared.contains(&person.id)
+                    && guardians::eligible(
+                        actor,
+                        person,
+                        self.checked_at,
+                        owner,
+                        tenant.settings(),
+                    )?)
+            {
+                manageable.insert(person.id);
+            }
+        }
+        Ok(manageable)
+    }
+}
+
+impl Cards {
+    fn populate(
+        &self,
+        record: &mut Value,
+        tenant: &TenantTransaction,
+        person: &person::Model,
+        can_create: bool,
+        labels: &Value,
+    ) {
+        let id = person.id;
+        let can_manage = self.manageable.contains(&id);
+        let count = self.counts.get(&id).copied().unwrap_or_default();
+        let date = person.date_of_birth.map(|date| date.to_string());
+        record["date_of_birth_display"] = json!(birth_date(date.as_deref(), labels));
+        record["date_of_birth"] = json!(date);
+        record["age_present"] = json!(person.date_of_birth.is_some());
+        record["age"] = json!(person.date_of_birth.map(|date| age(date, self.today)));
+        record["active_medication_label"] = active_medication_label(count, labels);
+        record["can_manage"] = json!(can_manage);
+        record["care_warning"] = if matches!(person.person_type, 1 | 2)
+            && !person.has_capacity
+            && !self.assigned.contains(&id)
+        {
+            let can_assign = authorization::may_delegate(tenant.membership(), person)
+                && (can_create || can_manage);
+            json!({"person_id": id, "person_name": person.name, "can_assign": can_assign})
+        } else {
+            Value::Null
+        };
+    }
+}

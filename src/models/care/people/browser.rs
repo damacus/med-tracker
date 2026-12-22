@@ -8,6 +8,9 @@ use loco_rs::model::TenantQueryExt;
 use sea_orm::{QuerySelect, QueryTrait};
 use std::collections::HashSet;
 
+mod page;
+pub(crate) use page::read_page;
+
 pub(crate) async fn detail(
     tenant: &TenantTransaction,
     id: &str,
@@ -99,17 +102,7 @@ pub(crate) async fn index_records(
             let mut row = json!(person);
             let count = counts.get(&id).copied().unwrap_or_default();
             row["active_medication_count"] = json!(count);
-            row["active_medication_label"] = if count == 0 {
-                labels["people"]["card"]["no_active_medications"].clone()
-            } else {
-                json!(
-                    labels["people"]["index"]["active_medications"]
-                        [if count == 1 { "one" } else { "other" }]
-                    .as_str()
-                    .unwrap_or_default()
-                    .replace("%{count}", &count.to_string())
-                )
-            };
+            row["active_medication_label"] = active_medication_label(count, labels);
             row["can_manage"] = json!(manageable.contains(&id));
             let identity = visible_people.get(&id);
             row["avatar_key"] = json!(
@@ -139,6 +132,20 @@ pub(crate) async fn index_records(
             row
         })
         .collect())
+}
+
+fn active_medication_label(count: i64, labels: &Value) -> Value {
+    if count == 0 {
+        labels["people"]["card"]["no_active_medications"].clone()
+    } else {
+        json!(
+            labels["people"]["index"]["active_medications"]
+                [if count == 1 { "one" } else { "other" }]
+            .as_str()
+            .unwrap_or_default()
+            .replace("%{count}", &count.to_string())
+        )
+    }
 }
 
 #[derive(sea_orm::FromQueryResult)]

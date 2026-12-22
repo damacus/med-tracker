@@ -242,9 +242,27 @@ pub(crate) struct ParticipantPortraits {
 pub(crate) async fn participant_portraits(
     tenant: &TenantTransaction,
 ) -> Result<ParticipantPortraits, OperationError> {
+    let query = portrait_query(tenant).order_by_asc(person::Column::Name);
+    load_portraits(tenant, query).await
+}
+
+pub(crate) async fn page_portraits(
+    tenant: &TenantTransaction,
+    ids: &[i64],
+) -> Result<ParticipantPortraits, OperationError> {
+    let actor = tenant.membership().person_id;
+    let query = portrait_query(tenant)
+        .filter(person::Column::Id.is_in(ids.iter().copied().chain([actor])))
+        .order_by_asc(person::Column::Id);
+    load_portraits(tenant, query).await
+}
+
+async fn load_portraits(
+    tenant: &TenantTransaction,
+    query: Select<person::Entity>,
+) -> Result<ParticipantPortraits, OperationError> {
     let member = tenant.membership();
-    let rows = portrait_query(tenant)
-        .order_by_asc(person::Column::Name)
+    let rows = query
         .into_model::<Portrait>()
         .all(tenant.transaction())
         .await?;

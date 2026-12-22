@@ -436,19 +436,27 @@ pub(crate) struct ShellView {
 
 pub(crate) struct ShellViewEngine<E>(pub E);
 
-pub(super) struct EpisodeReadShellView<F> {
+pub(super) trait ReadQuery: serde::de::DeserializeOwned + Send {
+    const GET_LOOKUP: MembershipLookup;
+
+    fn can_defer(_query: Option<&str>) -> bool {
+        true
+    }
+}
+
+pub(super) struct ReadShellView<F> {
     pub view: ShellView,
     pub filters: F,
     pub lookup: MembershipLookup,
-    pub deferred: Option<EpisodeShell>,
+    pub deferred: Option<DeferredShell>,
 }
 
-pub(super) struct EpisodeShell {
+pub(super) struct DeferredShell {
     request: ShellRequest,
     path: String,
 }
 
-impl EpisodeShell {
+impl DeferredShell {
     pub(super) fn attach(
         self,
         view: &mut ShellView,
@@ -557,9 +565,7 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
     }
 }
 
-impl<F: serde::de::DeserializeOwned + Send> FromRequestParts<AppContext>
-    for EpisodeReadShellView<F>
-{
+impl<F: ReadQuery> FromRequestParts<AppContext> for ReadShellView<F> {
     type Rejection = Response;
 
     async fn from_request_parts(
@@ -569,13 +575,14 @@ impl<F: serde::de::DeserializeOwned + Send> FromRequestParts<AppContext>
         use axum::{extract::Query, response::IntoResponse};
 
         let lookup = if parts.method == Method::GET {
-            MembershipLookup::BrowserRead
+            F::GET_LOOKUP
         } else {
             MembershipLookup::Standard
         };
         let filters = Query::<F>::from_request_parts(parts, state).await;
-        let defer_episode = matches!(lookup, MembershipLookup::BrowserRead) && filters.is_ok();
-        let (view, deferred) = ShellView::extract(parts, state, lookup, defer_episode).await?;
+        let defer_shell =
+            parts.method == Method::GET && filters.is_ok() && F::can_defer(parts.uri.query());
+        let (view, deferred) = ShellView::extract(parts, state, lookup, defer_shell).await?;
         let Query(filters) = filters.map_err(IntoResponse::into_response)?;
         Ok(Self {
             view,
@@ -591,8 +598,8 @@ impl ShellView {
         parts: &mut Parts,
         state: &AppContext,
         lookup: MembershipLookup,
-        defer_episode: bool,
-    ) -> std::result::Result<(Self, Option<EpisodeShell>), Response> {
+        defer_shell: bool,
+    ) -> std::result::Result<(Self, Option<DeferredShell>), Response> {
         let ViewEngine(engine) = ViewEngine::<TeraView>::from_request_parts(parts, state)
             .await
             .map_err(|_| unavailable())?;
@@ -659,11 +666,11 @@ impl ShellView {
             slug
         };
         let mut deferred = None;
-        let shell = if defer_episode
+        let shell = if defer_shell
             && presentation.is_none()
             && slug.as_ref().is_some_and(|slug| !slug.contains('%'))
         {
-            deferred = Some(EpisodeShell {
+            deferred = Some(DeferredShell {
                 request: ShellRequest::from_headers(&parts.headers)
                     .map_err(|response| *response)?,
                 path: parts.uri.path().to_owned(),

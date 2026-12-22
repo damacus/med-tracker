@@ -111,6 +111,8 @@ mod notification_preferences;
 mod pause_periods;
 #[path = "care_api/people.rs"]
 mod people;
+#[path = "care_api/people_read.rs"]
+mod people_read;
 #[path = "care_api/person_carers.rs"]
 mod person_carers;
 #[path = "care_api/person_medication_reorder.rs"]
