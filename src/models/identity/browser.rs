@@ -12,7 +12,7 @@ mod audit;
 
 use super::{resource::AuthenticationError, store::Lifetime};
 use crate::models::{
-    access::{self, Actor, HouseholdScope, TenantTransaction},
+    access::{self, Actor, HouseholdScope, MembershipLookup, TenantTransaction},
     entities::{account, household, identity_session, membership},
     identity::credentials::{CredentialMethod, CredentialProvenance},
     ids::HouseholdId,
@@ -377,6 +377,24 @@ impl BrowserPrincipal {
         request_id: String,
         settings: Option<&serde_json::Value>,
     ) -> Result<TenantTransaction, AuthenticationError> {
+        self.begin_household_slug_with_lookup(
+            db,
+            slug,
+            request_id,
+            settings,
+            MembershipLookup::Standard,
+        )
+        .await
+    }
+
+    pub(crate) async fn begin_household_slug_with_lookup(
+        &self,
+        db: &DatabaseConnection,
+        slug: &str,
+        request_id: String,
+        settings: Option<&serde_json::Value>,
+        membership_lookup: MembershipLookup,
+    ) -> Result<TenantTransaction, AuthenticationError> {
         let lookup = transaction(db).await?;
         validate(&lookup, &self.identity, false).await?;
         let selected = household::Entity::find()
@@ -386,18 +404,17 @@ impl BrowserPrincipal {
             .map_err(unavailable)?
             .ok_or(AuthenticationError::Forbidden)?;
         lookup.commit().await.map_err(unavailable)?;
-        let tenant = access::begin(
-            db,
-            &HouseholdScope {
-                actor: Actor {
-                    account_id: self.account_id(),
-                },
-                household_id: selected.id,
-                request_id,
+        let scope = HouseholdScope {
+            actor: Actor {
+                account_id: self.account_id(),
             },
-            settings,
-        )
-        .await
+            household_id: selected.id,
+            request_id,
+        };
+        let tenant = match membership_lookup {
+            MembershipLookup::Standard => access::begin(db, &scope, settings).await,
+            MembershipLookup::BrowserRead => access::begin_browser_read(db, &scope, settings).await,
+        }
         .map_err(super::resource::operation_error)?;
         if let Err(error) = validate(tenant.transaction(), &self.identity, false).await {
             tenant.rollback().await.map_err(unavailable)?;

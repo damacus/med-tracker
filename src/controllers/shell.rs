@@ -11,9 +11,11 @@ use sea_orm::EntityTrait;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::medications::{authentication_error, begin, operation_error, unavailable};
+use super::medications::{
+    authentication_error, begin, begin_with_membership_lookup, operation_error, unavailable,
+};
 use crate::models::{
-    access::{PersonAccess, TenantTransaction},
+    access::{MembershipLookup, PersonAccess, TenantTransaction},
     care::{administration, report_pdf},
     entities::account,
     errors::OperationError,
@@ -317,6 +319,8 @@ pub(crate) struct ShellView {
 
 pub(crate) struct ShellViewEngine<E>(pub E);
 
+pub(crate) struct EpisodeReadShellView(pub ShellView);
+
 impl ShellView {
     pub(super) fn system_administrator(&self) -> bool {
         self.shell
@@ -400,6 +404,31 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
         parts: &mut Parts,
         state: &AppContext,
     ) -> std::result::Result<Self, Self::Rejection> {
+        ShellView::extract(parts, state, MembershipLookup::Standard)
+            .await
+            .map(Self)
+    }
+}
+
+impl FromRequestParts<AppContext> for EpisodeReadShellView {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppContext,
+    ) -> std::result::Result<Self, Self::Rejection> {
+        ShellView::extract(parts, state, MembershipLookup::BrowserRead)
+            .await
+            .map(Self)
+    }
+}
+
+impl ShellView {
+    async fn extract(
+        parts: &mut Parts,
+        state: &AppContext,
+        lookup: MembershipLookup,
+    ) -> std::result::Result<Self, Response> {
         let ViewEngine(engine) = ViewEngine::<TeraView>::from_request_parts(parts, state)
             .await
             .map_err(|_| unavailable())?;
@@ -477,7 +506,7 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
                 .get::<loco_rs::controller::middleware::request_id::LocoRequestId>()
                 .map(|id| id.get().to_owned())
                 .unwrap_or_default();
-            match begin(state, &session, &slug, &request_id).await {
+            match begin_with_membership_lookup(state, &session, &slug, &request_id, lookup).await {
                 Ok(authority) => Some(
                     load_authorized(
                         state,
@@ -505,7 +534,7 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
         } else {
             None
         };
-        Ok(Self(ShellView {
+        Ok(Self {
             canonical_workspace,
             engine,
             provider_name: crate::models::identity::better_auth::oidc::provider_name(
@@ -515,7 +544,7 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
             shell,
             presentation,
             flow,
-        }))
+        })
     }
 }
 

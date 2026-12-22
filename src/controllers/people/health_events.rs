@@ -1,7 +1,10 @@
 use super::*;
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::{
+    medications::begin_with_membership_lookup,
+    shell::{EpisodeReadShellView, ShellView as TeraView, ShellViewEngine as ViewEngine},
+};
 use crate::models::{
-    access::{self, PersonAccess},
+    access::{self, MembershipLookup, PersonAccess},
     care::{
         conditions::browser as conditions_browser,
         health_events::{
@@ -506,6 +509,7 @@ struct ShowContext<'a> {
     person_id: &'a str,
     event_id: &'a str,
     request_id: String,
+    membership_lookup: MembershipLookup,
 }
 
 impl ShowContext<'_> {
@@ -518,11 +522,18 @@ impl ShowContext<'_> {
         entry_error_message: Option<Value>,
         page: browser::DosePage,
     ) -> Response {
-        let (principal, tenant) =
-            match begin(self.ctx, self.session, self.slug, &self.request_id).await {
-                Ok(value) => value,
-                Err(error) => return authentication_error(error),
-            };
+        let (principal, tenant) = match begin_with_membership_lookup(
+            self.ctx,
+            self.session,
+            self.slug,
+            &self.request_id,
+            self.membership_lookup,
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(error) => return authentication_error(error),
+        };
         let result = async {
             let (person, avatar_key) =
                 people::browser::detail(&tenant, self.person_id, principal.time_zone()).await?;
@@ -729,7 +740,7 @@ pub(super) async fn show(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    EpisodeReadShellView(view): EpisodeReadShellView,
     Query(filters): Query<Filters>,
 ) -> Response {
     ShowContext {
@@ -741,6 +752,7 @@ pub(super) async fn show(
         person_id: &person_id,
         event_id: &event_id,
         request_id: request_id(request),
+        membership_lookup: MembershipLookup::BrowserRead,
     }
     .render(
         filters.locale.as_deref().unwrap_or("en"),
@@ -1293,6 +1305,7 @@ pub(super) async fn close(
                     person_id: &person_id,
                     event_id: &event_id,
                     request_id: req_id,
+                    membership_lookup: MembershipLookup::Standard,
                 }
                 .render(
                     language,
@@ -1364,6 +1377,7 @@ pub(super) async fn create_entry(
                     person_id: &person_id,
                     event_id: &event_id,
                     request_id: req_id,
+                    membership_lookup: MembershipLookup::Standard,
                 }
                 .render(
                     language,
@@ -1505,6 +1519,7 @@ pub(super) async fn edit_entry(
         person_id: &person_id,
         event_id: &event_id,
         request_id: request_id(request),
+        membership_lookup: MembershipLookup::Standard,
     }
     .render_entry_form(
         &entry_id,
@@ -1571,6 +1586,7 @@ pub(super) async fn update_entry(
                 person_id: &person_id,
                 event_id: &event_id,
                 request_id: req_id,
+                membership_lookup: MembershipLookup::Standard,
             }
             .render_entry_form(&entry_id, language, Some(&draft), Some(&error))
             .await
@@ -1694,6 +1710,7 @@ macro_rules! episode_link_action {
                             person_id: &person_id,
                             event_id: &event_id,
                             request_id: req_id,
+                            membership_lookup: MembershipLookup::Standard,
                         }
                         .render(
                             language,
@@ -1828,6 +1845,7 @@ pub(super) async fn refresh_ai_summary(
                 person_id: &person_id,
                 event_id: &event_id,
                 request_id: req_id,
+                membership_lookup: MembershipLookup::Standard,
             }
             .render(
                 language,
