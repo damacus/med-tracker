@@ -309,7 +309,7 @@ async fn administration_module_requests(page: &Page) -> Vec<(String, u64)> {
     page.evaluate(
         r#"() => performance.getEntriesByType('resource')
             .map(entry => [new URL(entry.name).pathname, entry.decodedBodySize])
-            .filter(([path]) => /^\/static\/js\/(administration|audit-detail|bulk-member-selection|lookup-priority|nhs-dmd)\.js$/.test(path))
+            .filter(([path]) => /^\/(static|assets\/[^/]+)\/js\/(administration|audit-detail|bulk-member-selection|lookup-priority|nhs-dmd)\.js$/.test(path))
             .sort()"#,
         None::<()>,
     )
@@ -336,7 +336,7 @@ async fn administration_modules_only_load_on_administration_pages() {
             assert!(login.is_empty());
             assert!(medications.is_empty());
             assert_eq!(administration.len(), 5);
-            assert!(administration.iter().all(|(_, bytes)| *bytes > 0));
+            assert!(administration.iter().all(|(path, bytes)| path.starts_with("/assets/") && *bytes > 0));
         }),
     )
     .await;
