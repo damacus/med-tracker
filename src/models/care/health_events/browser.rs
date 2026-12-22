@@ -517,6 +517,27 @@ pub async fn show(
     id: &str,
     page: DosePage,
 ) -> Result<BrowserHealthEventDetail, OperationError> {
+    show_with_projection(ctx, tenant, person_id, id, page, false).await
+}
+
+pub(crate) async fn show_for_read(
+    ctx: &AppContext,
+    tenant: &TenantTransaction,
+    person_id: i64,
+    id: &str,
+    page: DosePage,
+) -> Result<BrowserHealthEventDetail, OperationError> {
+    show_with_projection(ctx, tenant, person_id, id, page, true).await
+}
+
+async fn show_with_projection(
+    ctx: &AppContext,
+    tenant: &TenantTransaction,
+    person_id: i64,
+    id: &str,
+    page: DosePage,
+    reuse_medication_links: bool,
+) -> Result<BrowserHealthEventDetail, OperationError> {
     let row = super::selected(tenant, id).await?;
     if row.person_id != person_id {
         return Err(OperationError::NotFound);
@@ -527,11 +548,15 @@ pub async fn show(
         .await?
         .remove(&row.id)
         .unwrap_or_default();
-    let data = sync::health_events::values(db, std::slice::from_ref(&row))
-        .await?
-        .into_iter()
-        .next()
-        .ok_or(OperationError::Unavailable)?;
+    let data = if reuse_medication_links {
+        sync::health_events::value_for_show(db, &row, &med_links).await?
+    } else {
+        sync::health_events::values(db, std::slice::from_ref(&row))
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(OperationError::Unavailable)?
+    };
     let response = HealthEventResponse { data };
     let summary = summarize_row(&row, med_links, &response)?;
     let api_value = response.data;

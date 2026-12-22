@@ -1,9 +1,19 @@
 use super::*;
+use axum::http::{Method, StatusCode, header};
+use loco_rs::{TestServer, boot::BootResult};
 use med_tracker::models::{
     _entities::account_lockouts,
     access::{self, HouseholdScope, PersonAccess, TenantTransaction},
+    entities::identity_session,
     errors::OperationError,
 };
+use opentelemetry::trace::TracerProvider as _;
+use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider};
+use sea_orm::sea_query::{Expr, Func, LockType, SelectStatement};
+use sea_orm::{DatabaseConnection, DatabaseTransaction, QuerySelect, TransactionTrait};
+use std::time::Duration;
+use tracing::instrument::WithSubscriber;
+use tracing_subscriber::{filter::filter_fn, prelude::*};
 
 async fn assert_rechecks(
     standard: &TenantTransaction,
@@ -43,28 +53,44 @@ async fn episode_page_database_read_authority_rechecks_live_changes() {
         .unwrap();
     assert_eq!(read.membership(), standard.membership());
     assert_fresh_denial(&app, &missing, OperationError::NotFound).await;
+    assert_read_permissions(&app, &read).await;
+    assert_account_changes(&app, &missing, &standard, &read).await;
+    assert_membership_changes(&app, &scope, &standard, &read).await;
 
+    read.rollback().await.unwrap();
+    standard.rollback().await.unwrap();
+    app.close().await;
+}
+
+async fn assert_read_permissions(app: &Application, read: &TenantTransaction) {
     let span = tracing::Span::none();
     let calls = med_tracker::telemetry::db::scope(&span, async {
-        access::recheck(&read).await.unwrap();
+        access::recheck(read).await.unwrap();
         med_tracker::telemetry::db::snapshot().unwrap().0
     })
     .await;
     assert_eq!(calls, 1);
-    access::require_person_access(&read, app.fixture.minor.id, PersonAccess::View)
+    access::require_person_access(read, app.fixture.minor.id, PersonAccess::View)
         .await
         .unwrap();
-    access::require_person_access(&read, app.fixture.minor.id, PersonAccess::Record)
+    access::require_person_access(read, app.fixture.minor.id, PersonAccess::Record)
         .await
         .unwrap();
     assert_eq!(
-        access::require_person_access(&read, app.fixture.minor.id, PersonAccess::Manage).await,
+        access::require_person_access(read, app.fixture.minor.id, PersonAccess::Manage).await,
         Err(OperationError::Forbidden)
     );
-    access::require_person_access(&read, app.fixture.adult.id, PersonAccess::Manage)
+    access::require_person_access(read, app.fixture.adult.id, PersonAccess::Manage)
         .await
         .unwrap();
+}
 
+async fn assert_account_changes(
+    app: &Application,
+    missing: &HouseholdScope,
+    standard: &TenantTransaction,
+    read: &TenantTransaction,
+) {
     let now = chrono::Utc::now().naive_utc();
     let expired = account_lockouts::ActiveModel {
         account_id: Set(app.fixture.account.id),
@@ -75,12 +101,12 @@ async fn episode_page_database_read_authority_rechecks_live_changes() {
     .insert(&app.fixture.admin)
     .await
     .unwrap();
-    access::recheck(&read).await.unwrap();
+    access::recheck(read).await.unwrap();
     let mut locked = expired.into_active_model();
     locked.deadline = Set(now + chrono::Duration::hours(1));
     locked.update(&app.fixture.admin).await.unwrap();
-    assert_rechecks(&standard, &read, OperationError::Unauthenticated).await;
-    assert_fresh_denial(&app, &missing, OperationError::Unauthenticated).await;
+    assert_rechecks(standard, read, OperationError::Unauthenticated).await;
+    assert_fresh_denial(app, missing, OperationError::Unauthenticated).await;
     account_lockouts::Entity::delete_by_id(app.fixture.account.id)
         .exec(&app.fixture.admin)
         .await
@@ -93,7 +119,7 @@ async fn episode_page_database_read_authority_rechecks_live_changes() {
         .await
         .unwrap()
         .into_active_model();
-    assert_rechecks(&standard, &read, OperationError::Unauthenticated).await;
+    assert_rechecks(standard, read, OperationError::Unauthenticated).await;
     restored.active = Set(true);
     restored.status = Set(1);
     let mut activated = restored
@@ -101,11 +127,18 @@ async fn episode_page_database_read_authority_rechecks_live_changes() {
         .await
         .unwrap()
         .into_active_model();
-    assert_rechecks(&standard, &read, OperationError::Unauthenticated).await;
+    assert_rechecks(standard, read, OperationError::Unauthenticated).await;
     activated.status = Set(2);
     activated.update(&app.fixture.admin).await.unwrap();
-    access::recheck(&read).await.unwrap();
+    access::recheck(read).await.unwrap();
+}
 
+async fn assert_membership_changes(
+    app: &Application,
+    scope: &HouseholdScope,
+    standard: &TenantTransaction,
+    read: &TenantTransaction,
+) {
     let mut archived = app.fixture.household.clone().into_active_model();
     archived.lifecycle_state = Set("archived".into());
     let mut restored = archived
@@ -113,8 +146,8 @@ async fn episode_page_database_read_authority_rechecks_live_changes() {
         .await
         .unwrap()
         .into_active_model();
-    assert_rechecks(&standard, &read, OperationError::Forbidden).await;
-    assert_fresh_denial(&app, &scope, OperationError::Forbidden).await;
+    assert_rechecks(standard, read, OperationError::Forbidden).await;
+    assert_fresh_denial(app, scope, OperationError::Forbidden).await;
     restored.lifecycle_state = Set("active".into());
     restored.update(&app.fixture.admin).await.unwrap();
 
@@ -125,7 +158,7 @@ async fn episode_page_database_read_authority_rechecks_live_changes() {
         .await
         .unwrap()
         .into_active_model();
-    assert_rechecks(&standard, &read, OperationError::Forbidden).await;
+    assert_rechecks(standard, read, OperationError::Forbidden).await;
     changed.role = Set(app.fixture.membership.role.clone());
     changed.permissions_version = Set(app.fixture.membership.permissions_version + 1);
     let mut revoked = changed
@@ -133,7 +166,7 @@ async fn episode_page_database_read_authority_rechecks_live_changes() {
         .await
         .unwrap()
         .into_active_model();
-    assert_rechecks(&standard, &read, OperationError::Forbidden).await;
+    assert_rechecks(standard, read, OperationError::Forbidden).await;
     revoked.permissions_version = Set(app.fixture.membership.permissions_version);
     revoked.status = Set("revoked".into());
     let mut status_revoked = revoked
@@ -141,18 +174,14 @@ async fn episode_page_database_read_authority_rechecks_live_changes() {
         .await
         .unwrap()
         .into_active_model();
-    assert_rechecks(&standard, &read, OperationError::Forbidden).await;
-    assert_fresh_denial(&app, &scope, OperationError::Forbidden).await;
+    assert_rechecks(standard, read, OperationError::Forbidden).await;
+    assert_fresh_denial(app, scope, OperationError::Forbidden).await;
 
     status_revoked.status = Set("active".into());
-    status_revoked.revoked_at = Set(Some(now));
+    status_revoked.revoked_at = Set(Some(chrono::Utc::now().naive_utc()));
     status_revoked.update(&app.fixture.admin).await.unwrap();
-    assert_rechecks(&standard, &read, OperationError::Forbidden).await;
-    assert_fresh_denial(&app, &scope, OperationError::Forbidden).await;
-
-    read.rollback().await.unwrap();
-    standard.rollback().await.unwrap();
-    app.close().await;
+    assert_rechecks(standard, read, OperationError::Forbidden).await;
+    assert_fresh_denial(app, scope, OperationError::Forbidden).await;
 }
 
 #[tokio::test]
@@ -177,7 +206,7 @@ async fn episode_page_database_excludes_an_active_foreign_household() {
         .unwrap();
     assert_eq!(allowed.status().as_u16(), 200);
     let expected = "Synthetic episode journal";
-    assert!(allowed.text().await.unwrap().contains(expected));
+    assert!(allowed.text().await.unwrap().as_str().contains(expected));
 
     let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
     let denied = app
@@ -188,112 +217,35 @@ async fn episode_page_database_excludes_an_active_foreign_household() {
         .await
         .unwrap();
     assert_eq!(denied.status().as_u16(), 403);
-    assert!(!denied.text().await.unwrap().contains(expected));
+    assert!(!denied.text().await.unwrap().as_str().contains(expected));
 
     foreign.close().await;
     app.close().await;
 }
 
-#[tokio::test]
-async fn episode_page_database_keeps_the_authenticated_detail_under_budget() {
-    use opentelemetry::trace::TracerProvider as _;
-    use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider};
-    use tracing::instrument::WithSubscriber;
-    use tracing_subscriber::{filter::filter_fn, prelude::*};
-
-    let app = Application::new().await;
-    let token = app.token().await;
-    let episode = journal_episode(&app, app.fixture.adult.id, &token).await;
-    let event = episode.rsplit('/').next().unwrap();
-    let entries = format!(
-        "{}/api/v1/households/{}/health_events/{event}/entries",
-        app.origin, app.fixture.household.id
-    );
-    for day in 17..27 {
-        let update = app
-            .client
-            .post(&entries)
-            .bearer_auth(&token)
-            .json(&json!({"health_event_entry": {
-                "entry_kind": "note",
-                "occurred_on": format!("2026-06-{day}"),
-                "body": format!("Synthetic episode budget update {day}")
-            }}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(update.status().as_u16(), 201);
-    }
-
-    let boot = med_tracker::app::App::boot(
+async fn boot_episode_server(app: &Application) -> (BootResult, TestServer) {
+    let mut boot = med_tracker::app::App::boot(
         StartMode::ServerOnly,
         &Environment::Test,
         app.context.config.clone(),
     )
     .await
     .unwrap();
-    let server = loco_rs::TestServer::builder()
+    let router = boot
+        .router
+        .take()
+        .unwrap()
+        .layer(axum::Extension(axum::extract::ConnectInfo(
+            std::net::SocketAddr::from(([127, 0, 0, 1], 1234)),
+        )));
+    let server = TestServer::builder()
         .mock_transport()
-        .build(
-            boot.router
-                .unwrap()
-                .layer(axum::Extension(axum::extract::ConnectInfo(
-                    std::net::SocketAddr::from(([127, 0, 0, 1], 1234)),
-                ))),
-        )
+        .build(router)
         .unwrap();
-    let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
-    let warm = server
-        .get(&episode)
-        .add_header("cookie", cookie.as_str())
-        .await;
-    assert_eq!(warm.status_code().as_u16(), 200);
+    (boot, server)
+}
 
-    let exporter = InMemorySpanExporter::default();
-    let provider = SdkTracerProvider::builder()
-        .with_simple_exporter(exporter.clone())
-        .with_sampler(Sampler::AlwaysOn)
-        .build();
-    let layer = tracing_opentelemetry::layer()
-        .with_tracer(provider.tracer("episode-query-budget"))
-        .with_filter(filter_fn(|metadata| {
-            metadata.is_span()
-                && metadata.name() == "request"
-                && metadata.target() == "med_tracker::request_trace"
-        }));
-    let response = async { server.get(&episode).add_header("cookie", cookie).await }
-        .with_subscriber(tracing_subscriber::registry().with(layer))
-        .await;
-    assert_eq!(response.status_code().as_u16(), 200);
-    assert!(
-        response
-            .text()
-            .contains("Synthetic episode budget update 26")
-    );
-
-    provider.force_flush().unwrap();
-    let spans = exporter.get_finished_spans().unwrap();
-    let [request] = spans.as_slice() else {
-        panic!("expected one episode request span");
-    };
-    let counter = |name| {
-        request
-            .attributes
-            .iter()
-            .find(|attribute| attribute.key.as_str() == name)
-            .expect("request database counter missing")
-            .value
-            .as_str()
-            .parse::<u64>()
-            .expect("request database counter must be numeric")
-    };
-    let calls = counter("medtracker.db.query_count");
-    assert!(
-        (1..=118).contains(&calls),
-        "episode request used {calls} database calls"
-    );
-    assert_eq!(counter("medtracker.db.failed_query_count"), 0);
-
+async fn close_episode_server(boot: BootResult, server: TestServer, app: Application) {
     drop(server);
     boot.app_context
         .queue_provider
@@ -303,4 +255,542 @@ async fn episode_page_database_keeps_the_authenticated_detail_under_budget() {
         .unwrap();
     boot.app_context.db.close().await.unwrap();
     app.close().await;
+}
+
+#[tokio::test]
+async fn episode_page_database_rechecks_lockout_after_waiting_for_session() {
+    assert_episode_read_denied_after_session_wait(SessionWait::Lockout).await;
+}
+
+#[tokio::test]
+async fn episode_page_database_rechecks_expiry_after_waiting_for_session() {
+    assert_episode_read_denied_after_session_wait(SessionWait::Expiry).await;
+}
+
+#[tokio::test]
+async fn episode_page_database_rechecks_deactivation_after_waiting_for_session() {
+    assert_episode_read_denied_after_session_wait(SessionWait::Deactivation).await;
+}
+
+enum SessionWait {
+    Lockout,
+    Expiry,
+    Deactivation,
+}
+
+async fn fixture_browser_session(app: &Application) -> identity_session::Model {
+    identity_session::Entity::find()
+        .filter(identity_session::Column::UserId.eq(app.fixture.account.id))
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .expect("the fixture browser session exists")
+}
+
+async fn lock_session(admin: &DatabaseConnection, session_id: i64) -> DatabaseTransaction {
+    let session_lock = admin.begin().await.unwrap();
+    identity_session::Entity::find_by_id(session_id)
+        .lock(LockType::Update)
+        .one(&session_lock)
+        .await
+        .unwrap()
+        .expect("the fixture browser session exists");
+    session_lock
+}
+
+async fn wait_for_observation(
+    admin: &DatabaseConnection,
+    query: &SelectStatement,
+    seconds: u64,
+    failure: &str,
+) {
+    let statement = admin.get_database_backend().build(query);
+    tokio::time::timeout(Duration::from_secs(seconds), async {
+        while admin
+            .query_one_raw(statement.clone())
+            .await
+            .unwrap()
+            .is_none()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect(failure);
+}
+
+async fn wait_for_session_reader(admin: &DatabaseConnection, session_lock: &DatabaseTransaction) {
+    use sea_orm::sea_query::{ExprTrait, extension::postgres::PgExpr};
+
+    let backend_pid = Query::select()
+        .expr_as(Func::cust("pg_backend_pid"), "pid")
+        .to_owned();
+    let blocker: i32 = session_lock
+        .query_one_raw(session_lock.get_database_backend().build(&backend_pid))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "pid")
+        .unwrap();
+    let waiting = Query::select()
+        .column("pid")
+        .from(("pg_catalog", "pg_stat_activity"))
+        .and_where(Expr::col("datname").eq(Func::cust("current_database")))
+        .and_where(Expr::col("wait_event_type").eq("Lock"))
+        .and_where(Expr::col("query").ilike("%identity_sessions%FOR SHARE%"))
+        .and_where(
+            Expr::val(blocker)
+                .eq(Func::cust("ANY").arg(Func::cust("pg_blocking_pids").arg(Expr::col("pid")))),
+        )
+        .limit(1)
+        .to_owned();
+    wait_for_observation(
+        admin,
+        &waiting,
+        3,
+        "episode read must wait for FOR SHARE on the held session row",
+    )
+    .await;
+}
+
+async fn set_session_expiry(
+    admin: &DatabaseConnection,
+    session_id: i64,
+) -> chrono::DateTime<chrono::Utc> {
+    let clock = Query::select()
+        .expr_as(Func::cust("clock_timestamp"), "now")
+        .to_owned();
+    let now: chrono::DateTime<chrono::Utc> = admin
+        .query_one_raw(admin.get_database_backend().build(&clock))
+        .await
+        .unwrap()
+        .unwrap()
+        .try_get("", "now")
+        .unwrap();
+    let expiry = now + chrono::Duration::seconds(4);
+    identity_session::ActiveModel {
+        id: Set(session_id),
+        expires_at: Set(expiry),
+        ..Default::default()
+    }
+    .update(admin)
+    .await
+    .unwrap();
+    expiry
+}
+
+async fn assert_episode_read_denied_after_session_wait(change: SessionWait) {
+    use sea_orm::sea_query::ExprTrait;
+
+    let app = Application::new().await;
+    let account = app.fixture.account.id;
+    let token = app.token().await;
+    let episode = journal_episode(&app, app.fixture.adult.id, &token).await;
+    let (boot, server) = boot_episode_server(&app).await;
+    let cookie = crate::session_fixture::browser_cookie(&boot.app_context, account, true).await;
+    let initial = episode_html(&server, &episode, &cookie).await;
+    assert!(initial.as_str().contains("Synthetic episode journal"));
+
+    let admin = &app.fixture.admin;
+    let session = fixture_browser_session(&app).await;
+    let expiry = if matches!(change, SessionWait::Expiry) {
+        Some(set_session_expiry(admin, session.id).await)
+    } else {
+        None
+    };
+    let session_lock = lock_session(admin, session.id).await;
+    let invalidate = async {
+        wait_for_session_reader(admin, &session_lock).await;
+        match change {
+            SessionWait::Expiry => {
+                let elapsed = Query::select()
+                    .expr(Expr::val(1))
+                    .and_where(Expr::val(expiry.unwrap()).lte(Func::cust("clock_timestamp")))
+                    .to_owned();
+                wait_for_observation(
+                    admin,
+                    &elapsed,
+                    5,
+                    "the session must expire before releasing the lock",
+                )
+                .await;
+            }
+            SessionWait::Lockout => {
+                account_lockouts::ActiveModel {
+                    account_id: Set(account),
+                    key: Set(uuid::Uuid::new_v4().to_string()),
+                    deadline: Set(chrono::Utc::now().naive_utc() + chrono::Duration::hours(1)),
+                    ..Default::default()
+                }
+                .insert(&session_lock)
+                .await
+                .unwrap();
+            }
+            SessionWait::Deactivation => {
+                let mut account = app.fixture.account.clone().into_active_model();
+                account.active = Set(false);
+                account.update(&session_lock).await.unwrap();
+            }
+        }
+        session_lock.commit().await.unwrap();
+    };
+    let request = server.get(&episode).add_header("cookie", cookie);
+    let (denied, ()) = tokio::join!(request, invalidate);
+    assert_eq!(denied.status_code(), StatusCode::SEE_OTHER);
+    assert_eq!(denied.header(header::LOCATION), "/login");
+    assert!(!denied.text().as_str().contains("Synthetic episode journal"));
+
+    close_episode_server(boot, server, app).await;
+}
+
+#[tokio::test]
+async fn episode_get_rechecks_the_session_after_actor_lookup() {
+    let app = Application::new_single_connection(None).await;
+    let token = app.token().await;
+    let episode = journal_episode(&app, app.fixture.adult.id, &token).await;
+    let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
+    let (boot, server) = boot_episode_server(&app).await;
+    let initial = server
+        .get(&episode)
+        .add_header("cookie", cookie.as_str())
+        .await;
+    assert_eq!(initial.status_code(), StatusCode::OK);
+    assert!(
+        initial
+            .text()
+            .as_str()
+            .contains("Synthetic episode journal")
+    );
+
+    let admin = &app.fixture.admin;
+    let session = fixture_browser_session(&app).await;
+    let session_lock = lock_session(admin, session.id).await;
+    let revoke = async {
+        wait_for_session_reader(admin, &session_lock).await;
+        // Queue ahead of fresh tenant validation in this app's single-connection pool.
+        let mut next_transaction = std::pin::pin!(boot.app_context.db.begin());
+        assert!(futures_util::poll!(&mut next_transaction).is_pending());
+        session_lock.rollback().await.unwrap();
+        let gate = tokio::time::timeout(Duration::from_secs(3), next_transaction)
+            .await
+            .expect("actor lookup must release its connection before tenant validation")
+            .unwrap();
+        let mut revoked = session.into_active_model();
+        revoked.active = Set(false);
+        revoked.update(admin).await.unwrap();
+        gate.rollback().await.unwrap();
+    };
+
+    let request = server.get(&episode).add_header("cookie", cookie);
+    let (denied, ()) = tokio::join!(request, revoke);
+    assert_eq!(denied.status_code(), StatusCode::SEE_OTHER);
+    assert_eq!(denied.header(header::LOCATION), "/login");
+    assert!(!denied.text().as_str().contains("Synthetic episode journal"));
+
+    close_episode_server(boot, server, app).await;
+}
+
+#[tokio::test]
+async fn episode_get_rejects_malformed_query_and_denies_missing_authority() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let episode = journal_episode(&app, app.fixture.adult.id, &token).await;
+    let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
+    let (boot, server) = boot_episode_server(&app).await;
+
+    let malformed = server
+        .get(&format!("{episode}?before_dose=not-an-integer"))
+        .add_header("cookie", cookie.as_str())
+        .await;
+    assert_eq!(malformed.status_code(), StatusCode::BAD_REQUEST);
+    assert!(
+        !malformed
+            .text()
+            .as_str()
+            .contains("Synthetic episode journal")
+    );
+
+    let missing_slug = episode.replace(
+        &app.fixture.household.slug,
+        &uuid::Uuid::new_v4().to_string(),
+    );
+    let missing = server.get(&missing_slug).add_header("cookie", cookie).await;
+    assert_eq!(missing.status_code(), StatusCode::FORBIDDEN);
+    assert!(
+        !missing
+            .text()
+            .as_str()
+            .contains("Synthetic episode journal")
+    );
+
+    let anonymous = server.get(&episode).await;
+    assert_eq!(anonymous.status_code(), StatusCode::SEE_OTHER);
+    assert_eq!(anonymous.header(header::LOCATION), "/login");
+    assert!(
+        !anonymous
+            .text()
+            .as_str()
+            .contains("Synthetic episode journal")
+    );
+
+    close_episode_server(boot, server, app).await;
+}
+
+#[tokio::test]
+async fn episode_head_preserves_authenticated_and_anonymous_responses() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let episode = journal_episode(&app, app.fixture.adult.id, &token).await;
+    let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
+    let (boot, server) = boot_episode_server(&app).await;
+
+    let allowed = server
+        .method(Method::HEAD, &episode)
+        .add_header("cookie", cookie)
+        .await;
+    assert_eq!(allowed.status_code(), StatusCode::OK);
+    assert!(allowed.as_bytes().is_empty());
+
+    let denied = server.method(Method::HEAD, &episode).await;
+    assert_eq!(denied.status_code(), StatusCode::SEE_OTHER);
+    assert_eq!(denied.header(header::LOCATION), "/login");
+    assert!(denied.as_bytes().is_empty());
+
+    close_episode_server(boot, server, app).await;
+}
+
+struct EpisodeQueryBudget {
+    dispatch: tracing::Dispatch,
+    exporter: InMemorySpanExporter,
+    provider: SdkTracerProvider,
+}
+
+impl EpisodeQueryBudget {
+    fn new() -> Self {
+        let exporter = InMemorySpanExporter::default();
+        let provider = SdkTracerProvider::builder()
+            .with_simple_exporter(exporter.clone())
+            .with_sampler(Sampler::AlwaysOn)
+            .build();
+        let layer = tracing_opentelemetry::layer()
+            .with_tracer(provider.tracer("episode-query-budget"))
+            .with_filter(filter_fn(|metadata| {
+                metadata.is_span()
+                    && metadata.name() == "request"
+                    && metadata.target() == "med_tracker::request_trace"
+            }));
+        let dispatch = tracing::Dispatch::new(tracing_subscriber::registry().with(layer));
+        Self {
+            dispatch,
+            exporter,
+            provider,
+        }
+    }
+
+    async fn read(&self, server: &TestServer, episode: &str, cookie: &str) -> String {
+        episode_html(server, episode, cookie)
+            .with_subscriber(self.dispatch.clone())
+            .await
+    }
+
+    fn calls(&self, expected_requests: usize) -> Vec<u64> {
+        self.provider.force_flush().unwrap();
+        let spans = self.exporter.get_finished_spans().unwrap();
+        assert_eq!(
+            spans.len(),
+            expected_requests,
+            "expected one span for each measured GET"
+        );
+        spans
+            .iter()
+            .map(|request| {
+                let counter = |name| {
+                    request
+                        .attributes
+                        .iter()
+                        .find(|attribute| attribute.key.as_str() == name)
+                        .expect("request database counter missing")
+                        .value
+                        .as_str()
+                        .parse::<u64>()
+                        .expect("request database counter must be numeric")
+                };
+                assert_eq!(counter("medtracker.db.failed_query_count"), 0);
+                let calls = counter("medtracker.db.query_count");
+                assert!(
+                    calls > 0,
+                    "expected database calls for an authenticated GET"
+                );
+                calls
+            })
+            .collect()
+    }
+}
+
+async fn episode_html(server: &TestServer, episode: &str, cookie: &str) -> String {
+    let response = server.get(episode).add_header("cookie", cookie).await;
+    assert_eq!(response.status_code(), StatusCode::OK);
+    response.text()
+}
+
+fn episode_collection(app: &Application) -> String {
+    format!(
+        "{}/api/v1/households/{}/health_events",
+        app.origin, app.fixture.household.id
+    )
+}
+
+fn episode_entries(app: &Application, episode: &str) -> String {
+    let event = episode.rsplit('/').next().unwrap();
+    format!("{}/{event}/entries", episode_collection(app))
+}
+
+async fn linked_episode(app: &Application, token: &str) -> String {
+    let person = app.fixture.adult.id;
+    let created = app
+        .client
+        .post(episode_collection(app))
+        .bearer_auth(token)
+        .json(&json!({"health_event": {
+            "person_id": person.to_string(),
+            "event_kind": "suspected_side_effect",
+            "title": "Synthetic episode budget",
+            "started_on": "2026-06-17",
+            "medication_ids": [app.fixture.medication.id.to_string()]
+        }}))
+        .send()
+        .await
+        .unwrap();
+    let data = Application::assert_status(created, 201).await;
+    let event = data["data"]["id"].as_i64().unwrap();
+    format!(
+        "/households/{}/people/{person}/health_events/{event}",
+        app.fixture.household.slug
+    )
+}
+
+struct EpisodeUpdate {
+    anchor: String,
+    body: String,
+    etag: String,
+}
+
+async fn add_episode_update(
+    app: &Application,
+    entries: &str,
+    token: &str,
+    index: usize,
+) -> EpisodeUpdate {
+    let day = 17 + index;
+    let body = format!("Synthetic episode budget update {day}");
+    let update = app
+        .client
+        .post(entries)
+        .bearer_auth(token)
+        .json(&json!({"health_event_entry": {
+            "entry_kind": "note",
+            "occurred_on": format!("2026-06-{day}"),
+            "body": body
+        }}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(update.status().as_u16(), 201);
+    let etag = update.headers()["etag"].to_str().unwrap().to_owned();
+    let id = update.json::<Value>().await.unwrap()["data"]["id"]
+        .as_i64()
+        .unwrap();
+    EpisodeUpdate {
+        anchor: format!("entry-{id}"),
+        body,
+        etag,
+    }
+}
+
+fn assert_episode_updates(html: &str, expected: &[EpisodeUpdate]) {
+    let update_rows =
+        scraper::Selector::parse("#episode-timeline [data-health-update][id^='entry-']").unwrap();
+    let delete_etag = scraper::Selector::parse("form[action$='/delete'] input[name=etag]").unwrap();
+    let edit_control = scraper::Selector::parse("a[href*='/edit?']").unwrap();
+    let document = scraper::Html::parse_document(html);
+    let rows = document.select(&update_rows).collect::<Vec<_>>();
+    assert_eq!(rows.len(), expected.len());
+    for (row, update) in rows.into_iter().zip(expected.iter().rev()) {
+        assert_eq!(row.value().attr("id"), Some(update.anchor.as_str()));
+        assert_eq!(
+            row.text()
+                .filter(|text| *text == update.body.as_str())
+                .count(),
+            1
+        );
+        assert!(row.select(&edit_control).next().is_some());
+        let revision = row.select(&delete_etag).next().expect("update delete ETag");
+        assert_eq!(revision.value().attr("value"), Some(update.etag.as_str()));
+    }
+}
+
+#[tokio::test]
+async fn episode_page_database_keeps_the_authenticated_detail_under_budget() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let episode = journal_episode(&app, app.fixture.adult.id, &token).await;
+    let entries = episode_entries(&app, &episode);
+    let mut updates = Vec::new();
+    for index in 0..10 {
+        updates.push(add_episode_update(&app, &entries, &token, index).await);
+    }
+
+    let (boot, server) = boot_episode_server(&app).await;
+    let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
+    episode_html(&server, &episode, &cookie).await;
+    let budget = EpisodeQueryBudget::new();
+    let html = budget.read(&server, &episode, &cookie).await;
+    assert_episode_updates(&html, &updates);
+    let calls = budget.calls(1)[0];
+
+    close_episode_server(boot, server, app).await;
+    assert!(
+        calls <= 91,
+        "journal episode used {calls} database calls (ceiling 91)"
+    );
+}
+
+#[tokio::test]
+async fn linked_episode_page_database_calls_stay_flat_as_updates_grow() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let episode = linked_episode(&app, &token).await;
+    let entries = episode_entries(&app, &episode);
+    let (boot, server) = boot_episode_server(&app).await;
+    let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    episode_html(&server, &episode, &cookie).await;
+
+    let budget = EpisodeQueryBudget::new();
+    let mut updates = Vec::new();
+    for update_count in [0, 1, 5, 10] {
+        for index in updates.len()..update_count {
+            updates.push(add_episode_update(&app, &entries, &token, index).await);
+        }
+
+        let html = budget.read(&server, &episode, &cookie).await;
+        assert!(
+            html.as_str()
+                .contains(app.fixture.medication.name.as_deref().unwrap())
+        );
+        assert_episode_updates(&html, &updates);
+    }
+    let calls = budget.calls(4);
+
+    close_episode_server(boot, server, app).await;
+    let [zero, one, five, ten] = calls.as_slice() else {
+        panic!("expected database counts for 0/1/5/10 updates");
+    };
+    assert!(
+        zero == one && one == five && five == ten,
+        "episode database calls grew with update count (0/1/5/10): {calls:?}"
+    );
+    assert!(
+        *ten <= 92,
+        "episode exceeded the 92-call ceiling (0/1/5/10): {calls:?}"
+    );
 }

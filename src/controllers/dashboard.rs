@@ -139,6 +139,7 @@ async fn render_dashboard(
             &headers,
             &token,
             &path,
+            access::MembershipLookup::Standard,
         )
         .await
         {
