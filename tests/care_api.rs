@@ -155,6 +155,8 @@ mod schedule_lifecycle;
 mod schedule_scope;
 #[path = "care_api/scheduler_image.rs"]
 mod scheduler_image;
+#[path = "care_api/search_quality.rs"]
+mod search_quality;
 #[path = "care_api/search_read.rs"]
 mod search_read;
 #[path = "support/session_fixture.rs"]
