@@ -4,12 +4,12 @@ use crate::models::{
     care::{browser_query, dashboard, dose_occurrences, report_pdf},
     entities::{location, medication, person},
     errors::OperationError,
-    ids::MedicationId,
+    ids::{MedicationId, PersonId},
 };
 use axum::{
     Extension,
     extract::{Form, Query},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::IntoResponse,
 };
 use axum_csrf::CsrfToken;
@@ -41,17 +41,145 @@ async fn show(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
-    (headers, request): (HeaderMap, Option<Extension<LocoRequestId>>),
+    (method, headers, request): (Method, HeaderMap, Option<Extension<LocoRequestId>>),
     token: CsrfToken,
     ViewEngine(view): ViewEngine<TeraView>,
     Query(query): Query<Selection>,
 ) -> Response {
     let request_id = request_id(request);
+    if method == Method::GET && !headers.contains_key("x-medtracker-dashboard-fragment") {
+        let page = match crate::models::identity::browser::begin_browser_page(
+            &ctx.db,
+            &session,
+            &slug,
+            request_id,
+            ctx.config.settings.as_ref(),
+        )
+        .await
+        {
+            Ok(page) => page,
+            Err(error) => return authentication_error(error),
+        };
+        return full_page(page, &slug, &headers, token, &view, query)
+            .await
+            .unwrap_or_else(|error| *error);
+    }
     let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id).await {
         Ok(value) => value,
         Err(error) => return authentication_error(error),
     };
     render_dashboard(ctx, slug, (principal, tenant), headers, token, view, query).await
+}
+
+async fn full_page(
+    page: crate::models::identity::browser::BrowserPage,
+    slug: &str,
+    headers: &HeaderMap,
+    token: CsrfToken,
+    view: &TeraView,
+    query: Selection,
+) -> std::result::Result<Response, Box<Response>> {
+    let selection = match query.dashboard_person_id.as_deref() {
+        None => dashboard::Selection::Default,
+        Some("all") => dashboard::Selection::Everyone,
+        Some(value) => match value.parse::<i64>() {
+            Ok(id) if id > 0 => dashboard::Selection::Person(PersonId::from_database(id)),
+            _ => return Err(Box::new(operation_error(OperationError::NotFound))),
+        },
+    };
+    let locale = dashboard_locale(headers);
+    let labels = report_pdf::translations(locale).map_err(|_| unavailable())?;
+    let read: dashboard::PageRead =
+        dashboard::read_page(&page, selection, slug)
+            .await
+            .map_err(|error| match error {
+                OperationError::Unauthenticated => authentication_error(
+                    crate::models::identity::resource::AuthenticationError::Unauthenticated,
+                ),
+                other => operation_error(other),
+            })?;
+    let mut data = Panel {
+        slug,
+        headers,
+        locale,
+        labels,
+        grouping: grouping(query.dashboard_grouping.as_deref()),
+    }
+    .data(
+        &page.tenant,
+        read.snapshot,
+        read.can_manage_household,
+        read.can_add_medication,
+    );
+    let shell = super::shell::ShellData {
+        identity: read.shell_identity,
+        can_manage: read.can_manage_household,
+        system_administrator: page.system_administrator,
+        households: page.households,
+        active_household: page.active_household,
+    }
+    .into_context(
+        headers,
+        slug,
+        &format!("/households/{slug}/dashboard"),
+        &token,
+    )?;
+    data["shell"] = json!(shell);
+    data["version"] = json!(env!("CARGO_PKG_VERSION"));
+    let response = format::render()
+        .view(view, "dashboard/show.html", data)
+        .map_err(|_| unavailable())?;
+    page.tenant.commit().await.map_err(|_| unavailable())?;
+    Ok((token, [(header::CACHE_CONTROL, "no-store")], response).into_response())
+}
+
+struct Panel<'a> {
+    slug: &'a str,
+    headers: &'a HeaderMap,
+    locale: &'static str,
+    labels: serde_json::Value,
+    grouping: &'static str,
+}
+
+impl Panel<'_> {
+    fn data(
+        self,
+        tenant: &access::TenantTransaction,
+        snapshot: dashboard::Snapshot,
+        can_manage: bool,
+        can_add_medication: bool,
+    ) -> serde_json::Value {
+        let Self {
+            slug,
+            headers,
+            locale,
+            labels,
+            grouping,
+        } = self;
+        let mut data = super::medications::rendering::appearance_context();
+        data["title"] = labels["dashboard"]["title"].clone();
+        data["lang"] = json!(locale);
+        data["slug"] = json!(slug);
+        let membership = tenant.membership();
+        data["dashboard_viewer"] = json!(format!(
+            "{}:{}:{}:{}:{}:{}",
+            membership.id,
+            membership.person_id,
+            membership.permissions_version,
+            membership.role,
+            can_manage,
+            can_add_medication
+        ));
+        data["can_add_medication"] = json!(can_add_medication);
+        data["dose_update"] = json!(
+            headers.contains_key("x-medtracker-dashboard-dose")
+                && headers.contains_key("x-medtracker-dashboard-fragment")
+        );
+        data["dashboard"] = snapshot.render_panel(&labels);
+        data["labels"] = labels;
+        data["grouping"] = json!(grouping);
+        data
+    }
 }
 
 async fn render_dashboard(
@@ -103,28 +231,14 @@ async fn render_dashboard(
         Ok(value) => value,
         Err(error) => return operation_error(error),
     };
-    let mut data = super::medications::rendering::appearance_context();
-    data["title"] = labels["dashboard"]["title"].clone();
-    data["lang"] = json!(locale);
-    data["slug"] = json!(slug);
-    let membership = tenant.membership();
-    data["dashboard_viewer"] = json!(format!(
-        "{}:{}:{}:{}:{}:{}",
-        membership.id,
-        membership.person_id,
-        membership.permissions_version,
-        membership.role,
-        can_manage,
-        can_add_medication
-    ));
-    data["can_add_medication"] = json!(can_add_medication);
-    data["dose_update"] = json!(
-        headers.contains_key("x-medtracker-dashboard-dose")
-            && headers.contains_key("x-medtracker-dashboard-fragment")
-    );
-    data["dashboard"] = snapshot.render_panel(&labels);
-    data["labels"] = labels;
-    data["grouping"] = json!(grouping);
+    let mut data = Panel {
+        slug: &slug,
+        headers: &headers,
+        locale,
+        labels,
+        grouping,
+    }
+    .data(&tenant, snapshot, can_manage, can_add_medication);
     let page = if headers.contains_key("x-medtracker-dashboard-fragment") {
         if tenant.commit().await.is_err() {
             return unavailable();

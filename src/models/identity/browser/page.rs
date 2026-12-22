@@ -4,44 +4,28 @@ use super::{
     bind_identity, lock_identity_session, transaction,
 };
 use crate::models::{
-    access::{self, PersonAccess, person_queries},
-    authorization,
-    care::guardian_declarations,
-    entities::{
-        account, account_lockout, health_event, household, identity_session, membership,
-        platform_admin,
-    },
+    access, authorization,
+    entities::{account, account_lockout, household, identity_session, membership, platform_admin},
     errors::OperationError,
     identity::{resource::operation_error, time_zone},
     ids::{HouseholdId, MembershipId, PersonId},
     platform,
-    profile::shell_identity::{self, ShellIdentity},
 };
-use loco_rs::model::TenantQueryExt;
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect,
-    QueryTrait,
-    sea_query::{Expr, ExprTrait, Func, JoinType},
+    QueryTrait, Select,
+    sea_query::{Expr, ExprTrait, Func, JoinType, SelectStatement},
 };
 
-pub(crate) struct EpisodePage {
+pub(super) mod episode;
+
+pub(crate) struct BrowserPage {
     pub principal: BrowserPrincipal,
     pub tenant: TenantTransaction,
     pub households: Vec<BrowserHousehold>,
     pub active_household: Option<BrowserHousehold>,
     pub system_administrator: bool,
     binding: Binding,
-}
-
-pub(crate) struct EpisodePresentation {
-    pub shell_identity: ShellIdentity,
-    pub avatar_key: Option<&'static str>,
-    pub avatar_attached: bool,
-    pub gravatar_url: Option<String>,
-    pub can_record: bool,
-    pub can_manage: bool,
-    pub can_manage_household: bool,
-    pub ai_allowed: bool,
 }
 
 #[derive(FromQueryResult)]
@@ -56,29 +40,19 @@ struct RosterRow {
     role: Option<String>,
     permissions_version: Option<i32>,
     disclosure_allowed: bool,
-    ai_allowed: Option<bool>,
-    #[sea_orm(nested)]
-    avatars: AvatarStatus,
 }
 
 #[derive(FromQueryResult)]
-struct AvatarStatus {
-    actor_current: bool,
-    subject_current: bool,
-}
-
-struct Release<'a> {
-    guardian: &'a EpisodeGuardian<'a>,
-    actor_current: Expr,
-    subject_current: Expr,
-}
-
-#[derive(FromQueryResult)]
-struct GuardedRow {
+struct DisclosureRow<F: FromQueryResult> {
     #[sea_orm(nested)]
     roster: RosterRow,
     #[sea_orm(nested)]
-    eligibility: Option<guardian_declarations::GuardianEligibility>,
+    facts: F,
+}
+
+#[derive(FromQueryResult)]
+struct GravatarConsent {
+    current_gravatars: Option<Vec<i64>>,
 }
 
 #[derive(PartialEq)]
@@ -97,35 +71,9 @@ struct Roster {
     account: account::Model,
     households: Vec<BrowserHousehold>,
     binding: Binding,
-    ai_allowed: bool,
-    avatars: AvatarStatus,
-    eligibility: Option<guardian_declarations::GuardianEligibility>,
 }
 
-async fn roster(
-    db: &DatabaseTransaction,
-    identity: &Identity,
-    slug: &str,
-    release: Option<Release<'_>>,
-) -> Result<Roster, OperationError> {
-    let (release, actor_current, subject_current) = match release {
-        Some(check) => (
-            Some(check.guardian),
-            check.actor_current,
-            check.subject_current,
-        ),
-        None => (None, Expr::val(false), Expr::val(false)),
-    };
-    let disclosure = release.map_or_else(|| Expr::val(true), EpisodeGuardian::disclosure);
-    let ai_allowed = release.map_or_else(
-        || Expr::val(false),
-        |guardian| {
-            household::Column::Id
-                .eq(guardian.page.tenant.scope().household_id)
-                .and(household::Column::SubscriptionPlan.eq("family_plus"))
-                .and(household::Column::AiSuggestionsEnabled.eq(true))
-        },
-    );
+fn roster_query(identity: &Identity, disclosure: Expr) -> Select<account::Entity> {
     let lockout = account_lockout::Entity::find_by_id(identity.account_id)
         .select_only()
         .column(account_lockout::Column::AccountId)
@@ -141,9 +89,6 @@ async fn roster(
         .column(membership::Column::Role)
         .column(membership::Column::PermissionsVersion)
         .expr_as(disclosure, "disclosure_allowed")
-        .expr_as(ai_allowed, "ai_allowed")
-        .expr_as(actor_current, "actor_current")
-        .expr_as(subject_current, "subject_current")
         .filter(account::Column::Active.eq(true))
         .filter(account::Column::Status.eq(2))
         .filter(Expr::not_exists(lockout))
@@ -185,33 +130,32 @@ async fn roster(
                 .add(household::Column::Status.eq("active"))
                 .add(household::Column::LifecycleState.eq("active")),
         );
-    let rows = if let Some(guardian) = release
-        && let Some(locked) = &guardian.locked
-    {
-        locked.project_eligibility(QueryTrait::query(&mut query), guardian.subject_id);
-        query.into_model::<GuardedRow>().all(db).await?
-    } else {
-        query
-            .into_model::<RosterRow>()
-            .all(db)
-            .await?
-            .into_iter()
-            .map(|roster| GuardedRow {
-                roster,
-                eligibility: None,
-            })
-            .collect()
-    };
-    if rows.is_empty() {
+    query
+}
+
+async fn roster(
+    db: &DatabaseTransaction,
+    identity: &Identity,
+    slug: &str,
+) -> Result<Roster, OperationError> {
+    let rows = roster_query(identity, Expr::val(true))
+        .into_model::<RosterRow>()
+        .all(db)
+        .await?;
+    let (roster, ()) = select_household(slug, rows.into_iter().map(|row| (row, ())))?;
+    Ok(roster)
+}
+
+fn select_household<F>(
+    slug: &str,
+    rows: impl ExactSizeIterator<Item = (RosterRow, F)>,
+) -> Result<(Roster, F), OperationError> {
+    if rows.len() == 0 {
         return Err(OperationError::Unauthenticated);
     }
     let mut households = Vec::with_capacity(rows.len());
     let mut route = None;
-    for GuardedRow {
-        roster: row,
-        eligibility,
-    } in rows
-    {
+    for (row, facts) in rows {
         if !row.disclosure_allowed {
             return Err(OperationError::Forbidden);
         }
@@ -231,26 +175,19 @@ async fn roster(
                 role: row.role.ok_or(OperationError::Forbidden)?,
                 permissions_version: row.permissions_version.ok_or(OperationError::Forbidden)?,
             };
-            route = Some((
-                row.account,
-                binding,
-                row.ai_allowed == Some(true),
-                row.avatars,
-                eligibility,
-            ));
+            route = Some((row.account, binding, facts));
         }
         households.push(household);
     }
-    let (account, binding, ai_allowed, avatars, eligibility) =
-        route.ok_or(OperationError::Forbidden)?;
-    Ok(Roster {
-        account,
-        households,
-        binding,
-        ai_allowed,
-        avatars,
-        eligibility,
-    })
+    let (account, binding, facts) = route.ok_or(OperationError::Forbidden)?;
+    Ok((
+        Roster {
+            account,
+            households,
+            binding,
+        },
+        facts,
+    ))
 }
 
 async fn platform_navigation(
@@ -271,15 +208,18 @@ async fn platform_navigation(
     }
 }
 
-impl EpisodePage {
-    async fn recheck(&self, release: Option<Release<'_>>) -> Result<Roster, OperationError> {
+impl BrowserPage {
+    async fn recheck(&self) -> Result<account::Model, OperationError> {
         let current = roster(
             self.tenant.transaction(),
             &self.principal.identity,
             &self.binding.slug,
-            release,
         )
         .await?;
+        self.verify(current)
+    }
+
+    fn verify(&self, current: Roster) -> Result<account::Model, OperationError> {
         let member = self.tenant.membership();
         if !authorization::ready()
             || self.tenant.scope().actor.account_id != current.account.id
@@ -293,24 +233,62 @@ impl EpisodePage {
         {
             return Err(OperationError::Forbidden);
         }
-        Ok(current)
+        Ok(current.account)
+    }
+
+    async fn finish_with<F: FromQueryResult>(
+        &self,
+        disclosure: Expr,
+        project: impl FnOnce(&mut SelectStatement),
+    ) -> Result<(account::Model, F), OperationError> {
+        let active_admin = platform_admin::Entity::find()
+            .select_only()
+            .column(platform_admin::Column::Id)
+            .filter(platform_admin::Column::AccountId.eq(self.tenant.scope().actor.account_id))
+            .filter(platform_admin::Column::Status.eq("active"))
+            .into_query();
+        let allowed = disclosure.and(Expr::exists(active_admin).eq(self.system_administrator));
+        let mut query = roster_query(&self.principal.identity, allowed);
+        project(QueryTrait::query(&mut query));
+        let rows = query
+            .into_model::<DisclosureRow<F>>()
+            .all(self.tenant.transaction())
+            .await?;
+        let (current, facts) = select_household(
+            &self.binding.slug,
+            rows.into_iter().map(|row| (row.roster, row.facts)),
+        )?;
+        Ok((self.verify(current)?, facts))
+    }
+
+    pub(crate) async fn finish_read(
+        &self,
+        disclosure: Expr,
+        current_gravatars: Expr,
+    ) -> Result<(account::Model, Option<Vec<i64>>), OperationError> {
+        let (account, consent) = self
+            .finish_with::<GravatarConsent>(disclosure, |query| {
+                query.expr_as(current_gravatars, "current_gravatars");
+            })
+            .await?;
+        Ok((account, consent.current_gravatars))
     }
 }
 
-pub(crate) async fn begin_episode_page(
+pub(crate) async fn begin_browser_page(
     db: &DatabaseConnection,
     session: &Session<SessionPgPool>,
     slug: &str,
     request_id: String,
     settings: Option<&serde_json::Value>,
-) -> Result<EpisodePage, AuthenticationError> {
+) -> Result<BrowserPage, AuthenticationError> {
     let identity = session
         .get::<Identity>("identity")
         .ok_or(AuthenticationError::Unauthenticated)?;
     let lookup = transaction(db).await?;
     bind_identity(&lookup, &identity).await?;
     lock_identity_session(&lookup, &identity).await?;
-    let actor = roster(&lookup, &identity, slug, None)
+    let actor = roster(&lookup, &identity, slug)
         .await
         .map_err(operation_error)?;
     lookup
@@ -336,7 +314,7 @@ pub(crate) async fn begin_episode_page(
         .iter()
         .find(|household| Some(household.id) == actor.binding.selected_id.map(HouseholdId::get))
         .cloned();
-    let mut page = EpisodePage {
+    let mut page = BrowserPage {
         principal,
         tenant,
         households: actor.households,
@@ -346,8 +324,8 @@ pub(crate) async fn begin_episode_page(
     };
     let checked = async {
         lock_identity_session(page.tenant.transaction(), &page.principal.identity).await?;
-        let current = page.recheck(None).await.map_err(operation_error)?;
-        time_zone::preferred(&current.account.preferences, settings)
+        let current = page.recheck().await.map_err(operation_error)?;
+        time_zone::preferred(&current.preferences, settings)
     }
     .await;
     match checked {
@@ -360,105 +338,4 @@ pub(crate) async fn begin_episode_page(
             Err(error)
         }
     }
-}
-
-pub(crate) struct EpisodeGuardian<'a> {
-    page: &'a EpisodePage,
-    subject_id: i64,
-    event_id: i64,
-    locked: Option<guardian_declarations::LockedDeclarations<'a>>,
-}
-
-pub(crate) async fn episode_guardian(
-    page: &EpisodePage,
-    subject_id: i64,
-    event_id: i64,
-) -> Result<EpisodeGuardian<'_>, OperationError> {
-    let tenant = &page.tenant;
-    let locked = if tenant.membership().person_id == subject_id {
-        None
-    } else {
-        let locked = guardian_declarations::lock_declarations(tenant).await?;
-        page.recheck(None).await?;
-        Some(locked)
-    };
-    Ok(EpisodeGuardian {
-        page,
-        subject_id,
-        event_id,
-        locked,
-    })
-}
-
-impl EpisodeGuardian<'_> {
-    fn disclosure(&self) -> Expr {
-        let scope = self.page.tenant.scope();
-        let participants = person_queries::household_people(scope)
-            .select_only()
-            .column(crate::models::entities::person::Column::Id)
-            .into_query();
-        let event = health_event::Entity::find_by_id(self.event_id)
-            .in_tenant(scope.household_id)
-            .select_only()
-            .column(health_event::Column::Id)
-            .filter(health_event::Column::PersonId.eq(self.subject_id))
-            .filter(health_event::Column::PersonId.in_subquery(participants))
-            .into_query();
-        let active_admin = platform_admin::Entity::find()
-            .select_only()
-            .column(platform_admin::Column::Id)
-            .filter(platform_admin::Column::AccountId.eq(scope.actor.account_id))
-            .filter(platform_admin::Column::Status.eq("active"))
-            .into_query();
-        Expr::exists(event).and(Expr::exists(active_admin).eq(self.page.system_administrator))
-    }
-}
-
-pub(crate) async fn finish_episode_page(
-    guardian: EpisodeGuardian<'_>,
-) -> Result<EpisodePresentation, OperationError> {
-    let page = guardian.page;
-    let tenant = &page.tenant;
-    let portraits = shell_identity::episode_portraits(tenant, guardian.subject_id).await?;
-    let subject_id = PersonId::from_database(guardian.subject_id);
-    let same_person = page.binding.person_id == subject_id;
-    let current = page
-        .recheck(Some(Release {
-            guardian: &guardian,
-            actor_current: portraits.current(page.binding.person_id),
-            subject_current: if same_person {
-                Expr::val(false)
-            } else {
-                portraits.current(subject_id)
-            },
-        }))
-        .await?;
-    let member = tenant.membership();
-    let eligible = match current.eligibility {
-        Some(facts) => facts.allows_management(&current.account, tenant.settings())?,
-        None => false,
-    };
-    let subject_current = if same_person {
-        current.avatars.actor_current
-    } else {
-        current.avatars.subject_current
-    };
-    let (shell_identity, subject, avatar) = portraits.resolve(
-        current.account,
-        current.avatars.actor_current,
-        subject_current,
-    )?;
-    let can_record =
-        authorization::participating_person_access(member, &subject, PersonAccess::Record);
-    let can_manage = authorization::own_person_manage(member, &subject) || eligible;
-    Ok(EpisodePresentation {
-        shell_identity,
-        avatar_key: avatar.key,
-        avatar_attached: avatar.attached,
-        gravatar_url: avatar.gravatar_url,
-        can_record,
-        can_manage,
-        can_manage_household: access::can_manage_household(tenant),
-        ai_allowed: current.ai_allowed,
-    })
 }

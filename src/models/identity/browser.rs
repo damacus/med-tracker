@@ -10,10 +10,11 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 
 mod audit;
-mod episode;
+mod page;
 
-pub(crate) use episode::{
-    EpisodePage, EpisodePresentation, begin_episode_page, episode_guardian, finish_episode_page,
+pub(crate) use page::{
+    BrowserPage, begin_browser_page,
+    episode::{EpisodePresentation, episode_guardian, finish_episode_page},
 };
 
 use super::{resource::AuthenticationError, store::Lifetime};

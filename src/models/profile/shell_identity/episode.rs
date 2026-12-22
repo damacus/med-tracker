@@ -2,6 +2,7 @@ use super::{ShellIdentity, Source, avatar, builtin_avatar, gravatar};
 use crate::models::{
     access::{PersonAccess, TenantTransaction, person_queries},
     authorization,
+    care::person_selector::{PersonOption, initials},
     entities::{
         account, active_storage_attachment as attachment, active_storage_blob as blob, person,
     },
@@ -9,8 +10,12 @@ use crate::models::{
     ids::PersonId,
 };
 use sea_orm::{
-    ColumnTrait, Condition, EntityTrait, FromQueryResult, QueryFilter, QuerySelect, QueryTrait,
-    sea_query::{Alias, Expr, ExprTrait, JoinType, Query, extension::postgres::PgExpr},
+    ColumnTrait, Condition, EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect,
+    QueryTrait, Select,
+    sea_query::{
+        Alias, Asterisk, Expr, ExprTrait, Func, JoinType, Query,
+        extension::postgres::{PgExpr, PgFunc},
+    },
 };
 
 #[derive(FromQueryResult)]
@@ -170,9 +175,20 @@ pub(crate) async fn episode_portraits(
     subject_id: i64,
 ) -> Result<EpisodePortraits, OperationError> {
     let member = tenant.membership();
+    let mut rows = portrait_query(tenant)
+        .filter(person::Column::Id.is_in([member.person_id, subject_id]))
+        .into_model::<Portrait>()
+        .all(tenant.transaction())
+        .await?;
+    rows.retain(|row| {
+        authorization::participating_person_access(member, &row.person, PersonAccess::View)
+    });
+    Ok(EpisodePortraits { rows, subject_id })
+}
+
+fn portrait_query(tenant: &TenantTransaction) -> Select<person::Entity> {
     let avatars = Alias::new("account_avatars");
     let mut query = person_queries::household_people(tenant.scope())
-        .filter(person::Column::Id.is_in([member.person_id, subject_id]))
         .column_as(account::Column::Id, "owner_id")
         .column_as(account::Column::Email, "owner_email")
         .column_as(account::Column::Preferences, "owner_preferences")
@@ -214,12 +230,123 @@ pub(crate) async fn episode_portraits(
             Expr::col(blob::Column::Id.as_column_ref())
                 .equals(attachment::Column::BlobId.as_column_ref()),
         );
-    let mut rows = query
+    query
+}
+
+pub(crate) struct ParticipantPortraits {
+    pub people: Vec<person::Model>,
+    pub options: Vec<PersonOption>,
+    pub current_gravatars: Expr,
+}
+
+pub(crate) async fn participant_portraits(
+    tenant: &TenantTransaction,
+) -> Result<ParticipantPortraits, OperationError> {
+    let member = tenant.membership();
+    let rows = portrait_query(tenant)
+        .order_by_asc(person::Column::Name)
         .into_model::<Portrait>()
         .all(tenant.transaction())
         .await?;
-    rows.retain(|row| {
-        authorization::participating_person_access(member, &row.person, PersonAccess::View)
-    });
-    Ok(EpisodePortraits { rows, subject_id })
+    let mut seen = std::collections::HashSet::with_capacity(rows.len());
+    let mut people = Vec::with_capacity(rows.len());
+    let mut options = Vec::with_capacity(rows.len());
+    let mut candidates = Vec::new();
+    for row in rows {
+        let person = &row.person;
+        if !seen.insert(person.id) {
+            continue;
+        }
+        if !authorization::participating_person_access(member, person, PersonAccess::View) {
+            return Err(OperationError::Forbidden);
+        }
+        if person.id == member.person_id && row.owner_id != Some(tenant.scope().actor.account_id) {
+            return Err(OperationError::Forbidden);
+        }
+        let source = Source::from_code(person.avatar_source);
+        let attached =
+            source.shows_photo() && (row.account_service.is_some() || row.attachment_id.is_some());
+        if person.id == member.person_id
+            && attached
+            && let Some(service) = &row.account_service
+        {
+            avatar::require_supported_service(service)?;
+        }
+        let gravatar_url = source
+            .can_show_gravatar(attached)
+            .then(|| row.gravatar_url())
+            .flatten();
+        if gravatar_url.is_some()
+            && let (Some(owner), Some(email), Some(preferences)) =
+                (row.owner_id, row.owner_email, row.owner_preferences)
+        {
+            candidates.push((
+                person.id,
+                person.avatar_source,
+                person.email.as_deref().unwrap_or_default().to_owned(),
+                owner,
+                email,
+                preferences["gravatar_enabled"].clone(),
+            ));
+        }
+        options.push(PersonOption {
+            id: PersonId::from_database(person.id),
+            name: person.name.clone(),
+            initials: initials(&person.name),
+            avatar_key: builtin_avatar::key(person.avatar_key),
+            avatar: attached,
+            gravatar_url,
+        });
+        people.push(row.person);
+    }
+    let current_gravatars = if candidates.is_empty() {
+        Expr::val(Option::<Vec<i64>>::None)
+    } else {
+        let photo = Query::select()
+            .column("account_id")
+            .from("account_avatars")
+            .and_where(
+                Expr::col(("account_avatars", "account_id"))
+                    .equals(account::Column::Id.as_column_ref()),
+            )
+            .to_owned();
+        let current = person_queries::household_people(tenant.scope())
+            .inner_join(account::Entity)
+            .select_only()
+            .expr(PgFunc::array_agg(Expr::col(
+                person::Column::Id.as_column_ref(),
+            )))
+            .filter(
+                Expr::tuple([
+                    Expr::col(person::Column::Id.as_column_ref()),
+                    Expr::col(person::Column::AvatarSource.as_column_ref()),
+                    Expr::expr(Func::if_null(
+                        Expr::col(person::Column::Email.as_column_ref()),
+                        Expr::val(""),
+                    )),
+                    Expr::col(account::Column::Id.as_column_ref()),
+                    Expr::col(account::Column::Email.as_column_ref()),
+                    Expr::col(account::Column::Preferences.as_column_ref())
+                        .get_json_field("gravatar_enabled"),
+                ])
+                .in_subquery(
+                    Query::select()
+                        .column(Asterisk)
+                        .from_values(candidates, "depicted")
+                        .to_owned(),
+                ),
+            )
+            .filter(
+                person::Column::AvatarSource
+                    .eq(Source::Gravatar as i32)
+                    .or(Expr::not_exists(photo)),
+            )
+            .into_query();
+        Expr::SubQuery(None, Box::new(current.into()))
+    };
+    Ok(ParticipantPortraits {
+        people,
+        options,
+        current_gravatars,
+    })
 }

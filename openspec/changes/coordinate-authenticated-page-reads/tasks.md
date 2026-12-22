@@ -1,0 +1,17 @@
+## 1. Dashboard
+
+- [x] 1.1 Trace layout overlap, selection, fragments, dose writes and shared schedule refresh.
+- [x] 1.2 Demonstrate failing authority tests with restricted credentials.
+- [x] 1.3 Share browser admission and final disclosure with episode detail and coordinate dashboard data.
+- [x] 1.4 Verify populated and empty query budgets, rollback, authority, consent, episode parity and full CI.
+- [x] 1.5 Compare matched browser and database samples, larger rosters and concurrent readers. Review security and adoption independently.
+
+## 2. Remaining authenticated pages
+
+- [x] 2.1 Inventory signed-in GETs, including fragments, and group by authority and side effects. Record explicit exclusions.
+- [ ] 2.2 Verify and measure people index and detail, navigation and search.
+- [ ] 2.3 Verify and measure medication, stock, order, location and dosage views.
+- [ ] 2.4 Verify and measure person care, treatments, dose, episode lists, prompts and reports.
+- [ ] 2.5 Verify and measure profile, account, avatar and household switching.
+- [ ] 2.6 Verify and measure guardians, sharing, invitations, administration and platform views.
+- [ ] 2.7 Reconcile coverage, exceptions, budgets and controlled capacity evidence.

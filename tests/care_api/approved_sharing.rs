@@ -11,6 +11,9 @@ use sea_orm::{
 };
 use sha2::{Digest, Sha256};
 
+#[path = "approved_sharing/dashboard_read.rs"]
+mod dashboard_read;
+
 async fn sharing_app() -> Application {
     let mut app = Application::new().await;
     app.client = reqwest::Client::builder()
@@ -996,6 +999,25 @@ async fn shared_with_calendar(
     kind: &str,
     calendar: Value,
 ) -> SharedCare {
+    shared_for_dates(
+        app,
+        maximum,
+        hours,
+        kind,
+        calendar,
+        ("2026-01-01", "2027-01-01"),
+    )
+    .await
+}
+
+async fn shared_for_dates(
+    app: &Application,
+    maximum: Option<i32>,
+    hours: Option<i32>,
+    kind: &str,
+    calendar: Value,
+    (start, end): (&str, &str),
+) -> SharedCare {
     let mut stock = app.fixture.medication.clone().into_active_model();
     stock.dmd_system = Set(Some("https://dmd.nhs.uk".into()));
     stock.dmd_concept_class = Set(Some("VMP".into()));
@@ -1003,7 +1025,7 @@ async fn shared_with_calendar(
     let stock = stock.update(&app.fixture.admin).await.unwrap();
     let token_a = app.token().await;
     let mut body = json!({"schedule":{"person_id":app.fixture.adult.id.to_string(),"medication_id":stock.id.to_string(),"dose_amount":"2","dose_unit":"tablet",
-            "start_date":"2026-01-01","end_date":"2027-01-01","schedule_type":kind,"schedule_config":calendar,
+            "start_date":start,"end_date":end,"schedule_type":kind,"schedule_config":calendar,
             "dose_cycle":"daily","max_daily_doses":maximum,"min_hours_between_doses":hours.map(|hours|hours.to_string()),"notes":"Synthetic private origin clinical note"}});
     let fields = body["schedule"].as_object_mut().unwrap();
     if maximum.is_none() {
@@ -2416,11 +2438,13 @@ async fn person_owned_schedule_receiving_self_edit_does_not_copy_private_canonic
     );
 }
 
-#[tokio::test]
-async fn person_owned_schedule_receiving_owned_pause_closes_after_elsewhere_resume_without_note_leak()
- {
-    let app = sharing_app().await;
-    let care = shared(&app, None, None, false).await;
+async fn resume_receiving_pause(
+    app: &Application,
+    care: &SharedCare,
+) -> (
+    i64,
+    med_tracker::models::_entities::medication_pause_periods::Model,
+) {
     let member = household_memberships::Entity::find()
         .filter(household_memberships::Column::HouseholdId.eq(care.invitation.target_household.id))
         .filter(household_memberships::Column::PersonId.eq(app.fixture.adult.id))
@@ -2429,7 +2453,7 @@ async fn person_owned_schedule_receiving_owned_pause_closes_after_elsewhere_resu
         .unwrap()
         .unwrap();
     let actual_self = session(
-        &app,
+        app,
         app.fixture.account.id,
         member.id,
         member.permissions_version,
@@ -2456,8 +2480,17 @@ async fn person_owned_schedule_receiving_owned_pause_closes_after_elsewhere_resu
         .await
         .unwrap()
         .unwrap();
-    Application::assert_status(super::person_owned_schedules::personal_change(&app,&care.token_a,
+    Application::assert_status(super::person_owned_schedules::personal_change(app,&care.token_a,
         &json!({"id":care.plan,"etag":format!("\"person-schedule:{}:{}\"",care.plan,current.clinical_revision)}),json!({"action":"resume"})).await,200).await;
+    (member.id, period)
+}
+
+#[tokio::test]
+async fn person_owned_schedule_receiving_owned_pause_closes_after_elsewhere_resume_without_note_leak()
+ {
+    let app = sharing_app().await;
+    let care = shared(&app, None, None, false).await;
+    let (member_id, period) = resume_receiving_pause(&app, &care).await;
     let resumed = person_schedules::Entity::find_by_id(&care.plan)
         .one(&app.fixture.admin)
         .await
@@ -2491,7 +2524,7 @@ async fn person_owned_schedule_receiving_owned_pause_closes_after_elsewhere_resu
     );
     assert_eq!(resumed.pause_note, None);
     assert_eq!(projected.note, period.note);
-    assert_eq!(projected.recorded_by_membership_id, Some(member.id));
+    assert_eq!(projected.recorded_by_membership_id, Some(member_id));
     app.close().await;
     assert_eq!(
         projected.ended_at,

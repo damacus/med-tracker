@@ -51,6 +51,8 @@ mod crud;
 mod dashboard;
 #[path = "care_api/dashboard_benchmark.rs"]
 mod dashboard_benchmark;
+#[path = "care_api/dashboard_read.rs"]
+mod dashboard_read;
 #[path = "care_api/data_exports.rs"]
 mod data_exports;
 #[path = "care_api/dosages.rs"]
@@ -149,6 +151,8 @@ mod schedule_scope;
 mod scheduler_image;
 #[path = "support/session_fixture.rs"]
 mod session_fixture;
+#[path = "care_api/signed_in_page.rs"]
+mod signed_in_page;
 #[path = "care_api/signup.rs"]
 mod signup;
 #[path = "care_api/signup_timezone.rs"]

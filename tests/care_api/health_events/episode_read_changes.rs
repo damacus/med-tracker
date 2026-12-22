@@ -1,5 +1,9 @@
 use super::*;
-use sea_orm::sea_query::ExprTrait;
+use loco_rs::TestServer;
+use sea_orm::{
+    DatabaseTransaction, TransactionTrait,
+    sea_query::{Expr, ExprTrait},
+};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -174,38 +178,7 @@ async fn change_after_portraits(
     app: &Application,
     change: impl AsyncFn() + Send + Sync + 'static,
 ) -> (TestServer, Arc<AtomicBool>) {
-    let armed = Arc::new(AtomicBool::new(false));
-    let pending = Arc::clone(&armed);
-    let mut context = app.context.clone();
-    context.db.set_metric_callback(move |info| {
-        if !info.statement.sql.contains("account_avatars") || !pending.swap(false, Ordering::SeqCst)
-        {
-            return;
-        }
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                tokio::time::timeout(Duration::from_secs(3), change())
-                    .await
-                    .expect(
-                        "the concurrent change must complete before the final disclosure check",
-                    );
-            })
-        });
-    });
-    let boot = loco_rs::boot::run_app::<med_tracker::app::App>(&StartMode::ServerOnly, context)
-        .await
-        .unwrap();
-    let router = boot
-        .router
-        .unwrap()
-        .layer(axum::Extension(axum::extract::ConnectInfo(
-            std::net::SocketAddr::from(([127, 0, 0, 1], 1234)),
-        )));
-    let server = TestServer::builder()
-        .mock_transport()
-        .build(router)
-        .unwrap();
-    (server, armed)
+    crate::signed_in_page::change_after_query(app, "account_avatars", change).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
