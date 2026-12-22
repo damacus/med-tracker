@@ -106,9 +106,67 @@ impl<'a> Page<'a> {
         response
     }
 
+    fn index_data<const HEALTH: bool>(
+        &self,
+        records: Vec<Value>,
+        meta: crate::views::PaginationMeta,
+        can_create: bool,
+        labels: &Value,
+    ) -> Value {
+        let mut data = rendering::index(self.slug, records, meta, can_create);
+        data["labels"] = labels.clone();
+        data["lang"] = json!(self.form_language);
+        data["title"] = if HEALTH {
+            labels["layouts"]["sidebar"]["health"].clone()
+        } else {
+            labels["home"]["cards"]["people"]["title"].clone()
+        };
+        data["care_warning_labels"] = labels["care_warning"].clone();
+        data
+    }
+
+    pub(super) async fn read_index<const HEALTH: bool>(
+        self,
+        pagination: people::Pagination,
+    ) -> Result<
+        (
+            TenantTransaction,
+            crate::controllers::shell::ShellData,
+            Value,
+        ),
+        Box<Response>,
+    > {
+        let page = crate::models::identity::browser::begin_browser_page(
+            &self.ctx.db,
+            self.session,
+            self.slug,
+            self.request_id.clone(),
+            self.ctx.config.settings.as_ref(),
+        )
+        .await
+        .map_err(authentication_error)?;
+        let labels = crate::models::care::report_pdf::shared_translations(self.form_language)
+            .map_err(|_| unavailable())?;
+        let read = people::browser::read_page::<HEALTH>(&page, pagination, labels)
+            .await
+            .map_err(operation_error)?;
+        let mut data = self.index_data::<HEALTH>(read.records, read.meta, read.can_create, labels);
+        data["language_suffix"] = json!(self.language_suffix());
+        data["language_explicit"] = json!(self.explicit_language);
+        let layout = crate::controllers::shell::ShellData {
+            identity: read.shell_identity,
+            can_manage: crate::models::access::can_manage_household(&page.tenant),
+            system_administrator: page.system_administrator,
+            households: page.households,
+            active_household: page.active_household,
+        };
+        Ok((page.tenant, layout, data))
+    }
+
     pub(super) async fn index<const HEALTH: bool>(
         self,
         pagination: people::Pagination,
+        template: &str,
     ) -> Response {
         let (principal, tenant) =
             match begin(self.ctx, self.session, self.slug, &self.request_id).await {
@@ -129,23 +187,14 @@ impl<'a> Page<'a> {
                 people::browser::index_records(&tenant, &collection.data, labels, &warnings)
                     .await?;
             let can_create = people::can_create(&tenant).await?;
-            let mut data = rendering::index(self.slug, records, collection.meta, can_create);
-            data["labels"] = labels.clone();
-            data["lang"] = json!(self.form_language);
-            data["title"] = if HEALTH {
-                labels["layouts"]["sidebar"]["health"].clone()
-            } else {
-                labels["home"]["cards"]["people"]["title"].clone()
-            };
-            data["care_warning_labels"] = labels["care_warning"].clone();
-            Ok::<_, OperationError>(data)
+            Ok::<_, OperationError>(self.index_data::<HEALTH>(
+                records,
+                collection.meta,
+                can_create,
+                labels,
+            ))
         }
         .await;
-        let template = if HEALTH {
-            "health_events/choose.html"
-        } else {
-            "people/index.html"
-        };
         self.finish(tenant, template, result, None).await
     }
 

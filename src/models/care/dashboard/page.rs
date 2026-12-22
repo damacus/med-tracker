@@ -13,7 +13,6 @@ use sea_orm::{
     ColumnTrait, EntityTrait, QueryFilter, QuerySelect, QueryTrait, Select,
     sea_query::{Asterisk, Expr, ExprTrait, Query},
 };
-use std::collections::HashSet;
 
 pub(crate) enum Selection {
     Default,
@@ -62,23 +61,7 @@ pub(crate) async fn read_page(
     let (account, approved) = page
         .finish_read(disclosure, portraits.current_gravatars)
         .await?;
-    let approved: HashSet<_> = approved.into_iter().flatten().collect();
-    for option in &mut snapshot.people {
-        if !approved.contains(&option.id.get()) {
-            option.gravatar_url = None;
-        }
-    }
-    let actor = snapshot
-        .people
-        .iter()
-        .find(|option| option.id.get() == account.person_id);
-    let shell_identity = ShellIdentity {
-        account,
-        person_name: actor.map(|option| option.name.clone()),
-        avatar_key: actor.and_then(|option| option.avatar_key),
-        avatar_attached: actor.is_some_and(|option| option.avatar),
-        gravatar_url: actor.and_then(|option| option.gravatar_url.clone()),
-    };
+    let shell_identity = ShellIdentity::from_options(account, &mut snapshot.people, approved);
     Ok(PageRead {
         snapshot,
         shell_identity,

@@ -9,7 +9,8 @@
 ## 2. Remaining authenticated pages
 
 - [x] 2.1 Inventory signed-in GETs, including fragments, and group by authority and side effects. Record explicit exclusions.
-- [ ] 2.2 Verify and measure people index and detail, navigation and search.
+- [x] 2.2 Verify and measure People index and Health picker.
+- [ ] 2.2a Verify and measure person detail, navigation and search.
 - [ ] 2.3 Verify and measure medication, stock, order, location and dosage views.
 - [ ] 2.4 Verify and measure person care, treatments, dose, episode lists, prompts and reports.
 - [ ] 2.5 Verify and measure profile, account, avatar and household switching.

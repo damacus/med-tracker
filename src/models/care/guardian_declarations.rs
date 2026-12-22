@@ -10,6 +10,8 @@ use sea_orm::{
 };
 use serde_json::json;
 
+pub(super) mod page;
+
 #[derive(serde::Serialize)]
 pub(crate) struct OwnDeclaration {
     pub id: String,

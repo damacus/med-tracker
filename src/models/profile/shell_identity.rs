@@ -2,16 +2,18 @@ use sea_orm::{
     ColumnTrait, Condition, EntityTrait, FromQueryResult, QuerySelect, QueryTrait,
     sea_query::{Alias, Expr, ExprTrait, JoinType},
 };
+use std::collections::HashSet;
 
 use super::{avatar, avatar_choice::Source, builtin_avatar, gravatar};
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction, person_queries},
+    care::person_selector::PersonOption,
     entities::{account, person},
     errors::OperationError,
 };
 
 mod episode;
-pub(crate) use episode::{episode_portraits, participant_portraits};
+pub(crate) use episode::{episode_portraits, page_portraits, participant_portraits};
 
 pub(crate) struct ShellIdentity {
     pub account: account::Model,
@@ -19,6 +21,31 @@ pub(crate) struct ShellIdentity {
     pub avatar_key: Option<&'static str>,
     pub avatar_attached: bool,
     pub gravatar_url: Option<String>,
+}
+
+impl ShellIdentity {
+    pub(crate) fn from_options(
+        account: account::Model,
+        options: &mut [PersonOption],
+        approved: Option<Vec<i64>>,
+    ) -> Self {
+        let approved: HashSet<_> = approved.into_iter().flatten().collect();
+        for option in options.iter_mut() {
+            if !approved.contains(&option.id.get()) {
+                option.gravatar_url = None;
+            }
+        }
+        let actor = options
+            .iter()
+            .find(|option| option.id.get() == account.person_id);
+        Self {
+            account,
+            person_name: actor.map(|option| option.name.clone()),
+            avatar_key: actor.and_then(|option| option.avatar_key),
+            avatar_attached: actor.is_some_and(|option| option.avatar),
+            gravatar_url: actor.and_then(|option| option.gravatar_url.clone()),
+        }
+    }
 }
 
 #[derive(FromQueryResult)]

@@ -1,4 +1,6 @@
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::shell::{
+    ReadShellView, ShellView as TeraView, ShellViewEngine as ViewEngine,
+};
 mod carer_relationships;
 mod conditions;
 mod health_events;
@@ -173,14 +175,32 @@ pub fn routes() -> Routes {
         )
 }
 
+impl super::shell::ReadQuery for people::Pagination {
+    const GET_LOOKUP: crate::models::access::MembershipLookup =
+        crate::models::access::MembershipLookup::Standard;
+
+    fn can_defer(query: Option<&str>) -> bool {
+        let mut languages = url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+            .filter(|(key, _)| key == "lang");
+        languages
+            .next()
+            .is_none_or(|(_, value)| super::administration::supported_language(&value).is_some())
+            && languages.next().is_none()
+    }
+}
+
 async fn index<const HEALTH: bool>(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
     (request, headers, RawQuery(query)): (Option<Extension<LocoRequestId>>, HeaderMap, RawQuery),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(pagination): Query<people::Pagination>,
+    ReadShellView {
+        mut view,
+        filters: pagination,
+        deferred,
+        ..
+    }: ReadShellView<people::Pagination>,
 ) -> Response {
     let page = match page::Page::new(&ctx, &session, &token, &view, &slug, request).form_language(
         &headers,
@@ -190,7 +210,26 @@ async fn index<const HEALTH: bool>(
         Ok(page) => page,
         Err(_) => return super::administration::presentation_invalid_link(&view, &headers),
     };
-    page.index::<HEALTH>(pagination).await
+    let template = if HEALTH {
+        "health_events/choose.html"
+    } else {
+        "people/index.html"
+    };
+    let Some(shell) = deferred else {
+        return page.index::<HEALTH>(pagination, template).await;
+    };
+    let (tenant, layout, data) = match page.read_index::<HEALTH>(pagination).await {
+        Ok(result) => result,
+        Err(response) => return *response,
+    };
+    if let Err(response) = shell.attach(&mut view, &slug, &token, layout) {
+        return *response;
+    }
+    let response = rendering::render(&view, &token, template, data, None);
+    if tenant.commit().await.is_err() {
+        return unavailable();
+    }
+    response
 }
 
 async fn show(
