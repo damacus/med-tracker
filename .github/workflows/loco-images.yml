@@ -191,6 +191,36 @@ jobs:
         id: build_start
         run: |
           echo "CARGO_BUILD_JOBS=$(nproc)" >> "$GITHUB_ENV"
+          ruby <<'RUBY'
+          docker = File.read("Dockerfile")
+          abort unless docker.sub!("ARG CARGO_CACHE_PRIME") { <<~'PROBE'.chomp }
+            ARG CARGO_CACHE_PRIME
+            RUN <<'SETUP'
+            set -eu
+            mkdir /tmp/probe
+            cat > /tmp/probe/cc <<'LINK'
+            #!/bin/sh
+            started=$(date +%s.%N)
+            /usr/bin/cc "$@"
+            status=$?
+            printf 'LINK %s %s %s %s\n' "$CARGO_CRATE_NAME" "$started" "$(date +%s.%N)" "$status" >> /tmp/release-times
+            exit "$status"
+            LINK
+            cat > /tmp/probe/compiler <<'RUST'
+            #!/bin/sh
+            started=$(date +%s.%N)
+            "$@"
+            status=$?
+            printf 'RUST %s %s %s %s\n' "$CARGO_CRATE_NAME" "$started" "$(date +%s.%N)" "$status" >> /tmp/release-times
+            exit "$status"
+            RUST
+            chmod +x /tmp/probe/*
+            SETUP
+          PROBE
+          abort unless docker.sub!("cargo build --locked", 'PATH="/tmp/probe:$PATH" RUSTC_WRAPPER=/tmp/probe/compiler cargo build --timings --locked')
+          abort unless docker.sub!("&& install -Dm755") { %q{&& cat /tmp/release-times && (sed -n '/<table/,/<\/table>/p' target/cargo-timings/cargo-timing.html | head -c 12000) && install -Dm755} }
+          File.write("Dockerfile", docker)
+          RUBY
           echo "time=$(date +%s)" >> "$GITHUB_OUTPUT"
       - &build_image
         id: image_build
