@@ -1,5 +1,58 @@
 # Changelog
 
+## [0.6.19](https://github.com/damacus/med-tracker/compare/v0.6.18...v0.6.19) (2026-12-22)
+
+
+### Features
+
+* **android:** track private referrals in Health ([#3391](https://github.com/damacus/med-tracker/issues/3391)) ([4e099d7](https://github.com/damacus/med-tracker/commit/4e099d735e7e934d333f7621172c5a64346fec81))
+* capture condition consultation details separately from reporting provenance ([#3431](https://github.com/damacus/med-tracker/issues/3431)) ([f2651e1](https://github.com/damacus/med-tracker/commit/f2651e189d3a042179303dae979ce2b5eb509749))
+* let guardians manage a minor’s referrals ([#3414](https://github.com/damacus/med-tracker/issues/3414)) ([7aaf5b6](https://github.com/damacus/med-tracker/commit/7aaf5b693ea3f48348a02165acb02e2be1e29c75))
+* let guardians manage care sharing across households ([#3430](https://github.com/damacus/med-tracker/issues/3430)) ([e8c7d77](https://github.com/damacus/med-tracker/commit/e8c7d777aa3856f9ee014008daf0de1b53fa53c5))
+* let people rename their own passkeys ([#3432](https://github.com/damacus/med-tracker/issues/3432)) ([5514311](https://github.com/damacus/med-tracker/commit/5514311506e0085c6267d4c0f125b93c1e689f7a))
+* preserve fulfilled medicine labels in linked GP history and portable exports ([#3442](https://github.com/damacus/med-tracker/issues/3442)) ([8b32809](https://github.com/damacus/med-tracker/commit/8b32809f110ecd4f71de5adf81f535358de6e6b5))
+* preserve selected care actions on dated episode updates ([#3437](https://github.com/damacus/med-tracker/issues/3437)) ([2e48027](https://github.com/damacus/med-tracker/commit/2e48027f5584f7a99932e68abb6ec7f5da21f78e))
+* preview existing medicine assignments in setup ([#3453](https://github.com/damacus/med-tracker/issues/3453)) ([4c096cb](https://github.com/damacus/med-tracker/commit/4c096cb827c0e42ad9bd63531e2d70b11d7eee9b))
+* **reports:** add private follow-up plans ([#3388](https://github.com/damacus/med-tracker/issues/3388)) ([50b5971](https://github.com/damacus/med-tracker/commit/50b5971281f4f4945416faa655a7047a7d410d0f))
+* **reports:** include relevant conditions in GP history PDFs ([#3435](https://github.com/damacus/med-tracker/issues/3435)) ([d4f9c68](https://github.com/damacus/med-tracker/commit/d4f9c68f008e4a062648eaacb02fcb8229f93766))
+* **reports:** prepare and publish GP appointment briefs ([#3397](https://github.com/damacus/med-tracker/issues/3397)) ([8543804](https://github.com/damacus/med-tracker/commit/85438049370e13ccae4e1ff33f8cb796571a2cce))
+* **reports:** show dated episode updates in GP history PDFs ([#3436](https://github.com/damacus/med-tracker/issues/3436)) ([3006a0c](https://github.com/damacus/med-tracker/commit/3006a0cbd3d745d7db9894ba374fe21488a874d5))
+* **web:** track private referrals in Health ([#3393](https://github.com/damacus/med-tracker/issues/3393)) ([ec125ba](https://github.com/damacus/med-tracker/commit/ec125ba47280102f4424d9c5fc7289867d21f5e9))
+
+
+### Bug Fixes
+
+* **ci:** reassemble and verify the pinned Playwright driver ([#3428](https://github.com/damacus/med-tracker/issues/3428)) ([dc322dd](https://github.com/damacus/med-tracker/commit/dc322ddfb8a924364e45904a8985efb6ffe89adf))
+* **deps:** update dependency androidx.activity:activity-compose to v1.13.1 ([#3420](https://github.com/damacus/med-tracker/issues/3420)) ([22d178b](https://github.com/damacus/med-tracker/commit/22d178bc9a47480abafa251be395f72f4bc43fc0))
+* **deps:** update dependency androidx.core:core-ktx to v1.20.0 ([#3421](https://github.com/damacus/med-tracker/issues/3421)) ([a0a7868](https://github.com/damacus/med-tracker/commit/a0a7868b2a5cd6a1bbbe36ae77695cc715f1e77d))
+* **deps:** update dependency mermaid to v13 ([#3424](https://github.com/damacus/med-tracker/issues/3424)) ([db10bf8](https://github.com/damacus/med-tracker/commit/db10bf86f7d8ca7b47c49683bbbc001031dca6c7))
+* **deps:** update rust crate cedar-policy to v4.16.0 ([#3422](https://github.com/damacus/med-tracker/issues/3422)) ([05c58ac](https://github.com/damacus/med-tracker/commit/05c58acc38390dce488f8ffd6bc43effe65a52fc))
+* **deps:** update rust crate zip to v9.10.0 ([#3423](https://github.com/damacus/med-tracker/issues/3423)) ([95afbc2](https://github.com/damacus/med-tracker/commit/95afbc2a25351320c95c6d22a9ccd5594c0b38be))
+* focus save after accepting review version ([#3450](https://github.com/damacus/med-tracker/issues/3450)) ([8e44f58](https://github.com/damacus/med-tracker/commit/8e44f58357e4f4e4fddb78f14911978998793257))
+* focus the episode edit error summary ([#3452](https://github.com/damacus/med-tracker/issues/3452)) ([d02ebc4](https://github.com/damacus/med-tracker/commit/d02ebc4a0e42b65a61032cd507d1d2f464ca7f41))
+* gate Renovate automerge on age and CI ([#3368](https://github.com/damacus/med-tracker/issues/3368)) ([1c5ae92](https://github.com/damacus/med-tracker/commit/1c5ae925971ad101df5b8e51c5be2bb8c7860d61))
+* keep reminders on medication schedules ([#3392](https://github.com/damacus/med-tracker/issues/3392)) ([5ad48f0](https://github.com/damacus/med-tracker/commit/5ad48f0185fdec1e078708bf3bc8824145bf34f7))
+* let users retry a failed medicine edit ([#3445](https://github.com/damacus/med-tracker/issues/3445)) ([9b3f203](https://github.com/damacus/med-tracker/commit/9b3f203f8568212b9aca351e7a809b4f9a33603a))
+* offer retry when global search times out ([#3451](https://github.com/damacus/med-tracker/issues/3451)) ([c7215b2](https://github.com/damacus/med-tracker/commit/c7215b21d9a2fece48395f5b7e938841d0cd6d4f))
+* preserve browser shortcuts in person picker ([#3449](https://github.com/damacus/med-tracker/issues/3449)) ([ec42d6a](https://github.com/damacus/med-tracker/commit/ec42d6aaff509583a7fa65c6d4170f84d2b3cf43))
+* prioritise as-needed doses from episode dates ([#3429](https://github.com/damacus/med-tracker/issues/3429)) ([1235528](https://github.com/damacus/med-tracker/commit/123552844959226eeed7da4c5721d363ad3aaf83))
+* **profile:** keep notification errors visible ([#3395](https://github.com/damacus/med-tracker/issues/3395)) ([fecae3b](https://github.com/damacus/med-tracker/commit/fecae3b43c2ed2ad8e1b5cc1a6509b8815e2b661))
+* reject corrupt stock removal history without changing stock ([#3426](https://github.com/damacus/med-tracker/issues/3426)) ([28e8172](https://github.com/damacus/med-tracker/commit/28e8172a9bc2ff8e8f43e2f7560196350068676a))
+* **reports:** keep private recaps out of printouts ([#3415](https://github.com/damacus/med-tracker/issues/3415)) ([59ba897](https://github.com/damacus/med-tracker/commit/59ba8975978e4fe78cfa13d472b8d40302383c4b))
+* **reports:** preserve episode measurements and labelled outcomes in GP PDFs ([#3438](https://github.com/damacus/med-tracker/issues/3438)) ([f970164](https://github.com/damacus/med-tracker/commit/f970164b3fa59d2fd4b96bf2345ff8387a4f65e5))
+* **reports:** show matching episode titles and actions once in GP history ([#3441](https://github.com/damacus/med-tracker/issues/3441)) ([9413c34](https://github.com/damacus/med-tracker/commit/9413c34d25603952e3016b6029f4ec44e8f76feb))
+* **reports:** show recorded care actions and omit empty GP sections ([#3439](https://github.com/damacus/med-tracker/issues/3439)) ([9425159](https://github.com/damacus/med-tracker/commit/942515971390435a06a5dda1763b61cfff9a35ce))
+* show product strength in dose stock choices ([#3427](https://github.com/damacus/med-tracker/issues/3427)) ([7c15a51](https://github.com/damacus/med-tracker/commit/7c15a51c498202a62adc3d374cffdc37b0007bde))
+
+
+### Performance Improvements
+
+* reduce database reads on signed-in pages ([#3464](https://github.com/damacus/med-tracker/issues/3464)) ([52eda3e](https://github.com/damacus/med-tracker/commit/52eda3e0b7f3df68856fb418cc8985f3a139ded1))
+* reduce signed-in episode database reads ([#3467](https://github.com/damacus/med-tracker/issues/3467)) ([cb3df44](https://github.com/damacus/med-tracker/commit/cb3df44b349937b1b6aff396aeb1f916d4dfda23))
+* reuse cached locale translations ([#3455](https://github.com/damacus/med-tracker/issues/3455)) ([322f3ad](https://github.com/damacus/med-tracker/commit/322f3ad1aef608fbea4ca1d04de61e0607b7b90a))
+* streamline dose page rendering ([#3463](https://github.com/damacus/med-tracker/issues/3463)) ([cfe3544](https://github.com/damacus/med-tracker/commit/cfe35442f91a5d9bc6d5d4dbdc6f7676bba1769a))
+* **web:** scope administration scripts ([#3461](https://github.com/damacus/med-tracker/issues/3461)) ([e0442aa](https://github.com/damacus/med-tracker/commit/e0442aa1ca88e251a0029325ec4470fac0de5e27))
+
 ## [0.6.18](https://github.com/damacus/med-tracker/compare/v0.6.17...v0.6.18) (2026-12-19)
 
 
