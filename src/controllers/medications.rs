@@ -8,7 +8,7 @@ mod wizard;
 mod workflow;
 
 use crate::models::{
-    access::{self, PersonAccess, TenantTransaction},
+    access::{self, MembershipLookup, PersonAccess, TenantTransaction},
     care::{browser_query, doses, medications},
     errors::OperationError,
     identity::{
@@ -288,13 +288,24 @@ pub(super) async fn begin(
     slug: &str,
     request_id: &str,
 ) -> std::result::Result<(BrowserPrincipal, TenantTransaction), AuthenticationError> {
+    begin_with_membership_lookup(ctx, session, slug, request_id, MembershipLookup::Standard).await
+}
+
+pub(super) async fn begin_with_membership_lookup(
+    ctx: &AppContext,
+    session: &Session<SessionPgPool>,
+    slug: &str,
+    request_id: &str,
+    lookup: MembershipLookup,
+) -> std::result::Result<(BrowserPrincipal, TenantTransaction), AuthenticationError> {
     let principal = browser::authenticate(&ctx.db, session, ctx.config.settings.as_ref()).await?;
     let tenant = principal
-        .begin_household_slug(
+        .begin_household_slug_with_lookup(
             &ctx.db,
             slug,
             request_id.to_owned(),
             ctx.config.settings.as_ref(),
+            lookup,
         )
         .await?;
     Ok((principal, tenant))
