@@ -9,6 +9,9 @@ use chrono::{Timelike, Utc};
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder};
 use std::collections::{HashMap, HashSet};
 
+mod page;
+pub(crate) use page::{PageRead, Selection, read_page};
+
 struct DashboardSource {
     key: SourceKey,
     person_id: i64,
@@ -20,6 +23,12 @@ struct DashboardSource {
     dose_unit: Option<String>,
 }
 
+struct Sources {
+    schedules: Vec<schedule::Model>,
+    assignments: Vec<person_medication::Model>,
+    read: dose_occurrences::DashboardRead,
+}
+
 pub async fn read(
     tenant: &TenantTransaction,
     zone: chrono_tz::Tz,
@@ -28,24 +37,41 @@ pub async fn read(
 ) -> Result<Snapshot, OperationError> {
     access::recheck(tenant).await?;
     let db = tenant.transaction();
-    let household = tenant.scope().household_id;
     let people = access::person_queries::household_people(tenant.scope())
         .filter(person::Column::Id.in_subquery(access::participating_people(tenant.membership())))
         .order_by_asc(person::Column::Name)
         .all(db)
         .await?;
+    let ids = selected_people(&people, selected)?;
+    let options = person_selector::options(tenant, &people).await?;
+    let sources = load_sources(tenant, &ids, dose_occurrences::DashboardRead::Standard).await?;
+    read_panel(tenant, zone, selected, slug, &people, options, sources).await
+}
+
+fn selected_people(
+    people: &[person::Model],
+    selected: Option<i64>,
+) -> Result<Vec<i64>, OperationError> {
     if selected.is_some_and(|id| !people.iter().any(|person| person.id == id)) {
         return Err(OperationError::NotFound);
     }
-    let ids: Vec<i64> = people
+    Ok(people
         .iter()
         .filter(|person| selected.is_none_or(|id| person.id == id))
         .map(|person| person.id)
-        .collect();
-    let options = person_selector::options(tenant, &people).await?;
+        .collect())
+}
+
+async fn load_sources(
+    tenant: &TenantTransaction,
+    ids: &[i64],
+    read: dose_occurrences::DashboardRead,
+) -> Result<Sources, OperationError> {
+    let db = tenant.transaction();
+    let household = tenant.scope().household_id;
     let schedules = schedule::Entity::find()
         .filter(schedule::Column::HouseholdId.eq(household))
-        .filter(schedule::Column::PersonId.is_in(ids.clone()))
+        .filter(schedule::Column::PersonId.is_in(ids.iter().copied()))
         .filter(
             Condition::any()
                 .add(schedule::Column::RetiredAt.is_null())
@@ -57,10 +83,32 @@ pub async fn read(
         super::person_schedules::projection::dashboard_schedules(tenant, schedules).await?;
     let assignments = person_medication::Entity::find()
         .filter(person_medication::Column::HouseholdId.eq(household))
-        .filter(person_medication::Column::PersonId.is_in(ids.clone()))
+        .filter(person_medication::Column::PersonId.is_in(ids.iter().copied()))
         .filter(person_medication::Column::RetiredAt.is_null())
         .all(db)
         .await?;
+    Ok(Sources {
+        schedules,
+        assignments,
+        read,
+    })
+}
+
+async fn read_panel(
+    tenant: &TenantTransaction,
+    zone: chrono_tz::Tz,
+    selected: Option<i64>,
+    slug: &str,
+    people: &[person::Model],
+    options: Vec<person_selector::PersonOption>,
+    Sources {
+        schedules,
+        assignments,
+        read,
+    }: Sources,
+) -> Result<Snapshot, OperationError> {
+    let db = tenant.transaction();
+    let household = tenant.scope().household_id;
     let now = Utc::now();
     let today = now.with_timezone(&zone).date_naive();
     let has_sources = !schedules.is_empty() || !assignments.is_empty();
@@ -91,7 +139,7 @@ pub async fn read(
     let blocked = doses::dashboard_timing(tenant, &schedules, &assignments, now, zone).await?;
     let projected = dose_occurrences::with_dashboard_timezone(
         zone,
-        dose_occurrences::projected_for_dashboard(tenant, &schedules, &assignments, today),
+        dose_occurrences::projected_for_dashboard(tenant, &schedules, &assignments, today, read),
     )
     .await?;
     let medicines = if has_sources {

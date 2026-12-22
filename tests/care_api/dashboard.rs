@@ -1595,3 +1595,61 @@ async fn read_dashboard(
         .await
         .map(|snapshot| snapshot.render(labels))
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dashboard_keeps_the_actual_dose_when_history_changes_during_projection() {
+    use crate::signed_in_page::{change_after_query, page_html};
+    use med_tracker::models::entities::dose_occurrence;
+    use sea_orm::TransactionTrait;
+    use std::sync::atomic::Ordering;
+
+    let app = Application::new().await;
+    let source = schedule(&app, 0, json!({"times":["00:00","12:00","23:59"]}))
+        .insert(&app.fixture.admin)
+        .await
+        .unwrap();
+    let now = chrono::Utc::now().naive_utc();
+    let day = now.date();
+    let occurrence = dose_occurrence::ActiveModel {
+        household_id: Set(app.fixture.household.id),
+        schedule_id: Set(Some(source.id)),
+        window_starts_on: Set(day),
+        window_ends_on: Set(Some(day)),
+        position: Set(2),
+        scheduled_at: Set(Some(day.and_hms_opt(12, 0, 0).unwrap())),
+        outcome: Set("not_taken".into()),
+        resolved_at: Set(Some(now)),
+        resolved_by_membership_id: Set(Some(app.fixture.membership.id)),
+        portable_id: Set(uuid::Uuid::new_v4().to_string()),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(&app.fixture.admin)
+    .await
+    .unwrap();
+    let actual = now.with_nanosecond(0).unwrap();
+    let dose = take(&app, None, Some(source.id), 3, actual);
+    let admin = app.fixture.admin.clone();
+    let path = format!("/households/{}/dashboard", app.fixture.household.slug);
+    let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
+    let (server, armed) = change_after_query(&app, "AS \"has_history\"", async move || {
+        let tx = admin.begin().await.unwrap();
+        let recorded = dose.clone().insert(&tx).await.unwrap();
+        let mut changed = occurrence.clone().into_active_model();
+        changed.outcome = Set("taken".into());
+        changed.medication_take_id = Set(Some(recorded.id));
+        changed.update(&tx).await.unwrap();
+        tx.commit().await.unwrap();
+    })
+    .await;
+    let initial = page_html(&server, &path, &cookie).await;
+    assert!(initial.contains("2 tablets"));
+    armed.store(true, Ordering::SeqCst);
+    let html = page_html(&server, &path, &cookie).await;
+    assert!(!armed.load(Ordering::SeqCst));
+    assert!(html.contains("3 tablets"));
+    assert!(html.contains(&actual.and_utc().to_rfc3339()));
+    drop(server);
+    app.close().await;
+}

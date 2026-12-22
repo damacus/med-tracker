@@ -207,6 +207,20 @@ pub(super) struct ShellData {
     pub active_household: Option<BrowserHousehold>,
 }
 
+impl ShellData {
+    pub(super) fn into_context(
+        self,
+        headers: &HeaderMap,
+        slug: &str,
+        path: &str,
+        token: &CsrfToken,
+    ) -> std::result::Result<ShellContext, Box<Response>> {
+        let request = ShellRequest::from_headers(headers)?;
+        let authenticity_token = token.authenticity_token().map_err(|_| unavailable())?;
+        Ok(shell_context(request, slug, path, authenticity_token, self))
+    }
+}
+
 struct ShellRequest {
     locale: &'static str,
     labels: &'static Value,

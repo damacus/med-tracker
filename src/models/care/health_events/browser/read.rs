@@ -14,7 +14,7 @@ pub(crate) struct EpisodeRead {
 
 pub(crate) async fn read_episode(
     ctx: &AppContext,
-    page: &identity::EpisodePage,
+    page: &identity::BrowserPage,
     person_id: &str,
     event_id: &str,
     doses: DosePage,
@@ -164,7 +164,7 @@ async fn select_episode(
 
 async fn load_episode(
     ctx: &AppContext,
-    page: &identity::EpisodePage,
+    page: &identity::BrowserPage,
     person_id: &str,
     event_id: &str,
     doses: DosePage,

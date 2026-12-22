@@ -188,11 +188,17 @@ pub(crate) fn dashboard_day(
     )
 }
 
-pub(crate) async fn projected_for_dashboard(
+pub(super) enum DashboardRead {
+    Standard,
+    FullPage,
+}
+
+pub(super) async fn projected_for_dashboard(
     tenant: &TenantTransaction,
     schedules: &[schedule::Model],
     assignments: &[person_medication::Model],
     today: NaiveDate,
+    read: DashboardRead,
 ) -> Result<Vec<DashboardOccurrence>, OperationError> {
     let end = local_midnight(today + Duration::days(1), tenant.settings());
     let sources = schedules
@@ -211,7 +217,7 @@ pub(crate) async fn projected_for_dashboard(
                 .map(Source::Assignment),
         )
         .collect();
-    project_sources(tenant, today, today, true, sources)
+    project_sources(tenant, today, today, Some(read), sources)
         .await?
         .into_iter()
         .map(|row| row.dashboard.ok_or(OperationError::Unavailable))
@@ -300,16 +306,56 @@ async fn projected_for_range(
         .map(Source::Schedule)
         .chain(assignments.into_iter().map(Source::Assignment))
         .collect();
-    project_sources(tenant, start, end, dashboard, sources).await
+    Box::pin(project_sources(
+        tenant,
+        start,
+        end,
+        dashboard.then_some(DashboardRead::Standard),
+        sources,
+    ))
+    .await
+}
+
+#[derive(sea_orm::FromQueryResult)]
+struct HistoryPresence {
+    has_history: bool,
+}
+
+impl HistoryPresence {
+    async fn for_dashboard(
+        db: &DatabaseTransaction,
+        persisted: &Select<dose_occurrence::Entity>,
+        pauses: &Select<pause_period::Entity>,
+        takes: &Select<medication_take::Entity>,
+    ) -> Result<Self, OperationError> {
+        use sea_orm::{
+            ConnectionTrait, FromQueryResult,
+            sea_query::{Expr, ExprTrait, Query},
+        };
+        fn exists<E: EntityTrait>(scope: &Select<E>) -> Expr {
+            Expr::exists(scope.clone().select_only().expr(Expr::val(1)).into_query())
+        }
+        let query = Query::select()
+            .expr_as(
+                exists(persisted).or(exists(pauses)).or(exists(takes)),
+                "has_history",
+            )
+            .to_owned();
+        Self::find_by_statement(db.get_database_backend().build(&query))
+            .one(db)
+            .await?
+            .ok_or(OperationError::Unavailable)
+    }
 }
 
 async fn project_sources(
     tenant: &TenantTransaction,
     start: NaiveDate,
     end: NaiveDate,
-    dashboard: bool,
+    read: Option<DashboardRead>,
     sources: Vec<Source>,
 ) -> Result<Vec<RangeOccurrence>, OperationError> {
+    let dashboard = read.is_some();
     let db = tenant.transaction();
     let household_id = tenant.scope().household_id;
     let secret = dashboard
@@ -386,9 +432,7 @@ async fn project_sources(
                         .add(dose_occurrence::Column::WindowStartsOn.gte(scan_start)),
                 ),
         )
-        .limit(projection::PROJECTION_FETCH_LIMIT)
-        .all(db)
-        .await?;
+        .limit(projection::PROJECTION_FETCH_LIMIT);
     let pauses = report_pause_scope(
         household_id,
         &schedule_ids,
@@ -396,10 +440,8 @@ async fn project_sources(
         scan_start_time,
         scan_end_time,
     )
-    .limit(projection::PROJECTION_FETCH_LIMIT)
-    .all(db)
-    .await?;
-    let takes: Vec<medication_take::Model> = medication_take::Entity::find()
+    .limit(projection::PROJECTION_FETCH_LIMIT);
+    let takes = medication_take::Entity::find()
         .in_tenant(household_id)
         .filter(
             Condition::any()
@@ -410,9 +452,20 @@ async fn project_sources(
         .filter(medication_take::Column::TakenAt.lt(scan_end_time))
         .order_by_asc(medication_take::Column::TakenAt)
         .order_by_asc(medication_take::Column::Id)
-        .limit(projection::PROJECTION_FETCH_LIMIT)
-        .all(db)
-        .await?;
+        .limit(projection::PROJECTION_FETCH_LIMIT);
+    let empty_history = matches!(read, Some(DashboardRead::FullPage))
+        && !HistoryPresence::for_dashboard(db, &persisted, &pauses, &takes)
+            .await?
+            .has_history;
+    let (persisted, pauses, takes) = if empty_history {
+        (Vec::new(), Vec::new(), Vec::new())
+    } else {
+        (
+            persisted.all(db).await?,
+            pauses.all(db).await?,
+            takes.all(db).await?,
+        )
+    };
     projection::check_capacity(persisted.len())?;
     projection::check_capacity(pauses.len())?;
     projection::check_capacity(takes.len())?;

@@ -15,7 +15,7 @@ use crate::models::{
         },
         report_pdf,
     },
-    identity::browser::begin_episode_page,
+    identity::browser::begin_browser_page,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -717,7 +717,7 @@ impl ShowContext<'_> {
         doses: browser::DosePage,
     ) -> Result<(TenantTransaction, ShellData, Value), Box<Response>> {
         let settings = self.ctx.config.settings.as_ref();
-        let page = begin_episode_page(
+        let page = begin_browser_page(
             &self.ctx.db,
             self.session,
             self.slug,
