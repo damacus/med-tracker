@@ -280,6 +280,7 @@ tasks:
           task: foundation:db-down
           vars:
             FOUNDATION_PROJECT: "{{.FOUNDATION_PROJECT}}"
+      - 'printf "Owned Compose project: %s\n" {{.FOUNDATION_PROJECT | shellQuote}} >&2'
       - task: foundation:db-up
         vars:
           FOUNDATION_PROJECT: "{{.FOUNDATION_PROJECT}}"
@@ -362,6 +363,7 @@ tasks:
           task: foundation:db-down
           vars:
             FOUNDATION_PROJECT: "{{.FOUNDATION_PROJECT}}"
+      - 'printf "Owned Compose project: %s\n" {{.FOUNDATION_PROJECT | shellQuote}} >&2'
       - task: foundation:db-up
         vars:
           FOUNDATION_PROJECT: "{{.FOUNDATION_PROJECT}}"
