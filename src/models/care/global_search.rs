@@ -11,13 +11,14 @@ use crate::models::{
 use chrono::{NaiveDate, NaiveDateTime};
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{
-    ColumnTrait, Condition, EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect,
-    sea_query::Expr,
+    ColumnTrait, Condition, EntityTrait, FromQueryResult, JoinType, QueryFilter, QueryOrder,
+    QuerySelect, QueryTrait,
+    sea_query::{Expr, ExprTrait},
 };
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashMap;
 
+mod candidates;
 mod disclosure;
 mod sources;
 
@@ -244,7 +245,7 @@ struct NamedRow {
 #[derive(FromQueryResult)]
 struct Medicine {
     id: i64,
-    location_id: i64,
+    location_name: Option<String>,
     name: Option<String>,
     friendly_name: Option<String>,
     category: Option<String>,
@@ -261,13 +262,17 @@ async fn records(
     let household_id = tenant.scope().household_id;
     let term = format!("%{}%", escape_pattern(query));
     let lower = query.to_lowercase();
-    let people = access::person_queries::household_people(tenant.scope())
-        .select_only()
-        .columns([person::Column::Id, person::Column::Name])
-        .order_by_asc(person::Column::Name)
-        .into_model::<NamedRow>()
-        .all(tenant.transaction())
-        .await?;
+    let people = candidates::names(
+        access::person_queries::household_people(tenant.scope()),
+        person::Column::Name,
+        person::Column::Id,
+        person::Column::Name,
+        &lower,
+    )
+    .order_by_asc(person::Column::Name)
+    .into_model::<NamedRow>()
+    .all(tenant.transaction())
+    .await?;
     let matching_people: Vec<_> = people
         .iter()
         .filter(|row| row.name.to_lowercase().contains(&lower))
@@ -283,11 +288,10 @@ async fn records(
             &[],
         ));
     }
-    let medicines = access::medication_scope(tenant)
+    let mut medicines = access::medication_scope(tenant)
         .select_only()
         .columns([
             medication::Column::Id,
-            medication::Column::LocationId,
             medication::Column::Name,
             medication::Column::FriendlyName,
             medication::Column::Category,
@@ -302,33 +306,43 @@ async fn records(
                 .add(medication::Column::Barcode.ilike(&term))
                 .add(medication::Column::DmdCode.ilike(&term)),
         )
+        .column_as(location::Column::Name, "location_name");
+    QueryTrait::query(&mut medicines).join_subquery(
+        JoinType::LeftJoin,
+        location::Entity::find()
+            .in_tenant(household_id)
+            .select_only()
+            .columns([location::Column::Id, location::Column::Name])
+            .into_query(),
+        location::Entity,
+        Expr::col(location::Column::Id.as_column_ref())
+            .equals(medication::Column::LocationId.as_column_ref()),
+    );
+    let medicines = medicines
         .order_by_asc(medication::Column::Name)
         .limit(LIMIT as u64)
         .into_model::<Medicine>()
         .all(tenant.transaction())
         .await?;
-    let locations = location::Entity::find()
-        .in_tenant(household_id)
-        .select_only()
-        .columns([location::Column::Id, location::Column::Name])
-        .order_by_asc(location::Column::Id)
-        .into_model::<NamedRow>()
-        .all(tenant.transaction())
-        .await?;
-    let location_names: HashMap<_, _> = locations
-        .iter()
-        .map(|row| (row.id, row.name.as_str()))
-        .collect();
+    let locations = candidates::names(
+        location::Entity::find().in_tenant(household_id),
+        location::Column::Name,
+        location::Column::Id,
+        location::Column::Id,
+        &lower,
+    )
+    .order_by_asc(location::Column::Id)
+    .into_model::<NamedRow>()
+    .all(tenant.transaction())
+    .await?;
+
     for row in &medicines {
-        let subtitle = [
-            row.category.as_deref(),
-            location_names.get(&row.location_id).copied(),
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+        let subtitle = [row.category.as_deref(), row.location_name.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
         let subtitle = if subtitle.is_empty() {
             label(labels, "medication")
         } else {
@@ -362,12 +376,12 @@ async fn records(
             &[],
         ));
     }
-    let person_ids = matching_people.iter().map(|row| row.id).collect::<Vec<_>>();
-    let names = people
+    let unicode_matches = matching_people
         .iter()
-        .map(|row| (row.id, row.name.as_str()))
-        .collect();
-    results.extend(sources::matches(tenant, slug, query, labels, &names, &person_ids).await?);
+        .filter(|row| !row.name.is_ascii())
+        .map(|row| row.id)
+        .collect::<Vec<_>>();
+    results.extend(sources::matches(tenant, slug, query, labels, &unicode_matches).await?);
     Ok(results)
 }
 

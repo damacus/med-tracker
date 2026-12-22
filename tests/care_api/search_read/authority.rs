@@ -142,23 +142,28 @@ async fn suspension_during_search_blocks_the_participant_and_their_medication() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn retired_assignment_cannot_escape_through_a_still_visible_medicine() {
-    for index in 0..2 {
+async fn retired_or_relinked_assignment_cannot_escape_through_a_still_visible_medicine() {
+    for (index, relink) in [(0, false), (1, false), (0, true), (1, true)] {
         let app = Application::new().await;
         let fixture = &app.fixture;
         let url = &requests(fixture)[index];
         let cookie = platform::fixture_session(&app, fixture.account.id).await;
         let admin = fixture.admin.clone();
         let assignment = fixture.assignment.clone();
+        let replacement = fixture.medication("Replacement", Decimal::TEN).await.id;
         let fragment = format!("#person_medication_{}", assignment.id);
         let (server, armed) =
             change_after_query(&app, r#"FROM "person_medications""#, async move || {
-                let mut retired = assignment.clone().into_active_model();
-                let now = chrono::Utc::now().naive_utc();
-                retired.active = Set(false);
-                retired.retired_at = Set(Some(now));
-                retired.updated_at = Set(now);
-                retired.update(&admin).await.unwrap();
+                let mut changed = assignment.clone().into_active_model();
+                if relink {
+                    changed.medication_id = Set(replacement);
+                } else {
+                    let now = chrono::Utc::now().naive_utc();
+                    changed.active = Set(false);
+                    changed.retired_at = Set(Some(now));
+                    changed.updated_at = Set(now);
+                }
+                changed.update(&admin).await.unwrap();
             })
             .await;
         assert!(page_html(&server, url, &cookie).await.contains(&fragment));

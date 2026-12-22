@@ -6,6 +6,10 @@ use sea_orm::prelude::Decimal;
 
 #[path = "search_read/authority.rs"]
 mod authority;
+#[path = "search_read/native.rs"]
+mod native;
+#[path = "search_read/transfer.rs"]
+mod transfer;
 
 fn routes(fixture: &Fixture) -> [String; 3] {
     let search = format!("/households/{}/search", fixture.household.slug);
@@ -112,8 +116,10 @@ async fn database_calls_stay_flat_as_matches_reach_and_exceed_the_result_limit()
     assert_eq!(calls[1], calls[3], "one and fifteen assigned medicines");
     println!("Search database calls {calls:?}");
     assert!(
-        calls.iter().flatten().all(|count| *count <= 25),
-        "search HTML, JSON and labels exceeded 25 calls for 0, 1, 6 and 15 assigned medicines: {calls:?}"
+        calls
+            .iter()
+            .all(|row| row[0] <= 22 && row[1] <= 21 && row[2] <= 16),
+        "search HTML, JSON and labels exceeded 22/21/16 calls for 0, 1, 6 and 15 assigned medicines: {calls:?}"
     );
 }
 
@@ -190,8 +196,8 @@ async fn record_links_scores_and_visibility_follow_the_current_role() {
     close_page_server(boot, server, app).await;
     println!("Search database calls {calls:?}");
     assert!(
-        calls.iter().flatten().all(|count| *count <= 25),
-        "search HTML and JSON exceeded 25 calls for manager and member: {calls:?}"
+        calls.iter().all(|row| row[0] <= 22 && row[1] <= 21),
+        "search HTML and JSON exceeded 22/21 calls for manager and member: {calls:?}"
     );
 }
 
@@ -255,8 +261,8 @@ async fn blank_html_shows_no_results_while_json_returns_permitted_commands() {
     close_page_server(boot, server, app).await;
     println!("Search database calls {calls:?}");
     assert!(
-        calls.iter().flatten().all(|count| *count <= 25),
-        "blank HTML and JSON exceeded 25 calls for manager and member: {calls:?}"
+        calls.iter().flatten().all(|count| *count <= 17),
+        "blank HTML and JSON exceeded 17 calls for manager and member: {calls:?}"
     );
 }
 
