@@ -11,7 +11,7 @@
 ## 2. Capture the original results
 
 - [x] 2.1 Run the unchanged search against development and validation sets. Separate retrieval loss, final ranking, browser grouping and keyboard destination errors. Save failure categories and sample sizes using [the comparison template](comparison.md).
-- [ ] 2.2 Exercise blank, short, malformed, localized, failed and retried queries. Test grants, cross-household isolation, unlinked creator stock, revocation, consent, suspension, retirement, relinking, repeated reads and rollback under restricted credentials.
+- [x] 2.2 Exercise blank, short, malformed, localized, failed and retried queries. Test grants, cross-household isolation, unlinked creator stock, revocation, consent, suspension, retirement, relinking, repeated reads and rollback under restricted credentials.
 - [ ] 2.3 Record original workload results using the seeded central hour, light and heavy windows and staggered bursts. Include real desktop and mobile browser journeys. Confirm the host is quiet and discard disturbed comparisons.
 
 ## 3. Improve one behavior per candidate

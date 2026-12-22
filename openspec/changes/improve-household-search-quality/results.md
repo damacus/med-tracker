@@ -34,3 +34,28 @@ Tickets 191 and 198 used identical labelled queries. Ranking corrected 53 valida
 Ticket 197 passed full CI, including 1,489 integration and 185 browser tests. The focused 19 search integration tests, two spacing unit tests and nine browser tests passed. Populated full requests with 0, 1, 6 and 15 matching medicines held steady at 23 HTML, 22 JSON and 16 label callbacks. Blank searches used 17. Astra cleared the revised ordering and access boundary. The search surface did not change visually. The existing placeholder truncates on a narrow screen.
 
 The first timing attempt (ticket 189) was stopped and excluded when competing containers appeared. Calibration matched Chromium and HTTP request counts for fast input (2), pause (5), correction (3 including one cancellation), paste (2) and abandonment (1). No additional label request was needed from the loaded search page.
+
+## Held-out quality
+
+Freeze implementation `183e19b1655858874ddccd82f272dcfa91e7b371` against `7763393ca4e3288333c3ce5f0fa61904245c9c1c`. Tickets 199 and 200 ran the full 4,600 held-out labels on HTML and JSON plus 1,237 labels per viewport in Chromium 159.0.8154.6. Each of the 155 held-out households appears in both revisions. The paired difference uses household clusters. Counts for each viewport below are identical. The mobile and desktop repetitions do not add independent cases.
+
+| Measure | Original | Candidate | Difference and paired 95% interval |
+| --- | ---: | ---: | ---: |
+| Visible unique identifiers first, per viewport | 350/400 | 400/400 | +12.50 pp (8.78 to 16.35) |
+| Visible first and default Enter, per viewport | 882/1,174 | 1,137/1,174 | +21.72 pp (20.43 to 23.05) |
+| First choice per HTML and JSON surface | 2,795/3,600 | 3,050/3,600 | +7.08 pp (6.65 to 7.50) |
+| Equal-user first choice, 200 users | 77.64% | 84.72% | +7.08 pp (6.65 to 7.50) |
+| Usage-weighted first choice, HTTP | 83.22% | 88.42% | +5.20 pp (4.92 to 5.48) |
+| Top three per HTTP surface | 3,825/4,200 | 4,030/4,200 | +4.88 pp (4.79 to 4.98) |
+| Mean reciprocal rank, 4,200 | 0.850 | 0.905 | +0.055 (0.053 to 0.057) |
+| Mean recall at twelve, 4,200 | 89.09% | 93.97% | +4.88 pp (4.79 to 4.98) |
+| Missing relevant records entirely | 355/4,200 | 150/4,200 | −4.88 pp (−4.98 to −4.79) |
+| Negative queries with a record | 0/400 | 0/400 | 0 pp |
+| Distinguishable ambiguous alternatives per viewport | 34/34 | 34/34 | 0 pp |
+| Scripted keyboard completion per viewport | 993/1,208 | 1,198/1,208 | +16.97 pp (16.42 to 17.52) |
+
+Each HTTP surface and each viewport gained 255 first choices (50 complete codes, five late exact names and 200 missing spaces). No observed losses in first choice, Enter or recall. No conflicting explicit strength or person first, stale destination, unauthorized result or request error. Mean first successful JSON prefix was 2.57 characters on the paired 1,193 browser cases with a hit on both versions. Mean scripted query length was 16.46 characters across 1,237 cases per viewport. These measures do not establish real user satisfaction. The remaining 150 complete misses were synthetic typos. The targeted quality gate passes. Performance remains a separate decision.
+
+Both sealed worktrees were detached at the original revision. Independent review verified the original search model blob `adb3d41a` and the candidate blob `44e26fba` against the frozen commits. Review matched all 11,674 observations exactly once. The subsequent test-only change extended the focused integration suite to 21 passing cases, including in-flight portrait consent withdrawal and assignment relinking. The full CI run preceded these two additional tests. No application code changed afterward.
+
+**Workload decision pending.** At the maintainer's request, proceed to review and return to the authenticated page sweep. Defer the matched quiet-host workload comparison. No completed central hour, light or heavy windows, bursts, paired latency, pool occupancy, row counts or CPU comparison are available. The quality result does not establish a capacity improvement. Keep the original model available through a revert of the application change.
