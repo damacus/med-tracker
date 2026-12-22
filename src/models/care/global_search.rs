@@ -1,20 +1,58 @@
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
-    care::{locations, medications, people, reports},
-    entities::{medication, person_medication, schedule},
+    authorization,
+    care::{dose_occurrences::SourceKey, reports},
+    entities::{location, medication, person},
     errors::OperationError,
+    identity::browser::BrowserPage,
+    ids::{MedicationId, PersonId},
+    profile::shell_identity::ShellIdentity,
 };
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime};
 use loco_rs::model::TenantQueryExt;
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use sea_orm::{
+    ColumnTrait, Condition, EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect,
+    sea_query::Expr,
+};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 
+mod disclosure;
+mod sources;
+
 const LIMIT: usize = 12;
+
+#[derive(Clone, Copy)]
+enum Target {
+    Command,
+    Person(PersonId),
+    Medication(MedicationId),
+    Location,
+    Source {
+        key: SourceKey,
+        person: PersonId,
+        medication: MedicationId,
+        updated_at: NaiveDateTime,
+    },
+}
+
+impl Target {
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Command => "command",
+            Self::Person(_) => "person",
+            Self::Medication(_) => "medication",
+            Self::Location => "location",
+            Self::Source { key, .. } => key.name(),
+        }
+    }
+}
 
 #[derive(Clone, Serialize)]
 pub struct SearchResult {
+    #[serde(skip)]
+    target: Target,
     #[serde(rename = "type")]
     pub kind: &'static str,
     pub title: String,
@@ -25,37 +63,68 @@ pub struct SearchResult {
 
 impl SearchResult {
     fn new(
-        kind: &'static str,
+        target: Target,
         title: String,
         subtitle: String,
         path: String,
         query: &str,
         secondary: &[&str],
     ) -> Self {
-        let title_match = title.trim().to_lowercase();
-        let query_match = query.trim().to_lowercase();
-        let score = if title_match == query_match {
-            100
-        } else if title_match.starts_with(&query_match) {
-            80
-        } else if title_match.contains(&query_match) {
-            60
-        } else if secondary
-            .iter()
-            .any(|value| value.trim().to_lowercase().contains(&query_match))
-        {
-            40
-        } else {
-            0
-        };
+        let score = score(&title, query, secondary);
         Self {
-            kind,
+            target,
+            kind: target.kind(),
             title,
             subtitle,
             path,
             score,
         }
     }
+}
+
+fn score(title: &str, query: &str, secondary: &[&str]) -> i32 {
+    let title_match = title.trim().to_lowercase();
+    let query_match = query.trim().to_lowercase();
+    if title_match == query_match {
+        100
+    } else if title_match.starts_with(&query_match) {
+        80
+    } else if title_match.contains(&query_match) {
+        60
+    } else if secondary
+        .iter()
+        .any(|value| value.trim().to_lowercase().contains(&query_match))
+    {
+        40
+    } else {
+        0
+    }
+}
+
+pub(crate) async fn html_page(
+    page: &BrowserPage,
+    slug: &str,
+    query: &str,
+    labels: &Value,
+    today: NaiveDate,
+) -> Result<(Vec<SearchResult>, ShellIdentity), OperationError> {
+    if query.trim().is_empty() {
+        return Ok((Vec::new(), page.finish_layout().await?));
+    }
+    let (results, current) = search(&page.tenant, slug, query, labels, today).await?;
+    Ok((results, page.finish_actor(current).await?))
+}
+
+pub(crate) async fn json_page(
+    page: &BrowserPage,
+    slug: &str,
+    query: &str,
+    labels: &Value,
+    today: NaiveDate,
+) -> Result<Vec<SearchResult>, OperationError> {
+    let (results, current) = search(&page.tenant, slug, query, labels, today).await?;
+    page.finish_query(current).await?;
+    Ok(results)
 }
 
 pub async fn query(
@@ -66,24 +135,41 @@ pub async fn query(
     today: NaiveDate,
 ) -> Result<Vec<SearchResult>, OperationError> {
     access::recheck(tenant).await?;
+    let (results, current) = search(tenant, slug, query, labels, today).await?;
+    access::person_queries::household_people(tenant.scope())
+        .filter(person::Column::Id.eq(tenant.membership().person_id))
+        .filter(current)
+        .select_only()
+        .column(person::Column::Id)
+        .into_tuple::<i64>()
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::Forbidden)?;
+    access::recheck(tenant).await?;
+    Ok(results)
+}
+
+async fn search(
+    tenant: &TenantTransaction,
+    slug: &str,
+    query: &str,
+    labels: &Value,
+    today: NaiveDate,
+) -> Result<(Vec<SearchResult>, Expr), OperationError> {
     let query = query.trim();
-    let mut results = commands(tenant, slug, labels, today).await?;
+    let actor = access::person_queries::household_people(tenant.scope())
+        .filter(person::Column::Id.eq(tenant.membership().person_id))
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::Forbidden)?;
+    let mut results = commands(tenant, &actor, slug, labels, today).await?;
     if query.is_empty() {
         results.truncate(LIMIT);
-        return Ok(results);
+        return Ok((results, disclosure::actor(tenant, &actor)));
     }
-    results.retain_mut(|result| {
-        result.score = SearchResult::new(
-            result.kind,
-            result.title.clone(),
-            result.subtitle.clone(),
-            result.path.clone(),
-            query,
-            &[&result.subtitle],
-        )
-        .score;
-        result.score > 0
-    });
+    for result in &mut results {
+        result.score = score(&result.title, query, &[&result.subtitle]);
+    }
     if query.chars().count() >= 2 {
         results.extend(records(tenant, slug, query, labels).await?);
     }
@@ -95,34 +181,37 @@ pub async fn query(
             .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
     });
     results.truncate(LIMIT);
-    Ok(results)
+    let current = disclosure::results(tenant, &actor, &results)?;
+    Ok((results, current))
 }
 
 async fn commands(
     tenant: &TenantTransaction,
+    actor: &person::Model,
     slug: &str,
     labels: &Value,
     today: NaiveDate,
 ) -> Result<Vec<SearchResult>, OperationError> {
-    let can_create = medications::crud::can_create(tenant).await?;
-    let can_manage_person = access::has_person_access(tenant, PersonAccess::Manage).await?;
-    let can_create_person = people::can_create(tenant).await?;
-    let can_view_person = access::has_person_access(tenant, PersonAccess::View).await?;
+    let can_manage_person = authorization::own_person_manage(tenant.membership(), actor)
+        || access::has_person_access(tenant, PersonAccess::Manage).await?;
+    let can_view_person =
+        authorization::participating_person_access(tenant.membership(), actor, PersonAccess::View);
     let manager = access::can_manage_household(tenant);
-    let can_report = manager || reports::actor_adult(tenant, today).await?;
+    let can_create = manager || can_manage_person;
+    let can_report = manager || reports::is_adult(actor, today);
     let mut results = Vec::new();
     let definitions = [
         (
             "medication_finder",
             "medications/finder",
-            can_create || manager || can_view_person,
+            can_create || can_view_person,
         ),
         ("inventory", "medications", true),
         ("people", "people", true),
         ("locations", "locations", true),
         ("reports", "reports", can_report),
         ("add_medication", "medications/workflow", can_create),
-        ("add_person", "people/new", can_create_person),
+        ("add_person", "people/new", manager),
         (
             "schedule_workflow",
             "medications/workflow?intent=schedule",
@@ -135,6 +224,7 @@ async fn commands(
         }
         let command = &labels["global_search"]["commands"][key];
         results.push(SearchResult {
+            target: Target::Command,
             kind: "command",
             title: command["title"].as_str().unwrap_or_default().to_owned(),
             subtitle: command["subtitle"].as_str().unwrap_or_default().to_owned(),
@@ -145,6 +235,23 @@ async fn commands(
     Ok(results)
 }
 
+#[derive(FromQueryResult)]
+struct NamedRow {
+    id: i64,
+    name: String,
+}
+
+#[derive(FromQueryResult)]
+struct Medicine {
+    id: i64,
+    location_id: i64,
+    name: Option<String>,
+    friendly_name: Option<String>,
+    category: Option<String>,
+    barcode: Option<String>,
+    dmd_code: Option<String>,
+}
+
 async fn records(
     tenant: &TenantTransaction,
     slug: &str,
@@ -153,16 +260,22 @@ async fn records(
 ) -> Result<Vec<SearchResult>, OperationError> {
     let household_id = tenant.scope().household_id;
     let term = format!("%{}%", escape_pattern(query));
-    let people = access::people_with_access(tenant, PersonAccess::View).await?;
-    let people_by_id: HashMap<_, _> = people.iter().map(|row| (row.id, row)).collect();
+    let lower = query.to_lowercase();
+    let people = access::person_queries::household_people(tenant.scope())
+        .select_only()
+        .columns([person::Column::Id, person::Column::Name])
+        .order_by_asc(person::Column::Name)
+        .into_model::<NamedRow>()
+        .all(tenant.transaction())
+        .await?;
     let matching_people: Vec<_> = people
         .iter()
-        .filter(|row| row.name.to_lowercase().contains(&query.to_lowercase()))
+        .filter(|row| row.name.to_lowercase().contains(&lower))
         .collect();
     let mut results = Vec::new();
     for row in matching_people.iter().take(LIMIT) {
         results.push(SearchResult::new(
-            "person",
+            Target::Person(PersonId::from_database(row.id)),
             row.name.clone(),
             label(labels, "person"),
             format!("/households/{slug}/people/{}", row.id),
@@ -171,6 +284,16 @@ async fn records(
         ));
     }
     let medicines = access::medication_scope(tenant)
+        .select_only()
+        .columns([
+            medication::Column::Id,
+            medication::Column::LocationId,
+            medication::Column::Name,
+            medication::Column::FriendlyName,
+            medication::Column::Category,
+            medication::Column::Barcode,
+            medication::Column::DmdCode,
+        ])
         .filter(
             Condition::any()
                 .add(medication::Column::Name.ilike(&term))
@@ -181,9 +304,17 @@ async fn records(
         )
         .order_by_asc(medication::Column::Name)
         .limit(LIMIT as u64)
+        .into_model::<Medicine>()
         .all(tenant.transaction())
         .await?;
-    let locations = locations::list(tenant).await?;
+    let locations = location::Entity::find()
+        .in_tenant(household_id)
+        .select_only()
+        .columns([location::Column::Id, location::Column::Name])
+        .order_by_asc(location::Column::Id)
+        .into_model::<NamedRow>()
+        .all(tenant.transaction())
+        .await?;
     let location_names: HashMap<_, _> = locations
         .iter()
         .map(|row| (row.id, row.name.as_str()))
@@ -204,8 +335,8 @@ async fn records(
             subtitle
         };
         results.push(SearchResult::new(
-            "medication",
-            medication_name(row),
+            Target::Medication(MedicationId::from_database(row.id)),
+            medication_name(row.friendly_name.as_deref(), row.name.as_deref()),
             subtitle,
             format!("/households/{slug}/medications/{}", row.id),
             query,
@@ -219,11 +350,11 @@ async fn records(
     }
     for location in locations
         .iter()
-        .filter(|row| row.name.to_lowercase().contains(&query.to_lowercase()))
+        .filter(|row| row.name.to_lowercase().contains(&lower))
         .take(LIMIT)
     {
         results.push(SearchResult::new(
-            "location",
+            Target::Location,
             location.name.clone(),
             label(labels, "location"),
             format!("/households/{slug}/locations/{}", location.id),
@@ -231,130 +362,19 @@ async fn records(
             &[],
         ));
     }
-    let matching_person_ids: Vec<_> = matching_people.iter().map(|row| row.id).collect();
-    let matching_medicine_ids = medication::Entity::find()
-        .in_tenant(household_id)
-        .filter(medication::Column::Name.ilike(&term))
-        .all(tenant.transaction())
-        .await?
-        .into_iter()
-        .map(|row| row.id)
-        .collect::<Vec<_>>();
-    let source_match = Condition::any()
-        .add(schedule::Column::MedicationId.is_in(matching_medicine_ids.clone()))
-        .add(schedule::Column::PersonId.is_in(matching_person_ids.clone()));
-    let mut schedules = access::schedule_scope(tenant)
-        .filter(source_match)
-        .all(tenant.transaction())
-        .await?;
-    let mut assignments = person_medication::Entity::find()
-        .in_tenant(household_id)
-        .filter(person_medication::Column::RetiredAt.is_null())
-        .filter(
-            person_medication::Column::PersonId
-                .is_in(people_by_id.keys().copied().collect::<Vec<_>>()),
-        )
-        .filter(
-            Condition::any()
-                .add(person_medication::Column::MedicationId.is_in(matching_medicine_ids))
-                .add(person_medication::Column::PersonId.is_in(matching_person_ids)),
-        )
-        .all(tenant.transaction())
-        .await?;
-    let source_medicine_ids = schedules
+    let person_ids = matching_people.iter().map(|row| row.id).collect::<Vec<_>>();
+    let names = people
         .iter()
-        .map(|row| row.medication_id)
-        .chain(assignments.iter().map(|row| row.medication_id))
-        .collect::<Vec<_>>();
-    let source_medicines: HashMap<_, _> = access::medication_scope(tenant)
-        .filter(medication::Column::Id.is_in(source_medicine_ids))
-        .all(tenant.transaction())
-        .await?
-        .into_iter()
-        .map(|row| (row.id, row))
+        .map(|row| (row.id, row.name.as_str()))
         .collect();
-    let source_order = |medication_id: i64, person_id: i64| {
-        (
-            source_medicines
-                .get(&medication_id)
-                .and_then(|row| row.name.as_deref())
-                .unwrap_or_default()
-                .to_lowercase(),
-            people_by_id
-                .get(&person_id)
-                .map(|row| row.name.to_lowercase())
-                .unwrap_or_default(),
-        )
-    };
-    schedules.sort_by_key(|row| source_order(row.medication_id, row.person_id));
-    assignments.sort_by_key(|row| source_order(row.medication_id, row.person_id));
-    schedules.truncate(LIMIT);
-    assignments.truncate(LIMIT);
-    for row in schedules {
-        let (Some(medicine), Some(person)) = (
-            source_medicines.get(&row.medication_id),
-            people_by_id.get(&row.person_id),
-        ) else {
-            continue;
-        };
-        let name = medication_name(medicine);
-        let title = interpolate(
-            &labels["global_search"]["result_titles"]["schedule"],
-            &[("medication", &name)],
-        );
-        let frequency = row.frequency.as_deref().unwrap_or_else(|| {
-            labels["global_search"]["subtitles"]["no_frequency"]
-                .as_str()
-                .unwrap_or_default()
-        });
-        let subtitle = interpolate(
-            &labels["global_search"]["subtitles"]["schedule"],
-            &[("person", &person.name), ("frequency", frequency)],
-        );
-        results.push(SearchResult::new(
-            "schedule",
-            title,
-            subtitle,
-            format!(
-                "/households/{slug}/people/{}#schedule_{}",
-                row.person_id, row.id
-            ),
-            query,
-            &[&person.name],
-        ));
-    }
-    for row in assignments {
-        let (Some(medicine), Some(person)) = (
-            source_medicines.get(&row.medication_id),
-            people_by_id.get(&row.person_id),
-        ) else {
-            continue;
-        };
-        let title = medication_name(medicine);
-        let subtitle = interpolate(
-            &labels["global_search"]["subtitles"]["person_medication"],
-            &[("person", &person.name)],
-        );
-        results.push(SearchResult::new(
-            "person_medication",
-            title,
-            subtitle,
-            format!(
-                "/households/{slug}/people/{}#person_medication_{}",
-                row.person_id, row.id
-            ),
-            query,
-            &[&person.name],
-        ));
-    }
+    results.extend(sources::matches(tenant, slug, query, labels, &names, &person_ids).await?);
     Ok(results)
 }
 
-fn medication_name(row: &medication::Model) -> String {
-    row.friendly_name
-        .as_deref()
+fn medication_name(friendly: Option<&str>, name: Option<&str>) -> String {
+    friendly
         .filter(|value| !value.is_empty())
-        .or(row.name.as_deref())
+        .or(name)
         .unwrap_or("Medication")
         .to_owned()
 }

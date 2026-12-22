@@ -46,6 +46,10 @@ pub async fn actor_adult(
     else {
         return Ok(false);
     };
+    Ok(is_adult(&actor, today))
+}
+
+pub(super) fn is_adult(actor: &person::Model, today: NaiveDate) -> bool {
     let by_age = actor.date_of_birth.is_some_and(|born| {
         let mut age = today.year() - born.year();
         if (today.month(), today.day()) < (born.month(), born.day()) {
@@ -53,7 +57,7 @@ pub async fn actor_adult(
         }
         age >= 18
     });
-    Ok(actor.person_type == 0 || by_age)
+    actor.person_type == 0 || by_age
 }
 
 pub async fn require_ordinary_report_access(

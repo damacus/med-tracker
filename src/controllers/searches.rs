@@ -1,4 +1,4 @@
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::shell::{ReadQuery, ReadShellView, ShellData, start_page};
 use crate::{
     controllers::medications::{
         authentication_error, begin, operation_error, request_id, unavailable,
@@ -8,7 +8,7 @@ use crate::{
 use axum::{
     Extension,
     extract::Query,
-    http::{HeaderMap, header},
+    http::{HeaderMap, Method, header},
     response::IntoResponse,
 };
 use axum_csrf::CsrfToken;
@@ -33,51 +33,76 @@ pub fn routes() -> Routes {
         .add("/{slug}/search/labels.json", get(json_labels))
 }
 
-async fn show(
-    State(ctx): State<AppContext>,
-    Path(slug): Path<String>,
-    session: Session<SessionPgPool>,
-    request: Option<Extension<LocoRequestId>>,
-    (headers, token): (HeaderMap, CsrfToken),
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(input): Query<SearchQuery>,
-) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
-    };
+impl ReadQuery for SearchQuery {
+    const GET_LOOKUP: crate::models::access::MembershipLookup =
+        crate::models::access::MembershipLookup::Standard;
+}
+
+fn translations(headers: &HeaderMap) -> Option<(&'static str, &'static serde_json::Value)> {
     let locale = report_pdf::locale(
         headers
             .get(header::ACCEPT_LANGUAGE)
             .and_then(|value| value.to_str().ok())
             .unwrap_or("en"),
     );
-    let labels = match report_pdf::shared_translations(locale) {
-        Ok(value) => value,
-        Err(_) => return unavailable(),
+
+    Some((locale, report_pdf::shared_translations(locale).ok()?))
+}
+
+async fn show(
+    State(ctx): State<AppContext>,
+    Path(slug): Path<String>,
+    session: Session<SessionPgPool>,
+    request: Option<Extension<LocoRequestId>>,
+    (headers, token): (HeaderMap, CsrfToken),
+    ReadShellView {
+        mut view,
+        filters: input,
+        deferred,
+        ..
+    }: ReadShellView<SearchQuery>,
+) -> Response {
+    let id = request_id(request);
+    let Some((locale, labels)) = translations(&headers) else {
+        return unavailable();
     };
     let query = input.q.unwrap_or_default().trim().to_owned();
-    let results = if query.is_empty() {
-        Vec::new()
-    } else {
-        match global_search::query(
-            &tenant,
-            &slug,
-            &query,
-            labels,
-            Utc::now()
-                .with_timezone(&principal.time_zone())
-                .date_naive(),
-        )
-        .await
-        {
-            Ok(value) => value,
-            Err(error) => return operation_error(error),
+    let (tenant, results) = if let Some(shell) = deferred {
+        let page = match start_page(&ctx, &session, &slug, id).await {
+            Ok(page) => page,
+            Err(response) => return *response,
+        };
+        let today = Utc::now()
+            .with_timezone(&page.principal.time_zone())
+            .date_naive();
+        let (results, identity) =
+            match global_search::html_page(&page, &slug, &query, labels, today).await {
+                Ok(value) => value,
+                Err(error) => return operation_error(error),
+            };
+        let (tenant, layout) = ShellData::from_page(page, identity);
+        if let Err(response) = shell.attach(&mut view, &slug, &token, layout) {
+            return *response;
         }
+        (tenant, results)
+    } else {
+        let (principal, tenant) = match begin(&ctx, &session, &slug, &id).await {
+            Ok(value) => value,
+            Err(error) => return authentication_error(error),
+        };
+        let today = Utc::now()
+            .with_timezone(&principal.time_zone())
+            .date_naive();
+        let results = if query.is_empty() {
+            Vec::new()
+        } else {
+            match global_search::query(&tenant, &slug, &query, labels, today).await {
+                Ok(value) => value,
+                Err(error) => return operation_error(error),
+            }
+        };
+        (tenant, results)
     };
-    if tenant.commit().await.is_err() {
-        return unavailable();
-    }
     let mut data = super::medications::rendering::appearance_context();
     data["title"] = labels["global_search"]["page_title"].clone();
     data["lang"] = json!(locale);
@@ -85,10 +110,14 @@ async fn show(
     data["slug"] = json!(slug);
     data["query"] = json!(query);
     data["results"] = json!(results);
-    match format::render().view(&view, "searches/show.html", data) {
+    let response = match format::render().view(&view, "searches/show.html", data) {
         Ok(response) => (token, [(header::CACHE_CONTROL, "no-store")], response).into_response(),
         Err(_) => unavailable(),
+    };
+    if tenant.commit().await.is_err() {
+        return unavailable();
     }
+    response
 }
 
 async fn json_results(
@@ -96,35 +125,36 @@ async fn json_results(
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
-    headers: HeaderMap,
+    (headers, method): (HeaderMap, Method),
     Query(input): Query<SearchQuery>,
 ) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
-    };
-    let locale = report_pdf::locale(
-        headers
-            .get(header::ACCEPT_LANGUAGE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("en"),
-    );
-    let labels = match report_pdf::shared_translations(locale) {
-        Ok(value) => value,
-        Err(_) => return unavailable(),
+    let id = request_id(request);
+    let Some((_, labels)) = translations(&headers) else {
+        return unavailable();
     };
     let query = input.q.unwrap_or_default();
-    let results = match global_search::query(
-        &tenant,
-        &slug,
-        &query,
-        labels,
-        Utc::now()
+    let (tenant, read) = if method == Method::GET {
+        let page = match start_page(&ctx, &session, &slug, id).await {
+            Ok(page) => page,
+            Err(response) => return *response,
+        };
+        let today = Utc::now()
+            .with_timezone(&page.principal.time_zone())
+            .date_naive();
+        let read = global_search::json_page(&page, &slug, &query, labels, today).await;
+        (page.tenant, read)
+    } else {
+        let (principal, tenant) = match begin(&ctx, &session, &slug, &id).await {
+            Ok(value) => value,
+            Err(error) => return authentication_error(error),
+        };
+        let today = Utc::now()
             .with_timezone(&principal.time_zone())
-            .date_naive(),
-    )
-    .await
-    {
+            .date_naive();
+        let read = global_search::query(&tenant, &slug, &query, labels, today).await;
+        (tenant, read)
+    };
+    let results = match read {
         Ok(value) => value,
         Err(error) => return operation_error(error),
     };
@@ -143,21 +173,26 @@ async fn json_labels(
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
-    headers: HeaderMap,
+    (headers, method): (HeaderMap, Method),
 ) -> Response {
-    let (_, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
+    let id = request_id(request);
+    let tenant = if method == Method::GET {
+        let page = match start_page(&ctx, &session, &slug, id).await {
+            Ok(page) => page,
+            Err(response) => return *response,
+        };
+        if let Err(error) = page.recheck().await {
+            return operation_error(error);
+        }
+        page.tenant
+    } else {
+        match begin(&ctx, &session, &slug, &id).await {
+            Ok((_, tenant)) => tenant,
+            Err(error) => return authentication_error(error),
+        }
     };
-    let locale = report_pdf::locale(
-        headers
-            .get(header::ACCEPT_LANGUAGE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("en"),
-    );
-    let labels = match report_pdf::shared_translations(locale) {
-        Ok(value) => value,
-        Err(_) => return unavailable(),
+    let Some((locale, labels)) = translations(&headers) else {
+        return unavailable();
     };
     if tenant.commit().await.is_err() {
         return unavailable();
