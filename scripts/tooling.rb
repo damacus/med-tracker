@@ -82,6 +82,63 @@ class ToolingTest < Minitest::Test
     end
   end
 
+  def test_owned_host_suites_scope_compose_operations_and_report_the_project
+    projects = %w[integration browser].flat_map do |suite|
+      %w[none setup test].map do |failure|
+        with_mocks do |dir, log, env|
+          File.write(File.join(dir, "Taskfile.yml"), <<~YAML)
+            version: "3"
+            silent: true
+            includes:
+              host: #{File.expand_path("Taskfiles/host.yml").inspect}
+            tasks:
+              frontend:prepare:
+                cmds: [true]
+              foundation:db-port:
+                cmds: [{task: "host:foundation:db-port"}]
+              foundation:storage-port:
+                cmds: [{task: "host:foundation:storage-port"}]
+              foundation:storage-init:
+                cmds: [{task: "host:foundation:storage-init"}]
+          YAML
+          mock(dir, "docker", <<~'SH')
+            echo "$*" >> "$LOG"
+            case "$*" in
+              *" up "*" postgres") if [ "$FAILURE" = setup ]; then exit 41; fi ;;
+              *" port postgres 5432") echo 127.0.0.1:19001 ;;
+              *" port rustfs 9000") echo 127.0.0.1:19002 ;;
+            esac
+          SH
+          mock(dir, "curl", "exit 0")
+          mock(dir, "cargo", <<~'SH')
+            echo "cargo $*" >> "$LOG"
+            if [ "$1" = nextest ] && [ "$FAILURE" = test ]; then exit 42; fi
+          SH
+          output, status = Open3.capture2e(
+            env.merge("FAILURE" => failure, "COMPOSE_PROJECT_NAME" => "existing-project",
+                      "MEDTRACKER_OWNED_DATABASE" => nil),
+            "task", "--exit-code", "host:test:#{suite}", "TARGET=care_api", "FILTER=fixture",
+            chdir: dir
+          )
+          assert_equal({ "none" => 0, "setup" => 41, "test" => 42 }.fetch(failure), status.exitstatus, output)
+          calls = File.readlines(log, chomp: true)
+          compose = calls.grep(/^compose /)
+          project = compose.first[/ -p (\S+)/, 1]
+          prefix = suite == "integration" ? "http" : "browser"
+          assert_match(/\Amtloco-#{prefix}-[0-9a-f-]{36}\z/, project)
+          assert_equal [project], compose.map { |call| call[/ -p (\S+)/, 1] }.uniq
+          assert_equal [compose.last], compose.grep(/ down /)
+          assert_match(/ up -d --wait postgres\z/, compose.first)
+          assert_match(/ down --volumes\z/, calls.last)
+          assert_equal failure == "setup" ? 0 : 1, calls.grep(/^cargo nextest /).size
+          assert_includes output, "Owned Compose project: #{project}"
+          project
+        end
+      end
+    end
+    assert_equal projects, projects.uniq
+  end
+
   def test_compose_runs_from_repository_root
     with_mocks do |dir, log, env|
       mock(dir, "docker", 'case "$1" in info) echo arm64 ;; compose) pwd -P >> "$LOG" ;; esac')
