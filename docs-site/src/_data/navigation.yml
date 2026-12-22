@@ -10,6 +10,10 @@
       path: deployment.md
 - title: "0.6 Release Notes"
   path: releases/0.6.md
+- title: "Blog"
+  pages:
+    - title: "Performance"
+      path: blog/performance/index.md
 - title: "🏠 For Families"
   pages:
     - title: "Quick Setup"
@@ -22,6 +26,8 @@
       path: user-management.md
 - title: "🛠️ For Developers"
   pages:
+    - title: "Measuring page performance"
+      path: development/page-performance.md
     - title: "Quick Start"
       path: quick-start.md
     - title: "Install MedTracker"

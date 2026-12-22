@@ -9,6 +9,10 @@ description: >-
 Read root AGENTS.md and ADRs 0013–0016 before applying this skill.
 These are accepted direction, not evidence that pending application work passes.
 
+For signed-in reads, apply [rust-page-performance](../rust-page-performance/SKILL.md).
+Check for duplicate admission, per-row queries, relaxed budgets and missing
+disclosure checks after waits. Compare equivalent fixtures and representations.
+
 - Search Value/json!/.as_str in src/models, src/operations, src/services, flag
   actual internal round trips; legitimate transport/config/document/Tera JSON
   is not a finding just because a search matches.

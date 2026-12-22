@@ -15,6 +15,8 @@ in Home Assistant or on a dashboard you build.
 
 ## About MedTracker 0.6
 
+Read the [performance blog](blog/performance/index.md) for the measurements behind faster signed-in pages.
+
 Read the [0.6 release notes](releases/0.6.md) for the move to Rust and the
 fresh installation requirements. New installations use PostgreSQL 18 or newer.
 
