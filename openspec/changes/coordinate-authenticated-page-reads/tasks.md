@@ -10,7 +10,7 @@
 
 - [x] 2.1 Inventory signed-in GETs, including fragments, and group by authority and side effects. Record explicit exclusions.
 - [x] 2.2 Verify and measure People index and Health picker.
-- [ ] 2.2a Verify and measure person detail.
+- [x] 2.2a Verify person detail and measure database calls for assignments and shared schedules.
 - [x] 2.2c Verify signed-in search and measure database calls for HTML, results JSON and labels.
 - [x] 2.2b Verify and measure medication inventory, location list and navigation.
 - [ ] 2.3 Verify remaining medication, stock, order, location and dosage views.

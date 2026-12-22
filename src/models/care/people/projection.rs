@@ -63,18 +63,24 @@ fn scope(tenant: &TenantTransaction) -> sea_orm::Select<person::Entity> {
     access::person_queries::household_people(tenant.scope())
 }
 
+pub(super) fn selected_query(
+    tenant: &TenantTransaction,
+    id: &str,
+) -> sea_orm::Select<person::Entity> {
+    let query = scope(tenant);
+    if let Ok(id) = id.parse::<i64>() {
+        query.filter(person::Column::Id.eq(id))
+    } else {
+        query.filter(person::Column::PortableId.eq(id))
+    }
+}
+
 pub(super) async fn selected(
     tenant: &TenantTransaction,
     id: &str,
 ) -> Result<person::Model, OperationError> {
     access::recheck(tenant).await?;
-    let query = scope(tenant);
-    let query = if let Ok(id) = id.parse::<i64>() {
-        query.filter(person::Column::Id.eq(id))
-    } else {
-        query.filter(person::Column::PortableId.eq(id))
-    };
-    query
+    selected_query(tenant, id)
         .one(tenant.transaction())
         .await?
         .ok_or(OperationError::NotFound)
@@ -181,23 +187,28 @@ pub(crate) async fn values_in(
     let today = Utc::now().with_timezone(&zone).date_naive();
     Ok(records
         .iter()
-        .map(|record| {
-            let preference = preferences.get(&record.id);
-            Person {
-                id: record.id,
-                portable_id: record.portable_id.clone(),
-                updated_at: record.updated_at.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
-                name: record.name.clone(),
-                email: record.email.clone(),
-                date_of_birth: record.date_of_birth.map(|date| date.to_string()),
-                person_type: PersonKind::from_code(record.person_type),
-                has_capacity: record.has_capacity,
-                age: record.date_of_birth.map(|date| age(date, today)),
-                location_ids: Vec::new(),
-                location_portable_ids: Vec::new(),
-                notification_preference_id: preference.map(|row| row.id),
-                notification_preference_portable_id: preference.map(|row| row.portable_id.clone()),
-            }
-        })
+        .map(|record| value(record, today, preferences.get(&record.id)))
         .collect())
+}
+
+pub(super) fn value(
+    record: &person::Model,
+    today: NaiveDate,
+    preference: Option<&notification_preference::Model>,
+) -> Person {
+    Person {
+        id: record.id,
+        portable_id: record.portable_id.clone(),
+        updated_at: record.updated_at.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        name: record.name.clone(),
+        email: record.email.clone(),
+        date_of_birth: record.date_of_birth.map(|date| date.to_string()),
+        person_type: PersonKind::from_code(record.person_type),
+        has_capacity: record.has_capacity,
+        age: record.date_of_birth.map(|date| age(date, today)),
+        location_ids: Vec::new(),
+        location_portable_ids: Vec::new(),
+        notification_preference_id: preference.map(|row| row.id),
+        notification_preference_portable_id: preference.map(|row| row.portable_id.clone()),
+    }
 }

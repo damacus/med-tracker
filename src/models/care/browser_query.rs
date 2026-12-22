@@ -279,6 +279,7 @@ pub struct DoseStockChoice {
 pub async fn dose_stock_cards(
     tenant: &TenantTransaction,
     original: i64,
+    original_product_matches: bool,
     eligible: &[i64],
 ) -> Result<DoseStockCards, OperationError> {
     use super::stock_identity::{ExactProductIdentity, NHS_DMD_SYSTEM};
@@ -348,7 +349,7 @@ pub async fn dose_stock_cards(
         .filter_map(|(record, location)| {
             let stored = record.name.clone();
             let mut card = medication_card(record);
-            if card.id == original {
+            if card.id == original && original_product_matches {
                 original_name = Some(card.name.clone());
             }
             if Some(card.id) == ineligible_original {

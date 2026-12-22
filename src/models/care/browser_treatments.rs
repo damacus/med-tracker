@@ -3,22 +3,28 @@ use crate::models::{
     care::{
         dose_occurrences::SourceKey,
         people,
-        treatment_command::{AdministrationKind, DoseCycle, ScheduleType},
+        treatment_command::{DoseCycle, ScheduleType},
         treatments::projection,
     },
-    entities::{dosage, medication, pause_period, person, person_medication, schedule},
+    entities::{
+        dosage, medication, pause_period, person, person_medication, schedule, shared_pause_closure,
+    },
     errors::OperationError,
     ids::PersonId,
 };
-use crate::views::treatments::{Assignment, PauseSummary, Schedule, TreatmentSource};
 use chrono::{Datelike, NaiveDate};
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{
-    ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
+    ColumnTrait, Condition, EntityTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, QueryTrait,
+    sea_query::{Expr, JoinType},
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+
+mod read;
+pub(in crate::models::care) use read::read_cards;
 
 #[derive(Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -28,7 +34,7 @@ enum CardKind {
 }
 
 struct CardSource {
-    source: TreatmentSource,
+    source: CardTreatment,
     kind: CardKind,
     assignment_position: i32,
     schedule_type: Option<ScheduleType>,
@@ -37,39 +43,25 @@ struct CardSource {
     end_date: Option<String>,
 }
 
-impl From<Schedule> for CardSource {
-    fn from(card: Schedule) -> Self {
-        Self {
-            source: card.source,
-            kind: CardKind::Schedules,
-            assignment_position: 0,
-            schedule_type: Some(card.schedule_type),
-            frequency: card.frequency,
-            start_date: card.start_date,
-            end_date: card.end_date,
-        }
-    }
-}
-
-impl From<Assignment> for CardSource {
-    fn from(card: Assignment) -> Self {
-        Self {
-            source: card.source,
-            kind: CardKind::Assignments,
-            assignment_position: card.position,
-            schedule_type: (card.administration_kind == AdministrationKind::AsNeeded)
-                .then_some(ScheduleType::AsNeeded),
-            frequency: None,
-            start_date: None,
-            end_date: None,
-        }
-    }
+struct CardTreatment {
+    id: i64,
+    medicine: CardMedicine,
+    active: bool,
+    paused: bool,
+    can_manage: bool,
+    can_record: bool,
+    dose_amount: Option<String>,
+    dose_unit: Option<String>,
+    max_daily_doses: Option<i32>,
+    min_hours_between_doses: Option<String>,
+    dose_cycle: Option<DoseCycle>,
+    notes: Option<String>,
 }
 
 #[derive(Serialize)]
 pub(crate) struct TreatmentCard {
     id: i64,
-    medication_id: i64,
+    medication_id: Option<i64>,
     source_kind: CardKind,
     #[serde(skip)]
     assignment_position: i32,
@@ -78,14 +70,35 @@ pub(crate) struct TreatmentCard {
     can_manage: bool,
     can_record: bool,
     notes: Option<String>,
-    current_pause_period: Option<PauseSummary>,
+    current_pause_period: Option<CardPause>,
     medication_name: String,
-    stock_label: String,
+    stock_label: Option<String>,
     timing_summary: Option<String>,
     dose_label: String,
     limit_summary: Option<String>,
     date_range: Option<String>,
     pause_history: Vec<PauseHistoryEntry>,
+}
+
+#[derive(Serialize)]
+struct CardPause {
+    reason: String,
+    note: Option<String>,
+}
+
+enum CardMedicine {
+    Stock(i64),
+    Prescription(String),
+}
+
+#[derive(FromQueryResult)]
+struct Period {
+    schedule_id: Option<i64>,
+    person_medication_id: Option<i64>,
+    reason: String,
+    note: Option<String>,
+    started_at: Option<chrono::NaiveDateTime>,
+    ended_at: Option<chrono::NaiveDateTime>,
 }
 
 #[derive(Serialize)]
@@ -111,28 +124,114 @@ pub(crate) async fn person_cards(
     labels: &Value,
 ) -> Result<Vec<TreatmentCard>, OperationError> {
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
-    let schedules = access::schedule_scope(tenant)
-        .filter(schedule::Column::PersonId.eq(person_id))
-        .order_by_asc(schedule::Column::Id)
+    let cards = read_cards(tenant, person_id).await?;
+    let can_manage = access::can_access_person(tenant, person_id, PersonAccess::Manage).await?;
+    access::recheck(tenant).await?;
+    let person = access::person_queries::household_people(tenant.scope())
+        .filter(person::Column::Id.eq(person_id))
+        .filter(cards.disclosure(tenant)?)
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::Forbidden)?;
+    if !access::can_access_loaded_person(tenant, &person, PersonAccess::View).await? {
+        return Err(OperationError::Forbidden);
+    }
+    let can_record =
+        access::can_access_loaded_person(tenant, &person, PersonAccess::Record).await?;
+    Ok(cards.render(can_manage, can_record, zone, labels))
+}
+
+async fn load_medicines(
+    tenant: &TenantTransaction,
+    medication_ids: impl Iterator<Item = i64>,
+) -> Result<BTreeMap<i64, medication::Model>, OperationError> {
+    Ok(access::medication_scope(tenant)
+        .filter(medication::Column::Id.is_in(medication_ids))
         .all(tenant.transaction())
-        .await?;
-    let assignments = person_medication::Entity::find()
+        .await?
+        .into_iter()
+        .map(|stock| (stock.id, stock))
+        .collect())
+}
+
+async fn load_periods(
+    tenant: &TenantTransaction,
+    schedule_ids: Vec<i64>,
+    assignment_ids: Vec<i64>,
+) -> Result<Vec<Period>, OperationError> {
+    if schedule_ids.is_empty() && assignment_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let has_schedules = !schedule_ids.is_empty();
+    let mut periods = pause_period::Entity::find()
         .in_tenant(tenant.scope().household_id)
-        .filter(person_medication::Column::PersonId.eq(person_id))
-        .filter(person_medication::Column::RetiredAt.is_null())
-        .order_by_asc(person_medication::Column::Position)
-        .order_by_asc(person_medication::Column::Id)
+        .filter(
+            Condition::any()
+                .add(pause_period::Column::ScheduleId.is_in(schedule_ids))
+                .add(pause_period::Column::PersonMedicationId.is_in(assignment_ids)),
+        )
+        .order_by_desc(pause_period::Column::CreatedAt)
+        .order_by_desc(pause_period::Column::Id)
+        .select_only()
+        .columns([
+            pause_period::Column::ScheduleId,
+            pause_period::Column::PersonMedicationId,
+            pause_period::Column::Reason,
+            pause_period::Column::Note,
+            pause_period::Column::StartedAt,
+        ]);
+    if has_schedules {
+        use sea_orm::sea_query::ExprTrait;
+        let linked = access::schedule_scope(tenant)
+            .select_only()
+            .column(schedule::Column::Id)
+            .filter(
+                Expr::col(schedule::Column::Id.as_column_ref())
+                    .equals(pause_period::Column::ScheduleId.as_column_ref()),
+            )
+            .filter(
+                Expr::col(schedule::Column::PersonScheduleId.as_column_ref())
+                    .equals(pause_period::Column::CanonicalPersonScheduleId.as_column_ref()),
+            )
+            .into_query();
+        QueryTrait::query(&mut periods)
+            .join(
+                JoinType::LeftJoin,
+                shared_pause_closure::Entity,
+                Condition::all()
+                    .add(pause_period::Column::EndedAt.is_null())
+                    .add(
+                        Expr::col(pause_period::Column::PortableId.as_column_ref())
+                            .equals(shared_pause_closure::Column::PauseInstanceId.as_column_ref()),
+                    )
+                    .add(
+                        Expr::col(pause_period::Column::CanonicalPersonScheduleId.as_column_ref())
+                            .equals(shared_pause_closure::Column::PersonScheduleId.as_column_ref()),
+                    )
+                    .add(Expr::exists(linked)),
+            )
+            .expr_as(
+                Expr::col(pause_period::Column::EndedAt.as_column_ref()).if_null(Expr::col(
+                    shared_pause_closure::Column::EndedAt.as_column_ref(),
+                )),
+                "ended_at",
+            );
+    } else {
+        periods = periods.column(pause_period::Column::EndedAt);
+    }
+    Ok(periods
+        .into_model::<Period>()
         .all(tenant.transaction())
-        .await?;
-    let schedules =
-        projection::serialize_schedules(tenant.transaction(), tenant, schedules).await?;
-    let assignments =
-        projection::serialize_assignments(tenant.transaction(), tenant, assignments).await?;
-    let medication_ids: Vec<_> = schedules
-        .iter()
-        .map(|card| card.source.medication_id)
-        .chain(assignments.iter().map(|card| card.source.medication_id))
-        .collect();
+        .await?)
+}
+
+fn build_cards(
+    sources: impl Iterator<Item = CardSource>,
+    medicines: BTreeMap<i64, medication::Model>,
+    periods: Vec<Period>,
+    zone: chrono_tz::Tz,
+    labels: &Value,
+) -> Vec<TreatmentCard> {
     let labels = CardLabels {
         browser: &labels["people"]["show"]["browser"],
         limits: &labels["medications"]["show"]["browser"],
@@ -144,11 +243,8 @@ pub(crate) async fn person_cards(
     let stock_remaining = labels.browser["stock_remaining"]
         .as_str()
         .unwrap_or("%{amount} in stock");
-    let medications: HashMap<i64, (String, String)> = access::medication_scope(tenant)
-        .filter(medication::Column::Id.is_in(medication_ids))
-        .all(tenant.transaction())
-        .await?
-        .into_iter()
+    let medications: HashMap<i64, (String, String)> = medicines
+        .into_values()
         .map(|record| {
             let name = record
                 .friendly_name
@@ -166,30 +262,17 @@ pub(crate) async fn person_cards(
             (record.id, (name, supply))
         })
         .collect();
-    let schedule_ids: Vec<_> = schedules.iter().map(|card| card.source.id).collect();
-    let assignment_ids: Vec<_> = assignments.iter().map(|card| card.source.id).collect();
-    let periods = if schedule_ids.is_empty() && assignment_ids.is_empty() {
-        Vec::new()
-    } else {
-        pause_period::Entity::find()
-            .in_tenant(tenant.scope().household_id)
-            .filter(
-                Condition::any()
-                    .add(pause_period::Column::ScheduleId.is_in(schedule_ids))
-                    .add(pause_period::Column::PersonMedicationId.is_in(assignment_ids)),
-            )
-            .order_by_desc(pause_period::Column::CreatedAt)
-            .order_by_desc(pause_period::Column::Id)
-            .all(tenant.transaction())
-            .await?
-    };
     let mut pause_history: HashMap<SourceKey, Vec<PauseHistoryEntry>> = HashMap::new();
+    let mut current = HashMap::new();
     for period in periods {
-        let source = period
+        let Some(source) = period
             .schedule_id
             .map(SourceKey::Schedule)
-            .or_else(|| period.person_medication_id.map(SourceKey::Assignment));
-        if let (Some(source), Some(ended_at)) = (source, period.ended_at) {
+            .or_else(|| period.person_medication_id.map(SourceKey::Assignment))
+        else {
+            continue;
+        };
+        if let Some(ended_at) = period.ended_at {
             let display = |value: chrono::NaiveDateTime| {
                 value
                     .and_utc()
@@ -208,32 +291,24 @@ pub(crate) async fn person_cards(
                     ended_at: display(ended_at),
                     ended_at_iso: ended_at.and_utc().to_rfc3339(),
                 });
+        } else {
+            current.entry(source).or_insert(CardPause {
+                reason: period.reason,
+                note: period.note,
+            });
         }
     }
-    Ok(build_cards(
-        schedules,
-        assignments,
-        &medications,
-        pause_history,
-        &labels,
-    ))
-}
-
-fn build_cards(
-    schedules: Vec<Schedule>,
-    assignments: Vec<Assignment>,
-    medications: &HashMap<i64, (String, String)>,
-    mut pause_history: HashMap<SourceKey, Vec<PauseHistoryEntry>>,
-    labels: &CardLabels<'_>,
-) -> Vec<TreatmentCard> {
-    let mut cards = Vec::with_capacity(schedules.len() + assignments.len());
-    cards.extend(
-        schedules
-            .into_iter()
-            .map(CardSource::from)
-            .chain(assignments.into_iter().map(CardSource::from))
-            .filter_map(|card| build_card(card, medications, &mut pause_history, labels)),
-    );
+    let mut cards: Vec<_> = sources
+        .filter_map(|card| {
+            build_card(
+                card,
+                &medications,
+                &mut current,
+                &mut pause_history,
+                &labels,
+            )
+        })
+        .collect();
     cards.sort_unstable_by(|left, right| card_order(left).cmp(&card_order(right)));
     cards
 }
@@ -251,24 +326,31 @@ fn card_order(card: &TreatmentCard) -> (bool, &str, CardKind, i32, i64) {
 fn build_card(
     card: CardSource,
     medications: &HashMap<i64, (String, String)>,
+    current: &mut HashMap<SourceKey, CardPause>,
     pause_history: &mut HashMap<SourceKey, Vec<PauseHistoryEntry>>,
     labels: &CardLabels<'_>,
 ) -> Option<TreatmentCard> {
     let source = card.source;
-    let (name, supply) = medications.get(&source.medication_id)?;
+    let (medication_id, medication_name, stock_label) = match source.medicine {
+        CardMedicine::Stock(id) => {
+            let (name, supply) = medications.get(&id)?;
+            (Some(id), name.clone(), Some(supply.clone()))
+        }
+        CardMedicine::Prescription(name) => (None, name, None),
+    };
     let key = match card.kind {
         CardKind::Schedules => SourceKey::Schedule(source.id),
         CardKind::Assignments => SourceKey::Assignment(source.id),
     };
     Some(TreatmentCard {
         id: source.id,
-        medication_id: source.medication_id,
+        medication_id,
         source_kind: card.kind,
         assignment_position: card.assignment_position,
         active: source.active,
         paused: source.paused,
-        can_manage: source.can_manage,
-        can_record: source.can_record,
+        can_manage: source.can_manage && medication_id.is_some(),
+        can_record: source.can_record && medication_id.is_some(),
         dose_label: dose_label(source.dose_amount.as_deref(), source.dose_unit.as_deref()),
         limit_summary: limit_summary(
             source.max_daily_doses,
@@ -277,9 +359,9 @@ fn build_card(
             labels.limits,
         ),
         notes: source.notes,
-        current_pause_period: source.current_pause_period,
-        medication_name: name.clone(),
-        stock_label: supply.clone(),
+        current_pause_period: current.remove(&key),
+        medication_name,
+        stock_label,
         timing_summary: timing_summary(
             card.schedule_type,
             card.frequency.as_deref(),

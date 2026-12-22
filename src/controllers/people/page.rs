@@ -136,15 +136,13 @@ impl<'a> Page<'a> {
         ),
         Box<Response>,
     > {
-        let page = crate::models::identity::browser::begin_browser_page(
-            &self.ctx.db,
+        let page = crate::controllers::shell::start_page(
+            self.ctx,
             self.session,
             self.slug,
             self.request_id.clone(),
-            self.ctx.config.settings.as_ref(),
         )
-        .await
-        .map_err(authentication_error)?;
+        .await?;
         let labels = crate::models::care::report_pdf::shared_translations(self.form_language)
             .map_err(|_| unavailable())?;
         let read = people::browser::read_page::<HEALTH>(&page, pagination, labels)
@@ -153,14 +151,9 @@ impl<'a> Page<'a> {
         let mut data = self.index_data::<HEALTH>(read.records, read.meta, read.can_create, labels);
         data["language_suffix"] = json!(self.language_suffix());
         data["language_explicit"] = json!(self.explicit_language);
-        let layout = crate::controllers::shell::ShellData {
-            identity: read.shell_identity,
-            can_manage: crate::models::access::can_manage_household(&page.tenant),
-            system_administrator: page.system_administrator,
-            households: page.households,
-            active_household: page.active_household,
-        };
-        Ok((page.tenant, layout, data))
+        let (tenant, layout) =
+            crate::controllers::shell::ShellData::from_page(page, read.shell_identity);
+        Ok((tenant, layout, data))
     }
 
     pub(super) async fn index<const HEALTH: bool>(
@@ -198,6 +191,97 @@ impl<'a> Page<'a> {
         self.finish(tenant, template, result, None).await
     }
 
+    fn detail_labels(&self, data: &mut Value, birth_date: Option<&str>, labels: &Value) {
+        data["date_of_birth_display"] = json!(people::browser::birth_date(birth_date, labels));
+        data["labels"] = labels.clone();
+        data["lang"] = json!(self.form_language);
+        data["care_warning_labels"] = labels["care_warning"].clone();
+        data["health_events_label"] = labels["people"]["show"]["health_events"].clone();
+        data["conditions_label"] = labels["people"]["show"]["conditions"].clone();
+        data["manage_carers_label"] =
+            labels["people"]["carer_relationships"]["browser"]["relationships"].clone();
+    }
+
+    fn care_notice(
+        &self,
+        tenant: &TenantTransaction,
+        person_id: i64,
+        data: &mut Value,
+        labels: &Value,
+    ) {
+        let notice_key = format!(
+            "person_care_notice:{}:{person_id}",
+            tenant.scope().household_id
+        );
+        let notice = self
+            .session
+            .get::<String>(&notice_key)
+            .filter(|kind| matches!(kind.as_str(), "created" | "invited"));
+        data["care_notice"] = notice.as_ref().map_or(Value::Null, |kind| {
+            labels["people"]["carer_relationships"][kind].clone()
+        });
+        data["care_notice_key"] = notice.map(|_| json!(notice_key)).unwrap_or(Value::Null);
+    }
+
+    pub(super) async fn read_show(
+        self,
+        id: &str,
+    ) -> Result<
+        (
+            TenantTransaction,
+            crate::controllers::shell::ShellData,
+            Value,
+        ),
+        Box<Response>,
+    > {
+        let page = crate::controllers::shell::start_page(
+            self.ctx,
+            self.session,
+            self.slug,
+            self.request_id.clone(),
+        )
+        .await?;
+        let labels = crate::models::care::report_pdf::shared_translations(self.form_language)
+            .map_err(|_| unavailable())?;
+
+        let read = people::browser::read_detail(&page, id, labels)
+            .await
+            .map_err(operation_error)?;
+        let person_id = read.person.id;
+        let mut data = rendering::detail(
+            self.slug,
+            &read.person,
+            &read.medications,
+            read.can_manage,
+            read.can_manage_household,
+        );
+        self.detail_labels(&mut data, read.person.date_of_birth.as_deref(), labels);
+        data["can_read_carers"] = json!(read.can_read_carers);
+        data["avatar_key"] = json!(read.avatar_key);
+        data["avatar_attached"] = json!(read.avatar_attached);
+        data["gravatar_url"] = json!(read.gravatar_url);
+        data["own_avatar"] = json!(person_id == page.tenant.membership().person_id);
+        if read.can_manage
+            && let Some(authority) = read.managed_avatar
+        {
+            data["managed_avatar"] = super::managed_avatar::form(
+                &page.tenant,
+                &page.principal,
+                self.session,
+                person_id,
+                authority,
+                self.avatar_error,
+            );
+        }
+        self.care_notice(&page.tenant, person_id, &mut data, labels);
+        data["care_warning"] = read.care_warning;
+        data["language_suffix"] = json!(self.language_suffix());
+        data["language_explicit"] = json!(self.explicit_language);
+        let (tenant, layout) =
+            crate::controllers::shell::ShellData::from_page(page, read.shell_identity);
+        Ok((tenant, layout, data))
+    }
+
     pub(super) async fn show(self, id: &str) -> Response {
         let (principal, tenant) =
             match begin(self.ctx, self.session, self.slug, &self.request_id).await {
@@ -223,17 +307,7 @@ impl<'a> Page<'a> {
                 can_manage,
                 can_manage_household,
             );
-            data["date_of_birth_display"] = json!(people::browser::birth_date(
-                person.date_of_birth.as_deref(),
-                labels
-            ));
-            data["labels"] = labels.clone();
-            data["lang"] = json!(locale);
-            data["care_warning_labels"] = labels["care_warning"].clone();
-            data["health_events_label"] = labels["people"]["show"]["health_events"].clone();
-            data["conditions_label"] = labels["people"]["show"]["conditions"].clone();
-            data["manage_carers_label"] =
-                labels["people"]["carer_relationships"]["browser"]["relationships"].clone();
+            self.detail_labels(&mut data, person.date_of_birth.as_deref(), labels);
             data["can_read_carers"] =
                 json!(crate::models::care::person_carers::can_read(&tenant, person_id).await?);
             data["avatar_key"] = json!(avatar_key);
@@ -256,18 +330,7 @@ impl<'a> Page<'a> {
                 );
             }
             avatar_context(&tenant, person_id, &mut data).await?;
-            let notice_key = format!(
-                "person_care_notice:{}:{person_id}",
-                tenant.scope().household_id
-            );
-            let notice = self
-                .session
-                .get::<String>(&notice_key)
-                .filter(|kind| matches!(kind.as_str(), "created" | "invited"));
-            data["care_notice"] = notice.as_ref().map_or(Value::Null, |kind| {
-                labels["people"]["carer_relationships"][kind].clone()
-            });
-            data["care_notice_key"] = notice.map(|_| json!(notice_key)).unwrap_or(Value::Null);
+            self.care_notice(&tenant, person_id, &mut data, labels);
             data["care_warning"] =
                 crate::models::care::care_warning::project(&tenant, Some(&[person_id]))
                     .await?
@@ -343,15 +406,7 @@ impl<'a> Page<'a> {
         }
         let notice_key = data["care_notice_key"].as_str().map(str::to_owned);
         let response = rendering::render(self.view, self.token, template, data, error);
-        if tenant.commit().await.is_err() {
-            return unavailable();
-        }
-        if response.status().is_success()
-            && let Some(key) = notice_key
-        {
-            self.session.remove(&key);
-        }
-        response
+        commit_response(self.session, tenant, notice_key, response).await
     }
 
     pub(super) async fn save(self, id: Option<&str>, draft: HashMap<String, String>) -> Response {
@@ -424,4 +479,21 @@ impl<'a> Page<'a> {
             }
         }
     }
+}
+
+pub(super) async fn commit_response(
+    session: &Session<SessionPgPool>,
+    tenant: TenantTransaction,
+    notice_key: Option<String>,
+    response: Response,
+) -> Response {
+    if tenant.commit().await.is_err() {
+        return unavailable();
+    }
+    if response.status().is_success()
+        && let Some(key) = notice_key
+    {
+        session.remove(&key);
+    }
+    response
 }

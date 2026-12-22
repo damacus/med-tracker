@@ -293,7 +293,7 @@ fn dose_cycle(value: Option<i32>) -> Option<DoseCycle> {
     value.and_then(DoseCycle::from_database)
 }
 
-fn schedule_type(value: i32) -> ScheduleType {
+pub(in crate::models::care) fn schedule_type(value: i32) -> ScheduleType {
     ScheduleType::from_database(value).unwrap_or(ScheduleType::Daily)
 }
 
@@ -334,12 +334,10 @@ pub(crate) async fn serialize_schedules(
         .collect())
 }
 
-fn schedule_row(
-    record: schedule::Model,
-    associations: &SourceContext,
+pub(in crate::models::care) fn schedule_active(
+    record: &schedule::Model,
     reference_date: NaiveDate,
-    pause_start: Option<chrono::NaiveDateTime>,
-) -> Schedule {
+) -> bool {
     let reference_date = record
         .origin_time_zone
         .as_deref()
@@ -347,12 +345,21 @@ fn schedule_row(
         .map_or(reference_date, |zone| {
             Utc::now().with_timezone(&zone).date_naive()
         });
-    let active = record.active
+    record.active
         && record
             .start_date
             .is_some_and(|start| start <= reference_date)
         && effective_end(record.schedule_type, record.end_date)
-            .is_some_and(|end| end >= reference_date);
+            .is_some_and(|end| end >= reference_date)
+}
+
+fn schedule_row(
+    record: schedule::Model,
+    associations: &SourceContext,
+    reference_date: NaiveDate,
+    pause_start: Option<chrono::NaiveDateTime>,
+) -> Schedule {
+    let active = schedule_active(&record, reference_date);
     Schedule {
         source: TreatmentSource {
             id: record.id,
@@ -371,6 +378,8 @@ fn schedule_row(
             paused: !record.active,
             can_manage: associations.manageable_people.contains(&record.person_id),
             can_record: associations.recordable_people.contains(&record.person_id),
+            original_product_matches: record.person_schedule_id.is_none()
+                || associations.eligible_stock.contains_key(&record.id),
             eligible_stock_medication_ids: associations
                 .eligible_stock
                 .get(&record.id)
@@ -428,6 +437,7 @@ fn assignment_row(record: person_medication::Model, associations: &SourceContext
             paused: !record.active,
             can_manage: associations.manageable_people.contains(&record.person_id),
             can_record: associations.recordable_people.contains(&record.person_id),
+            original_product_matches: true,
             eligible_stock_medication_ids: associations
                 .eligible_stock
                 .get(&record.id)

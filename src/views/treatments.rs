@@ -41,6 +41,8 @@ pub struct TreatmentSource {
     pub paused: bool,
     pub can_manage: bool,
     pub can_record: bool,
+    #[serde(skip)]
+    pub(crate) original_product_matches: bool,
     pub eligible_stock_medication_ids: Vec<i64>,
     pub notes: Option<String>,
     pub updated_at: String,
