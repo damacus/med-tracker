@@ -9,7 +9,7 @@ use crate::models::{
         treatment_command::{AdministrationKind, DoseCycle, ScheduleType},
         treatments::projection,
     },
-    entities::{medication, person_medication},
+    entities::{medication, person_medication, schedule},
     errors::OperationError,
 };
 use chrono::Utc;
@@ -36,7 +36,7 @@ pub(in crate::models::care) async fn read_cards(
     tenant: &TenantTransaction,
     person_id: i64,
 ) -> Result<ReadCards, OperationError> {
-    let executions = schedules::read(tenant, person_id).await?;
+    let executions = schedules::read(tenant, schedule::Column::PersonId.eq(person_id)).await?;
     let assignments = person_medication::Entity::find()
         .in_tenant(tenant.scope().household_id)
         .filter(person_medication::Column::PersonId.eq(person_id))
@@ -79,6 +79,97 @@ pub(in crate::models::care) async fn read_cards(
         periods,
         app_zone: doses::app_zone(tenant.settings()),
     })
+}
+
+pub(in crate::models::care) struct StockDisclosure(Option<Select<medication::Entity>>);
+
+impl StockDisclosure {
+    pub(in crate::models::care) async fn verify(
+        self,
+        tenant: &TenantTransaction,
+    ) -> Result<(), OperationError> {
+        if let Some(check) = self.0 {
+            check
+                .select_only()
+                .column(medication::Column::Id)
+                .into_tuple::<i64>()
+                .one(tenant.transaction())
+                .await?
+                .ok_or(OperationError::Forbidden)?;
+        }
+        Ok(())
+    }
+}
+
+async fn projected_stock(
+    tenant: &TenantTransaction,
+    stock: &medication::Model,
+    filter: Expr,
+    include: impl Fn(&schedule::Model) -> bool,
+) -> Result<(Vec<schedule::Model>, StockDisclosure), OperationError> {
+    let executions = schedules::read(
+        tenant,
+        schedule::Column::MedicationId.eq(stock.id).and(filter),
+    )
+    .await?;
+    let medicines = BTreeMap::from([(stock.id, stock.clone())]);
+    let mut current = Vec::new();
+    for execution in executions {
+        if let Some(card) = execution.project(&medicines)?
+            && matches!(card.medicine, CardMedicine::Stock(_))
+            && include(&card.row)
+        {
+            current.push(card);
+        }
+    }
+    let check = if current.is_empty() {
+        None
+    } else {
+        Some(
+            access::medication_scope(tenant)
+                .filter(stock_identity(stock))
+                .filter(schedules::disclosure(tenant, &current)?),
+        )
+    };
+    Ok((
+        current.into_iter().map(|card| card.row).collect(),
+        StockDisclosure(check),
+    ))
+}
+
+pub(in crate::models::care) async fn stock_schedules(
+    tenant: &TenantTransaction,
+    stock: &medication::Model,
+    zone: Tz,
+) -> Result<(Vec<schedule::Model>, StockDisclosure), OperationError> {
+    let date = Utc::now().with_timezone(&zone).date_naive();
+    projected_stock(tenant, stock, Expr::val(true), |row| {
+        projection::schedule_active(row, date)
+    })
+    .await
+}
+
+pub(in crate::models::care) async fn preview_schedule(
+    tenant: &TenantTransaction,
+    stock_id: i64,
+    source_id: i64,
+    person_id: i64,
+    plan: &str,
+) -> Result<schedule::Model, OperationError> {
+    let stock = access::medication_scope(tenant)
+        .filter(medication::Column::Id.eq(stock_id))
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::NotFound)?;
+    let filter = schedule::Column::Id
+        .eq(source_id)
+        .and(schedule::Column::PersonId.eq(person_id))
+        .and(schedule::Column::PersonScheduleId.eq(plan));
+    let (mut rows, check) = projected_stock(tenant, &stock, filter, |_| true).await?;
+    let row = rows.pop().ok_or(OperationError::NotFound)?;
+    access::recheck(tenant).await?;
+    check.verify(tenant).await?;
+    Ok(row)
 }
 
 fn stock_identity(stock: &medication::Model) -> Condition {

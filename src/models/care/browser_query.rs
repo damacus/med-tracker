@@ -558,7 +558,10 @@ pub async fn detail(
             })
         })
         .collect();
-    let assignments = dose_assignments(tenant, stock.medication.id, zone, None).await?;
+    let (schedules, disclosure) =
+        super::browser_treatments::stock_schedules(tenant, &stock.medication, zone).await?;
+    let assignments = dose_sources(tenant, stock.medication.id, zone, None, schedules).await?;
+    disclosure.verify(tenant).await?;
     Ok(Detail {
         stock,
         assignments,
@@ -575,8 +578,34 @@ pub(crate) async fn dose_assignments(
     zone: chrono_tz::Tz,
     selected: Option<super::dose_occurrences::SourceKey>,
 ) -> Result<Vec<Assignment>, OperationError> {
-    let household_id = tenant.scope().household_id;
     use super::dose_occurrences::SourceKey;
+    let schedules = if matches!(selected, Some(SourceKey::Assignment(_))) {
+        Vec::new()
+    } else {
+        let mut query = access::schedule_scope(tenant);
+        if let Some(SourceKey::Schedule(id)) = selected {
+            query = query.filter(schedule::Column::Id.eq(id));
+        }
+        query
+            .filter(schedule::Column::MedicationId.eq(medication_id))
+            .filter(schedule::Column::Active.eq(true))
+            .filter(crate::models::care::person_schedules::current_date_condition(zone))
+            .order_by_asc(schedule::Column::Id)
+            .all(tenant.transaction())
+            .await?
+    };
+    dose_sources(tenant, medication_id, zone, selected, schedules).await
+}
+
+async fn dose_sources(
+    tenant: &TenantTransaction,
+    medication_id: i64,
+    zone: chrono_tz::Tz,
+    selected: Option<super::dose_occurrences::SourceKey>,
+    schedules: Vec<schedule::Model>,
+) -> Result<Vec<Assignment>, OperationError> {
+    use super::dose_occurrences::SourceKey;
+    let household_id = tenant.scope().household_id;
     let records = if matches!(selected, Some(SourceKey::Schedule(_))) {
         Vec::new()
     } else {
@@ -591,21 +620,6 @@ pub(crate) async fn dose_assignments(
             .filter(person_medication::Column::RetiredAt.is_null())
             .order_by_asc(person_medication::Column::Position)
             .order_by_asc(person_medication::Column::Id)
-            .all(tenant.transaction())
-            .await?
-    };
-    let schedules = if matches!(selected, Some(SourceKey::Assignment(_))) {
-        Vec::new()
-    } else {
-        let mut query = access::schedule_scope(tenant);
-        if let Some(SourceKey::Schedule(id)) = selected {
-            query = query.filter(schedule::Column::Id.eq(id));
-        }
-        query
-            .filter(schedule::Column::MedicationId.eq(medication_id))
-            .filter(schedule::Column::Active.eq(true))
-            .filter(crate::models::care::person_schedules::current_date_condition(zone))
-            .order_by_asc(schedule::Column::Id)
             .all(tenant.transaction())
             .await?
     };

@@ -97,6 +97,67 @@ fn record_link(id: i64) -> Selector {
     .unwrap()
 }
 
+async fn assert_record_destination(
+    app: &Application,
+    care: &SharedCare,
+    server: &TestServer,
+    path: &str,
+    cookie: &str,
+    expected: &str,
+) {
+    let before = stored(app, care).await;
+    let detail = page_html(server, path, cookie).await;
+    let href = Html::parse_document(&detail)
+        .select(&record_link(care.source_b))
+        .next()
+        .unwrap()
+        .attr("href")
+        .unwrap()
+        .to_owned();
+    let destination = page_html(server, &href, cookie).await;
+    let doc = Html::parse_document(&destination);
+    let form = doc
+        .select(&Selector::parse("form[data-dose-form]").unwrap())
+        .find(|form| {
+            form.select(&Selector::parse("input[name=source_id]").unwrap())
+                .any(|input| input.attr("value") == Some(care.source_b.to_string().as_str()))
+        })
+        .expect("record form for the linked source");
+    assert_eq!(
+        form.select(&Selector::parse("input[name=expected_dose_amount]").unwrap())
+            .next()
+            .unwrap()
+            .attr("value"),
+        Some(expected)
+    );
+    let time = form
+        .select(&Selector::parse("input[name=taken_at]").unwrap())
+        .next()
+        .unwrap()
+        .attr("value")
+        .unwrap();
+    let endpoint = form.attr("data-dose-preview-url").unwrap();
+    let portable = before
+        .sources
+        .iter()
+        .find(|s| s.id == care.source_b)
+        .unwrap()
+        .portable_id
+        .clone();
+    for source in [care.source_b.to_string(), portable] {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("source_type", "schedule")
+            .append_pair("source_id", &source)
+            .append_pair("taken_at", time)
+            .finish();
+        let response = page_html(server, &format!("{endpoint}?{query}"), cookie).await;
+        let preview: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(preview["amount"], expected);
+        assert_eq!(preview["available"], true);
+    }
+    assert_eq!(stored(app, care).await, before);
+}
+
 async fn remote_change(app: &Application, care: &SharedCare, body: Value) {
     let plan = json!({"id": care.plan, "etag": format!("\"person-schedule:{}:1\"", care.plan)});
     Application::assert_status(
@@ -235,6 +296,7 @@ async fn receiving_detail_shows_current_dose_without_writing_the_projection() {
         assert!(card.select(&record_link(care.source_b)).next().is_some());
     })
     .await;
+    assert_record_destination(&app, &care, &server, &path, &cookie, "3").await;
     close_page_server(boot, server, app).await;
 }
 
@@ -308,6 +370,7 @@ async fn receiving_detail_closes_local_pause_in_history_only_after_remote_resume
         );
     })
     .await;
+    assert_record_destination(&app, &care, &server, &path, &cookie, "2").await;
     close_page_server(boot, server, app).await;
 }
 

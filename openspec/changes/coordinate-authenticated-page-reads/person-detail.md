@@ -11,3 +11,7 @@ The receiving household can hold an older execution than the shared plan. Regres
 ## Product changes
 
 A prescription can change before the receiving household binds matching stock. Preserve the current named prescription and dose. Withhold the obsolete inventory link, quantity and per-card Record and Edit actions. Never select a replacement automatically. Keep Dose records accessible and avoid labelling the new unit with an incompatible stock name. A matching explicit binding restores the authorised actions. The name shown in Dose records depends on product identity, independently of available supply. A correctly bound product can have zero available stock. Dose records uses a generic medication heading during a mismatch. Queued ticket 168 passed 370 unit tests, 1,479 integration tests including all eight shared-care checks, and 185 browser journeys. Tests include ordinary and encoded paths, the receiving administrator and the person receiving care.
+
+## Record link and time changes
+
+The medication page and its time-change preview also need the current shared plan. Following the actual link exposed a 404 after a remote resume and an obsolete expected dose after a remote edit. The form and preview now use the same read-only projection and recheck the stock identity, approval and schedule revision. Tests follow both destinations, check the expected dose and availability with numeric and portable IDs, and verify no local projection, pause, audit or sync writes. The locked submission path is unchanged.

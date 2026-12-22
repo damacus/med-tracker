@@ -103,10 +103,10 @@ fn scope(tenant: &TenantTransaction) -> Select<schedule::Entity> {
 
 pub(super) async fn read(
     tenant: &TenantTransaction,
-    person_id: i64,
+    filter: Expr,
 ) -> Result<Vec<Execution>, OperationError> {
     let mut query = scope(tenant)
-        .filter(schedule::Column::PersonId.eq(person_id))
+        .filter(filter)
         .order_by_asc(schedule::Column::Id)
         .column_as(shared_execution::Column::ApprovalId, "link_approval")
         .column_as(sharing_approval::Column::Id, "current_approval");
