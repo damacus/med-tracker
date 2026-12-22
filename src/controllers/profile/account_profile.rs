@@ -388,17 +388,17 @@ impl AccountPage<'_> {
                 palette["label"] = labels["profiles"]["theme_picker"]["themes"][&key].clone();
             }
         }
-        let households = match principal.households(&self.ctx.db).await {
+        let household_selection = if self.household.is_none() {
+            principal.households_with_active(&self.ctx.db, None).await
+        } else {
+            principal
+                .households(&self.ctx.db)
+                .await
+                .map(|households| (households, None))
+        };
+        let (households, active) = match household_selection {
             Ok(value) => value,
             Err(error) => return authentication_error(error),
-        };
-        let active = if self.household.is_none() {
-            match principal.active_household(&self.ctx.db).await {
-                Ok(value) => value,
-                Err(error) => return authentication_error(error),
-            }
-        } else {
-            None
         };
         let selected = self
             .household
@@ -474,7 +474,6 @@ impl AccountPage<'_> {
             .and_then(|fields| fields.get("setting"))
             .map(String::as_str);
         data["title"] = labels["profiles"]["show"]["title"].clone();
-        data["labels"] = labels.clone();
         data["lang"] = json!(locale);
         data["slug"] = json!(slug);
         let context_query = scope.map(|_| {
@@ -621,6 +620,7 @@ impl AccountPage<'_> {
             &labels,
             chrono::Utc::now()
         ));
+        data["labels"] = labels;
         data["system_info"] = json!({"development":self.ctx.environment == loco_rs::environment::Environment::Development,"version":env!("CARGO_PKG_VERSION"),"worktree":env!("MEDTRACKER_BUILD_WORKTREE"),"commit":env!("MEDTRACKER_BUILD_COMMIT")});
         match format::render().view(self.view, "profile/show.html", data) {
             Ok(response) => (

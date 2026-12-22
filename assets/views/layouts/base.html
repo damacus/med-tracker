@@ -13,7 +13,6 @@
     <script src="/assets/{{ asset_version }}/js/interaction.js" defer></script>
     <script src="/assets/{{ asset_version }}/js/mobile-shortcuts.js" defer></script>
     <script src="/assets/{{ asset_version }}/js/app-navigation.js" defer></script>
-    <script type="module" src="/assets/{{ asset_version }}/js/administration.js"></script>
     {% if canary_enabled | default(value=false) %}<script src="/assets/{{ asset_version }}/js/canary.js" defer></script>{% endif %}
   </head>
   <body{% if shell %} class="app-household" data-sidebar-collapsed="{{ shell.sidebar_collapsed }}" data-navigation-ready="true" data-navigation-household="{{ shell.slug }}"{% endif %}>

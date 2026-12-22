@@ -102,6 +102,14 @@ async fn bulk_member_selection_confirmation_partial_retry_and_responsive_journey
         harness::sign_in(journey).await;
         let page=&journey.page;
         let listing=format!("{}/households/persistence-fixture/admin/users?q=Bulk&lang=en",journey.origin);
+        page.goto(&format!("{}/households/persistence-fixture/admin", journey.origin), None).await.unwrap();
+        expect(page.locator("main[data-admin-ready]")).to_be_visible().await.unwrap();
+        page.evaluate::<bool>("() => { window.adminDocument = document; return true; }", None::<()>).await.unwrap();
+        page.locator(".admin-navigation a[href$='/admin/users']").press("Enter", None).await.unwrap();
+        let select_all = page.get_by_label("Select everyone on this page", true);
+        expect(select_all.clone()).to_be_enabled().await.unwrap();
+        select_all.press("Space", None).await.unwrap();
+        assert!(page.evaluate::<bool>("() => window.adminDocument === document && document.querySelectorAll('input[name=membership_ids]:checked').length > 0", None::<()>).await.unwrap());
         page.goto(&listing,None).await.unwrap();
         for width in [1440,390,320] {
             page.set_viewport_size(Viewport{width,height:if width==1440{1000}else{844}}).await.unwrap();

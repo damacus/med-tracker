@@ -123,10 +123,10 @@ impl<'a> Page<'a> {
                 .map(|person| person.id)
                 .collect::<Vec<_>>();
             let warnings = crate::models::care::care_warning::project(&tenant, Some(&ids)).await?;
-            let labels = crate::models::care::report_pdf::translations(self.form_language)
+            let labels = crate::models::care::report_pdf::shared_translations(self.form_language)
                 .map_err(|_| OperationError::Unavailable)?;
             let records =
-                people::browser::index_records(&tenant, &collection.data, &labels, &warnings)
+                people::browser::index_records(&tenant, &collection.data, labels, &warnings)
                     .await?;
             let can_create = people::can_create(&tenant).await?;
             let mut data = rendering::index(self.slug, records, collection.meta, can_create);
@@ -162,15 +162,11 @@ impl<'a> Page<'a> {
             let person_id = person.id;
             let can_manage = people::can_manage(&tenant, person_id).await?;
             let can_manage_household = administration::can_manage(&tenant).await?;
-            let labels = crate::models::care::report_pdf::translations(locale)
+            let labels = crate::models::care::report_pdf::shared_translations(locale)
                 .map_err(|_| OperationError::Unavailable)?;
-            let medications = browser_treatments::person_cards(
-                &tenant,
-                person_id,
-                principal.time_zone(),
-                &labels,
-            )
-            .await?;
+            let medications =
+                browser_treatments::person_cards(&tenant, person_id, principal.time_zone(), labels)
+                    .await?;
             let mut data = rendering::detail(
                 self.slug,
                 &person,
@@ -180,7 +176,7 @@ impl<'a> Page<'a> {
             );
             data["date_of_birth_display"] = json!(people::browser::birth_date(
                 person.date_of_birth.as_deref(),
-                &labels
+                labels
             ));
             data["labels"] = labels.clone();
             data["lang"] = json!(locale);
@@ -265,7 +261,7 @@ impl<'a> Page<'a> {
             let draft = submitted
                 .cloned()
                 .unwrap_or_else(|| rendering::draft(person.as_ref()));
-            let labels = crate::models::care::report_pdf::translations(self.form_language)
+            let labels = crate::models::care::report_pdf::shared_translations(self.form_language)
                 .map_err(|_| OperationError::Unavailable)?;
             Ok::<_, OperationError>(rendering::form(
                 self.slug,
@@ -273,7 +269,7 @@ impl<'a> Page<'a> {
                 &draft,
                 error,
                 self.form_language,
-                &labels,
+                labels,
             ))
         }
         .await;

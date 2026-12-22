@@ -11,9 +11,11 @@ use sea_orm::EntityTrait;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::medications::{authentication_error, begin, operation_error, unavailable};
+use super::medications::{
+    authentication_error, begin, begin_with_membership_lookup, operation_error, unavailable,
+};
 use crate::models::{
-    access::{PersonAccess, TenantTransaction},
+    access::{MembershipLookup, PersonAccess, TenantTransaction},
     care::{administration, report_pdf},
     entities::account,
     errors::OperationError,
@@ -53,7 +55,7 @@ pub(super) struct ShellContext {
     pub links: Vec<NavigationLink>,
     pub shortcut_label: String,
     #[serde(skip)]
-    translations: Value,
+    translations: &'static Value,
     #[serde(skip)]
     locale: String,
 }
@@ -131,7 +133,7 @@ pub(super) async fn load_authorized(
             .and_then(|value| value.to_str().ok())
             .unwrap_or("en"),
     );
-    let labels = report_pdf::translations(locale).map_err(|_| unavailable())?;
+    let labels = report_pdf::shared_translations(locale).map_err(|_| unavailable())?;
     let person =
         match profile::linked_person(&tenant, principal.account_id(), PersonAccess::View).await {
             Ok(person) => Some(person),
@@ -170,18 +172,14 @@ pub(super) async fn load_authorized(
     };
     let authenticity_token = token.authenticity_token().map_err(|_| unavailable())?;
     tenant.commit().await.map_err(operation_error)?;
-    let households = principal
-        .households(&ctx.db)
+    let (households, active_household) = principal
+        .households_with_active(&ctx.db, Some(slug))
         .await
         .map_err(authentication_error)?;
     if !households.iter().any(|household| household.slug == slug) {
         return Err(Box::new(operation_error(OperationError::Forbidden)));
     }
-    let active_household_id = principal
-        .active_household(&ctx.db)
-        .await
-        .map_err(authentication_error)?
-        .map(|household| household.id.to_string());
+    let active_household_id = active_household.map(|household| household.id.to_string());
     let transaction = platform::begin(&ctx.db).await.map_err(operation_error)?;
     let system_administrator =
         match platform::administrator(&transaction, principal.account_id()).await {
@@ -201,7 +199,7 @@ pub(super) async fn load_authorized(
             }
             Err(error) => return Err(Box::new(operation_error(error))),
         };
-    let mut choices = choices(slug, &labels, can_manage || system_administrator);
+    let mut choices = choices(slug, labels, can_manage || system_administrator);
     if !can_manage
         && let Some(administration) = choices.iter_mut().find(|link| link.id == "administration")
     {
@@ -321,6 +319,8 @@ pub(crate) struct ShellView {
 
 pub(crate) struct ShellViewEngine<E>(pub E);
 
+pub(crate) struct EpisodeReadShellView(pub ShellView);
+
 impl ShellView {
     pub(super) fn system_administrator(&self) -> bool {
         self.shell
@@ -384,7 +384,7 @@ impl ShellView {
         use axum::response::IntoResponse;
         self.flow
             .as_ref()
-            .and_then(|flow| self.profile_error(status, flow.rejected()))
+            .and_then(|flow| self.profile_error(status, &flow.rejected()))
             .unwrap_or_else(|| status.into_response())
     }
 }
@@ -404,6 +404,31 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
         parts: &mut Parts,
         state: &AppContext,
     ) -> std::result::Result<Self, Self::Rejection> {
+        ShellView::extract(parts, state, MembershipLookup::Standard)
+            .await
+            .map(Self)
+    }
+}
+
+impl FromRequestParts<AppContext> for EpisodeReadShellView {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppContext,
+    ) -> std::result::Result<Self, Self::Rejection> {
+        ShellView::extract(parts, state, MembershipLookup::BrowserRead)
+            .await
+            .map(Self)
+    }
+}
+
+impl ShellView {
+    async fn extract(
+        parts: &mut Parts,
+        state: &AppContext,
+        lookup: MembershipLookup,
+    ) -> std::result::Result<Self, Response> {
         let ViewEngine(engine) = ViewEngine::<TeraView>::from_request_parts(parts, state)
             .await
             .map_err(|_| unavailable())?;
@@ -481,7 +506,7 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
                 .get::<loco_rs::controller::middleware::request_id::LocoRequestId>()
                 .map(|id| id.get().to_owned())
                 .unwrap_or_default();
-            match begin(state, &session, &slug, &request_id).await {
+            match begin_with_membership_lookup(state, &session, &slug, &request_id, lookup).await {
                 Ok(authority) => Some(
                     load_authorized(
                         state,
@@ -509,7 +534,7 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
         } else {
             None
         };
-        Ok(Self(ShellView {
+        Ok(Self {
             canonical_workspace,
             engine,
             provider_name: crate::models::identity::better_auth::oidc::provider_name(
@@ -519,7 +544,7 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
             shell,
             presentation,
             flow,
-        }))
+        })
     }
 }
 

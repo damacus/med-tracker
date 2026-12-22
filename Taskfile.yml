@@ -149,4 +149,6 @@ tasks:
   test:canary:
     cmds: [{task: "host:test:canary"}]
   test:tooling:
-    cmds: [ruby scripts/tooling.rb -e /whitespace/]
+    cmds:
+      - ruby scripts/tooling.rb -e /whitespace/
+      - task: test:capacity:report:unit

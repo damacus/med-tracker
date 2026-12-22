@@ -63,24 +63,29 @@ pub async fn read(
         .await?;
     let now = Utc::now();
     let today = now.with_timezone(&zone).date_naive();
-    let (day_start, day_end) = dose_occurrences::dashboard_day(today, zone);
-    let recent_takes: Vec<_> = medication_take::Entity::find()
-        .filter(medication_take::Column::HouseholdId.eq(household))
-        .filter(
-            Condition::any()
-                .add(
-                    medication_take::Column::ScheduleId
-                        .is_in(schedules.iter().map(|row| row.id).collect::<Vec<_>>()),
-                )
-                .add(
-                    medication_take::Column::PersonMedicationId
-                        .is_in(assignments.iter().map(|row| row.id).collect::<Vec<_>>()),
-                ),
-        )
-        .filter(medication_take::Column::TakenAt.gte(day_start))
-        .filter(medication_take::Column::TakenAt.lt(day_end))
-        .all(db)
-        .await?;
+    let has_sources = !schedules.is_empty() || !assignments.is_empty();
+    let recent_takes = if has_sources {
+        let (day_start, day_end) = dose_occurrences::dashboard_day(today, zone);
+        medication_take::Entity::find()
+            .filter(medication_take::Column::HouseholdId.eq(household))
+            .filter(
+                Condition::any()
+                    .add(
+                        medication_take::Column::ScheduleId
+                            .is_in(schedules.iter().map(|row| row.id).collect::<Vec<_>>()),
+                    )
+                    .add(
+                        medication_take::Column::PersonMedicationId
+                            .is_in(assignments.iter().map(|row| row.id).collect::<Vec<_>>()),
+                    ),
+            )
+            .filter(medication_take::Column::TakenAt.gte(day_start))
+            .filter(medication_take::Column::TakenAt.lt(day_end))
+            .all(db)
+            .await?
+    } else {
+        Vec::new()
+    };
     dose_occurrences::dashboard_capacity(recent_takes.len())?;
     let recent_take_ids: HashSet<_> = recent_takes.iter().map(|take| take.id).collect();
     let blocked = doses::dashboard_timing(tenant, &schedules, &assignments, now, zone).await?;
@@ -89,17 +94,21 @@ pub async fn read(
         dose_occurrences::projected_for_dashboard(tenant, &schedules, &assignments, today),
     )
     .await?;
-    let medicines = access::medication_scope(tenant)
-        .filter(
-            medication::Column::Id.is_in(
-                schedules
-                    .iter()
-                    .map(|card| card.medication_id)
-                    .chain(assignments.iter().map(|card| card.medication_id)),
-            ),
-        )
-        .all(db)
-        .await?;
+    let medicines = if has_sources {
+        access::medication_scope(tenant)
+            .filter(
+                medication::Column::Id.is_in(
+                    schedules
+                        .iter()
+                        .map(|card| card.medication_id)
+                        .chain(assignments.iter().map(|card| card.medication_id)),
+                ),
+            )
+            .all(db)
+            .await?
+    } else {
+        Vec::new()
+    };
     let medicine_by_id = medicines
         .iter()
         .map(|medicine| (medicine.id, medicine))

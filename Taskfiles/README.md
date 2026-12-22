@@ -122,6 +122,7 @@ rtk task test:integration TARGET=care_api FILTER=fixture
 rtk task test:integration TARGET=care_doses -- --test care_medications
 rtk task test:browser FILTER=login
 rtk task test:tooling
+rtk task test:capacity:report:unit
 rtk task host:fmt
 rtk task host:lint
 rtk task host:deny
@@ -130,6 +131,8 @@ rtk task host:test:integration TARGET=care_api FILTER=fixture
 
 Unit TARGET selects a package; integration/browser TARGET selects a test binary.
 FILTER is one argument; zero matches fail. Units start no database/storage.
+See the [signed-in workload report](../docs/development/capacity-report.md) for
+the controlled experiment's measurement input and decision rules.
 Integration/browser services belong to the test project. Integration uses native
 nextest setup to migrate one UUID-named database and create one restricted runtime
 role per run. Ordinary API tests use generated tenant fixtures in that database

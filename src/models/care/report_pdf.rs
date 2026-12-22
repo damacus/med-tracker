@@ -112,7 +112,7 @@ pub fn locale(value: &str) -> &'static str {
 #[cfg(test)]
 mod locale_tests {
     use super::Document;
-    use super::{locale, localize_report, translations};
+    use super::{locale, localize_report, shared_translations, translations};
     use crate::models::care::reports::{
         GpHistoryReport, GpPerson, MedicationReviewReport, ReportUtc, ReviewPerson, ReviewPromptRow,
     };
@@ -267,6 +267,13 @@ mod locale_tests {
     }
 
     #[test]
+    fn repeated_locale_lookups_share_the_translation_tree() {
+        let first = shared_translations("en").unwrap();
+        let second = shared_translations("en").unwrap();
+        assert!(std::ptr::eq(&first["reports"], &second["reports"]));
+    }
+
+    #[test]
     fn embedded_translations_match_fresh_parses_and_are_independently_owned() {
         for (language, source) in [
             (
@@ -336,6 +343,10 @@ mod locale_tests {
 }
 
 pub(crate) fn translations(locale: &str) -> Result<Value, RenderError> {
+    shared_translations(locale).cloned()
+}
+
+pub(crate) fn shared_translations(locale: &str) -> Result<&'static Value, RenderError> {
     static ENGLISH: OnceLock<Option<Value>> = OnceLock::new();
     static WELSH: OnceLock<Option<Value>> = OnceLock::new();
     static IRISH: OnceLock<Option<Value>> = OnceLock::new();
@@ -368,7 +379,7 @@ pub(crate) fn translations(locale: &str) -> Result<Value, RenderError> {
         .get_or_init(|| serde_yaml_ng::from_str(source).ok())
         .as_ref()
         .ok_or(RenderError::Locale)?;
-    Ok(all.get(locale).cloned().unwrap_or(Value::Null))
+    Ok(all.get(locale).unwrap_or(&Value::Null))
 }
 
 fn label(source: &Value, path: &str) -> String {
@@ -794,36 +805,47 @@ pub fn render(
 ) -> Result<Vec<u8>, RenderError> {
     let kind = report.kind();
     let language = locale(language);
-    let labels = translations(language)?;
-    let title = label(&labels, kind.title_key());
-    let subject = label(&labels, kind.subject_key());
-    let page_counter_css = page_counter_css(&labels)?;
-    localize_report(&mut report, &labels);
+    let labels = shared_translations(language)?;
+    let title = label(labels, kind.title_key());
+    let subject = label(labels, kind.subject_key());
+    let page_counter_css = page_counter_css(labels)?;
+    localize_report(&mut report, labels);
     let gp_conditions = match &report {
-        Document::Gp(data) => condition_rows(data, &labels),
+        Document::Gp(data) => condition_rows(data, labels),
         _ => Vec::new(),
     };
     let weekly_weight_chart = match &report {
         Document::Gp(data) => {
-            weekly_weight::chart(data.weekly_weight.as_deref().unwrap_or_default(), &labels)?
+            weekly_weight::chart(data.weekly_weight.as_deref().unwrap_or_default(), labels)?
         }
         _ => None,
     };
     let html = view
         .render(
             kind.template(),
-            json!({
-                "lang": language,
-                "title": title,
-                "labels": labels,
-                "page_counter_css": page_counter_css,
-                "weekly_weight_chart": weekly_weight_chart,
-                "gp_conditions": gp_conditions,
-                "report": report,
-            }),
+            ReportTemplate {
+                lang: language,
+                title: &title,
+                labels,
+                page_counter_css,
+                weekly_weight_chart,
+                gp_conditions,
+                report,
+            },
         )
         .map_err(|_| RenderError::Template)?;
     render_a4(&html, title, subject)
+}
+
+#[derive(Serialize)]
+struct ReportTemplate<'a> {
+    lang: &'a str,
+    title: &'a str,
+    labels: &'a Value,
+    page_counter_css: String,
+    weekly_weight_chart: Option<weekly_weight::Chart>,
+    gp_conditions: Vec<Value>,
+    report: Document,
 }
 
 pub(crate) fn render_follow_up(

@@ -122,7 +122,7 @@ class ImagePublicationTest < Minitest::Test
       assert_equal arch, job.dig("env", "ARCH")
       assert_equal "Docker build (#{arch})", job["name"]
       assert_match(/\Aubuntu-\d+\.\d+#{suffix}\z/, job["runs-on"])
-      refute job.key?("if")
+      assert_equal "github.event_name != 'push' || inputs.tag_name != ''", job["if"]
       assert_equal steps, job["steps"]
     end
     assert_equal 1, steps.count { |s| s["uses"].to_s.start_with?("docker/build-push-action@") }

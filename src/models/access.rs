@@ -1,3 +1,4 @@
+mod browser_read;
 pub(crate) mod person_queries;
 
 use loco_rs::model::TenantQueryExt;
@@ -35,10 +36,30 @@ pub enum PersonAccess {
     Manage,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum MembershipLookup {
+    Standard,
+    BrowserRead,
+}
+
+impl MembershipLookup {
+    async fn verify(
+        self,
+        transaction: &DatabaseTransaction,
+        scope: &HouseholdScope,
+    ) -> Result<membership::Model, OperationError> {
+        match self {
+            Self::Standard => verify_membership(transaction, scope).await,
+            Self::BrowserRead => browser_read::verify(transaction, scope).await,
+        }
+    }
+}
+
 pub struct TenantTransaction {
     transaction: DatabaseTransaction,
     scope: HouseholdScope,
     membership: membership::Model,
+    lookup: MembershipLookup,
     settings: Option<serde_json::Value>,
 }
 
@@ -73,6 +94,24 @@ pub async fn begin(
     scope: &HouseholdScope,
     settings: Option<&serde_json::Value>,
 ) -> Result<TenantTransaction, OperationError> {
+    begin_with_lookup(db, scope, settings, MembershipLookup::Standard).await
+}
+
+/// Open a tenant transaction for a signed-in browser read.
+pub async fn begin_browser_read(
+    db: &DatabaseConnection,
+    scope: &HouseholdScope,
+    settings: Option<&serde_json::Value>,
+) -> Result<TenantTransaction, OperationError> {
+    begin_with_lookup(db, scope, settings, MembershipLookup::BrowserRead).await
+}
+
+async fn begin_with_lookup(
+    db: &DatabaseConnection,
+    scope: &HouseholdScope,
+    settings: Option<&serde_json::Value>,
+    lookup: MembershipLookup,
+) -> Result<TenantTransaction, OperationError> {
     if scope.actor.account_id <= 0 {
         return Err(OperationError::Unauthenticated);
     }
@@ -91,7 +130,7 @@ pub async fn begin(
                 [scope.actor.account_id.to_string().into()],
             ))
             .await?;
-        let membership = verify_membership(&transaction, scope).await?;
+        let membership = lookup.verify(&transaction, scope).await?;
         transaction
             .query_one_raw(Statement::from_sql_and_values(
                 DbBackend::Postgres,
@@ -111,6 +150,7 @@ pub async fn begin(
             transaction,
             scope: scope.clone(),
             membership,
+            lookup,
             settings: settings.cloned(),
         }),
         Err(error) => {
@@ -238,7 +278,10 @@ pub async fn recheck(transaction: &TenantTransaction) -> Result<(), OperationErr
     if !authorization::ready() {
         return Err(OperationError::Forbidden);
     }
-    let membership = verify_membership(transaction.transaction(), transaction.scope()).await?;
+    let membership = transaction
+        .lookup
+        .verify(transaction.transaction(), transaction.scope())
+        .await?;
     if membership.id != transaction.membership.id
         || membership.permissions_version != transaction.membership.permissions_version
         || membership.role != transaction.membership.role

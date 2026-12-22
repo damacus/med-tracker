@@ -2321,3 +2321,142 @@ async fn browser_move_medication_rejects_stale_invalid_unauthorized_and_replayed
     );
     app.close().await;
 }
+
+#[tokio::test]
+async fn location_put_matches_documented_version_and_permission_contract() {
+    use med_tracker::models::_entities::household_memberships;
+
+    let app = Application::new().await;
+    let household_id = app.fixture.household.id;
+    let location_id = app.fixture.location.id;
+    let token = app.token().await;
+    let resource = format!(
+        "{}/api/v1/households/{household_id}/locations/{location_id}",
+        app.origin
+    );
+    let contract = contract();
+    let operation = &contract["paths"]["/households/{household_id}/locations/{id}"]["put"];
+    assert_eq!(operation["operationId"], "updateLocationWithPut");
+    assert!(
+        operation["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|parameter| {
+                parameter["name"] == "If-Match"
+                    && parameter["in"] == "header"
+                    && parameter["required"] == true
+            })
+    );
+    let success = &operation["responses"]["200"];
+    assert_eq!(
+        success["headers"]["ETag"]["$ref"],
+        "#/components/headers/etag"
+    );
+    assert_eq!(
+        resolve(contract, &success["headers"]["ETag"])["required"],
+        true
+    );
+
+    let original = app
+        .client
+        .get(&resource)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(original.status().as_u16(), 200);
+    let original_etag = original.headers()["etag"].to_str().unwrap().to_owned();
+    let expected_name = "Updated synthetic cabinet";
+    let expected_description = "Synthetic cabinet description";
+    let accepted = app
+        .client
+        .put(&resource)
+        .bearer_auth(&token)
+        .header("if-match", &original_etag)
+        .json(&json!({"location":{"name":expected_name,"description":expected_description}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(accepted.status().as_u16(), 200);
+    let accepted_etag = accepted.headers()["etag"].to_str().unwrap().to_owned();
+    assert!(!accepted_etag.is_empty());
+    assert_ne!(accepted_etag, original_etag);
+    let body: Value = accepted.json().await.unwrap();
+    assert_value(
+        contract,
+        resolve(contract, &success["content"]["application/json"]["schema"]),
+        &body,
+        "location PUT success",
+    );
+    assert_eq!(body["data"]["id"], location_id);
+    assert_eq!(body["data"]["name"], expected_name);
+    assert_eq!(body["data"]["description"], expected_description);
+
+    let read_stored_location = || {
+        location::Entity::find_by_id(location_id)
+            .filter(location::Column::HouseholdId.eq(household_id))
+            .one(&app.fixture.admin)
+    };
+    let stored = read_stored_location().await.unwrap().unwrap();
+    assert_eq!(stored.name, expected_name);
+    assert_eq!(stored.description.as_deref(), Some(expected_description));
+
+    for (status, etag, code) in [
+        (428, None, "precondition_required"),
+        (409, Some(original_etag.as_str()), "conflict"),
+        (403, Some(accepted_etag.as_str()), "forbidden"),
+    ] {
+        if status == 403 {
+            let membership = household_memberships::Entity::update_many()
+                .col_expr(
+                    household_memberships::Column::Role,
+                    QueryExpr::value("member".to_owned()),
+                )
+                .col_expr(
+                    household_memberships::Column::PermissionsVersion,
+                    QueryExpr::col(household_memberships::Column::PermissionsVersion).add(1),
+                )
+                .filter(household_memberships::Column::Id.eq(app.fixture.membership.id))
+                .exec(&app.fixture.admin)
+                .await
+                .unwrap();
+            assert_eq!(membership.rows_affected, 1);
+            let read = app
+                .client
+                .get(&resource)
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(read.status().as_u16(), 200);
+            assert_eq!(read.headers()["etag"].to_str().unwrap(), accepted_etag);
+        }
+        let mut request = app.client.put(&resource).bearer_auth(&token);
+        if let Some(etag) = etag {
+            request = request.header("if-match", etag);
+        }
+        let rejected = request
+            .json(&json!({"location":{"name":"Rejected synthetic rename","description":null}}))
+            .send()
+            .await
+            .unwrap();
+        let request_id = rejected.headers()["x-request-id"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(rejected.status().as_u16(), status);
+        let rejected_body: Value = rejected.json().await.unwrap();
+        let response = resolve(contract, &operation["responses"][status.to_string()]);
+        assert_value(
+            contract,
+            resolve(contract, &response["content"]["application/json"]["schema"]),
+            &rejected_body,
+            "location PUT rejection",
+        );
+        assert_eq!(rejected_body["error"]["code"], code);
+        assert_eq!(rejected_body["error"]["request_id"], request_id);
+        assert_eq!(read_stored_location().await.unwrap().unwrap(), stored);
+    }
+    app.close().await;
+}

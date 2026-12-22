@@ -1,7 +1,10 @@
 use super::*;
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::{
+    medications::begin_with_membership_lookup,
+    shell::{EpisodeReadShellView, ShellView as TeraView, ShellViewEngine as ViewEngine},
+};
 use crate::models::{
-    access::{self, PersonAccess},
+    access::{self, MembershipLookup, PersonAccess},
     care::{
         conditions::browser as conditions_browser,
         health_events::{
@@ -321,7 +324,8 @@ pub(super) async fn index<const OVERVIEW: bool>(
                 .or_else(|| headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok())
                 .unwrap_or("en"),
         );
-        let labels = report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+        let labels =
+            report_pdf::shared_translations(language).map_err(|_| OperationError::Unavailable)?;
         let query_filter = BrowserEventFilter {
             q: filters.q.clone(),
             status: filters.status.clone(),
@@ -448,14 +452,14 @@ pub(super) async fn index<const OVERVIEW: bool>(
         data["can_manage"] =
             json!(access::can_access_person(&tenant, person_id, PersonAccess::Manage).await?);
         for event in &mut events {
-            localise_dates(event, &labels)?;
+            localise_dates(event, labels)?;
             if let Some(entries) = event["search_entries"].as_array_mut() {
                 for entry in entries {
                     let date = entry["date"]
                         .as_str()
                         .and_then(|value| value.parse().ok())
                         .ok_or(OperationError::Unavailable)?;
-                    entry["date"] = json!(crate::views::local_date(date, &labels));
+                    entry["date"] = json!(crate::views::local_date(date, labels));
                 }
             }
         }
@@ -505,6 +509,7 @@ struct ShowContext<'a> {
     person_id: &'a str,
     event_id: &'a str,
     request_id: String,
+    membership_lookup: MembershipLookup,
 }
 
 impl ShowContext<'_> {
@@ -517,19 +522,26 @@ impl ShowContext<'_> {
         entry_error_message: Option<Value>,
         page: browser::DosePage,
     ) -> Response {
-        let (principal, tenant) =
-            match begin(self.ctx, self.session, self.slug, &self.request_id).await {
-                Ok(value) => value,
-                Err(error) => return authentication_error(error),
-            };
+        let (principal, tenant) = match begin_with_membership_lookup(
+            self.ctx,
+            self.session,
+            self.slug,
+            &self.request_id,
+            self.membership_lookup,
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(error) => return authentication_error(error),
+        };
         let result = async {
             let (person, avatar_key) =
                 people::browser::detail(&tenant, self.person_id, principal.time_zone()).await?;
             let pid = person.id;
             let detail = browser::show(self.ctx, &tenant, pid, self.event_id, page).await?;
             let language = report_pdf::locale(locale);
-            let labels =
-                report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+            let labels = report_pdf::shared_translations(language)
+                .map_err(|_| OperationError::Unavailable)?;
             let health_labels = &labels["health_events"];
             let care_zone = browser::care_zone(&tenant).await?;
             let timeline = build_timeline(&detail, health_labels, care_zone);
@@ -628,12 +640,12 @@ impl ShowContext<'_> {
                 .map(|candidate| {
                     let mut event = json!(candidate);
                     event["ongoing"] = json!(candidate.ended_on.is_none());
-                    localise_dates(&mut event, &labels)?;
+                    localise_dates(&mut event, labels)?;
                     Ok(event)
                 })
                 .collect::<Result<Vec<Value>, OperationError>>()?;
             let mut event_json = json!(detail.event);
-            localise_dates(&mut event_json, &labels)?;
+            localise_dates(&mut event_json, labels)?;
             event_json["started_time"] = json!(trim_seconds(detail.event.started_time.as_deref()));
             event_json["ended_time"] = json!(trim_seconds(detail.event.ended_time.as_deref()));
 
@@ -656,7 +668,7 @@ impl ShowContext<'_> {
                         .parse()
                         .map_err(|_| OperationError::Unavailable)?;
                     let mut data = json!(item);
-                    data["date"] = json!(crate::views::local_date(date, &labels));
+                    data["date"] = json!(crate::views::local_date(date, labels));
                     Ok(data)
                 })
                 .collect::<Result<Vec<Value>, OperationError>>()?;
@@ -728,7 +740,7 @@ pub(super) async fn show(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    EpisodeReadShellView(view): EpisodeReadShellView,
     Query(filters): Query<Filters>,
 ) -> Response {
     ShowContext {
@@ -740,6 +752,7 @@ pub(super) async fn show(
         person_id: &person_id,
         event_id: &event_id,
         request_id: request_id(request),
+        membership_lookup: MembershipLookup::BrowserRead,
     }
     .render(
         filters.locale.as_deref().unwrap_or("en"),
@@ -807,8 +820,8 @@ impl FormPage<'_> {
                     .or(filters.locale.as_deref())
                     .unwrap_or("en"),
             );
-            let all_labels =
-                report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+            let all_labels = report_pdf::shared_translations(language)
+                .map_err(|_| OperationError::Unavailable)?;
             let labels = &all_labels["health_events"];
             let mut draft = HashMap::new();
             if let Some(id) = id {
@@ -1276,7 +1289,7 @@ pub(super) async fn close(
                 error,
                 OperationError::Conflict { .. } | OperationError::Validation { .. }
             ) {
-                let labels = report_pdf::translations(language).unwrap_or(Value::Null);
+                let labels = report_pdf::shared_translations(language).unwrap_or(&Value::Null);
                 let msg = match &error {
                     OperationError::Conflict { .. } => {
                         labels["health_events"]["browser"]["stale_error"].clone()
@@ -1292,6 +1305,7 @@ pub(super) async fn close(
                     person_id: &person_id,
                     event_id: &event_id,
                     request_id: req_id,
+                    membership_lookup: MembershipLookup::Standard,
                 }
                 .render(
                     language,
@@ -1352,7 +1366,7 @@ pub(super) async fn create_entry(
                 error,
                 OperationError::Conflict { .. } | OperationError::Validation { .. }
             ) {
-                let labels = report_pdf::translations(language).unwrap_or(Value::Null);
+                let labels = report_pdf::shared_translations(language).unwrap_or(&Value::Null);
                 let msg = labels["health_events"]["browser"]["invalid_entry"].clone();
                 ShowContext {
                     ctx: &ctx,
@@ -1363,6 +1377,7 @@ pub(super) async fn create_entry(
                     person_id: &person_id,
                     event_id: &event_id,
                     request_id: req_id,
+                    membership_lookup: MembershipLookup::Standard,
                 }
                 .render(
                     language,
@@ -1411,8 +1426,8 @@ impl ShowContext<'_> {
                 .find(|e| e.id.to_string() == entry_id || e.portable_id == entry_id)
                 .ok_or(OperationError::NotFound)?;
             let language = report_pdf::locale(locale);
-            let labels =
-                report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+            let labels = report_pdf::shared_translations(language)
+                .map_err(|_| OperationError::Unavailable)?;
             let health_labels = &labels["health_events"];
             let mut draft = entry_draft_from_view(entry);
             if let Some(submitted) = submitted {
@@ -1504,6 +1519,7 @@ pub(super) async fn edit_entry(
         person_id: &person_id,
         event_id: &event_id,
         request_id: request_id(request),
+        membership_lookup: MembershipLookup::Standard,
     }
     .render_entry_form(
         &entry_id,
@@ -1570,6 +1586,7 @@ pub(super) async fn update_entry(
                 person_id: &person_id,
                 event_id: &event_id,
                 request_id: req_id,
+                membership_lookup: MembershipLookup::Standard,
             }
             .render_entry_form(&entry_id, language, Some(&draft), Some(&error))
             .await
@@ -1676,7 +1693,8 @@ macro_rules! episode_link_action {
                         error,
                         OperationError::Conflict { .. } | OperationError::Validation { .. }
                     ) {
-                        let labels = report_pdf::translations(language).unwrap_or(Value::Null);
+                        let labels =
+                            report_pdf::shared_translations(language).unwrap_or(&Value::Null);
                         let msg = match &error {
                             OperationError::Conflict { .. } => {
                                 labels["health_events"]["browser"]["stale_error"].clone()
@@ -1692,6 +1710,7 @@ macro_rules! episode_link_action {
                             person_id: &person_id,
                             event_id: &event_id,
                             request_id: req_id,
+                            membership_lookup: MembershipLookup::Standard,
                         }
                         .render(
                             language,
@@ -1815,7 +1834,7 @@ pub(super) async fn refresh_ai_summary(
     match browser::refresh_ai_summary(&ctx, &scope, pid, &event_id, principal.provenance()).await {
         Ok(_) => redirect_see_other(episode_url(&slug, pid, &event_id, language)),
         Err(OperationError::Unavailable) => {
-            let labels = report_pdf::translations(language).unwrap_or(Value::Null);
+            let labels = report_pdf::shared_translations(language).unwrap_or(&Value::Null);
             let msg = labels["health_events"]["ai_summary"]["unavailable"].clone();
             ShowContext {
                 ctx: &ctx,
@@ -1826,6 +1845,7 @@ pub(super) async fn refresh_ai_summary(
                 person_id: &person_id,
                 event_id: &event_id,
                 request_id: req_id,
+                membership_lookup: MembershipLookup::Standard,
             }
             .render(
                 language,

@@ -50,8 +50,8 @@ impl Page<'_> {
                     .or(filters.locale.as_deref())
                     .unwrap_or("en"),
             );
-            let labels =
-                report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+            let labels = report_pdf::shared_translations(language)
+                .map_err(|_| OperationError::Unavailable)?;
             let mut draft = submitted.cloned().unwrap_or_default();
             for key in ["carer_id", "email"] {
                 draft.entry(key.into()).or_default();

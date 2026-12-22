@@ -31,7 +31,8 @@ pub(super) async fn index(
         let person_id = person.id;
         let conditions = browser::collection(&tenant, person_id).await?;
         let language = report_pdf::locale(filters.locale.as_deref().unwrap_or("en"));
-        let labels = report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+        let labels =
+            report_pdf::shared_translations(language).map_err(|_| OperationError::Unavailable)?;
         let title = labels["conditions"]["index"]["title"]
             .as_str()
             .ok_or(OperationError::Unavailable)?
@@ -82,7 +83,8 @@ pub(super) async fn show(
         let pid = person.id;
         let condition = browser::show(&tenant, pid, &condition_id).await?;
         let language = report_pdf::locale(filters.locale.as_deref().unwrap_or("en"));
-        let labels = report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+        let labels =
+            report_pdf::shared_translations(language).map_err(|_| OperationError::Unavailable)?;
         let mut data = super::super::medications::rendering::appearance_context();
         data["slug"] = json!(slug);
         data["person"] = json!(person);
@@ -144,8 +146,8 @@ impl FormPage<'_> {
                     .or(filters.locale.as_deref())
                     .unwrap_or("en"),
             );
-            let all_labels =
-                report_pdf::translations(language).map_err(|_| OperationError::Unavailable)?;
+            let all_labels = report_pdf::shared_translations(language)
+                .map_err(|_| OperationError::Unavailable)?;
             let labels = &all_labels["conditions"];
             let mut draft = HashMap::new();
             if let Some(id) = id {

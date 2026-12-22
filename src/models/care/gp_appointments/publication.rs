@@ -115,7 +115,7 @@ pub(crate) async fn prepare(
         Vec::new()
     };
     let medication_takes = if content.include_takes {
-        let labels = crate::models::care::report_pdf::translations(language)
+        let labels = crate::models::care::report_pdf::shared_translations(language)
             .map_err(|_| OperationError::Unavailable)?;
         let (start, end) = content
             .start_date

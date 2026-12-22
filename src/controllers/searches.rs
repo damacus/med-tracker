@@ -52,7 +52,7 @@ async fn show(
             .and_then(|value| value.to_str().ok())
             .unwrap_or("en"),
     );
-    let labels = match report_pdf::translations(locale) {
+    let labels = match report_pdf::shared_translations(locale) {
         Ok(value) => value,
         Err(_) => return unavailable(),
     };
@@ -64,7 +64,7 @@ async fn show(
             &tenant,
             &slug,
             &query,
-            &labels,
+            labels,
             Utc::now()
                 .with_timezone(&principal.time_zone())
                 .date_naive(),
@@ -81,7 +81,7 @@ async fn show(
     let mut data = super::medications::rendering::appearance_context();
     data["title"] = labels["global_search"]["page_title"].clone();
     data["lang"] = json!(locale);
-    data["labels"] = labels;
+    data["labels"] = labels.clone();
     data["slug"] = json!(slug);
     data["query"] = json!(query);
     data["results"] = json!(results);
@@ -109,7 +109,7 @@ async fn json_results(
             .and_then(|value| value.to_str().ok())
             .unwrap_or("en"),
     );
-    let labels = match report_pdf::translations(locale) {
+    let labels = match report_pdf::shared_translations(locale) {
         Ok(value) => value,
         Err(_) => return unavailable(),
     };
@@ -118,7 +118,7 @@ async fn json_results(
         &tenant,
         &slug,
         &query,
-        &labels,
+        labels,
         Utc::now()
             .with_timezone(&principal.time_zone())
             .date_naive(),
@@ -155,7 +155,7 @@ async fn json_labels(
             .and_then(|value| value.to_str().ok())
             .unwrap_or("en"),
     );
-    let labels = match report_pdf::translations(locale) {
+    let labels = match report_pdf::shared_translations(locale) {
         Ok(value) => value,
         Err(_) => return unavailable(),
     };

@@ -223,7 +223,7 @@ pub(super) async fn accept(
     };
     session.remove("invitation_pending");
     if dependent.is_some() {
-        let labels = match crate::models::care::report_pdf::translations(language) {
+        let labels = match crate::models::care::report_pdf::shared_translations(language) {
             Ok(labels) => labels,
             Err(_) => return unavailable(),
         };
@@ -314,7 +314,7 @@ fn selection_recovery(
         return unavailable();
     };
     let mut data = crate::controllers::medications::rendering::appearance_context();
-    let Ok(labels) = crate::models::care::report_pdf::translations(language) else {
+    let Ok(labels) = crate::models::care::report_pdf::shared_translations(language) else {
         return unavailable();
     };
     data["lang"] = json!(language);

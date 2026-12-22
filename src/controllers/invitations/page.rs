@@ -143,7 +143,7 @@ impl<'a> Page<'a> {
                     );
                 }
             };
-        let labels = match crate::models::care::report_pdf::translations(self.language) {
+        let labels = match crate::models::care::report_pdf::shared_translations(self.language) {
             Ok(labels) => labels,
             Err(_) => {
                 return super::super::administration::presentation_error(
@@ -163,7 +163,7 @@ impl<'a> Page<'a> {
                 &records,
                 submitted,
                 error,
-                &labels,
+                labels,
                 principal.time_zone(),
             )?;
             data["notice"] = json!(self.notice.map(|notice| {
