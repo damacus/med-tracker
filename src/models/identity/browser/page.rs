@@ -138,8 +138,9 @@ async fn roster(
     db: &DatabaseTransaction,
     identity: &Identity,
     slug: &str,
+    disclosure: Expr,
 ) -> Result<Roster, OperationError> {
-    let rows = roster_query(identity, Expr::val(true))
+    let rows = roster_query(identity, disclosure)
         .into_model::<RosterRow>()
         .all(db)
         .await?;
@@ -215,6 +216,7 @@ impl BrowserPage {
             self.tenant.transaction(),
             &self.principal.identity,
             &self.binding.slug,
+            Expr::val(true),
         )
         .await?;
         self.verify(current)
@@ -260,6 +262,18 @@ impl BrowserPage {
             rows.into_iter().map(|row| (row.roster, row.facts)),
         )?;
         Ok((self.verify(current)?, facts))
+    }
+
+    pub(crate) async fn finish_query(&self, disclosure: Expr) -> Result<(), OperationError> {
+        let current = roster(
+            self.tenant.transaction(),
+            &self.principal.identity,
+            &self.binding.slug,
+            disclosure,
+        )
+        .await?;
+        self.verify(current)?;
+        Ok(())
     }
 
     pub(crate) async fn finish_layout(&self) -> Result<ShellIdentity, OperationError> {
@@ -313,7 +327,7 @@ pub(crate) async fn begin_browser_page(
     let lookup = transaction(db).await?;
     bind_identity(&lookup, &identity).await?;
     lock_identity_session(&lookup, &identity).await?;
-    let actor = roster(&lookup, &identity, slug)
+    let actor = roster(&lookup, &identity, slug, Expr::val(true))
         .await
         .map_err(operation_error)?;
     lookup
