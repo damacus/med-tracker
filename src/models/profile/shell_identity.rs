@@ -10,6 +10,9 @@ use crate::models::{
     errors::OperationError,
 };
 
+mod episode;
+pub(crate) use episode::episode_portraits;
+
 pub(crate) struct ShellIdentity {
     pub account: account::Model,
     pub person_name: Option<String>,

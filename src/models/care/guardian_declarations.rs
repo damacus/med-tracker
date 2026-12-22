@@ -230,9 +230,14 @@ pub(crate) async fn import_manageable_subjects(
     Ok(ids)
 }
 
-pub(crate) async fn manageable_subjects(
+pub(crate) struct LockedDeclarations<'a> {
+    tenant: &'a TenantTransaction,
+    ids: Vec<i64>,
+}
+
+pub(crate) async fn lock_declarations(
     tenant: &TenantTransaction,
-) -> Result<Vec<i64>, OperationError> {
+) -> Result<LockedDeclarations<'_>, OperationError> {
     access::recheck(tenant).await?;
     let owner = account::Entity::find_by_id(tenant.scope().actor.account_id)
         .one(tenant.transaction())
@@ -247,6 +252,110 @@ pub(crate) async fn manageable_subjects(
         .iter()
         .map(|row| row.try_get::<i64>("", "id"))
         .collect::<Result<Vec<_>, _>>()?;
+    Ok(LockedDeclarations { tenant, ids })
+}
+
+#[derive(sea_orm::FromQueryResult)]
+pub(crate) struct GuardianEligibility {
+    checked_at: chrono::DateTime<Utc>,
+    guardian_birth: Option<NaiveDate>,
+    subject_kind: i32,
+    subject_birth: Option<NaiveDate>,
+}
+
+impl GuardianEligibility {
+    pub(crate) fn allows_management(
+        &self,
+        owner: &account::Model,
+        settings: Option<&serde_json::Value>,
+    ) -> Result<bool, OperationError> {
+        let zone = crate::models::identity::time_zone::preferred(&owner.preferences, settings)
+            .map_err(|_| OperationError::Unavailable)?;
+        let today = self.checked_at.with_timezone(&zone).date_naive();
+        Ok(self
+            .guardian_birth
+            .is_none_or(|birth| super::people::age(birth, today) >= 18)
+            && eligible_subject_age(self.subject_kind, self.subject_birth, today))
+    }
+}
+
+impl LockedDeclarations<'_> {
+    pub(crate) fn project_eligibility(
+        &self,
+        query: &mut sea_orm::sea_query::SelectStatement,
+        subject_id: i64,
+    ) {
+        use crate::models::entities::{carer_relationship as link, household};
+        use sea_orm::{
+            ColumnTrait,
+            sea_query::{Alias, Expr, ExprTrait, Func, JoinType, Query},
+        };
+
+        let guardian_id = self.tenant.membership().person_id;
+        let household_id = self.tenant.scope().household_id;
+        let declarations = Query::select()
+            .column("id")
+            .from((Alias::new("public"), Alias::new("guardian_declarations")))
+            .and_where(Expr::col("id").is_in(self.ids.iter().copied()))
+            .and_where(Expr::col("guardian_person_id").eq(guardian_id))
+            .and_where(Expr::col("subject_person_id").eq(subject_id))
+            .and_where(Expr::col("withdrawn_at").is_null())
+            .and_where(Expr::col("superseded_at").is_null())
+            .to_owned();
+        let eligibility = Query::select()
+            .expr_as(Func::cust("clock_timestamp"), "checked_at")
+            .expr_as(Expr::col(("guardian", "date_of_birth")), "guardian_birth")
+            .expr_as(Expr::col(("subject", "person_type")), "subject_kind")
+            .expr_as(Expr::col(("subject", "date_of_birth")), "subject_birth")
+            .from(link::Entity)
+            .join_as(
+                JoinType::InnerJoin,
+                person::Entity,
+                "guardian",
+                Expr::col(("guardian", "id")).equals(link::Column::CarerId.as_column_ref()),
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                person::Entity,
+                "subject",
+                Expr::col(("subject", "id")).equals(link::Column::PatientId.as_column_ref()),
+            )
+            .and_where(link::Column::HouseholdId.eq(household_id))
+            .and_where(link::Column::CarerId.eq(guardian_id))
+            .and_where(link::Column::PatientId.eq(subject_id))
+            .and_where(link::Column::Active.eq(true))
+            .and_where(link::Column::GuardianDeclarationId.in_subquery(declarations))
+            .and_where(Expr::col(("guardian", "person_type")).eq(0))
+            .and_where(Expr::col(("guardian", "has_capacity")).eq(true))
+            .and_where(Expr::col(("subject", "has_capacity")).eq(false))
+            .to_owned();
+        query
+            .join_subquery(
+                JoinType::LeftJoin,
+                eligibility,
+                "eligibility",
+                household::Column::Id.eq(household_id),
+            )
+            .columns([
+                ("eligibility", "checked_at"),
+                ("eligibility", "guardian_birth"),
+                ("eligibility", "subject_kind"),
+                ("eligibility", "subject_birth"),
+            ]);
+    }
+}
+
+fn eligible_subject_age(kind: i32, birth: Option<NaiveDate>, today: NaiveDate) -> bool {
+    birth.is_some_and(|birth| {
+        let years = super::people::age(birth, today);
+        years >= 0 && matches!((kind, years < 18), (1, true) | (2, false))
+    })
+}
+
+pub(crate) async fn manageable_subjects(
+    tenant: &TenantTransaction,
+) -> Result<Vec<i64>, OperationError> {
+    let ids = lock_declarations(tenant).await?.ids;
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -291,12 +400,7 @@ pub(crate) async fn manageable_subjects(
         let kind: i32 = row.try_get("", "person_type")?;
         let birth: Option<NaiveDate> = row.try_get("", "date_of_birth")?;
         let capacity: bool = row.try_get("", "has_capacity")?;
-        if !capacity
-            && birth.is_some_and(|birth| {
-                let years = super::people::age(birth, today);
-                years >= 0 && matches!((kind, years < 18), (1, true) | (2, false))
-            })
-        {
+        if !capacity && eligible_subject_age(kind, birth, today) {
             subjects.push(row.try_get("", "subject_person_id")?);
         }
     }

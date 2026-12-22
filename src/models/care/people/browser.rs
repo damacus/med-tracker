@@ -21,6 +21,24 @@ pub(crate) async fn detail(
     ))
 }
 
+pub(in crate::models::care) async fn episode_subject(
+    tenant: &TenantTransaction,
+    id: &str,
+    zone: Tz,
+) -> Result<(Person, bool), OperationError> {
+    let record = super::projection::selected(tenant, id).await?;
+    if !access::can_access_loaded_person(tenant, &record, PersonAccess::View).await? {
+        return Err(OperationError::Forbidden);
+    }
+    let can_record =
+        access::can_access_loaded_person(tenant, &record, PersonAccess::Record).await?;
+    let person = super::projection::values(tenant, &[record], zone)
+        .await?
+        .pop()
+        .ok_or(OperationError::NotFound)?;
+    Ok((person, can_record))
+}
+
 pub(crate) async fn index_records(
     tenant: &TenantTransaction,
     people: &[Person],

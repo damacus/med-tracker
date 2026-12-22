@@ -13,6 +13,9 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
+mod read;
+pub(crate) use read::read_episode;
+
 #[derive(Clone, Default)]
 pub struct BrowserEventFilter {
     pub q: Option<String>,
@@ -120,6 +123,21 @@ pub struct BrowserAiSummaryView {
     pub source_dose_link_ids: Vec<i64>,
     pub model_name: String,
     pub generated_at: String,
+}
+
+impl From<crate::views::health_events::HealthEventAiSummary> for BrowserAiSummaryView {
+    fn from(summary: crate::views::health_events::HealthEventAiSummary) -> Self {
+        Self {
+            id: summary.id,
+            is_ai_generated: summary.is_ai_generated,
+            label: summary.label,
+            summary_text: summary.summary_text,
+            source_entry_ids: summary.source_entry_ids,
+            source_dose_link_ids: summary.source_dose_link_ids,
+            model_name: summary.model_name,
+            generated_at: summary.generated_at,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -542,14 +560,13 @@ async fn show_with_projection(
     if row.person_id != person_id {
         return Err(OperationError::NotFound);
     }
-    let household_id = tenant.scope().household_id;
     let db = tenant.transaction();
     let med_links = medication_links_for_events(tenant, &[row.id])
         .await?
         .remove(&row.id)
         .unwrap_or_default();
     let data = if reuse_medication_links {
-        sync::health_events::value_for_show(db, &row, &med_links).await?
+        sync::health_events::value_for_show(db, &row, &med_links, None).await?
     } else {
         sync::health_events::values(db, std::slice::from_ref(&row))
             .await?
@@ -557,8 +574,23 @@ async fn show_with_projection(
             .next()
             .ok_or(OperationError::Unavailable)?
     };
+    assemble_detail(ctx, tenant, page, &row, med_links, data, None).await
+}
+
+async fn assemble_detail(
+    ctx: &AppContext,
+    tenant: &TenantTransaction,
+    page: DosePage,
+    row: &health_event::Model,
+    med_links: Vec<health_event_medication::Model>,
+    data: crate::views::health_events::HealthEvent,
+    options: Option<read::EpisodeOptions>,
+) -> Result<BrowserHealthEventDetail, OperationError> {
+    let person_id = row.person_id;
+    let household_id = tenant.scope().household_id;
+    let db = tenant.transaction();
     let response = HealthEventResponse { data };
-    let summary = summarize_row(&row, med_links, &response)?;
+    let summary = summarize_row(row, med_links, &response)?;
     let api_value = response.data;
 
     let mut entry_views = Vec::with_capacity(api_value.entries.len());
@@ -653,41 +685,43 @@ async fn show_with_projection(
 
     let settings = ctx.config.settings.as_ref();
     let ai_summary_enabled = ai_summary::available(tenant, settings, person_id).await?;
-    let ai_summary_view = if ai_summary_enabled {
-        ai_summary::read_optional(tenant, settings, &row)
+    let ai_summary_view = if ai_summary_enabled && options.is_none() {
+        ai_summary::read_optional(tenant, settings, row)
             .await?
-            .map(|s| BrowserAiSummaryView {
-                id: s.id,
-                is_ai_generated: s.is_ai_generated,
-                label: s.label,
-                summary_text: s.summary_text,
-                source_entry_ids: s.source_entry_ids,
-                source_dose_link_ids: s.source_dose_link_ids,
-                model_name: s.model_name,
-                generated_at: s.generated_at,
-            })
+            .map(BrowserAiSummaryView::from)
     } else {
         None
     };
 
-    let condition_options = conditions::browser::options(tenant, person_id)
-        .await?
-        .into_iter()
-        .filter(|c| !linked_cond_ids.contains(&c.id))
-        .collect();
+    let condition_options = if options.is_none_or(|options| options.conditions) {
+        conditions::browser::options(tenant, person_id)
+            .await?
+            .into_iter()
+            .filter(|c| !linked_cond_ids.contains(&c.id))
+            .collect()
+    } else {
+        Vec::new()
+    };
 
-    let (prn_take_options, older_doses_before) =
-        prn_take_options_for_event(tenant, &row, &linked_take_ids, page).await?;
+    let (prn_take_options, older_doses_before) = if options.is_none_or(|options| options.doses) {
+        prn_take_options_for_event(tenant, row, &linked_take_ids, page).await?
+    } else {
+        (Vec::new(), None)
+    };
 
-    let other_events = health_event::Entity::find()
-        .in_tenant(household_id)
-        .filter(health_event::Column::PersonId.eq(person_id))
-        .filter(health_event::Column::Id.ne(row.id))
-        .order_by_desc(health_event::Column::StartedOn)
-        .order_by_desc(health_event::Column::Id)
-        .limit(50)
-        .all(db)
-        .await?;
+    let other_events = if options.is_none_or(|options| options.other_events) {
+        health_event::Entity::find()
+            .in_tenant(household_id)
+            .filter(health_event::Column::PersonId.eq(person_id))
+            .filter(health_event::Column::Id.ne(row.id))
+            .order_by_desc(health_event::Column::StartedOn)
+            .order_by_desc(health_event::Column::Id)
+            .limit(50)
+            .all(db)
+            .await?
+    } else {
+        Vec::new()
+    };
     let related_episode_options = other_events
         .into_iter()
         .filter(|e| !linked_rel_ids.contains(&e.id))

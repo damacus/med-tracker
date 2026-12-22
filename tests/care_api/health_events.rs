@@ -2,6 +2,8 @@
 mod care_actions;
 #[path = "health_events/dose_link_audit.rs"]
 mod dose_link_audit;
+#[path = "health_events/episode_link_parity.rs"]
+mod episode_link_parity;
 #[path = "health_events/episode_read_authority.rs"]
 mod episode_read_authority;
 #[path = "health_events/validation.rs"]

@@ -143,37 +143,12 @@ pub(super) async fn load_authorized(
     let can_manage = administration::can_manage(&tenant)
         .await
         .map_err(operation_error)?;
-    let locale = report_pdf::locale(
-        headers
-            .get(header::ACCEPT_LANGUAGE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("en"),
-    );
-    let labels = report_pdf::shared_translations(locale).map_err(|_| unavailable())?;
-    let ShellIdentity {
-        account,
-        person_name,
-        avatar_key,
-        avatar_attached,
-        gravatar_url,
-    } = match standard_account {
+    let request = ShellRequest::from_headers(headers)?;
+    let identity = match standard_account {
         Some(account) => standard_identity(&tenant, account).await,
         None => profile::shell_identity::for_episode(&tenant).await,
     }
     .map_err(operation_error)?;
-    let name = account
-        .name
-        .as_deref()
-        .filter(|name| !name.trim().is_empty())
-        .or(person_name.as_deref())
-        .unwrap_or(&account.email)
-        .to_owned();
-    let initials = name
-        .split_whitespace()
-        .filter_map(|word| word.chars().next())
-        .take(2)
-        .flat_map(char::to_uppercase)
-        .collect();
     let authenticity_token = token.authenticity_token().map_err(|_| unavailable())?;
     tenant.commit().await.map_err(operation_error)?;
     let (households, active_household) = principal
@@ -183,7 +158,6 @@ pub(super) async fn load_authorized(
     if !households.iter().any(|household| household.slug == slug) {
         return Err(Box::new(operation_error(OperationError::Forbidden)));
     }
-    let active_household_id = active_household.map(|household| household.id.to_string());
     let transaction = platform::begin(&ctx.db).await.map_err(operation_error)?;
     let administrator = match lookup {
         MembershipLookup::Standard => {
@@ -210,6 +184,100 @@ pub(super) async fn load_authorized(
         }
         Err(error) => return Err(Box::new(operation_error(error))),
     };
+    Ok(shell_context(
+        request,
+        slug,
+        path,
+        authenticity_token,
+        ShellData {
+            identity,
+            can_manage,
+            system_administrator,
+            households,
+            active_household,
+        },
+    ))
+}
+
+pub(super) struct ShellData {
+    pub identity: ShellIdentity,
+    pub can_manage: bool,
+    pub system_administrator: bool,
+    pub households: Vec<BrowserHousehold>,
+    pub active_household: Option<BrowserHousehold>,
+}
+
+struct ShellRequest {
+    locale: &'static str,
+    labels: &'static Value,
+    sidebar_collapsed: bool,
+}
+
+impl ShellRequest {
+    fn from_headers(headers: &HeaderMap) -> std::result::Result<Self, Box<Response>> {
+        let locale = report_pdf::locale(
+            headers
+                .get(header::ACCEPT_LANGUAGE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("en"),
+        );
+        let labels = report_pdf::shared_translations(locale).map_err(|_| unavailable())?;
+        let sidebar_collapsed = headers
+            .get(header::COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|cookies| {
+                cookies
+                    .split(';')
+                    .any(|cookie| cookie.trim() == "medtracker.sidebar=collapsed")
+            });
+        Ok(Self {
+            locale,
+            labels,
+            sidebar_collapsed,
+        })
+    }
+}
+
+fn shell_context(
+    request: ShellRequest,
+    slug: &str,
+    path: &str,
+    authenticity_token: String,
+    data: ShellData,
+) -> ShellContext {
+    let ShellRequest {
+        locale,
+        labels,
+        sidebar_collapsed,
+    } = request;
+    let ShellData {
+        identity,
+        can_manage,
+        system_administrator,
+        households,
+        active_household,
+    } = data;
+    let ShellIdentity {
+        account,
+        person_name,
+        avatar_key,
+        avatar_attached,
+        gravatar_url,
+    } = identity;
+    let name = account
+        .name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+        .or(person_name.as_deref())
+        .unwrap_or(&account.email)
+        .to_owned();
+    let initials = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .flat_map(char::to_uppercase)
+        .collect();
+    let active_household_id = active_household.map(|household| household.id.to_string());
     let mut choices = choices(slug, labels, can_manage || system_administrator);
     if !can_manage
         && let Some(administration) = choices.iter_mut().find(|link| link.id == "administration")
@@ -266,15 +334,7 @@ pub(super) async fn load_authorized(
         }
         _ => selected_section,
     };
-    let sidebar_collapsed = headers
-        .get(header::COOKIE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|cookies| {
-            cookies
-                .split(';')
-                .any(|cookie| cookie.trim() == "medtracker.sidebar=collapsed")
-        });
-    Ok(ShellContext {
+    ShellContext {
         name,
         initials,
         avatar_key,
@@ -302,7 +362,7 @@ pub(super) async fn load_authorized(
         selected_section,
         sidebar_collapsed,
         links,
-    })
+    }
 }
 
 async fn standard_identity(
@@ -362,7 +422,37 @@ pub(crate) struct ShellView {
 
 pub(crate) struct ShellViewEngine<E>(pub E);
 
-pub(crate) struct EpisodeReadShellView(pub ShellView, pub MembershipLookup);
+pub(super) struct EpisodeReadShellView<F> {
+    pub view: ShellView,
+    pub filters: F,
+    pub lookup: MembershipLookup,
+    pub deferred: Option<EpisodeShell>,
+}
+
+pub(super) struct EpisodeShell {
+    request: ShellRequest,
+    path: String,
+}
+
+impl EpisodeShell {
+    pub(super) fn attach(
+        self,
+        view: &mut ShellView,
+        slug: &str,
+        token: &CsrfToken,
+        data: ShellData,
+    ) -> std::result::Result<(), Box<Response>> {
+        let authenticity_token = token.authenticity_token().map_err(|_| unavailable())?;
+        view.shell = Some(shell_context(
+            self.request,
+            slug,
+            &self.path,
+            authenticity_token,
+            data,
+        ));
+        Ok(())
+    }
+}
 
 impl ShellView {
     pub(super) fn system_administrator(&self) -> bool {
@@ -447,27 +537,38 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
         parts: &mut Parts,
         state: &AppContext,
     ) -> std::result::Result<Self, Self::Rejection> {
-        ShellView::extract(parts, state, MembershipLookup::Standard)
+        ShellView::extract(parts, state, MembershipLookup::Standard, false)
             .await
-            .map(Self)
+            .map(|(view, _)| Self(view))
     }
 }
 
-impl FromRequestParts<AppContext> for EpisodeReadShellView {
+impl<F: serde::de::DeserializeOwned + Send> FromRequestParts<AppContext>
+    for EpisodeReadShellView<F>
+{
     type Rejection = Response;
 
     async fn from_request_parts(
         parts: &mut Parts,
         state: &AppContext,
     ) -> std::result::Result<Self, Self::Rejection> {
+        use axum::{extract::Query, response::IntoResponse};
+
         let lookup = if parts.method == Method::GET {
             MembershipLookup::BrowserRead
         } else {
             MembershipLookup::Standard
         };
-        ShellView::extract(parts, state, lookup)
-            .await
-            .map(|view| Self(view, lookup))
+        let filters = Query::<F>::from_request_parts(parts, state).await;
+        let defer_episode = matches!(lookup, MembershipLookup::BrowserRead) && filters.is_ok();
+        let (view, deferred) = ShellView::extract(parts, state, lookup, defer_episode).await?;
+        let Query(filters) = filters.map_err(IntoResponse::into_response)?;
+        Ok(Self {
+            view,
+            filters,
+            lookup,
+            deferred,
+        })
     }
 }
 
@@ -476,7 +577,8 @@ impl ShellView {
         parts: &mut Parts,
         state: &AppContext,
         lookup: MembershipLookup,
-    ) -> std::result::Result<Self, Response> {
+        defer_episode: bool,
+    ) -> std::result::Result<(Self, Option<EpisodeShell>), Response> {
         let ViewEngine(engine) = ViewEngine::<TeraView>::from_request_parts(parts, state)
             .await
             .map_err(|_| unavailable())?;
@@ -542,7 +644,18 @@ impl ShellView {
         } else {
             slug
         };
-        let shell = if let Some(slug) = slug {
+        let mut deferred = None;
+        let shell = if defer_episode
+            && presentation.is_none()
+            && slug.as_ref().is_some_and(|slug| !slug.contains('%'))
+        {
+            deferred = Some(EpisodeShell {
+                request: ShellRequest::from_headers(&parts.headers)
+                    .map_err(|response| *response)?,
+                path: parts.uri.path().to_owned(),
+            });
+            None
+        } else if let Some(slug) = slug {
             let session = Session::<SessionPgPool>::from_request_parts(parts, state)
                 .await
                 .map_err(|_| unavailable())?;
@@ -583,7 +696,7 @@ impl ShellView {
         } else {
             None
         };
-        Ok(Self {
+        let view = Self {
             canonical_workspace,
             engine,
             provider_name: crate::models::identity::better_auth::oidc::provider_name(
@@ -593,7 +706,8 @@ impl ShellView {
             shell,
             presentation,
             flow,
-        })
+        };
+        Ok((view, deferred))
     }
 }
 

@@ -828,10 +828,16 @@ pub(crate) async fn values(
     .await
 }
 
-pub(crate) async fn value_for_show(
+pub(in crate::models::care) struct EpisodeSubject<'a> {
+    pub person: &'a crate::views::people::Person,
+    pub has_links: bool,
+}
+
+pub(in crate::models::care) async fn value_for_show(
     db: &DatabaseTransaction,
     record: &health_event::Model,
     medication_links: &[health_event_medication::Model],
+    subject: Option<EpisodeSubject<'_>>,
 ) -> Result<HealthEvent, OperationError> {
     let household_id = record.household_id;
     let event_ids = [record.id];
@@ -840,10 +846,20 @@ pub(crate) async fn value_for_show(
         .filter(|link| link.health_event_id == record.id && link.household_id == household_id);
     let linked = linked_medication_ids(db, links).await?;
     let entry_rows = ordered_for_events(db, household_id, &event_ids).await?;
-    let person_ids = std::iter::once(record.person_id)
-        .chain(entry_rows.iter().map(|entry| entry.person_id))
-        .collect::<HashSet<_>>();
-    let people = person_portable_ids(db, person_ids).await?;
+    let people = if let Some(ref subject) = subject {
+        let person = subject.person;
+        if person.id != record.person_id
+            || entry_rows.iter().any(|entry| entry.person_id != person.id)
+        {
+            return Err(OperationError::NotFound);
+        }
+        HashMap::from([(person.id, person.portable_id.clone())])
+    } else {
+        let person_ids = std::iter::once(record.person_id)
+            .chain(entry_rows.iter().map(|entry| entry.person_id))
+            .collect::<HashSet<_>>();
+        person_portable_ids(db, person_ids).await?
+    };
     let entry_views = entry_rows
         .iter()
         .map(|entry| {
@@ -854,11 +870,16 @@ pub(crate) async fn value_for_show(
             )
         })
         .collect();
+    let linked_event_ids: &[i64] = if subject.is_none_or(|subject| subject.has_links) {
+        &event_ids
+    } else {
+        &[]
+    };
     project_values(
         db,
         std::slice::from_ref(record),
         household_id,
-        &event_ids,
+        linked_event_ids,
         people,
         linked,
         entry_views,

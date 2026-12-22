@@ -31,6 +31,7 @@ Access](user-management.md#household-roles).
 - [Invite-only household onboarding](adrs/0029-invite-only-household-onboarding.md).
 - [Weekly recap delivery](adrs/0027-weekly-recap-delivery.md).
 - [The household owns the care time zone](adrs/0028-household-time-zone.md).
+- [Coordinate the signed-in episode read](adrs/0030-episode-read-pilot.md).
 
 An active minor who has no effective guardian in any household may have an
 eligible open local guardian link restored, or a household owner or administrator
