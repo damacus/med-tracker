@@ -131,7 +131,11 @@ async fn navigation(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
-    (headers, request): (HeaderMap, Option<Extension<LocoRequestId>>),
+    (headers, request, method): (
+        HeaderMap,
+        Option<Extension<LocoRequestId>>,
+        axum::http::Method,
+    ),
     token: CsrfToken,
 ) -> Response {
     let shell = match super::shell::load(
@@ -141,7 +145,7 @@ async fn navigation(
         &headers,
         &token,
         &request_id(request),
-        "",
+        method,
     )
     .await
     {

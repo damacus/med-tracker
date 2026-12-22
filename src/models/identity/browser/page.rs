@@ -10,6 +10,7 @@ use crate::models::{
     identity::{resource::operation_error, time_zone},
     ids::{HouseholdId, MembershipId, PersonId},
     platform,
+    profile::shell_identity::{self, ShellIdentity},
 };
 use sea_orm::{
     ColumnTrait, Condition, EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect,
@@ -259,6 +260,30 @@ impl BrowserPage {
             rows.into_iter().map(|row| (row.roster, row.facts)),
         )?;
         Ok((self.verify(current)?, facts))
+    }
+
+    pub(crate) async fn finish_layout(&self) -> Result<ShellIdentity, OperationError> {
+        self.finish_actor(Expr::val(true)).await
+    }
+
+    pub(crate) async fn finish_actor(
+        &self,
+        disclosure: Expr,
+    ) -> Result<ShellIdentity, OperationError> {
+        let mut portraits = shell_identity::page_portraits(&self.tenant, &[]).await?;
+        portraits
+            .people
+            .pop()
+            .filter(|row| row.id == self.tenant.membership().person_id)
+            .ok_or(OperationError::Forbidden)?;
+        let (account, approved) = self
+            .finish_read(disclosure, portraits.current_gravatars)
+            .await?;
+        Ok(ShellIdentity::from_options(
+            account,
+            &mut portraits.options,
+            approved,
+        ))
     }
 
     pub(crate) async fn finish_read(

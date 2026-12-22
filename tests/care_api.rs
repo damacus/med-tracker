@@ -75,6 +75,8 @@ pub mod fixtures;
 mod guardian_declarations;
 #[path = "care_api/health_events.rs"]
 mod health_events;
+#[path = "care_api/inventory_read.rs"]
+mod inventory_read;
 #[path = "care_api/invitations.rs"]
 mod invitations;
 #[path = "care_api/legacy_pause.rs"]

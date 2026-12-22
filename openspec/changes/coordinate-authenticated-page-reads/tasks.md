@@ -10,9 +10,10 @@
 
 - [x] 2.1 Inventory signed-in GETs, including fragments, and group by authority and side effects. Record explicit exclusions.
 - [x] 2.2 Verify and measure People index and Health picker.
-- [ ] 2.2a Verify and measure person detail, navigation and search.
-- [ ] 2.3 Verify and measure medication, stock, order, location and dosage views.
+- [ ] 2.2a Verify and measure person detail and search.
+- [x] 2.2b Verify and measure medication inventory, location list and navigation.
+- [ ] 2.3 Verify remaining medication, stock, order, location and dosage views.
 - [ ] 2.4 Verify and measure person care, treatments, dose, episode lists, prompts and reports.
 - [ ] 2.5 Verify and measure profile, account, avatar and household switching.
 - [ ] 2.6 Verify and measure guardians, sharing, invitations, administration and platform views.
-- [ ] 2.7 Reconcile coverage, exceptions, budgets and controlled capacity evidence.
+- [ ] 2.7 Reconcile coverage, exceptions and budgets. Run the full comparison against the current release only after the sweep, when other Codex work has finished for the day and macOS and Docker are quiet.
