@@ -3,7 +3,7 @@ use crate::models::care::health_events::{
     browser::care_zone,
     entries::{
         ordered_for_events, parse_date_text as parse_entry_date_text, parse_tags, parse_time_text,
-        tags_from_json, values as entry_values,
+        tags_from_json, to_view as entry_view, values as entry_values,
     },
     links::{
         condition_link_snapshot, condition_link_views_for_events, dose_link_snapshot,
@@ -16,7 +16,8 @@ use crate::models::entities::{
     health_event_summary, version,
 };
 use crate::views::health_events::{
-    HealthEvent, HealthEventKind, HealthEventResponse, HealthEventSeverity, HealthEventSource,
+    HealthEvent, HealthEventEntry, HealthEventKind, HealthEventResponse, HealthEventSeverity,
+    HealthEventSource,
 };
 use axum::http::StatusCode;
 use chrono::{NaiveDate, NaiveTime};
@@ -805,21 +806,88 @@ pub(crate) async fn values(
         .iter()
         .map(|record| record.person_id)
         .collect::<Vec<_>>();
-    let people = person::Entity::find()
-        .filter(person::Column::Id.is_in(person_ids))
-        .all(db)
-        .await?
-        .into_iter()
-        .map(|person| (person.id, person.portable_id))
-        .collect::<HashMap<_, _>>();
+    let people = person_portable_ids(db, person_ids).await?;
     let links = health_event_medication::Entity::find()
         .in_tenant(household_id)
         .filter(health_event_medication::Column::HealthEventId.is_in(event_ids.clone()))
         .order_by_asc(health_event_medication::Column::Id)
         .all(db)
         .await?;
-    let medication_ids = links
+    let linked = linked_medication_ids(db, links.iter()).await?;
+    let entry_rows = ordered_for_events(db, household_id, &event_ids).await?;
+    let entry_views = entry_values(db, &entry_rows).await?;
+    project_values(
+        db,
+        records,
+        household_id,
+        &event_ids,
+        people,
+        linked,
+        entry_views,
+    )
+    .await
+}
+
+pub(crate) async fn value_for_show(
+    db: &DatabaseTransaction,
+    record: &health_event::Model,
+    medication_links: &[health_event_medication::Model],
+) -> Result<HealthEvent, OperationError> {
+    let household_id = record.household_id;
+    let event_ids = [record.id];
+    let links = medication_links
         .iter()
+        .filter(|link| link.health_event_id == record.id && link.household_id == household_id);
+    let linked = linked_medication_ids(db, links).await?;
+    let entry_rows = ordered_for_events(db, household_id, &event_ids).await?;
+    let person_ids = std::iter::once(record.person_id)
+        .chain(entry_rows.iter().map(|entry| entry.person_id))
+        .collect::<HashSet<_>>();
+    let people = person_portable_ids(db, person_ids).await?;
+    let entry_views = entry_rows
+        .iter()
+        .map(|entry| {
+            entry_view(
+                entry,
+                record.portable_id.clone(),
+                people.get(&entry.person_id).cloned(),
+            )
+        })
+        .collect();
+    project_values(
+        db,
+        std::slice::from_ref(record),
+        household_id,
+        &event_ids,
+        people,
+        linked,
+        entry_views,
+    )
+    .await?
+    .into_iter()
+    .next()
+    .ok_or(OperationError::Unavailable)
+}
+
+async fn person_portable_ids(
+    db: &DatabaseTransaction,
+    person_ids: impl IntoIterator<Item = i64>,
+) -> Result<HashMap<i64, String>, OperationError> {
+    Ok(person::Entity::find()
+        .filter(person::Column::Id.is_in(person_ids))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|person| (person.id, person.portable_id))
+        .collect())
+}
+
+async fn linked_medication_ids<'a>(
+    db: &DatabaseTransaction,
+    links: impl Iterator<Item = &'a health_event_medication::Model> + Clone,
+) -> Result<HashMap<i64, Vec<(i64, String)>>, OperationError> {
+    let medication_ids = links
+        .clone()
         .filter_map(|link| link.medication_id)
         .collect::<Vec<_>>();
     let medications = if medication_ids.is_empty() {
@@ -845,8 +913,18 @@ pub(crate) async fn values(
         }
     }
 
-    let entry_rows = ordered_for_events(db, household_id, &event_ids).await?;
-    let entry_views = entry_values(db, &entry_rows).await?;
+    Ok(linked)
+}
+
+async fn project_values(
+    db: &DatabaseTransaction,
+    records: &[health_event::Model],
+    household_id: i64,
+    event_ids: &[i64],
+    people: HashMap<i64, String>,
+    mut linked: HashMap<i64, Vec<(i64, String)>>,
+    entry_views: Vec<HealthEventEntry>,
+) -> Result<Vec<HealthEvent>, OperationError> {
     let mut entries_by_event: HashMap<i64, Vec<_>> = HashMap::new();
     for entry in entry_views {
         entries_by_event
@@ -855,10 +933,10 @@ pub(crate) async fn values(
             .push(entry);
     }
     let mut conditions_by_event =
-        condition_link_views_for_events(db, household_id, &event_ids).await?;
+        condition_link_views_for_events(db, household_id, event_ids).await?;
     let mut relations_by_event =
-        relation_link_views_for_events(db, household_id, &event_ids).await?;
-    let mut dose_links_by_event = dose_link_views_for_events(db, household_id, &event_ids).await?;
+        relation_link_views_for_events(db, household_id, event_ids).await?;
+    let mut dose_links_by_event = dose_link_views_for_events(db, household_id, event_ids).await?;
 
     Ok(records
         .iter()

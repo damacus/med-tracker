@@ -4,7 +4,8 @@ use axum_session_sqlx::SessionPgPool;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, EntityTrait,
-    QueryFilter, QuerySelect, Statement, TransactionTrait, sea_query::Expr,
+    QueryFilter, QuerySelect, QueryTrait, Statement, TransactionTrait,
+    sea_query::{Expr, ExprTrait, Func},
 };
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +14,7 @@ mod audit;
 use super::{resource::AuthenticationError, store::Lifetime};
 use crate::models::{
     access::{self, Actor, HouseholdScope, MembershipLookup, TenantTransaction},
-    entities::{account, household, identity_session, membership},
+    entities::{account, account_lockout, household, identity_session, membership},
     identity::credentials::{CredentialMethod, CredentialProvenance},
     ids::HouseholdId,
     settings,
@@ -258,13 +259,23 @@ impl BrowserPrincipal {
         db: &DatabaseConnection,
         required_slug: Option<&str>,
     ) -> Result<(Vec<BrowserHousehold>, Option<BrowserHousehold>), AuthenticationError> {
+        self.households_with_active_lookup(db, required_slug, MembershipLookup::Standard)
+            .await
+    }
+
+    pub(crate) async fn households_with_active_lookup(
+        &self,
+        db: &DatabaseConnection,
+        required_slug: Option<&str>,
+        lookup: MembershipLookup,
+    ) -> Result<(Vec<BrowserHousehold>, Option<BrowserHousehold>), AuthenticationError> {
         let transaction = transaction(db).await?;
-        validate(&transaction, &self.identity, false).await?;
+        validate_preferences(&transaction, &self.identity, lookup).await?;
         let households = self.load_households(&transaction).await?;
         let active = if required_slug
             .is_none_or(|slug| households.iter().any(|household| household.slug == slug))
         {
-            revalidate_session_and_account(&transaction, &self.identity).await?;
+            revalidate_preferences(&transaction, &self.identity, lookup).await?;
             self.load_active_household(&transaction).await?
         } else {
             None
@@ -377,50 +388,55 @@ impl BrowserPrincipal {
         request_id: String,
         settings: Option<&serde_json::Value>,
     ) -> Result<TenantTransaction, AuthenticationError> {
-        self.begin_household_slug_with_lookup(
-            db,
-            slug,
-            request_id,
-            settings,
-            MembershipLookup::Standard,
-        )
-        .await
-    }
-
-    pub(crate) async fn begin_household_slug_with_lookup(
-        &self,
-        db: &DatabaseConnection,
-        slug: &str,
-        request_id: String,
-        settings: Option<&serde_json::Value>,
-        membership_lookup: MembershipLookup,
-    ) -> Result<TenantTransaction, AuthenticationError> {
         let lookup = transaction(db).await?;
         validate(&lookup, &self.identity, false).await?;
-        let selected = household::Entity::find()
-            .filter(household::Column::Slug.eq(slug))
-            .one(&lookup)
-            .await
-            .map_err(unavailable)?
-            .ok_or(AuthenticationError::Forbidden)?;
+        let scope = self.household_scope(&lookup, slug, request_id).await?;
         lookup.commit().await.map_err(unavailable)?;
-        let scope = HouseholdScope {
-            actor: Actor {
-                account_id: self.account_id(),
-            },
-            household_id: selected.id,
-            request_id,
-        };
-        let tenant = match membership_lookup {
-            MembershipLookup::Standard => access::begin(db, &scope, settings).await,
-            MembershipLookup::BrowserRead => access::begin_browser_read(db, &scope, settings).await,
-        }
-        .map_err(super::resource::operation_error)?;
+        let tenant = access::begin(db, &scope, settings)
+            .await
+            .map_err(super::resource::operation_error)?;
         if let Err(error) = validate(tenant.transaction(), &self.identity, false).await {
             tenant.rollback().await.map_err(unavailable)?;
             return Err(error);
         }
         Ok(tenant)
+    }
+
+    async fn household_scope(
+        &self,
+        transaction: &DatabaseTransaction,
+        slug: &str,
+        request_id: String,
+    ) -> Result<HouseholdScope, AuthenticationError> {
+        let selected = household::Entity::find()
+            .filter(household::Column::Slug.eq(slug))
+            .one(transaction)
+            .await
+            .map_err(unavailable)?
+            .ok_or(AuthenticationError::Forbidden)?;
+        Ok(HouseholdScope {
+            actor: Actor {
+                account_id: self.account_id(),
+            },
+            household_id: selected.id,
+            request_id,
+        })
+    }
+
+    fn from_preferences(
+        identity: Identity,
+        preferences: &serde_json::Value,
+        settings: Option<&serde_json::Value>,
+    ) -> Result<Self, AuthenticationError> {
+        let time_zone = super::time_zone::preferred(preferences, settings)?;
+        Ok(Self {
+            provenance: CredentialProvenance {
+                method: CredentialMethod::BrowserSession,
+                reference: token_digest(&identity.registry_key),
+            },
+            identity,
+            time_zone,
+        })
     }
 }
 
@@ -445,6 +461,14 @@ async fn validate(
     identity: &Identity,
     _touch: bool,
 ) -> Result<account::Model, AuthenticationError> {
+    bind_identity(transaction, identity).await?;
+    revalidate_session_and_account(transaction, identity).await
+}
+
+async fn bind_identity(
+    transaction: &DatabaseTransaction,
+    identity: &Identity,
+) -> Result<(), AuthenticationError> {
     if !identity.better_auth {
         return Err(AuthenticationError::Unauthenticated);
     }
@@ -455,17 +479,25 @@ async fn validate(
         ))
         .await
         .map_err(unavailable)?;
-    revalidate_session_and_account(transaction, identity).await
+    Ok(())
+}
+
+async fn lock_identity_session(
+    transaction: &DatabaseTransaction,
+    identity: &Identity,
+) -> Result<(), AuthenticationError> {
+    let valid = transaction.query_one_raw(sql("SELECT account_id FROM public.identity_sessions WHERE account_id=$1 AND token=$2 AND active AND purpose='authenticated' AND expires_at>clock_timestamp() FOR SHARE", [identity.account_id.into(), identity.registry_key.clone().into()])).await.map_err(unavailable)?;
+    if valid.is_none() {
+        return Err(AuthenticationError::Unauthenticated);
+    }
+    Ok(())
 }
 
 async fn revalidate_session_and_account(
     transaction: &DatabaseTransaction,
     identity: &Identity,
 ) -> Result<account::Model, AuthenticationError> {
-    let valid = transaction.query_one_raw(sql("SELECT account_id FROM public.identity_sessions WHERE account_id=$1 AND token=$2 AND active AND purpose='authenticated' AND expires_at>clock_timestamp() FOR SHARE", [identity.account_id.into(), identity.registry_key.clone().into()])).await.map_err(unavailable)?;
-    if valid.is_none() {
-        return Err(AuthenticationError::Unauthenticated);
-    }
+    lock_identity_session(transaction, identity).await?;
     access::verify_account(transaction, identity.account_id)
         .await
         .map_err(super::resource::operation_error)?;
@@ -474,6 +506,64 @@ async fn revalidate_session_and_account(
         .one(transaction)
         .await
         .map_err(unavailable)?
+        .ok_or(AuthenticationError::Unauthenticated)
+}
+
+async fn validate_preferences(
+    transaction: &DatabaseTransaction,
+    identity: &Identity,
+    lookup: MembershipLookup,
+) -> Result<serde_json::Value, AuthenticationError> {
+    bind_identity(transaction, identity).await?;
+    revalidate_preferences(transaction, identity, lookup).await
+}
+
+async fn revalidate_preferences(
+    transaction: &DatabaseTransaction,
+    identity: &Identity,
+    lookup: MembershipLookup,
+) -> Result<serde_json::Value, AuthenticationError> {
+    match lookup {
+        MembershipLookup::Standard => revalidate_session_and_account(transaction, identity)
+            .await
+            .map(|account| account.preferences),
+        MembershipLookup::BrowserRead => project_preferences(transaction, identity).await,
+    }
+}
+
+async fn project_preferences(
+    transaction: &DatabaseTransaction,
+    identity: &Identity,
+) -> Result<serde_json::Value, AuthenticationError> {
+    lock_identity_session(transaction, identity).await?;
+    let session = identity_session::Entity::find()
+        .select_only()
+        .column(identity_session::Column::Id)
+        .filter(identity_session::Column::UserId.eq(identity.account_id))
+        .filter(identity_session::Column::Token.eq(identity.registry_key.as_str()))
+        .filter(identity_session::Column::Active.eq(true))
+        .filter(identity_session::Column::ClinicalSessionPurpose.eq("authenticated"))
+        .filter(
+            Expr::col(identity_session::Column::ExpiresAt.as_column_ref())
+                .gt(Func::cust("clock_timestamp")),
+        )
+        .into_query();
+    let lockout = account_lockout::Entity::find_by_id(identity.account_id)
+        .select_only()
+        .column(account_lockout::Column::AccountId)
+        .filter(account_lockout::Column::Deadline.gt(chrono::Utc::now().naive_utc()))
+        .into_query();
+    account::Entity::find_by_id(identity.account_id)
+        .select_only()
+        .column(account::Column::Preferences)
+        .filter(account::Column::Active.eq(true))
+        .filter(account::Column::Status.eq(2))
+        .filter(Expr::exists(session))
+        .filter(Expr::not_exists(lockout))
+        .into_tuple::<serde_json::Value>()
+        .one(transaction)
+        .await
+        .map_err(|error| super::resource::operation_error(error.into()))?
         .ok_or(AuthenticationError::Unauthenticated)
 }
 
@@ -487,16 +577,43 @@ pub async fn authenticate(
         .ok_or(AuthenticationError::Unauthenticated)?;
     let transaction = transaction(db).await?;
     let account = validate(&transaction, &identity, true).await?;
-    let time_zone = super::time_zone::preferred(&account.preferences, settings)?;
+    let principal = BrowserPrincipal::from_preferences(identity, &account.preferences, settings)?;
     transaction.commit().await.map_err(unavailable)?;
-    Ok(BrowserPrincipal {
-        provenance: CredentialProvenance {
-            method: CredentialMethod::BrowserSession,
-            reference: token_digest(&identity.registry_key),
-        },
-        identity,
-        time_zone,
-    })
+    Ok(principal)
+}
+
+pub(crate) async fn begin_episode_read(
+    db: &DatabaseConnection,
+    session: &Session<SessionPgPool>,
+    slug: &str,
+    request_id: String,
+    settings: Option<&serde_json::Value>,
+) -> Result<(BrowserPrincipal, TenantTransaction), AuthenticationError> {
+    let identity = session
+        .get::<Identity>("identity")
+        .ok_or(AuthenticationError::Unauthenticated)?;
+    let lookup = transaction(db).await?;
+    let preferences =
+        validate_preferences(&lookup, &identity, MembershipLookup::BrowserRead).await?;
+    let principal = BrowserPrincipal::from_preferences(identity, &preferences, settings)?;
+    let scope = principal.household_scope(&lookup, slug, request_id).await?;
+    lookup.commit().await.map_err(unavailable)?;
+
+    let tenant = access::begin_browser_read(db, &scope, settings)
+        .await
+        .map_err(super::resource::operation_error)?;
+    let checked = if tenant.scope().actor.account_id == principal.account_id() {
+        project_preferences(tenant.transaction(), &principal.identity)
+            .await
+            .map(|_| ())
+    } else {
+        Err(AuthenticationError::Unauthenticated)
+    };
+    if let Err(error) = checked {
+        tenant.rollback().await.map_err(unavailable)?;
+        return Err(error);
+    }
+    Ok((principal, tenant))
 }
 
 pub(super) async fn record_auth_token(

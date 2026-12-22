@@ -298,17 +298,20 @@ pub(super) async fn begin_with_membership_lookup(
     request_id: &str,
     lookup: MembershipLookup,
 ) -> std::result::Result<(BrowserPrincipal, TenantTransaction), AuthenticationError> {
-    let principal = browser::authenticate(&ctx.db, session, ctx.config.settings.as_ref()).await?;
-    let tenant = principal
-        .begin_household_slug_with_lookup(
-            &ctx.db,
-            slug,
-            request_id.to_owned(),
-            ctx.config.settings.as_ref(),
-            lookup,
-        )
-        .await?;
-    Ok((principal, tenant))
+    let settings = ctx.config.settings.as_ref();
+    let request_id = request_id.to_owned();
+    match lookup {
+        MembershipLookup::Standard => {
+            let principal = browser::authenticate(&ctx.db, session, settings).await?;
+            let tenant = principal
+                .begin_household_slug(&ctx.db, slug, request_id, settings)
+                .await?;
+            Ok((principal, tenant))
+        }
+        MembershipLookup::BrowserRead => {
+            browser::begin_episode_read(&ctx.db, session, slug, request_id, settings).await
+        }
+    }
 }
 
 async fn show(

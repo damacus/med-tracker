@@ -538,7 +538,14 @@ impl ShowContext<'_> {
             let (person, avatar_key) =
                 people::browser::detail(&tenant, self.person_id, principal.time_zone()).await?;
             let pid = person.id;
-            let detail = browser::show(self.ctx, &tenant, pid, self.event_id, page).await?;
+            let detail = match self.membership_lookup {
+                MembershipLookup::Standard => {
+                    browser::show(self.ctx, &tenant, pid, self.event_id, page).await?
+                }
+                MembershipLookup::BrowserRead => {
+                    browser::show_for_read(self.ctx, &tenant, pid, self.event_id, page).await?
+                }
+            };
             let language = report_pdf::locale(locale);
             let labels = report_pdf::shared_translations(language)
                 .map_err(|_| OperationError::Unavailable)?;
@@ -740,7 +747,7 @@ pub(super) async fn show(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    EpisodeReadShellView(view): EpisodeReadShellView,
+    EpisodeReadShellView(view, membership_lookup): EpisodeReadShellView,
     Query(filters): Query<Filters>,
 ) -> Response {
     ShowContext {
@@ -752,7 +759,7 @@ pub(super) async fn show(
         person_id: &person_id,
         event_id: &event_id,
         request_id: request_id(request),
-        membership_lookup: MembershipLookup::BrowserRead,
+        membership_lookup,
     }
     .render(
         filters.locale.as_deref().unwrap_or("en"),

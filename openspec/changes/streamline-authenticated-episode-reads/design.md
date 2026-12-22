@@ -16,3 +16,20 @@ Aim for 20–25 calls inclusive of session and tenant setup, with fewer welcome.
 ## Risks / Trade-offs
 
 A join across the blocking lock could use a stale snapshot. A wider transaction can delay revocation or cause pool contention. Multiple collection joins multiply rows. Test concurrent changes and zero-to-ten growth, use typed relation batches and retain existing boundaries on uncertainty. Roll back each slice by reverting its code and associated budget together.
+
+## First implementation results
+
+On `dd32b6601`, the ten-update episode GET went from 118 to 91 measured SeaORM calls. Eight post-lock account projections removed 16 calls, combining authentication with slug resolution and reusing the freshly installed actor binding removed eight, and the episode projection removed three. The linked-medication fixture stayed at or below 92 for zero, one, five and ten updates with equal counts. The 25-call target remains 66 calls away.
+
+Both shell and detail still establish their own tenant transactions. Keeping a tenant open through independent roster and platform work would extend the session lock and nest pool leases. Moving shell reads after query extraction would change error precedence. Each lookup now releases its connection before acquiring a tenant connection. The tenant locks and checks the session again, retaining RLS, membership, expiry and post-wait account checks. Tests establish end-to-end denial during revocation, deactivation, lockout and expiry. A denial alone cannot identify which of the successive checks caught the change.
+
+Chromium ran warmed baseline, candidate, candidate and baseline batches on the same Mac with the same queued test profile and disposable PostgreSQL 18 fixtures. Each batch measured 40 navigations per route after five warmups. Navigation started at the document time origin and ended after the signed-in navigation, heading, ten updates and Add update control were visible across two animation frames. The dialog was exercised separately. Host preflight idle averages ranged from 85.6% to 90.2%, with no compiler jobs observed in the sampled windows.
+
+| Metric, p50 / p95 in ms | Main | Candidate |
+| --- | ---: | ---: |
+| Episode ready | 100.1 / 113.1 | 91.1 / 103.0 |
+| Episode database time | 39.98 / 49.23 | 32.86 / 40.03 |
+| Episode server duration | 59.76 / 70.52 | 49.99 / 58.55 |
+| Dashboard ready, 105 calls throughout | 92.6 / 106.1 | 92.9 / 105.9 |
+
+Median readiness improved 9.0 ms (9.0%) and p95 improved 10.1 ms (8.9%). Individual candidate batch p95 values differed by 13.3 ms. Treat the tail as descriptive. These are local measurements on synthetic fixtures. The request counter excludes transaction control and work outside SeaORM instrumentation. Revert the implementation and its regression ceilings together to roll back.

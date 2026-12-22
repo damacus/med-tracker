@@ -1,6 +1,6 @@
 use axum::{
     extract::FromRequestParts,
-    http::{HeaderMap, header, request::Parts},
+    http::{HeaderMap, Method, header, request::Parts},
     response::Response,
 };
 use axum_csrf::CsrfToken;
@@ -107,7 +107,16 @@ pub(super) async fn load(
     let (principal, tenant) = begin(ctx, session, slug, request_id)
         .await
         .map_err(authentication_error)?;
-    load_authorized(ctx, (principal, tenant), slug, headers, token, path).await
+    load_authorized(
+        ctx,
+        (principal, tenant),
+        slug,
+        headers,
+        token,
+        path,
+        MembershipLookup::Standard,
+    )
+    .await
 }
 
 pub(super) async fn load_authorized(
@@ -117,6 +126,7 @@ pub(super) async fn load_authorized(
     headers: &HeaderMap,
     token: &CsrfToken,
     path: &str,
+    lookup: MembershipLookup,
 ) -> std::result::Result<ShellContext, Box<Response>> {
     let (principal, tenant) = authority;
     let account = account::Entity::find_by_id(principal.account_id())
@@ -173,7 +183,7 @@ pub(super) async fn load_authorized(
     let authenticity_token = token.authenticity_token().map_err(|_| unavailable())?;
     tenant.commit().await.map_err(operation_error)?;
     let (households, active_household) = principal
-        .households_with_active(&ctx.db, Some(slug))
+        .households_with_active_lookup(&ctx.db, Some(slug), lookup)
         .await
         .map_err(authentication_error)?;
     if !households.iter().any(|household| household.slug == slug) {
@@ -319,7 +329,7 @@ pub(crate) struct ShellView {
 
 pub(crate) struct ShellViewEngine<E>(pub E);
 
-pub(crate) struct EpisodeReadShellView(pub ShellView);
+pub(crate) struct EpisodeReadShellView(pub ShellView, pub MembershipLookup);
 
 impl ShellView {
     pub(super) fn system_administrator(&self) -> bool {
@@ -417,9 +427,14 @@ impl FromRequestParts<AppContext> for EpisodeReadShellView {
         parts: &mut Parts,
         state: &AppContext,
     ) -> std::result::Result<Self, Self::Rejection> {
-        ShellView::extract(parts, state, MembershipLookup::BrowserRead)
+        let lookup = if parts.method == Method::GET {
+            MembershipLookup::BrowserRead
+        } else {
+            MembershipLookup::Standard
+        };
+        ShellView::extract(parts, state, lookup)
             .await
-            .map(Self)
+            .map(|view| Self(view, lookup))
     }
 }
 
@@ -515,6 +530,7 @@ impl ShellView {
                         &parts.headers,
                         &token,
                         parts.uri.path(),
+                        lookup,
                     )
                     .await
                     .map_err(|response| *response)?,
