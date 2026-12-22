@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.6.20](https://github.com/damacus/med-tracker/compare/v0.6.19...v0.6.20) (2026-12-22)
+
+
+### Bug Fixes
+
+* cache versioned public assets ([dd32b66](https://github.com/damacus/med-tracker/commit/dd32b6601d5dfb1286b2cbce03519f21f03c591e))
+* report owned test Compose projects ([#3471](https://github.com/damacus/med-tracker/issues/3471)) ([5d9bcd5](https://github.com/damacus/med-tracker/commit/5d9bcd5192f046bef4a7cd6c6631c5b616a48b80))
+* **web:** clarify weight trends ([#3472](https://github.com/damacus/med-tracker/issues/3472)) ([6e4b586](https://github.com/damacus/med-tracker/commit/6e4b58630b372cb8173ea6ce06d97e4abbdacc45))
+
+
+### Performance Improvements
+
+* batch person detail reads and verify current shared prescriptions ([#3480](https://github.com/damacus/med-tracker/issues/3480)) ([7763393](https://github.com/damacus/med-tracker/commit/7763393ca4e3288333c3ce5f0fa61904245c9c1c))
+* consolidate authenticated episode reads after session locking ([#3473](https://github.com/damacus/med-tracker/issues/3473)) ([4f8cf08](https://github.com/damacus/med-tracker/commit/4f8cf08c510dcfb6898b1cc877d04a3b21e29783))
+* consolidate signed-in episode layout queries ([#3474](https://github.com/damacus/med-tracker/issues/3474)) ([b1c34ba](https://github.com/damacus/med-tracker/commit/b1c34ba9812434c6dc90345eed2af19607d620e4))
+* coordinate signed-in dashboard reads and recheck clinical access ([#3476](https://github.com/damacus/med-tracker/issues/3476)) ([73b0a66](https://github.com/damacus/med-tracker/commit/73b0a66568bb13d2394835d47808151e9b5b8bf9))
+* coordinate signed-in episode reads with live disclosure checks ([#3475](https://github.com/damacus/med-tracker/issues/3475)) ([70136af](https://github.com/damacus/med-tracker/commit/70136afed62d5111332cf32fcf3eba60adec445a))
+* coordinate signed-in search and recheck visible results ([#3479](https://github.com/damacus/med-tracker/issues/3479)) ([91215d9](https://github.com/damacus/med-tracker/commit/91215d9b25774a0b04e80856f9cbb812a65d732a))
+* keep treatment cards typed ([#3469](https://github.com/damacus/med-tracker/issues/3469)) ([90f3354](https://github.com/damacus/med-tracker/commit/90f3354119b7370f428f6b2f4a17c5e1b1b299ca))
+* share inventory, locations and navigation reads with live access checks ([#3478](https://github.com/damacus/med-tracker/issues/3478)) ([de610d6](https://github.com/damacus/med-tracker/commit/de610d6b1d2ed901e3faf4294a706ff3a978e749))
+* share live admission and batch People and Health reads ([#3477](https://github.com/damacus/med-tracker/issues/3477)) ([22b28b7](https://github.com/damacus/med-tracker/commit/22b28b70522bde07f9402e81b72147343803af15))
+
 ## [0.6.19](https://github.com/damacus/med-tracker/compare/v0.6.18...v0.6.19) (2026-12-22)
 
 
