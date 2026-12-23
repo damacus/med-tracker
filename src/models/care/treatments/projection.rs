@@ -1,4 +1,4 @@
-use super::source_stock::source_stock;
+use super::source_stock::{select_stock, source_stock};
 use super::*;
 use crate::models::{
     authorization,
@@ -31,10 +31,11 @@ pub(super) struct SourceRef {
 
 struct SourceContext {
     people: HashMap<i64, String>,
-    medications: HashMap<i64, String>,
+    medications: HashMap<i64, medication::Model>,
     manageable_people: HashSet<i64>,
     recordable_people: HashSet<i64>,
     eligible_stock: HashMap<i64, Vec<i64>>,
+    candidates: Vec<medication::Model>,
     pauses: HashMap<i64, PauseSummary>,
 }
 
@@ -115,6 +116,7 @@ async fn source_context(
     context: &AuthContext,
     sources: &[SourceRef],
     kind: PauseSourceKind,
+    page_subject: Option<&person::Model>,
 ) -> Result<SourceContext, ApiError> {
     if sources.is_empty() {
         return Ok(SourceContext {
@@ -123,17 +125,24 @@ async fn source_context(
             manageable_people: HashSet::new(),
             recordable_people: HashSet::new(),
             eligible_stock: HashMap::new(),
+            candidates: Vec::new(),
             pauses: HashMap::new(),
         });
     }
     let person_ids: Vec<i64> = sources.iter().map(|source| source.person_id).collect();
     let medication_ids: Vec<i64> = sources.iter().map(|source| source.medication_id).collect();
-    let subjects =
+    let subjects = if let Some(subject) = page_subject {
+        if !person_ids.iter().all(|&id| id == subject.id) {
+            return Err(OperationError::NotFound);
+        }
+        vec![subject.clone()]
+    } else {
         crate::models::access::person_queries::household_participants(context.scope().household_id)
             .filter(person::Column::Id.is_in(person_ids))
             .all(db)
             .await
-            .map_err(database_error)?;
+            .map_err(database_error)?
+    };
     let people = subjects
         .iter()
         .map(|person| (person.id, person.portable_id.clone()))
@@ -158,12 +167,20 @@ async fn source_context(
         })
         .map(|subject| subject.id)
         .collect();
-    let manageable_people = access::people_with_access(context, PersonAccess::Manage)
-        .await?
-        .into_iter()
-        .map(|subject| subject.id)
-        .collect();
-    let eligible_stock = source_stock(
+    let manageable_people = if let Some(subject) = page_subject {
+        access::can_access_loaded_person(context, subject, PersonAccess::Manage)
+            .await?
+            .then_some(subject.id)
+            .into_iter()
+            .collect()
+    } else {
+        access::people_with_access(context, PersonAccess::Manage)
+            .await?
+            .into_iter()
+            .map(|subject| subject.id)
+            .collect()
+    };
+    let selection = select_stock(
         db,
         context,
         sources,
@@ -174,10 +191,7 @@ async fn source_context(
         &recordable_people,
     )
     .await?;
-    let medications = source_medications
-        .into_iter()
-        .map(|(id, medication)| (id, medication.portable_id))
-        .collect();
+    let medications = source_medications;
     let source_ids: Vec<i64> = sources.iter().map(|source| source.id).collect();
     let source_column = match kind {
         PauseSourceKind::Schedule => pause_period::Column::ScheduleId,
@@ -284,8 +298,75 @@ async fn source_context(
         medications,
         manageable_people,
         recordable_people,
-        eligible_stock,
+        eligible_stock: selection.ids,
+        candidates: selection.candidates,
         pauses,
+    })
+}
+
+pub(in crate::models::care) struct PageRecord {
+    pub(in crate::models::care) treatment: crate::views::treatments::Treatment,
+    pub(in crate::models::care) original: medication::Model,
+    pub(in crate::models::care) alternatives: Vec<medication::Model>,
+}
+
+pub(in crate::models::care) async fn page_record(
+    tenant: &TenantTransaction,
+    subject: &person::Model,
+    source: &crate::models::care::dose_occurrences::Source,
+) -> Result<PageRecord, OperationError> {
+    use crate::models::care::dose_occurrences::Source;
+    use crate::models::entities::shared_schedule;
+    use crate::views::{DataResponse, treatments::Treatment};
+
+    let (kind, reference) = match source {
+        Source::Schedule(row) => (PauseSourceKind::Schedule, SourceRef::from(row)),
+        Source::Assignment(row) => (PauseSourceKind::PersonMedication, SourceRef::from(row)),
+    };
+    let medication_id = reference.medication_id;
+    let db = tenant.transaction();
+    let mut associations = source_context(db, tenant, &[reference], kind, Some(subject)).await?;
+    let treatment = match source {
+        Source::Schedule(row) => {
+            let reference_date = Utc::now()
+                .with_timezone(&crate::models::care::doses::app_zone(tenant.settings()))
+                .date_naive();
+            let pause_start = if let Some(plan) = row.person_schedule_id.as_ref() {
+                shared_schedule::Entity::find_by_id(plan)
+                    .one(db)
+                    .await?
+                    .ok_or(OperationError::Forbidden)?
+                    .pause_started_at
+            } else {
+                None
+            };
+            let data = schedule_row(row.clone(), &associations, reference_date, pause_start);
+            Treatment::Schedule(Box::new(DataResponse { data }))
+        }
+        Source::Assignment(row) => {
+            let data = assignment_row(row.clone(), &associations);
+            Treatment::Assignment(Box::new(DataResponse { data }))
+        }
+    };
+    let original = associations
+        .medications
+        .remove(&medication_id)
+        .ok_or(OperationError::Forbidden)?;
+    let eligible: HashSet<_> = treatment
+        .source()
+        .eligible_stock_medication_ids
+        .iter()
+        .copied()
+        .collect();
+    let alternatives = associations
+        .candidates
+        .into_iter()
+        .filter(|candidate| candidate.id != original.id && eligible.contains(&candidate.id))
+        .collect();
+    Ok(PageRecord {
+        treatment,
+        original,
+        alternatives,
     })
 }
 
@@ -318,7 +399,8 @@ pub(crate) async fn serialize_schedules(
         .map(|state| (state.id, state.pause_started_at))
         .collect();
     let sources: Vec<SourceRef> = records.iter().map(SourceRef::from).collect();
-    let associations = source_context(db, context, &sources, PauseSourceKind::Schedule).await?;
+    let associations =
+        source_context(db, context, &sources, PauseSourceKind::Schedule, None).await?;
     Ok(records
         .into_iter()
         .map(|record| {
@@ -368,7 +450,10 @@ fn schedule_row(
             person_id: record.person_id,
             person_portable_id: associations.people.get(&record.person_id).cloned(),
             medication_id: record.medication_id,
-            medication_portable_id: associations.medications.get(&record.medication_id).cloned(),
+            medication_portable_id: associations
+                .medications
+                .get(&record.medication_id)
+                .map(|medicine| medicine.portable_id.clone()),
             dose_amount: record
                 .dose_amount
                 .map(|value| decimal_string(value.to_string())),
@@ -411,8 +496,14 @@ pub(crate) async fn serialize_assignments(
     records: Vec<person_medication::Model>,
 ) -> Result<Vec<Assignment>, ApiError> {
     let sources: Vec<SourceRef> = records.iter().map(SourceRef::from).collect();
-    let associations =
-        source_context(db, context, &sources, PauseSourceKind::PersonMedication).await?;
+    let associations = source_context(
+        db,
+        context,
+        &sources,
+        PauseSourceKind::PersonMedication,
+        None,
+    )
+    .await?;
     Ok(records
         .into_iter()
         .map(|record| assignment_row(record, &associations))
@@ -428,7 +519,10 @@ fn assignment_row(record: person_medication::Model, associations: &SourceContext
             person_id: record.person_id,
             person_portable_id: associations.people.get(&record.person_id).cloned(),
             medication_id: record.medication_id,
-            medication_portable_id: associations.medications.get(&record.medication_id).cloned(),
+            medication_portable_id: associations
+                .medications
+                .get(&record.medication_id)
+                .map(|medicine| medicine.portable_id.clone()),
             dose_amount: record
                 .dose_amount
                 .map(|value| decimal_string(value.to_string())),

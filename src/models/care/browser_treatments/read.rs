@@ -22,6 +22,7 @@ use sea_orm::{
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
+pub(super) mod page;
 mod schedules;
 
 pub(in crate::models::care) struct ReadCards {
@@ -36,15 +37,34 @@ pub(in crate::models::care) async fn read_cards(
     tenant: &TenantTransaction,
     person_id: i64,
 ) -> Result<ReadCards, OperationError> {
-    let executions = schedules::read(tenant, schedule::Column::PersonId.eq(person_id)).await?;
-    let assignments = person_medication::Entity::find()
+    Ok(cards(tenant, person_id, None).await?.0)
+}
+
+async fn cards(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    offset: Option<u64>,
+) -> Result<(ReadCards, bool), OperationError> {
+    let mut executions =
+        schedules::window(tenant, schedule::Column::PersonId.eq(person_id), offset).await?;
+    let mut assignment_query = person_medication::Entity::find()
         .in_tenant(tenant.scope().household_id)
         .filter(person_medication::Column::PersonId.eq(person_id))
-        .filter(person_medication::Column::RetiredAt.is_null())
-        .order_by_asc(person_medication::Column::Position)
+        .filter(person_medication::Column::RetiredAt.is_null());
+    if let Some(offset) = offset {
+        assignment_query = assignment_query.offset(offset).limit(21);
+    } else {
+        assignment_query = assignment_query.order_by_asc(person_medication::Column::Position);
+    }
+    let mut assignments = assignment_query
         .order_by_asc(person_medication::Column::Id)
         .all(tenant.transaction())
         .await?;
+    let more = offset.is_some() && (assignments.len() > 20 || executions.len() > 20);
+    if more {
+        assignments.truncate(20);
+        executions.truncate(20);
+    }
     let mut medicines = load_medicines(
         tenant,
         executions
@@ -72,13 +92,16 @@ pub(in crate::models::care) async fn read_cards(
         assignments.iter().map(|row| row.id).collect(),
     )
     .await?;
-    Ok(ReadCards {
-        schedules,
-        assignments,
-        medicines,
-        periods,
-        app_zone: doses::app_zone(tenant.settings()),
-    })
+    Ok((
+        ReadCards {
+            schedules,
+            assignments,
+            medicines,
+            periods,
+            app_zone: doses::app_zone(tenant.settings()),
+        },
+        more,
+    ))
 }
 
 pub(in crate::models::care) struct StockDisclosure(Option<Select<medication::Entity>>);

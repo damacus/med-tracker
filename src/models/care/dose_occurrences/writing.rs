@@ -226,10 +226,20 @@ pub(crate) async fn browser_list(
     query: RangeQuery,
     secret: &Arc<[u8]>,
 ) -> Result<DataResponse<Vec<BrowserDoseOccurrence>>, OperationError> {
-    list_with_projection(
+    access::recheck(tenant).await?;
+    let source = source(tenant, kind, id, false).await?;
+    browser_list_for_source(tenant, &source, query, secret).await
+}
+
+pub(in crate::models::care) async fn browser_list_for_source(
+    tenant: &TenantTransaction,
+    source: &Source,
+    query: RangeQuery,
+    secret: &Arc<[u8]>,
+) -> Result<DataResponse<Vec<BrowserDoseOccurrence>>, OperationError> {
+    project_list(
         tenant,
-        kind,
-        id,
+        source,
         query,
         secret,
         true,
@@ -268,6 +278,17 @@ async fn list_with_projection<T>(
 ) -> Result<DataResponse<Vec<T>>, OperationError> {
     access::recheck(tenant).await?;
     let source = source(tenant, kind, id, false).await?;
+    project_list(tenant, &source, query, secret, execution, project).await
+}
+
+async fn project_list<T>(
+    tenant: &TenantTransaction,
+    source: &Source,
+    query: RangeQuery,
+    secret: &Arc<[u8]>,
+    execution: bool,
+    project: impl Fn(&Arc<[u8]>, &Source, &Occurrence) -> T,
+) -> Result<DataResponse<Vec<T>>, OperationError> {
     let (start, end) = query
         .start_date
         .as_deref()
@@ -276,20 +297,14 @@ async fn list_with_projection<T>(
         .filter(|(start, end)| end >= start && (*end - *start).num_days() <= 30)
         .ok_or_else(|| invalid("date_range", "must contain at most 31 inclusive days"))?;
     let rows = if execution {
-        projection::projected_execution(
-            tenant.transaction(),
-            &source,
-            start,
-            end,
-            tenant.settings(),
-        )
-        .await?
+        projection::projected_execution(tenant.transaction(), source, start, end, tenant.settings())
+            .await?
     } else {
-        projected(tenant.transaction(), &source, start, end, tenant.settings()).await?
+        projected(tenant.transaction(), source, start, end, tenant.settings()).await?
     };
     let data = rows
         .iter()
-        .map(|row| project(secret, &source, row))
+        .map(|row| project(secret, source, row))
         .collect();
     Ok(DataResponse { data })
 }

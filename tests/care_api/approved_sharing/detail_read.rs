@@ -4,6 +4,9 @@ use loco_rs::TestServer;
 use med_tracker::models::_entities::medication_pause_periods;
 use scraper::{Html, Selector};
 
+#[path = "treatment_page_read.rs"]
+mod treatment_page_read;
+
 async fn receiving_detail(app: &Application) -> (SharedCare, String, String) {
     let today = chrono::Utc::now().date_naive();
     let start = (today - chrono::Duration::days(7)).to_string();
@@ -442,6 +445,80 @@ async fn receiving_detail_batches_multiple_linked_schedules() {
         calls[0] <= 25,
         "linked person detail exceeded 25 calls: {calls:?}"
     );
+}
+
+#[tokio::test]
+async fn treatment_page_read_refreshes_shared_dose_once_and_keeps_origin_notes_private() {
+    let app = sharing_app().await;
+    let (care, path, cookie) = receiving_detail(&app).await;
+    let (boot, server) = boot_page_server(&app).await;
+    let list = format!("{path}/treatments");
+    let source = format!("{list}/schedules/{}", care.source_b);
+    let doses = format!("{source}/doses");
+    page_html(&server, &doses, &cookie).await;
+    remote_change(&app, &care, json!({"schedule":{"dose_amount":"3"}})).await;
+    let before = stored(&app, &care).await;
+    let amount = |state: &Stored| {
+        state
+            .sources
+            .iter()
+            .find(|row| row.id == care.source_b)
+            .unwrap()
+            .dose_amount
+    };
+    let budget = PageQueryBudget::new();
+    let stale = budget.read(&server, &doses, &cookie).await;
+    let refreshed = stored(&app, &care).await;
+    let fresh = budget.read(&server, &doses, &cookie).await;
+    let index = budget.read(&server, &list, &cookie).await;
+    let calls = budget.calls(3);
+    println!("Receiving household doses stale/fresh and treatments list {calls:?}");
+    assert_eq!(amount(&before), Some(Decimal::new(2, 0)));
+    assert_eq!(amount(&refreshed), Some(Decimal::new(3, 0)));
+    assert_eq!(stored(&app, &care).await, refreshed);
+    for html in [&stale, &fresh, &index] {
+        assert!(html.contains("Synthetic tablets"));
+        assert!(!html.contains("Synthetic private origin clinical note"));
+        assert!(!html.contains(&format!("{source}/edit")));
+    }
+    let dose = Selector::parse(&format!("a[href='{doses}'] + p")).unwrap();
+    let document = Html::parse_document(&index);
+    let summary = document
+        .select(&dose)
+        .next()
+        .unwrap()
+        .text()
+        .collect::<String>();
+    assert!(summary.starts_with("3.0 tablet · "), "{summary}");
+    close_page_server(boot, server, app).await;
+    assert!(calls[0] <= 55, "stale shared doses: {calls:?}");
+    assert!(calls[1] <= 52, "fresh shared doses: {calls:?}");
+    assert!(calls[2] <= 25, "shared treatment list: {calls:?}");
+}
+
+#[tokio::test]
+async fn treatment_page_read_never_links_a_replacement_prescription_to_the_previous_stock() {
+    let app = sharing_app().await;
+    let (care, path, cookie) = receiving_detail(&app).await;
+    let (boot, server) = boot_page_server(&app).await;
+    let list = format!("{path}/treatments");
+    let stock = format!(
+        "/households/{}/medications/{}",
+        care.invitation.target_slug, care.stock_b.id
+    );
+    let linked = page_html(&server, &list, &cookie).await;
+    assert!(linked.contains(&format!("href=\"{stock}\"")));
+    change_prescribed_product(&app, &care).await;
+    let before = stored(&app, &care).await;
+    let updated = page_html(&server, &list, &cookie).await;
+    assert_eq!(stored(&app, &care).await, before);
+    assert!(updated.contains("Synthetic replacement product"));
+    assert!(updated.contains("3.0 mg"));
+    assert!(updated.contains(&format!("{list}/schedules/{}/doses", care.source_b)));
+    assert!(!updated.contains(&format!("href=\"{stock}\"")));
+    assert!(!updated.contains("Synthetic tablets"));
+    assert!(!updated.contains("Synthetic private origin clinical note"));
+    close_page_server(boot, server, app).await;
 }
 
 #[tokio::test]

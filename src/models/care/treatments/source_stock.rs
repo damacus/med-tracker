@@ -15,12 +15,32 @@ pub(super) async fn source_stock(
     medications: &HashMap<i64, &medication::Model>,
     recordable_people: &HashSet<i64>,
 ) -> Result<HashMap<i64, Vec<i64>>, ApiError> {
+    Ok(
+        select_stock(db, context, sources, medications, recordable_people)
+            .await?
+            .ids,
+    )
+}
+
+#[derive(Default)]
+pub(super) struct StockSelection {
+    pub(super) ids: HashMap<i64, Vec<i64>>,
+    pub(super) candidates: Vec<medication::Model>,
+}
+
+pub(super) async fn select_stock(
+    db: &DatabaseTransaction,
+    context: &AuthContext,
+    sources: &[SourceRef],
+    medications: &HashMap<i64, &medication::Model>,
+    recordable_people: &HashSet<i64>,
+) -> Result<StockSelection, ApiError> {
     let recordable_sources: Vec<&SourceRef> = sources
         .iter()
         .filter(|source| recordable_people.contains(&source.person_id))
         .collect();
     if recordable_sources.is_empty() {
-        return Ok(HashMap::new());
+        return Ok(StockSelection::default());
     }
     let household_id = context.scope().household_id;
     let plan_ids: HashSet<_> = recordable_sources
@@ -108,7 +128,7 @@ pub(super) async fn source_stock(
         })
         .collect();
     if eligible_sources.is_empty() {
-        return Ok(HashMap::new());
+        return Ok(StockSelection::default());
     }
     let identities = eligible_sources.iter().fold(
         Condition::any(),
@@ -189,7 +209,7 @@ pub(super) async fn source_stock(
             }
         }
     }
-    Ok(eligible_sources
+    let ids = eligible_sources
         .into_iter()
         .map(|(source, original, stock_match)| {
             let linked_ids = linked_stock.get(&source.person_id);
@@ -259,5 +279,6 @@ pub(super) async fn source_stock(
                 .collect();
             (source.id, ids)
         })
-        .collect())
+        .collect();
+    Ok(StockSelection { ids, candidates })
 }

@@ -177,6 +177,8 @@ mod support_expiry;
 mod sync;
 #[path = "requests/storage_guard.rs"]
 mod template;
+#[path = "care_api/treatment_page_read.rs"]
+mod treatment_page_read;
 #[path = "care_api/treatment_timestamps.rs"]
 mod treatment_timestamps;
 #[path = "care_api/treatments.rs"]
