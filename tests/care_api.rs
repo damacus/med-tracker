@@ -141,6 +141,8 @@ mod portable_imports;
 mod profile;
 #[path = "care_api/profile_export.rs"]
 mod profile_export;
+#[path = "care_api/profile_page_read.rs"]
+mod profile_page_read;
 #[path = "care_api/push_subscriptions.rs"]
 mod push_subscriptions;
 #[path = "care_api/referrals.rs"]

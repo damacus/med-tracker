@@ -252,6 +252,22 @@ impl BrowserPrincipal {
         })
     }
 
+    pub(crate) async fn profile_households(
+        &self,
+        transaction: &DatabaseTransaction,
+        implicit: bool,
+    ) -> Result<(Vec<BrowserHousehold>, Option<BrowserHousehold>), AuthenticationError> {
+        preferences_for_locked_session(transaction, &self.identity).await?;
+        let households = self.load_households(transaction).await?;
+        let active = if implicit {
+            preferences_for_locked_session(transaction, &self.identity).await?;
+            self.load_active_household(transaction).await?
+        } else {
+            None
+        };
+        Ok((households, active))
+    }
+
     pub async fn households(
         &self,
         db: &DatabaseConnection,
@@ -545,6 +561,13 @@ async fn project_preferences(
     identity: &Identity,
 ) -> Result<serde_json::Value, AuthenticationError> {
     lock_identity_session(transaction, identity).await?;
+    preferences_for_locked_session(transaction, identity).await
+}
+
+async fn preferences_for_locked_session(
+    transaction: &DatabaseTransaction,
+    identity: &Identity,
+) -> Result<serde_json::Value, AuthenticationError> {
     let session = identity_session::Entity::find()
         .select_only()
         .column(identity_session::Column::Id)
@@ -574,6 +597,27 @@ async fn project_preferences(
         .await
         .map_err(|error| super::resource::operation_error(error.into()))?
         .ok_or(AuthenticationError::Unauthenticated)
+}
+
+pub(crate) async fn begin_account_read(
+    db: &DatabaseConnection,
+    session: &Session<SessionPgPool>,
+    settings: Option<&serde_json::Value>,
+) -> Result<(BrowserPrincipal, DatabaseTransaction), AuthenticationError> {
+    let identity = session
+        .get::<Identity>("identity")
+        .ok_or(AuthenticationError::Unauthenticated)?;
+    let transaction = transaction(db).await?;
+    bind_identity(&transaction, &identity).await?;
+    account::Entity::find_by_id(identity.account_id)
+        .lock(sea_orm::sea_query::LockType::Share)
+        .one(&transaction)
+        .await
+        .map_err(unavailable)?
+        .ok_or(AuthenticationError::Unauthenticated)?;
+    let preferences = project_preferences(&transaction, &identity).await?;
+    let principal = BrowserPrincipal::from_preferences(identity, &preferences, settings)?;
+    Ok((principal, transaction))
 }
 
 pub async fn authenticate(

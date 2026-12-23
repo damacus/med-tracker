@@ -471,6 +471,7 @@ fn optional_shell_error<T>(
 }
 
 pub(crate) struct ShellView {
+    pub(super) deferred_profile: bool,
     canonical_workspace: bool,
     engine: TeraView,
     provider_name: String,
@@ -522,6 +523,26 @@ impl DeferredShell {
 }
 
 impl ShellView {
+    pub(super) fn account_view(
+        engine: TeraView,
+        provider_name: String,
+        shell: Option<ShellContext>,
+    ) -> Self {
+        Self {
+            deferred_profile: false,
+            canonical_workspace: true,
+            engine,
+            provider_name,
+            shell,
+            presentation: None,
+            flow: None,
+        }
+    }
+
+    pub(super) fn profile_with_shell(&self, shell: ShellContext) -> Self {
+        Self::account_view(self.engine.clone(), self.provider_name.clone(), Some(shell))
+    }
+
     pub(super) fn system_administrator(&self) -> bool {
         self.shell
             .as_ref()
@@ -670,13 +691,53 @@ impl ShellView {
         let canonical_profile = path == "/profile" || path.starts_with("/profile/");
         let canonical_workspace =
             canonical_profile || path == "/administration" || path.starts_with("/administration/");
-        let slug = if slug.is_none() && canonical_workspace {
+        let profile_read = path == "/profile" && parts.method == Method::GET;
+        let deferred_profile = profile_read && presentation.is_none();
+        let slug = if deferred_profile
+            || (profile_read
+                && presentation
+                    .as_ref()
+                    .is_some_and(|flow| flow.account_fragment()))
+        {
+            None
+        } else if slug.is_none() && canonical_workspace {
             let explicit =
                 url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes())
                     .find(|(key, _)| key == "household")
                     .map(|(_, value)| value.into_owned());
             if explicit.is_some() {
                 explicit
+            } else if profile_read {
+                let session = Session::<SessionPgPool>::from_request_parts(parts, state)
+                    .await
+                    .map_err(|_| unavailable())?;
+                match crate::models::identity::browser::begin_account_read(
+                    &state.db,
+                    &session,
+                    state.config.settings.as_ref(),
+                )
+                .await
+                {
+                    Ok((principal, transaction)) => {
+                        let selection = principal.profile_households(&transaction, true).await;
+                        transaction.commit().await.map_err(|_| unavailable())?;
+                        match selection {
+                            Ok((mut households, active)) => active
+                                .or_else(|| {
+                                    if households.len() == 1 {
+                                        households.pop()
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .map(|h| h.slug),
+                            Err(error) => {
+                                optional_shell_error(error).map_err(|response| *response)?
+                            }
+                        }
+                    }
+                    Err(error) => optional_shell_error(error).map_err(|response| *response)?,
+                }
             } else {
                 let session = Session::<SessionPgPool>::from_request_parts(parts, state)
                     .await
@@ -733,21 +794,47 @@ impl ShellView {
                 .get::<loco_rs::controller::middleware::request_id::LocoRequestId>()
                 .map(|id| id.get().to_owned())
                 .unwrap_or_default();
-            match begin_with_membership_lookup(state, &session, &slug, &request_id, lookup).await {
-                Ok(authority) => Some(
-                    load_authorized(
-                        state,
-                        authority,
-                        &slug,
-                        &parts.headers,
-                        &token,
-                        parts.uri.path(),
-                        lookup,
-                    )
+            if profile_read {
+                match begin_browser_page(
+                    &state.db,
+                    &session,
+                    &slug,
+                    request_id,
+                    state.config.settings.as_ref(),
+                )
+                .await
+                {
+                    Ok(page) => {
+                        let (tenant, layout) = ShellData::finish(page)
+                            .await
+                            .map_err(|response| *response)?;
+                        let shell = layout
+                            .into_context(&parts.headers, &slug, parts.uri.path(), &token)
+                            .map_err(|response| *response)?;
+                        tenant.commit().await.map_err(operation_error)?;
+                        Some(shell)
+                    }
+                    Err(error) => optional_shell_error(error).map_err(|response| *response)?,
+                }
+            } else {
+                match begin_with_membership_lookup(state, &session, &slug, &request_id, lookup)
                     .await
-                    .map_err(|response| *response)?,
-                ),
-                Err(error) => optional_shell_error(error).map_err(|response| *response)?,
+                {
+                    Ok(authority) => Some(
+                        load_authorized(
+                            state,
+                            authority,
+                            &slug,
+                            &parts.headers,
+                            &token,
+                            parts.uri.path(),
+                            lookup,
+                        )
+                        .await
+                        .map_err(|response| *response)?,
+                    ),
+                    Err(error) => optional_shell_error(error).map_err(|response| *response)?,
+                }
             }
         } else {
             None
@@ -756,13 +843,20 @@ impl ShellView {
             let session = Session::<SessionPgPool>::from_request_parts(parts, state)
                 .await
                 .map_err(|_| unavailable())?;
-            super::profile::dialogs::Frame::load(state, &session, &parts.headers, presentation)
-                .await
-                .map_err(|response| *response)?
+            super::profile::dialogs::Frame::load(
+                state,
+                &session,
+                &parts.headers,
+                presentation,
+                profile_read,
+            )
+            .await
+            .map_err(|response| *response)?
         } else {
             None
         };
         let view = Self {
+            deferred_profile,
             canonical_workspace,
             engine,
             provider_name: crate::models::identity::better_auth::oidc::provider_name(
