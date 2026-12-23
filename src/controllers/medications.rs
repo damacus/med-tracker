@@ -571,7 +571,7 @@ async fn edit_stock(
         &token,
         &slug,
         rendering::StockPage {
-            snapshot,
+            medication: &snapshot.medication,
             draft: &draft,
             error: None,
             status: StatusCode::OK,
@@ -858,7 +858,7 @@ async fn adjust_stock(
                 Err(error) => return authentication_error(error),
             };
             if forms::field(&draft, "presentation") == "stock" && forms::can_adjust(&tenant) {
-                let snapshot = match medications::read_stock_snapshot(&tenant, &id).await {
+                let medication = match medications::reading::form_medication(&tenant, &id).await {
                     Ok(value) => value,
                     Err(error) => return operation_error(error),
                 };
@@ -867,7 +867,7 @@ async fn adjust_stock(
                     &token,
                     &slug,
                     rendering::StockPage {
-                        snapshot,
+                        medication: &medication,
                         draft: &draft,
                         error: Some(forms::message(&error)),
                         status: forms::status(&error),
