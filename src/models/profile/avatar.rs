@@ -1,5 +1,9 @@
 use super::*;
-use crate::models::entities::active_storage_blob;
+use crate::models::{
+    entities::{active_storage_blob, membership},
+    identity::browser::BrowserPrincipal,
+    ids::{AccountId, PersonId},
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use image::{ImageFormat, ImageReader, Limits, imageops::FilterType};
@@ -115,6 +119,7 @@ pub struct Image {
     pub checksum: String,
 }
 
+#[derive(PartialEq)]
 pub struct Attachment {
     pub key: String,
     pub content_type: String,
@@ -366,48 +371,141 @@ pub async fn attachment(
     .await
 }
 
+#[derive(PartialEq)]
+struct PersonPhoto {
+    person_id: PersonId,
+    owner_id: Option<AccountId>,
+    attachment_id: Option<i64>,
+    attachment: Attachment,
+}
+
+pub(crate) struct BrowserPhoto {
+    viewer: membership::Model,
+    photo: PersonPhoto,
+}
+
+impl BrowserPhoto {
+    pub(crate) fn attachment(&self) -> &Attachment {
+        &self.photo.attachment
+    }
+
+    pub(crate) async fn recheck(
+        &self,
+        tenant: &TenantTransaction,
+        principal: &BrowserPrincipal,
+        slug: &str,
+    ) -> Result<(), OperationError> {
+        let viewer = tenant.membership();
+        if viewer.id != self.viewer.id
+            || viewer.person_id != self.viewer.person_id
+            || viewer.household_id != self.viewer.household_id
+            || viewer.role != self.viewer.role
+            || viewer.permissions_version != self.viewer.permissions_version
+        {
+            return Err(OperationError::Forbidden);
+        }
+        let query = access::person_queries::household_people(tenant.scope())
+            .filter(person::Column::Id.eq(self.photo.person_id.get()))
+            .filter(principal.live_household(tenant, slug));
+        let current = read_photo(tenant, query, OperationError::Forbidden).await?;
+        if current.as_ref() != Some(&self.photo) {
+            return Err(OperationError::NotFound);
+        }
+        Ok(())
+    }
+}
+
+#[derive(sea_orm::FromQueryResult)]
+struct PhotoRow {
+    #[sea_orm(nested)]
+    person: person::Model,
+    owner_id: Option<i64>,
+    attachment_id: Option<i64>,
+    photo_key: Option<String>,
+    photo_content_type: Option<String>,
+    photo_service: Option<String>,
+}
+
+pub(crate) async fn browser_photo(
+    tenant: &TenantTransaction,
+    principal: &BrowserPrincipal,
+    slug: &str,
+    person: &str,
+) -> Result<BrowserPhoto, OperationError> {
+    let query =
+        people::selected_query(tenant, person).filter(principal.live_household(tenant, slug));
+    let photo = read_photo(tenant, query, OperationError::NotFound)
+        .await?
+        .ok_or(OperationError::NotFound)?;
+    Ok(BrowserPhoto {
+        viewer: tenant.membership().clone(),
+        photo,
+    })
+}
+
 pub async fn person_attachment(
     tenant: &TenantTransaction,
     person_id: i64,
 ) -> Result<Option<Attachment>, OperationError> {
-    crate::models::access::require_person_access(tenant, person_id, PersonAccess::View).await?;
-    let person = person::Entity::find_by_id(person_id)
-        .one(tenant.transaction())
+    access::recheck(tenant).await?;
+    let query = access::person_queries::household_people(tenant.scope())
+        .filter(person::Column::Id.eq(person_id));
+    Ok(read_photo(tenant, query, OperationError::Forbidden)
         .await?
-        .ok_or(OperationError::NotFound)?;
-    if !super::avatar_choice::Source::from_code(person.avatar_source).shows_photo() {
-        return Ok(None);
-    }
-    if let Some(owner) = account::Entity::find()
-        .filter(account::Column::PersonId.eq(person_id))
-        .one(tenant.transaction())
-        .await?
-    {
-        return account_attachment(
-            tenant.transaction(),
-            crate::models::ids::AccountId::from_database(owner.id),
-        )
-        .await;
-    }
-    let attached = active_storage_attachment::Entity::find()
-        .filter(active_storage_attachment::Column::HouseholdId.eq(tenant.scope().household_id))
-        .filter(active_storage_attachment::Column::RecordType.eq("Person"))
-        .filter(active_storage_attachment::Column::RecordId.eq(person_id))
-        .filter(active_storage_attachment::Column::Name.eq("avatar"))
-        .one(tenant.transaction())
-        .await?;
-    let Some(attached) = attached else {
-        return Ok(None);
+        .map(|photo| photo.attachment))
+}
+
+async fn read_photo(
+    tenant: &TenantTransaction,
+    query: sea_orm::Select<person::Entity>,
+    missing: OperationError,
+) -> Result<Option<PersonPhoto>, OperationError> {
+    use active_storage_blob::Column as Blob;
+    use sea_orm::sea_query::{Alias, Expr, Func};
+
+    let field = |name: &'static str, column: Blob| {
+        Func::coalesce([
+            Expr::col((Alias::new("account_avatars"), Alias::new(name))),
+            Expr::col(column.as_column_ref()),
+        ])
     };
-    let blob = active_storage_blob::Entity::find_by_id(attached.blob_id)
+    let row = shell_identity::join_portrait(tenant, query)
+        .column_as(account::Column::Id, "owner_id")
+        .column_as(active_storage_attachment::Column::Id, "attachment_id")
+        .expr_as(field("key", Blob::Key), "photo_key")
+        .expr_as(
+            field("content_type", Blob::ContentType),
+            "photo_content_type",
+        )
+        .expr_as(field("service_name", Blob::ServiceName), "photo_service")
+        .into_model::<PhotoRow>()
         .one(tenant.transaction())
         .await?
+        .ok_or(missing)?;
+    if !access::can_access_loaded_person(tenant, &row.person, PersonAccess::View).await? {
+        return Err(OperationError::Forbidden);
+    }
+    if !super::avatar_choice::Source::from_code(row.person.avatar_source).shows_photo() {
+        return Ok(None);
+    }
+    if row.photo_key.is_none() && row.attachment_id.is_none() {
+        return Ok(None);
+    }
+    let service_name = row
+        .photo_service
         .ok_or_else(|| OperationError::unavailable("invariant"))?;
-    require_supported_service(&blob.service_name)?;
-    Ok(Some(Attachment {
-        key: blob.key,
-        content_type: blob.content_type.unwrap_or_else(|| "image/png".into()),
-        service_name: blob.service_name,
+    require_supported_service(&service_name)?;
+    Ok(Some(PersonPhoto {
+        person_id: PersonId::from_database(row.person.id),
+        owner_id: row.owner_id.map(AccountId::from_database),
+        attachment_id: row.attachment_id,
+        attachment: Attachment {
+            key: row
+                .photo_key
+                .ok_or_else(|| OperationError::unavailable("invariant"))?,
+            content_type: row.photo_content_type.unwrap_or_else(|| "image/png".into()),
+            service_name,
+        },
     }))
 }
 

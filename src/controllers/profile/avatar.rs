@@ -52,7 +52,7 @@ async fn show_image(
         &ctx.db,
         &session,
         &slug,
-        request_id.clone(),
+        request_id,
         ctx.config.settings.as_ref(),
     )
     .await
@@ -60,16 +60,11 @@ async fn show_image(
         Ok(value) => value,
         Err(error) => return private(authentication_error(error)),
     };
-    let person_id =
-        match crate::models::care::people::read(&tenant, &person, principal.time_zone()).await {
-            Ok((person, _)) => person.data.id,
-            Err(error) => return private(operation_error(error)),
-        };
-    let attachment = match avatar::person_attachment(&tenant, person_id).await {
-        Ok(Some(value)) => value,
-        Ok(None) => return private(operation_error(OperationError::NotFound)),
+    let photo = match avatar::browser_photo(&tenant, &principal, &slug, &person).await {
+        Ok(value) => value,
         Err(error) => return private(operation_error(error)),
     };
+    let scope = tenant.scope().clone();
     if tenant.commit().await.is_err() {
         return private(unavailable());
     }
@@ -77,25 +72,23 @@ async fn show_image(
         Ok(value) => value,
         Err(_) => return private(unavailable()),
     };
-    let bytes = match storage.get(&attachment.key).await {
+    let bytes = match storage.get(&photo.attachment().key).await {
         Ok(value) => value,
         Err(_) => return private(unavailable()),
     };
-    let image = match avatar::decode(&bytes, &attachment.content_type) {
+    let image = match avatar::decode(&bytes, &photo.attachment().content_type) {
         Ok(value) => value,
         Err(_) => return private(unavailable()),
     };
     let tenant = match principal
-        .begin_household_slug(&ctx.db, &slug, request_id, ctx.config.settings.as_ref())
+        .begin_household_read(&ctx.db, &scope, ctx.config.settings.as_ref())
         .await
     {
         Ok(value) => value,
         Err(error) => return private(authentication_error(error)),
     };
-    match avatar::person_attachment(&tenant, person_id).await {
-        Ok(Some(current)) if current.key == attachment.key => {}
-        Ok(_) => return private(operation_error(OperationError::NotFound)),
-        Err(error) => return private(operation_error(error)),
+    if let Err(error) = photo.recheck(&tenant, &principal, &slug).await {
+        return private(operation_error(error));
     }
     if tenant.commit().await.is_err() {
         return private(unavailable());

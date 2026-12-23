@@ -63,7 +63,7 @@ fn scope(tenant: &TenantTransaction) -> sea_orm::Select<person::Entity> {
     access::person_queries::household_people(tenant.scope())
 }
 
-pub(super) fn selected_query(
+pub(crate) fn selected_query(
     tenant: &TenantTransaction,
     id: &str,
 ) -> sea_orm::Select<person::Entity> {

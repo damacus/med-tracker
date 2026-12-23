@@ -13,7 +13,7 @@ use crate::models::{
 };
 
 mod episode;
-pub(crate) use episode::{episode_portraits, page_portraits, participant_portraits};
+pub(crate) use episode::{episode_portraits, join_portrait, page_portraits, participant_portraits};
 
 pub(crate) struct ShellIdentity {
     pub account: account::Model,

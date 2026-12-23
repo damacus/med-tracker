@@ -14,6 +14,9 @@ use tokio::sync::Notify;
 #[path = "profile_page_read/key_panel.rs"]
 mod key_panel;
 
+#[path = "profile_page_read/portraits.rs"]
+mod portraits;
+
 #[tokio::test]
 async fn root_and_chooser_follow_current_membership() {
     let app = Application::new().await;
@@ -204,33 +207,114 @@ async fn private_avatars_recheck_membership_and_attachment_after_storage() {
         assert_eq!(response.header(header::CONTENT_TYPE), "image/png");
         assert!(response.as_bytes().starts_with(b"\x89PNG"));
     }
-    for (path, status) in [
-        (person.as_str(), StatusCode::FORBIDDEN),
-        (account, StatusCode::NOT_FOUND),
+    let subject = f.foreign_household().await;
+    let other = format!(
+        "/households/{}/people/{}/avatar",
+        f.household.slug, subject.account.person_id
+    );
+    let membership = people_read::membership(f.household.id, subject.account.person_id)
+        .insert(&f.admin)
+        .await
+        .unwrap();
+    avatar::insert_avatar(
+        &f.admin,
+        subject.account.id,
+        &uuid::Uuid::new_v4().to_string(),
+    )
+    .await;
+    let session = fixture_browser_session(&app).await;
+    #[derive(Debug)]
+    enum Change {
+        Rename,
+        Suspend,
+        Expire,
+        Permissions,
+        ChooseIcon,
+        Replace,
+        Revoke,
+        Remove,
+    }
+    for (change, path, status) in [
+        (Change::Rename, other.as_str(), StatusCode::OK),
+        (Change::Expire, person.as_str(), StatusCode::SEE_OTHER),
+        (Change::Permissions, person.as_str(), StatusCode::FORBIDDEN),
+        (Change::Suspend, other.as_str(), StatusCode::FORBIDDEN),
+        (Change::ChooseIcon, person.as_str(), StatusCode::NOT_FOUND),
+        (Change::Replace, person.as_str(), StatusCode::NOT_FOUND),
+        (Change::Revoke, person.as_str(), StatusCode::FORBIDDEN),
+        (Change::Remove, account, StatusCode::NOT_FOUND),
     ] {
         armed.store(true, Ordering::SeqCst);
         let mutate = async {
             tokio::time::timeout(Duration::from_secs(5), entered.notified())
                 .await
                 .unwrap();
-            if path == account {
-                avatar::remove_avatar(&f.admin, f.account.id).await;
-            } else {
-                avatar::revoke_membership(f, &f.membership).await;
+            match change {
+                Change::Rename => {
+                    let mut person = f.adult.clone().into_active_model();
+                    person.name = Set("Updated viewer".into());
+                    person.update(&f.admin).await.unwrap();
+                }
+                Change::Suspend => {
+                    let mut member = membership.clone().into_active_model();
+                    member.status = Set("suspended".into());
+                    member.permissions_version = Set(membership.permissions_version + 1);
+                    member.update(&f.admin).await.unwrap();
+                }
+                Change::Expire => {
+                    let mut expired = session.clone().into_active_model();
+                    expired.expires_at = Set(chrono::Utc::now() - chrono::Duration::seconds(1));
+                    expired.update(&f.admin).await.unwrap();
+                }
+                Change::Permissions => {
+                    let mut member = f.membership.clone().into_active_model();
+                    member.permissions_version = Set(f.membership.permissions_version + 1);
+                    member.update(&f.admin).await.unwrap();
+                }
+                Change::ChooseIcon => {
+                    let mut person = f.adult.clone().into_active_model();
+                    person.avatar_source = Set(1);
+                    person.update(&f.admin).await.unwrap();
+                }
+                Change::Remove => avatar::remove_avatar(&f.admin, f.account.id).await,
+                Change::Replace => {
+                    avatar::set_avatar(
+                        &f.admin,
+                        f.account.id,
+                        avatar::AvatarColumn::Key,
+                        &uuid::Uuid::new_v4().to_string(),
+                    )
+                    .await
+                }
+                Change::Revoke => avatar::revoke_membership(f, &f.membership).await,
             }
             release.notify_one();
         };
         let request = server.get(path).add_header("cookie", cookie.as_str());
         let (response, ()) = tokio::join!(request, mutate);
-        assert_eq!(response.status_code(), status);
+        assert_eq!(response.status_code(), status, "{change:?}");
         assert_eq!(response.header(header::CACHE_CONTROL), "no-store");
-        assert!(!response.as_bytes().starts_with(b"\x89PNG"));
+        assert_eq!(
+            response.as_bytes().starts_with(b"\x89PNG"),
+            status == StatusCode::OK
+        );
+        if matches!(change, Change::Expire) {
+            let mut restored = session.clone().into_active_model();
+            restored.expires_at = Set(session.expires_at);
+            restored.update(&f.admin).await.unwrap();
+        }
+        if matches!(change, Change::ChooseIcon) {
+            let mut person = f.adult.clone().into_active_model();
+            person.avatar_source = Set(0);
+            person.update(&f.admin).await.unwrap();
+        }
     }
     storage.abort();
+    subject.close().await;
     let calls = budget.calls(2);
     println!("account and person avatars: {calls:?}");
     close_page_server(boot, server, app).await;
-    assert!(calls[0] <= 20 && calls[1] <= 47, "{calls:?}");
+    assert!(calls[0] <= 20 && calls[1] <= 21, "{calls:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
