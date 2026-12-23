@@ -1,5 +1,5 @@
 use super::*;
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::shell::ShellView as TeraView;
 use axum::extract::RawQuery;
 use axum::http::HeaderMap;
 use serde::Serialize;
@@ -35,7 +35,7 @@ pub(super) async fn index(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView { view, deferred, .. }: ReadShellView<read::Filters>,
 ) -> Response {
     let (language, screen) = match parse_query(raw_query.as_deref(), &headers) {
         (language, _, Ok(filter)) => (language, Screen::List(filter)),
@@ -51,7 +51,7 @@ pub(super) async fn index(
         language,
         explicit_language: has_language(raw_query.as_deref()),
     }
-    .show(screen)
+    .show(screen, deferred)
     .await
 }
 
@@ -62,7 +62,7 @@ pub(super) async fn detail(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView { view, deferred, .. }: ReadShellView<read::Filters>,
 ) -> Response {
     let language = match presentation_language(raw_query.as_deref(), &headers) {
         Ok(language) => language,
@@ -82,20 +82,28 @@ pub(super) async fn detail(
         language,
         explicit_language: has_language(raw_query.as_deref()),
     }
-    .show(Screen::Detail(id))
+    .show(Screen::Detail(id), deferred)
     .await
 }
 
 impl AuditPage<'_> {
-    async fn show(&self, screen: Screen) -> Response {
-        let (_, tenant) = match begin(self.ctx, self.session, self.slug, &self.request_id).await {
+    async fn show(&self, screen: Screen, deferred: Option<DeferredShell>) -> Response {
+        let admission = match read::Admission::begin(
+            self.ctx,
+            self.session,
+            self.slug,
+            &self.request_id,
+            deferred,
+        )
+        .await
+        {
             Ok(value) => value,
             Err(error) => {
                 return presentation_authentication_error(self.view, self.language, error);
             }
         };
         let result = data(
-            &tenant,
+            admission.parts().1,
             self.slug,
             screen,
             self.language,
@@ -106,11 +114,26 @@ impl AuditPage<'_> {
             Ok(value) => value,
             Err(error) => return presentation_error(self.view, self.language, error),
         };
-        let response = rendering::render(self.view, self.token, template, data, error.as_ref());
-        if tenant.commit().await.is_err() {
-            return presentation_error(self.view, self.language, OperationError::Unavailable);
-        }
-        response
+        let attached = match admission
+            .finish(
+                self.view,
+                self.token,
+                self.slug,
+                self.language,
+                sea_orm::sea_query::Expr::val(true),
+            )
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return *response,
+        };
+        rendering::render(
+            attached.as_ref().unwrap_or(self.view),
+            self.token,
+            template,
+            data,
+            error.as_ref(),
+        )
     }
 }
 
@@ -121,7 +144,6 @@ async fn data(
     language: &'static str,
     explicit_language: bool,
 ) -> Result<(&'static str, Value, Option<OperationError>), OperationError> {
-    administration::authorize(tenant).await?;
     let household_name = administration::overview::household_name(tenant).await?;
     let mut data = rendering::context(slug, None);
     let labels = crate::models::care::report_pdf::shared_translations(language)

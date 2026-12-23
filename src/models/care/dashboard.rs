@@ -10,6 +10,7 @@ use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder};
 use std::collections::{HashMap, HashSet};
 
 mod page;
+pub(super) use page::disclosure;
 pub(crate) use page::{PageRead, Selection, read_page};
 
 struct DashboardSource {

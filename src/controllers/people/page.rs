@@ -342,50 +342,53 @@ impl<'a> Page<'a> {
         self.finish(tenant, "people/show.html", result, None).await
     }
 
-    pub(super) async fn form(
-        self,
+    pub(super) async fn form_data(
+        &self,
         id: Option<&str>,
         submitted: Option<&HashMap<String, String>>,
         error: Option<&OperationError>,
-    ) -> Response {
-        let (principal, tenant) =
-            match begin(self.ctx, self.session, self.slug, &self.request_id).await {
-                Ok(value) => value,
-                Err(error) => return authentication_error(error),
-            };
-        let result = async {
-            let person = match id {
-                Some(id) => {
-                    let (projection, _) = people::read(&tenant, id, principal.time_zone()).await?;
-                    let person_id = projection.data.id;
-                    if !people::can_manage(&tenant, person_id).await? {
-                        return Err(OperationError::Forbidden);
-                    }
-                    Some(projection.data)
-                }
-                None => {
-                    if !people::can_create(&tenant).await? {
-                        return Err(OperationError::Forbidden);
-                    }
-                    None
-                }
-            };
-            let draft = submitted
-                .cloned()
-                .unwrap_or_else(|| rendering::draft(person.as_ref()));
-            let labels = crate::models::care::report_pdf::shared_translations(self.form_language)
-                .map_err(|_| OperationError::Unavailable)?;
-            Ok::<_, OperationError>(rendering::form(
-                self.slug,
-                person.as_ref(),
-                &draft,
-                error,
-                self.form_language,
-                labels,
-            ))
+    ) -> Result<
+        (
+            TenantTransaction,
+            crate::controllers::shell::ShellData,
+            Value,
+        ),
+        Box<Response>,
+    > {
+        let page = crate::controllers::shell::start_page(
+            self.ctx,
+            self.session,
+            self.slug,
+            self.request_id.clone(),
+        )
+        .await?;
+        let (person, identity) = people::browser::read_form(&page, id)
+            .await
+            .map_err(operation_error)?;
+        let draft = submitted
+            .cloned()
+            .unwrap_or_else(|| rendering::draft(person.as_ref()));
+        let labels = crate::models::care::report_pdf::shared_translations(self.form_language)
+            .map_err(|_| unavailable())?;
+        let mut data = rendering::form(
+            self.slug,
+            person.as_ref(),
+            &draft,
+            error,
+            self.form_language,
+            labels,
+        );
+        self.form_links(&mut data);
+        let (tenant, layout) = crate::controllers::shell::ShellData::from_page(page, identity);
+        Ok((tenant, layout, data))
+    }
+
+    fn form_links(&self, data: &mut Value) {
+        data["language_suffix"] = json!(self.language_suffix());
+        data["language_explicit"] = json!(self.explicit_language);
+        if let Some(value) = data["cancel_url"].as_str() {
+            data["cancel_url"] = json!(format!("{}{}", value, self.language_suffix()));
         }
-        .await;
-        self.finish(tenant, "people/form.html", result, error).await
     }
 
     async fn finish(
@@ -399,11 +402,7 @@ impl<'a> Page<'a> {
             Ok(data) => data,
             Err(error) => return operation_error(error),
         };
-        data["language_suffix"] = json!(self.language_suffix());
-        data["language_explicit"] = json!(self.explicit_language);
-        if let Some(value) = data["cancel_url"].as_str() {
-            data["cancel_url"] = json!(format!("{}{}", value, self.language_suffix()));
-        }
+        self.form_links(&mut data);
         let notice_key = data["care_notice_key"].as_str().map(str::to_owned);
         let response = rendering::render(self.view, self.token, template, data, error);
         commit_response(self.session, tenant, notice_key, response).await
@@ -475,7 +474,18 @@ impl<'a> Page<'a> {
                 if tenant.rollback().await.is_err() {
                     return unavailable();
                 }
-                self.form(id, Some(&draft), Some(&error)).await
+                let (tenant, _, data) = match self.form_data(id, Some(&draft), Some(&error)).await {
+                    Ok(result) => result,
+                    Err(response) => return *response,
+                };
+                let response = rendering::render(
+                    self.view,
+                    self.token,
+                    "people/form.html",
+                    data,
+                    Some(&error),
+                );
+                commit_response(self.session, tenant, None, response).await
             }
         }
     }

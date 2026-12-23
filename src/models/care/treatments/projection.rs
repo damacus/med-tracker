@@ -4,7 +4,6 @@ use crate::models::{
     authorization,
     care::treatment_command::{AdministrationKind, DoseCycle, ScheduleType},
     entities::{membership, pause_period, person_medication},
-    ids::MedicationId as DatabaseMedicationId,
 };
 use crate::views::treatments::{
     Assignment, PauseSourceKind, PauseSummary, Schedule, TreatmentSource,
@@ -44,7 +43,7 @@ pub(crate) async fn dose_form_stock(
     key: crate::models::care::dose_occurrences::SourceKey,
     original: &medication::Model,
     person_id: i64,
-) -> Result<(bool, Vec<DatabaseMedicationId>), OperationError> {
+) -> Result<(bool, Vec<medication::Model>), OperationError> {
     use crate::models::care::dose_occurrences::{SourceKey, schedule_as_needed};
 
     let db = tenant.transaction();
@@ -95,20 +94,24 @@ pub(crate) async fn dose_form_stock(
             )
         }
     };
-    let stock = source_stock(
+    let mut selection = select_stock(
         db,
         tenant,
         &[source],
         &HashMap::from([(original.id, original)]),
         &HashSet::from([person_id]),
     )
-    .await?
-    .remove(&key.id())
-    .unwrap_or_default()
-    .into_iter()
-    .map(DatabaseMedicationId::from_database)
-    .collect();
-    Ok((as_needed, stock))
+    .await?;
+    let eligible: HashSet<_> = selection
+        .ids
+        .remove(&key.id())
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    selection
+        .candidates
+        .retain(|row| eligible.contains(&row.id));
+    Ok((as_needed, selection.candidates))
 }
 
 async fn source_context(

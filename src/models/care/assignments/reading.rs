@@ -4,6 +4,10 @@ use crate::views::{
     treatments::{Assignment, AssignmentResponse, TreatmentCollection},
 };
 use loco_rs::model::TenantQueryExt;
+use sea_orm::{
+    Condition, QueryTrait,
+    sea_query::{Asterisk, Expr, ExprTrait},
+};
 use serde::Deserialize;
 
 #[derive(Default, Deserialize)]
@@ -24,7 +28,7 @@ fn scope(tenant: &TenantTransaction) -> sea_orm::Select<person_medication::Entit
 pub(crate) async fn wizard_assignment_names(
     tenant: &TenantTransaction,
     people: &[person::Model],
-) -> Result<std::collections::BTreeMap<i64, Vec<String>>, OperationError> {
+) -> Result<(std::collections::BTreeMap<i64, Vec<String>>, Expr), OperationError> {
     access::recheck(tenant).await?;
     let mut visible = Vec::new();
     for subject in people {
@@ -53,13 +57,40 @@ pub(crate) async fn wizard_assignment_names(
                 .map(|name| (id, name))
         })
         .collect();
+    let mut expected = Condition::any();
+    let mut count = 0_i64;
     let mut names = std::collections::BTreeMap::<_, Vec<_>>::new();
     for row in assignments {
         if let Some(name) = medicines.get(&row.medication_id) {
+            expected = expected.add(
+                Condition::all()
+                    .add(person_medication::Column::Id.eq(row.id))
+                    .add(person_medication::Column::PersonId.eq(row.person_id))
+                    .add(person_medication::Column::MedicationId.eq(row.medication_id)),
+            );
+            count += 1;
             names.entry(row.person_id).or_default().push(name.clone());
         }
     }
-    Ok(names)
+    let disclosure = if count == 0 {
+        Expr::val(true)
+    } else {
+        let visible = access::medication_scope(tenant)
+            .select_only()
+            .column(medication::Column::Id)
+            .into_query();
+        Expr::exists(
+            scope(tenant)
+                .filter(person_medication::Column::Active.eq(true))
+                .filter(person_medication::Column::MedicationId.in_subquery(visible))
+                .filter(expected)
+                .select_only()
+                .expr(Expr::val(1))
+                .having(Expr::col(Asterisk).count().eq(count))
+                .into_query(),
+        )
+    };
+    Ok((names, disclosure))
 }
 
 pub async fn list(

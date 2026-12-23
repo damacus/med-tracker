@@ -3,6 +3,7 @@ pub(super) mod entry;
 pub(super) mod trend;
 
 use super::*;
+use crate::controllers::shell::{self, DeferredShell, ShellData};
 use crate::models::{
     access::{self, PersonAccess},
     care::{
@@ -228,10 +229,27 @@ impl HistoryRow {
     }
 }
 
+impl shell::ReadQuery for HistoryPage {
+    const GET_LOOKUP: access::MembershipLookup = access::MembershipLookup::Standard;
+}
+
+enum Admission {
+    Read(Box<weight::browser::Read>, Option<Box<DeferredShell>>),
+    Write(Box<(BrowserPrincipal, TenantTransaction)>),
+}
+
+impl Admission {
+    fn into_tenant(self) -> TenantTransaction {
+        match self {
+            Self::Read(read, _) => read.page.tenant,
+            Self::Write(write) => write.1,
+        }
+    }
+}
+
 struct Page {
     slug: String,
-    principal: BrowserPrincipal,
-    tenant: TenantTransaction,
+    admission: Admission,
     person: Person,
     avatar_key: Option<&'static str>,
     token: CsrfToken,
@@ -357,6 +375,81 @@ fn decimal_input(value: &str) -> String {
 }
 
 impl Page {
+    fn tenant(&self) -> &TenantTransaction {
+        match &self.admission {
+            Admission::Read(read, _) => &read.page.tenant,
+            Admission::Write(write) => &write.1,
+        }
+    }
+
+    fn principal(&self) -> &BrowserPrincipal {
+        match &self.admission {
+            Admission::Read(read, _) => &read.page.principal,
+            Admission::Write(write) => &write.0,
+        }
+    }
+
+    async fn can_record(&self) -> DomainResult<bool, OperationError> {
+        match &self.admission {
+            Admission::Read(read, _) => Ok(read.can_record),
+            Admission::Write(_) => {
+                access::can_access_person(self.tenant(), self.person.id, PersonAccess::Record).await
+            }
+        }
+    }
+
+    async fn read(
+        ctx: &AppContext,
+        session: &Session<SessionPgPool>,
+        (slug, id): (String, String),
+        request: Option<Extension<LocoRequestId>>,
+        token: CsrfToken,
+        (view, deferred): (TeraView, Option<DeferredShell>),
+        lang: &str,
+    ) -> DomainResult<Self, Response> {
+        let page = shell::start_page(ctx, session, &slug, request_id(request))
+            .await
+            .map_err(|response| *response)?;
+        let (read, person) = weight::browser::Read::open(page, &id)
+            .await
+            .map_err(operation_error)?;
+        Ok(Self {
+            slug,
+            admission: Admission::Read(Box::new(read), deferred.map(Box::new)),
+            person,
+            avatar_key: None,
+            token,
+            view,
+            lang: report_pdf::locale(lang),
+        })
+    }
+
+    async fn finish(
+        mut self,
+        data: Option<&mut Value>,
+    ) -> DomainResult<(TenantTransaction, TeraView, CsrfToken), Response> {
+        let tenant = match self.admission {
+            Admission::Read(read, deferred) => {
+                let presentation = read.finish().await.map_err(operation_error)?;
+                if let Some(data) = data {
+                    data["avatar_key"] = json!(presentation.key);
+                    data["avatar_initials"] = json!(rendering::initials(&self.person.name));
+                    data["avatar_attached"] = json!(presentation.attached);
+                    data["gravatar_url"] = json!(presentation.gravatar_url);
+                }
+                let (tenant, layout) = ShellData::from_page(read.page, presentation.shell);
+                if let Some(shell) = deferred {
+                    shell
+                        .attach(&mut self.view, &self.slug, &self.token, layout)
+                        .map_err(|response| *response)?;
+                }
+                tenant
+            }
+            Admission::Write(write) => write.1,
+        };
+        Ok((tenant, self.view, self.token))
+    }
+
     async fn open(
         ctx: &AppContext,
         session: &Session<SessionPgPool>,
@@ -375,8 +468,7 @@ impl Page {
             .map_err(operation_error)?;
         Ok(Self {
             slug,
-            principal,
-            tenant,
+            admission: Admission::Write(Box::new((principal, tenant))),
             person,
             avatar_key,
             token,
@@ -386,7 +478,7 @@ impl Page {
     }
 
     fn draft(&self) -> Draft {
-        self.draft_in(self.principal.time_zone())
+        self.draft_in(self.principal().time_zone())
     }
 
     fn draft_in(&self, zone: Tz) -> Draft {
@@ -417,7 +509,7 @@ impl Page {
         data["slug"] = json!(self.slug);
         data["lang"] = json!(self.lang);
         data["person"] = json!(self.person);
-        data["viewer_id"] = json!(self.tenant.scope().actor.account_id);
+        data["viewer_id"] = json!(self.tenant().scope().actor.account_id);
         data["editing"] = json!(!draft.etag.is_empty());
         if let Ok(LocalResult::Ambiguous(first, second)) = local_time(&draft) {
             let offsets = [first, second].map(|time| time.offset().fix().to_string());
@@ -456,7 +548,7 @@ impl Page {
         if kind != Kind::BodyWeight || catalogue {
             self.attach_avatar(&mut data).await?;
         }
-        let scope = weight::scope(&self.tenant, &self.person.portable_id);
+        let scope = weight::scope(self.tenant(), &self.person.portable_id);
         let (from, through) = query.dates(self).await?;
         let interval = query.links(from, through);
         let query = Filters {
@@ -467,7 +559,12 @@ impl Page {
             ..Default::default()
         }
         .query(&scope)?;
-        let rows = store::list(&self.tenant, &self.person.portable_id, &query).await?;
+        let rows = match &self.admission {
+            Admission::Read(read, _) => read.history(&query).await?,
+            Admission::Write(_) => {
+                store::list(self.tenant(), &self.person.portable_id, &query).await?
+            }
+        };
         let history = weight::history_projected(rows, &query, &scope, catalogue)?;
         data["interval"] = interval;
         if kind != Kind::BodyWeight || catalogue {
@@ -483,14 +580,15 @@ impl Page {
             .collect::<DomainResult<Vec<_>, _>>()?;
         data["rows"] = json!(records);
         data["next_cursor"] = json!(history.next_cursor);
-        data["can_record"] = json!(
-            access::can_access_person(&self.tenant, self.person.id, PersonAccess::Record).await?
-        );
+        data["can_record"] = json!(self.can_record().await?);
         Ok(data)
     }
 
     async fn attach_avatar(&self, data: &mut Value) -> DomainResult<(), OperationError> {
-        rendering::attach_person_avatar(&self.tenant, &self.person, self.avatar_key, data).await
+        if matches!(self.admission, Admission::Read(..)) {
+            return Ok(());
+        }
+        rendering::attach_person_avatar(self.tenant(), &self.person, self.avatar_key, data).await
     }
 
     async fn render_manual(
@@ -501,9 +599,7 @@ impl Page {
         notice: EntryNotice,
     ) -> Response {
         let data = async {
-            let can_record =
-                access::can_access_person(&self.tenant, self.person.id, PersonAccess::Record)
-                    .await?;
+            let can_record = self.can_record().await?;
             if !query.overview && !can_record {
                 return Err(OperationError::Forbidden);
             }
@@ -547,11 +643,19 @@ impl Page {
     ) -> Response {
         match data {
             Err(problem) => operation_error(problem),
-            Ok(data) => {
-                if self.tenant.commit().await.is_err() {
+            Ok(mut data) => {
+                let (tenant, view, token) = match self.finish(Some(&mut data)).await {
+                    Ok(parts) => parts,
+                    Err(response) => return response,
+                };
+                let response = rendering::render(&view, &token, template, data, error.as_ref());
+                if response.status().is_server_error() {
+                    return response;
+                }
+                if tenant.commit().await.is_err() {
                     return unavailable();
                 }
-                rendering::render(&self.view, &self.token, template, data, error.as_ref())
+                response
             }
         }
     }
@@ -560,14 +664,14 @@ impl Page {
         let draft = &form.draft;
         let legacy_weight = !draft.standalone && draft.kind == Kind::BodyWeight;
         let viewer_matches = form.viewer_id.as_ref().map_or(legacy_weight, |viewer_id| {
-            viewer_id.parse::<i64>() == Ok(self.tenant.scope().actor.account_id)
+            viewer_id.parse::<i64>() == Ok(self.tenant().scope().actor.account_id)
         });
         if !viewer_matches || form.person_id != self.person.portable_id {
             return Err(OperationError::Forbidden);
         }
-        access::require_person_access(&self.tenant, self.person.id, PersonAccess::Record).await?;
+        access::require_person_access(self.tenant(), self.person.id, PersonAccess::Record).await?;
         let id = Uuid::parse_str(&draft.id).map_err(|_| weight::invalid())?;
-        let source = self.principal.provenance();
+        let source = self.principal().provenance();
         if matches!(form.action, Action::Create | Action::CreateAnother) {
             let input = observation(draft, None)?;
             if !form.save_anyway
@@ -575,10 +679,10 @@ impl Page {
             {
                 return Ok(Applied::Check(check));
             }
-            store::create(&self.tenant, &self.person.portable_id, id, &input, source).await?;
+            store::create(self.tenant(), &self.person.portable_id, id, &input, source).await?;
             return Ok(Applied::Saved);
         }
-        let row = store::read(&self.tenant, id).await?;
+        let row = store::read(self.tenant(), id).await?;
         if row.person_id != self.person.id || row.kind != draft.kind.as_str() {
             return Err(OperationError::NotFound);
         }
@@ -596,9 +700,9 @@ impl Page {
                     .then(|| Reading::from_row(row, draft.standalone))
                     .transpose()?;
                 let input = observation(draft, current)?;
-                store::correct(&self.tenant, id, expected, &input, source).await?;
+                store::correct(self.tenant(), id, expected, &input, source).await?;
             }
-            Action::Delete => store::delete(&self.tenant, id, expected, source).await?,
+            Action::Delete => store::delete(self.tenant(), id, expected, source).await?,
             _ => return Err(weight::invalid()),
         }
         Ok(Applied::Saved)
@@ -611,15 +715,29 @@ pub(super) async fn index(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(query): Query<HistoryPage>,
+    ReadShellView {
+        view,
+        deferred,
+        filters: query,
+        ..
+    }: ReadShellView<HistoryPage>,
 ) -> Response {
-    let page = match Page::open(&ctx, &session, path, request, token, view, &query.locale).await {
+    let page = match Page::read(
+        &ctx,
+        &session,
+        path,
+        request,
+        token,
+        (view, deferred),
+        &query.locale,
+    )
+    .await
+    {
         Ok(page) => page,
         Err(response) => return response,
     };
     if query.record {
-        let zone = match household_zone(&page.tenant).await {
+        let zone = match household_zone(page.tenant()).await {
             Ok(zone) => zone,
             Err(error) => return operation_error(error),
         };
@@ -685,7 +803,7 @@ async fn save_submission(page: Page, fields: Submission, entry_only: bool) -> Re
         || (recording
             && kind == Kind::BodyWeight
             && !matches!(fields.action, Action::CreateAnother));
-    let Ok(savepoint) = page.tenant.transaction().begin().await else {
+    let Ok(savepoint) = page.tenant().transaction().begin().await else {
         return unavailable();
     };
     match page.apply(&fields).await {
@@ -730,7 +848,7 @@ async fn save_submission(page: Page, fields: Submission, entry_only: bool) -> Re
                 }
                 Applied::Saved => {}
             }
-            if page.tenant.commit().await.is_err() {
+            if page.admission.into_tenant().commit().await.is_err() {
                 return unavailable();
             }
             let history_kind =

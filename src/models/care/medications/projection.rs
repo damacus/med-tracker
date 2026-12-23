@@ -23,6 +23,15 @@ pub(crate) async fn serialize_many(
             .map(|location| (location.id, location.portable_id))
             .collect()
     };
+    serialize_with_locations(db, records, settings, &locations).await
+}
+
+pub(super) async fn serialize_with_locations(
+    db: &DatabaseTransaction,
+    records: Vec<medication::Model>,
+    settings: Option<&serde_json::Value>,
+    locations: &HashMap<i64, String>,
+) -> Result<Vec<Medication>, ApiError> {
     let forecasts = medication_forecast::for_medications(db, &records, settings)
         .await
         .map_err(database_error)?;
