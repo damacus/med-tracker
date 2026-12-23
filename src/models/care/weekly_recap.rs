@@ -227,6 +227,15 @@ pub async fn report(
     now: DateTime<Utc>,
     zone: Tz,
 ) -> Result<Recap, OperationError> {
+    Ok(report_with_people(tenant, start, now, zone).await?.0)
+}
+
+pub(crate) async fn report_with_people(
+    tenant: &TenantTransaction,
+    start: NaiveDate,
+    now: DateTime<Utc>,
+    zone: Tz,
+) -> Result<(Recap, Vec<crate::models::entities::person::Model>), OperationError> {
     if start.weekday() != chrono::Weekday::Mon || start > due(now, zone)?.1 {
         return Err(OperationError::NotFound);
     }
@@ -273,14 +282,17 @@ pub async fn report(
         .count();
     access::recheck(tenant).await?;
     reports::require_ordinary_report_access(tenant, now.with_timezone(&zone).date_naive()).await?;
-    Ok(Recap {
-        start,
-        end,
-        recorded: history.medication_takes.len(),
-        missed,
-        stock_changes,
-        refills,
-    })
+    Ok((
+        Recap {
+            start,
+            end,
+            recorded: history.medication_takes.len(),
+            missed,
+            stock_changes,
+            refills,
+        },
+        people,
+    ))
 }
 
 #[cfg(test)]
