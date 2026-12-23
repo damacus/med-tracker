@@ -9,7 +9,7 @@ pub(super) struct Page<'a> {
     ctx: &'a AppContext,
     session: &'a Session<SessionPgPool>,
     token: &'a CsrfToken,
-    view: &'a TeraView,
+    view: &'a mut TeraView,
     slug: &'a str,
     person: &'a str,
     request_id: String,
@@ -19,7 +19,7 @@ impl<'a> Page<'a> {
         ctx: &'a AppContext,
         session: &'a Session<SessionPgPool>,
         token: &'a CsrfToken,
-        view: &'a TeraView,
+        view: &'a mut TeraView,
         slug: &'a str,
         person: &'a str,
         request: Option<Extension<LocoRequestId>>,
@@ -66,7 +66,7 @@ impl<'a> Page<'a> {
             Ok(labels) => data["labels"] = labels,
             Err(_) => return browser::unavailable(),
         }
-        match format::render().view(self.view, template, data) {
+        match format::render().view(&*self.view, template, data) {
             Ok(response) => (
                 status,
                 self.token.clone(),
@@ -77,53 +77,87 @@ impl<'a> Page<'a> {
             Err(_) => browser::unavailable(),
         }
     }
-    pub(super) async fn index(&self, page: i64) -> Response {
-        let (principal, tenant) = match self.begin().await {
-            Ok(value) => value,
-            Err(error) => return browser::authentication_error(error),
-        };
-        let data = match browser_treatments::index(
-            &tenant,
+    pub(super) async fn start(&self) -> Result<browser_treatments::TreatmentPage, Box<Response>> {
+        read::start(
+            self.ctx,
+            self.session,
+            self.slug,
             self.person,
-            page,
-            principal.time_zone(),
+            self.request_id.clone(),
         )
         .await
-        {
+    }
+
+    pub(super) async fn complete(
+        &mut self,
+        page: browser_treatments::TreatmentPage,
+        deferred: Option<crate::controllers::shell::DeferredShell>,
+        template: &str,
+        data: Value,
+    ) -> Response {
+        let tenant = match read::finish(page, deferred, self.view, self.slug, self.token).await {
+            Ok(tenant) => tenant,
+            Err(response) => return *response,
+        };
+        read::commit(tenant, self.render(template, data, StatusCode::OK)).await
+    }
+
+    pub(super) async fn index(
+        &mut self,
+        page: i64,
+        deferred: Option<crate::controllers::shell::DeferredShell>,
+    ) -> Response {
+        let mut read = match self.start().await {
+            Ok(read) => read,
+            Err(response) => return *response,
+        };
+        let data = match read.index(page).await {
             Ok(data) => data,
             Err(error) => return browser::operation_error(error),
         };
-        let response = self.render(
+        self.complete(
+            read,
+            deferred,
             "treatments/index.html",
             rendering::index(data),
-            StatusCode::OK,
-        );
-        if tenant.commit().await.is_err() {
-            return browser::unavailable();
-        }
-        response
+        )
+        .await
     }
     pub(super) async fn form(
-        &self,
+        &mut self,
         kind: &str,
         id: Option<&str>,
         medication_id: Option<i64>,
+        deferred: Option<crate::controllers::shell::DeferredShell>,
     ) -> Response {
         let kind = match Kind::parse(kind) {
             Ok(kind) => kind,
             Err(error) => return browser::operation_error(error),
         };
-        let (principal, tenant) = match self.begin().await {
-            Ok(value) => value,
-            Err(error) => return browser::authentication_error(error),
+        let mut read = match self.start().await {
+            Ok(read) => read,
+            Err(response) => return *response,
         };
-        let options = match browser_treatments::options(&tenant, self.person).await {
+        let options = match read.options(medication_id).await {
             Ok(data) => data,
             Err(error) => return browser::operation_error(error),
         };
-        let record = match read_record(kind, &tenant, id, &options).await {
-            Ok(data) => data,
-            Err(error) => return browser::operation_error(error),
+        let record = if let Some(id) = id {
+            let result = match kind {
+                Kind::Schedule => read.schedule(id).await,
+                Kind::Assignment => read.assignment(id).await,
+            };
+            match result {
+                Ok((treatment, etag)) => {
+                    let mut data = json!(treatment);
+                    data["data"]["source_dosage_option_id"] =
+                        json!(treatment.source().source_dosage_option_id);
+                    Some((data, etag))
+                }
+                Err(error) => return browser::operation_error(error),
+            }
+        } else {
+            None
         };
         let mut draft = forms::defaults(record.as_ref().map(|value| &value.0["data"]));
         if matches!(kind, Kind::Schedule) {
@@ -131,9 +165,9 @@ impl<'a> Page<'a> {
                 if !draft.contains_key("origin_time_zone") {
                     draft.insert("adopting_application_zone".into(), "true".into());
                 }
-                crate::models::care::doses::app_zone(tenant.settings())
+                crate::models::care::doses::app_zone(read.page.tenant.settings())
             } else {
-                principal.time_zone()
+                read.page.principal.time_zone()
             };
             draft
                 .entry("origin_time_zone".into())
@@ -151,15 +185,13 @@ impl<'a> Page<'a> {
         if let Some((_, etag)) = &record {
             draft.insert("etag".into(), etag.clone());
         }
-        let response = self.render(
+        self.complete(
+            read,
+            deferred,
             "treatments/form.html",
             rendering::form(kind, options, id, &draft, None),
-            StatusCode::OK,
-        );
-        if tenant.commit().await.is_err() {
-            return browser::unavailable();
-        }
-        response
+        )
+        .await
     }
     pub(super) async fn save(
         &self,

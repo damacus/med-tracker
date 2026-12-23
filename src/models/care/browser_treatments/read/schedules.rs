@@ -105,11 +105,22 @@ pub(super) async fn read(
     tenant: &TenantTransaction,
     filter: Expr,
 ) -> Result<Vec<Execution>, OperationError> {
+    window(tenant, filter, None).await
+}
+
+pub(super) async fn window(
+    tenant: &TenantTransaction,
+    filter: Expr,
+    offset: Option<u64>,
+) -> Result<Vec<Execution>, OperationError> {
     let mut query = scope(tenant)
         .filter(filter)
         .order_by_asc(schedule::Column::Id)
         .column_as(shared_execution::Column::ApprovalId, "link_approval")
         .column_as(sharing_approval::Column::Id, "current_approval");
+    if let Some(offset) = offset {
+        query = query.offset(offset).limit(21);
+    }
     for column in shared_schedule::Column::iter() {
         query = query.column_as(column, format!("state_{}", column.as_str()));
     }

@@ -1,0 +1,57 @@
+# Authenticated GET coverage
+
+Use the [route inventory](inventory.md) for literal paths, loaders and response variants. This index maps those groups to the review and regression evidence. Each PR links to the candidate and its evidence. The combined application still needs verification at its delivery revision.
+
+## Source reconciliation
+
+On `f986a2117`, the 26 browser-wrapped groups in `App::routes` contained 217 registrations. Removing 81 POST-only registrations left **136 unique GET paths**. The inventory listed exactly the same 136 paths, with no duplicates, additions or omissions in either direction. The check joined prefixes, preserved the site root, normalised group roots and followed the OAuth consent re-export, generic handlers, chained methods and aliases. A configured provider callback replaces the default OIDC callback once.
+
+The inventory contains 117 application and account paths and 19 authentication, protocol or retired paths. Of the 117, **116 have a request budget for at least one case**. Provider confirmation is excluded separately. Counts include controls. A redirect and its destination are separate requests. Fragments, representations, query parameters, HEAD and form redisplay add no GET paths.
+
+## Evidence by group
+
+Test names refer to modules under `tests/care_api`. Numbers in the first column count distinct registrations. The usual regression goal is at most 25 database callbacks per signed-in request. The linked reviews and their OpenSpec evidence give the precise fixtures and limits. Higher counts below apply to the cases named.
+
+| GET group | Budget tests and review | Authority and exceptions |
+| --- | --- | --- |
+| 1 dashboard | `dashboard_read` [#3476](https://github.com/damacus/med-tracker/pull/3476) | Full page checks participant access, avatar consent and refresh rollback. The [dashboard comparison](dashboard.md) also measured 32 calls with scheduled slots. The refresh panel has separate coverage under `dashboard_remaining_form_read`. |
+| 1 dashboard dose form | `dashboard_remaining_form_read` in `remaining_form_read.rs` [form PR](https://github.com/damacus/med-tracker/pull/3504) | The dashboard fragment went from 54 to 25 callbacks and its linked dialog from 39 to 24. Check stock identity, remaining supply and links to the selected person before disclosure. Opening the form must leave doses unchanged. |
+| 2 People and Health pickers | `people_read` [#3477](https://github.com/damacus/med-tracker/pull/3477) | Roster growth, suspension, portrait consent and create permission. |
+| 1 person detail | `detail_read`, `approved_sharing/detail_read` [#3480](https://github.com/damacus/med-tracker/pull/3480) | Guardian authority, shared schedule revisions, local stock and notice consumption. |
+| 2 person forms | `dashboard_remaining_form_read` [form PR](https://github.com/damacus/med-tracker/pull/3504) | Creation went from 105 to 17 callbacks and self-edit from 112 to 20. They have distinct permissions. Test the declared guardian, loss of that authority and the viewer’s own form. |
+| 3 search paths | `search_read` [#3479](https://github.com/damacus/med-tracker/pull/3479), [ranking follow-up](https://github.com/damacus/med-tracker/pull/3484) | HTML, results JSON and labels. Commands and visible results follow current permissions. The ranking change still needs the workload comparison. |
+| 3 navigation, inventory and location list | `inventory_read` [#3478](https://github.com/damacus/med-tracker/pull/3478) | Private navigation JSON, active selection, location filter and visible stock. |
+| 1 medication detail | `medication_detail_read` [#3489](https://github.com/damacus/med-tracker/pull/3489) | Manager and member visibility, take history and current dose sources. |
+| 6 stock check, adjustment, order and dosage options | `stock_form_read` [#3488](https://github.com/damacus/med-tracker/pull/3488) | Parent and option binding, canonical versions, unlinked stock and tenant isolation. |
+| 12 medication and location management, finder, workflow, lookup and dose preview | `supporting_management_read`, `supporting_lookup_read` [#3490](https://github.com/damacus/med-tracker/pull/3490) | Three medication forms and three location pages. Both finder and both workflow aliases count separately. Barcode lookup uses local data. Check current permissions and form versions. |
+| 1 episode detail | `health_events/episode_read_authority` [#3475](https://github.com/damacus/med-tracker/pull/3475) | Session waits, linked evidence and growth through ten updates. The linked fixture permits 28 calls. |
+| 9 personal health, episode list and forms, conditions | `health_pages_events`, `health_pages_conditions` [#3491](https://github.com/damacus/med-tracker/pull/3491) | Current participant, linked records and edit rights. Episode detail is a control here. |
+| 5 measurements and person carer relationships | `personal_read` [#3492](https://github.com/damacus/med-tracker/pull/3492) | Chart revisions, note privacy, guardian changes and assignment withdrawal. Includes trend variants. |
+| 5 dose slots and treatments | `treatment_page_read` [#3495](https://github.com/damacus/med-tracker/pull/3495) | Both source kinds use the same route patterns. Assignment doses reach 28, schedule edit 38 and schedule doses 46. Receiving household doses reach 55 with locked refresh and stock checks. |
+| 3 medicine reviews including report | `review_page_read` [#3494](https://github.com/damacus/med-tracker/pull/3494) | Adult authority and reconciliation under lock. Index and history permit 35, PDF 41, plus one for a changed prompt. Download audit and snapshot refresh have distinct commit points. |
+| 5 reports, measurement selection, weekly recap and redirect, health-history PDF | `report_page_read` [#3496](https://github.com/damacus/med-tracker/pull/3496) | Guardian and refresh lock order, person scope and download audit. Ordinary reports permit 34 or 36, recap 40 and PDF 37. |
+| 7 GP appointment and follow-up | `plan_page_read` [#3497](https://github.com/damacus/med-tracker/pull/3497) | Published-view audit, recipient grants and private wording. The carer picker permits 26. Inline and download PDFs permit 35 each for readmission, revision checks and audit rollback. |
+| 6 home, chooser, profile, push and avatars | `profile_page_read` [#3499](https://github.com/damacus/med-tracker/pull/3499) | Home and chooser are controls. The active profile reached 70 callbacks and the account-only profile 43. Adding a key without a household took 43 for the full page and 23 for the dialog. The person avatar reached 47. Recheck consent and attachment after storage. |
+| 10 history, schedules, referrals, timeline and measurements | `history_page_read` [#3500](https://github.com/damacus/med-tracker/pull/3500) | Compare active and departed viewers. Keep subject rights, audits and selected notes. Direct reads reach 42 and export 30 on the fixture. Profile flow regressions cover access separately. |
+| 8 account security paths | `account_page_read` [#3498](https://github.com/damacus/med-tracker/pull/3498) | Test-only controls include redirects, public pending email and unavailable provider. The direct keys fragment permits 31 for the account frame, Better Auth and eligible households. The profile panel is a different request. |
+| 7 guardians, sharing, shared plans and administrative carer management | `approved_sharing/guardian_page_read` [guardian PR](https://github.com/damacus/med-tracker/pull/3502) | Guardian and approval rights remain distinct from management. Withdrawal notice is single use. Relationship list and both recovery reads permit 26. Recovery detail checks recipient eligibility. |
+| 9 household administration, audit and invitations | `admin_page_read` [administration PR](https://github.com/damacus/med-tracker/pull/3503) | Role and membership aliases, cursor scope, redaction and preview without acceptance. Separate household transactions and final card checks cost 28–63. Directory and history permit 28 and 26. Invalid settings POST redisplay remains outside this evidence. |
+| 9 platform and NHS dm+d | `platform_page_read` [platform PR](https://github.com/damacus/med-tracker/pull/3501) | Check each manager card separately from platform authority. Active support detail permits 29 for assignment, approval, session, expiry and final disclosure checks. Expiry can add writes. Catalogue and progress are controls. |
+
+## Combined candidate
+
+Tasks 2.5 and 2.6 have request measurements and regression cases in the linked candidates. The four form and panel comparisons in [#3504](https://github.com/damacus/med-tracker/pull/3504) each use one request per revision. See the individual comparisons for fixture sizes, different viewer roles and exceptions.
+
+The isolated candidate used base `f986a2117` plus #3488 and #3494 through #3504 in numerical order. Its Git tree was `24d9a9008c3dc7fdbf6abd292d9bb139444fa9bf`. The corresponding heads in order were `27e12b4d7`, `c8cf13489`, `b981453d0`, `48524412f`, `6f3397f25`, `71c6bbb4a`, `445d31b7a`, `2a65b0b1f`, `3799a34c1`, `2f0499959`, `34a6bb47f`, `09539e81d`. The only route registration changes switched both person form handlers to a shared handler. Paths and methods were unchanged.
+
+Queued full CI ticket 324 passed on tree `44566a3044642087e78cd7c3cf67eebfcd4f172b` with 370 unit tests, two separately scheduled tests, 1,641 integration tests and 185 browser tests. Comparing that tree with the twelve heads above found only the checklist change in `tasks.md`, now collected with this coverage index. The application and test files were identical.
+
+The combined build initially failed because the profile and guardian changes split the session query at different points and the administration context needed to clone the history binding. The revised query applies the disclosure condition under the session lock. A cloned history binding carries its original destination and checks. The API expiry fixture now uses the same PostgreSQL clock as the live expiry comparison. The assertion and runtime expiry check are unchanged.
+
+## Exclusions and remaining verification
+
+The **one** excluded account path, `/account/security/provider/confirm`, can finish an operation and return cookies or a one-time secret. Use isolated protocol tests and exclude its response from benchmarks. The **19** paths in the inventory's final section comprise 11 authentication and onboarding GETs, OAuth consent and seven retired endpoints. Preserve their identity transitions, nonce handling, redirects and 410 responses in protocol tests. Non-browser API, MCP, native authentication, discovery, health checks, assets and service workers are outside the wrapped inventory.
+
+Callbacks count instrumented database work. They do not measure elapsed database time or navigation latency. The [dashboard](dashboard.md), [People and Health](people-health.md) and [inventory and navigation](inventory-navigation.md) comparisons report browser and database samples for selected journeys. Their controls and concurrency runs apply only to those fixtures.
+
+Repeat the source comparison at delivery, then check actual requests including redirects, fragments, downloads and background traffic. Run the full release comparison only after the sweep is complete, other Codex work has finished for the day, and the Mac and Docker are quiet. Use matched fixtures and builds, report sample sizes, database time and browser readiness p50 and p95, and repeat with larger fixtures and concurrent readers.

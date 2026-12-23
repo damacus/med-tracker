@@ -7,7 +7,7 @@ pub(super) struct Page<'a> {
     ctx: &'a AppContext,
     session: &'a Session<SessionPgPool>,
     token: &'a CsrfToken,
-    view: &'a TeraView,
+    view: &'a mut TeraView,
     path: &'a (String, String, String, String),
     request_id: String,
     locale: &'static str,
@@ -17,7 +17,7 @@ impl<'a> Page<'a> {
         ctx: &'a AppContext,
         session: &'a Session<SessionPgPool>,
         token: &'a CsrfToken,
-        view: &'a TeraView,
+        view: &'a mut TeraView,
         path: &'a (String, String, String, String),
         request_id: String,
         locale: &'static str,
@@ -54,6 +54,16 @@ impl<'a> Page<'a> {
         if person.data.id != source.person_id {
             return Err(OperationError::NotFound);
         }
+        self.context_for_source(tenant, person.data.name, source)
+            .await
+    }
+
+    async fn context_for_source(
+        &self,
+        tenant: &TenantTransaction,
+        person_name: String,
+        source: TreatmentSource,
+    ) -> Result<rendering::Context, OperationError> {
         let medications = browser_query::dose_stock_cards(
             tenant,
             source.medication_id,
@@ -64,7 +74,7 @@ impl<'a> Page<'a> {
         let labels =
             report_pdf::translations(self.locale).map_err(|_| OperationError::Unavailable)?;
         Ok(rendering::Context {
-            person_name: person.data.name,
+            person_name,
             medication_id: source.medication_id,
             source: rendering::Source {
                 dose_unit: source.dose_unit,
@@ -118,7 +128,7 @@ impl<'a> Page<'a> {
             "/households/{}/people/{}/treatments",
             self.path.0, self.path.1
         ));
-        match format::render().view(self.view, "dose_occurrences/index.html", data) {
+        match format::render().view(&*self.view, "dose_occurrences/index.html", data) {
             Ok(response) => (
                 status,
                 self.token.clone(),
@@ -129,56 +139,83 @@ impl<'a> Page<'a> {
             Err(_) => browser::unavailable(),
         }
     }
-    pub(super) async fn index(&self, query: dose_occurrences::RangeQuery) -> Response {
+    pub(super) async fn index(
+        &mut self,
+        query: dose_occurrences::RangeQuery,
+        deferred: Option<crate::controllers::shell::DeferredShell>,
+    ) -> Response {
+        use crate::controllers::treatments::read;
+        use crate::views::treatments::Treatment;
         let kind = match Kind::parse(&self.path.2) {
             Ok(kind) => kind,
             Err(error) => return browser::operation_error(error),
         };
-        let (principal, tenant) =
-            match browser::begin(self.ctx, self.session, &self.path.0, &self.request_id).await {
-                Ok(value) => value,
-                Err(error) => return browser::authentication_error(error),
-            };
-        let query = forms::range(query, principal.time_zone());
-        let context = match self.context(&tenant, &principal, kind).await {
-            Ok(value) => value,
+        let mut page = match read::start(
+            self.ctx,
+            self.session,
+            &self.path.0,
+            &self.path.1,
+            self.request_id.clone(),
+        )
+        .await
+        {
+            Ok(page) => page,
+            Err(response) => return *response,
+        };
+        let zone = page.page.principal.time_zone();
+        let query = forms::range(query, zone);
+        if !crate::models::care::valid_identifier(&self.path.3) {
+            return browser::operation_error(OperationError::NotFound);
+        }
+        let selected = match kind {
+            Kind::Schedule => page.schedule(&self.path.3).await,
+            Kind::Assignment => page.assignment(&self.path.3).await,
+        };
+        let source = match selected {
+            Ok((Treatment::Schedule(body), _)) => body.data.source,
+            Ok((Treatment::Assignment(body), _)) => body.data.source,
             Err(error) => return browser::operation_error(error),
         };
-        let rows = match self
-            .list(
-                &tenant,
-                &principal,
-                kind,
+        let context = match self
+            .context_for_source(&page.page.tenant, page.subject.name.clone(), source)
+            .await
+        {
+            Ok(context) => context,
+            Err(error) => return browser::operation_error(error),
+        };
+        let secret =
+            match dose_occurrences::configured_signing_key(self.ctx.config.settings.as_ref()) {
+                Ok(secret) => secret,
+                Err(error) => return browser::operation_error(error),
+            };
+        let rows = page
+            .doses(
                 dose_occurrences::RangeQuery {
                     start_date: query.start_date.clone(),
                     end_date: query.end_date.clone(),
                 },
+                &secret,
             )
-            .await
-        {
-            Ok(value) => value,
+            .await;
+        let tenant = match read::finish(page, deferred, self.view, &self.path.0, self.token).await {
+            Ok(tenant) => tenant,
+            Err(response) => return *response,
+        };
+        let response = match rows {
+            Ok(rows) => self.render(context, rows, &query, zone, (None, None, StatusCode::OK)),
             Err(error) => {
                 return self.render(
                     context,
                     Vec::new(),
                     &query,
-                    principal.time_zone(),
+                    zone,
                     (None, Some(&error), browser_forms::status(&error)),
                 );
             }
         };
-        let response = self.render(
-            context,
-            rows,
-            &query,
-            principal.time_zone(),
-            (None, None, StatusCode::OK),
-        );
-        if tenant.commit().await.is_err() {
-            return browser::unavailable();
-        }
-        response
+        read::commit(tenant, response).await
     }
+
     pub(super) async fn change(&self, action: &str, draft: HashMap<String, String>) -> Response {
         if self
             .token

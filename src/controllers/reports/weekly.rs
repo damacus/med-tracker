@@ -48,29 +48,41 @@ pub(super) async fn show(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<ReportShell>,
 ) -> Response {
-    let (_, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(result) => result,
-        Err(error) => return authentication_error(error),
+    let page = match start_page(&ctx, &session, &slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return *response,
     };
     let result = async {
-        let zone = weekly_recap::household_zone(&tenant).await?;
-        let recap = weekly_recap::report(&tenant, week, Utc::now(), zone).await?;
-        tenant.commit().await?;
-        Ok::<_, OperationError>(recap)
+        let zone = weekly_recap::household_zone(&page.tenant).await?;
+        let now = Utc::now();
+        let (recap, people) =
+            weekly_recap::report_with_people(&page.tenant, week, now, zone).await?;
+        let identity =
+            report_identity(&page, &people, now.with_timezone(&zone).date_naive()).await?;
+        Ok::<_, OperationError>((recap, identity))
     }
     .await;
-    let recap = match result {
-        Ok(recap) => recap,
+    let (recap, identity) = match result {
+        Ok(result) => result,
         Err(error) => return operation_error(error),
     };
+    let (tenant, layout) = ShellData::from_page(page, identity);
+    if let Some(shell) = deferred
+        && let Err(response) = shell.attach(&mut view, &slug, &token, layout)
+    {
+        return *response;
+    }
     let mut context = appearance_context();
     context["title"] = json!("Weekly recap");
     context["slug"] = json!(slug);
     context["recap"] = json!(recap);
-    match format::render().view(&view, "reports/weekly-recap.html", context) {
+    let response = match format::render().view(&view, "reports/weekly-recap.html", context) {
         Ok(response) => (token, [(header::CACHE_CONTROL, "no-store")], response).into_response(),
-        Err(_) => unavailable(),
-    }
+        Err(_) => return unavailable(),
+    };
+    commit_render(tenant, response).await
 }

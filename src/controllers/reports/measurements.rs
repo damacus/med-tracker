@@ -23,17 +23,19 @@ pub(super) async fn index(
     session: Session<SessionPgPool>,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<ReportShell>,
     selection: std::result::Result<Query<Selection>, QueryRejection>,
 ) -> Response {
     let Ok(Query(selection)) = selection else {
         return no_store(operation_error(measurement::invalid()));
     };
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
+    let page = match start_page(&ctx, &session, &slug, request_id(request)).await {
         Ok(value) => value,
-        Err(error) => return no_store(authentication_error(error)),
+        Err(response) => return no_store(*response),
     };
-    let (people, today) = match people_and_today(&tenant).await {
+    let (people, today) = match people_and_today(&page.tenant).await {
         Ok(value) => value,
         Err(error) => return no_store(operation_error(error)),
     };
@@ -47,16 +49,24 @@ pub(super) async fn index(
         .person_id
         .or_else(|| people.first().map(|person| person.id));
     let kinds: Vec<_> = selection.kind.into_iter().collect();
-    if tenant.commit().await.is_err() {
-        return unavailable();
+    let identity = match report_identity(&page, &people, today).await {
+        Ok(identity) => identity,
+        Err(error) => return no_store(operation_error(error)),
+    };
+    let viewer = page.principal.account_id();
+    let (tenant, layout) = ShellData::from_page(page, identity);
+    if let Some(shell) = deferred
+        && let Err(response) = shell.attach(&mut view, &slug, &token, layout)
+    {
+        return *response;
     }
-    render_page(
+    let response = render_page(
         &view,
         &token,
         Page {
             slug: &slug,
             language: language(selection.locale.as_deref(), &headers),
-            viewer: principal.account_id(),
+            viewer,
             people,
             person: id,
             kinds,
@@ -66,7 +76,8 @@ pub(super) async fn index(
                 end: today,
             },
         },
-    )
+    );
+    commit_render(tenant, response).await
 }
 
 #[derive(Clone, Copy)]

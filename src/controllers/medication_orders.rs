@@ -1,4 +1,4 @@
-use super::medications::{self as browser, forms, rendering};
+use super::medications::{self as browser, forms, rendering, stock_read};
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 use crate::models::{
     care::{medications, orders},
@@ -32,27 +32,34 @@ async fn show(
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
     headers: HeaderMap,
-    ViewEngine(view): ViewEngine<TeraView>,
+    super::shell::ReadShellView {
+        mut view, deferred, ..
+    }: super::shell::ReadShellView<stock_read::NoFilters>,
 ) -> Response {
-    let (_, tenant) =
-        match browser::begin(&ctx, &session, &slug, &browser::request_id(request)).await {
-            Ok(value) => value,
-            Err(error) => return browser::authentication_error(error),
-        };
-    let snapshot = match medications::read_stock_snapshot(&tenant, &id).await {
+    let read = match stock_read::Read::start(
+        &ctx,
+        &session,
+        &slug,
+        browser::request_id(request),
+        deferred,
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(response) => return *response,
+    };
+    let medication = match medications::reading::form_medication(read.tenant(), &id).await {
         Ok(value) => value,
         Err(error) => return browser::operation_error(error),
     };
-    let draft = defaults(&snapshot.medication);
-    let response = render(
-        &view,
-        &token,
-        &slug,
-        &snapshot.medication,
-        &draft,
-        None,
-        &headers,
-    );
+    let subjects =
+        crate::models::care::stock_check::disclosure::Subjects::medication(medication.id);
+    let tenant = match read.finish(&mut view, &slug, &token, subjects).await {
+        Ok(value) => value,
+        Err(response) => return *response,
+    };
+    let draft = defaults(&medication);
+    let response = render(&view, &token, &slug, &medication, &draft, None, &headers);
     if tenant.commit().await.is_err() {
         return browser::unavailable();
     }

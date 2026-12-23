@@ -1,34 +1,10 @@
 use super::*;
 
-pub(super) fn index(mut collection: Value) -> Value {
+pub(super) fn index(collection: Value) -> Value {
     let mut data = browser::rendering::appearance_context();
-    let name = collection["person"]["name"].as_str().unwrap_or("Person");
-    data["title"] = json!(format!("Treatments for {name}"));
-    let medications = collection["medications"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    for key in ["schedules", "assignments"] {
-        if let Some(records) = collection[key].as_array_mut() {
-            for record in records {
-                let id = record["medication_id"]
-                    .to_string()
-                    .trim_matches('"')
-                    .to_owned();
-                record["medication_name"] = json!(
-                    medications
-                        .iter()
-                        .find(|value| value["id"].to_string().trim_matches('"') == id)
-                        .and_then(|value| value["name"].as_str())
-                        .unwrap_or("Medication")
-                );
-            }
-        }
-    }
     for (key, value) in collection.as_object().into_iter().flatten() {
         data[key] = value.clone();
     }
-    data["groups"] = json!([{"kind":"schedules","label":"Schedules","records":collection["schedules"]},{"kind":"assignments","label":"Medication assignments","records":collection["assignments"]}]);
     data
 }
 
