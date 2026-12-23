@@ -1,6 +1,8 @@
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 pub(crate) mod forms;
 mod page;
+pub(super) mod read;
+use super::shell::ReadShellView;
 mod rendering;
 mod slots;
 
@@ -11,7 +13,7 @@ use crate::models::{
 };
 use axum::{
     Extension,
-    extract::{Form as AxumForm, Query},
+    extract::Form as AxumForm,
     http::{StatusCode, header},
     response::IntoResponse,
 };
@@ -105,11 +107,15 @@ async fn index(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(page): Query<Pagination>,
+    ReadShellView {
+        mut view,
+        filters: page,
+        deferred,
+        ..
+    }: ReadShellView<Pagination>,
 ) -> Response {
-    page::Page::new(&ctx, &session, &token, &view, &slug, &person, request)
-        .index(page.page.unwrap_or(1))
+    page::Page::new(&ctx, &session, &token, &mut view, &slug, &person, request)
+        .index(page.page.unwrap_or(1), deferred)
         .await
 }
 async fn new(
@@ -118,11 +124,15 @@ async fn new(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(query): Query<NewTreatmentQuery>,
+    ReadShellView {
+        mut view,
+        filters: query,
+        deferred,
+        ..
+    }: ReadShellView<NewTreatmentQuery>,
 ) -> Response {
-    page::Page::new(&ctx, &session, &token, &view, &slug, &person, request)
-        .form(&kind, None, query.medication_id)
+    page::Page::new(&ctx, &session, &token, &mut view, &slug, &person, request)
+        .form(&kind, None, query.medication_id, deferred)
         .await
 }
 async fn edit(
@@ -131,10 +141,12 @@ async fn edit(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<read::Empty>,
 ) -> Response {
-    page::Page::new(&ctx, &session, &token, &view, &slug, &person, request)
-        .form(&kind, Some(&id), None)
+    page::Page::new(&ctx, &session, &token, &mut view, &slug, &person, request)
+        .form(&kind, Some(&id), None, deferred)
         .await
 }
 async fn create(
@@ -143,10 +155,10 @@ async fn create(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ViewEngine(mut view): ViewEngine<TeraView>,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
-    page::Page::new(&ctx, &session, &token, &view, &slug, &person, request)
+    page::Page::new(&ctx, &session, &token, &mut view, &slug, &person, request)
         .save(&kind, None, draft)
         .await
 }
@@ -156,10 +168,10 @@ async fn update(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ViewEngine(mut view): ViewEngine<TeraView>,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
-    page::Page::new(&ctx, &session, &token, &view, &slug, &person, request)
+    page::Page::new(&ctx, &session, &token, &mut view, &slug, &person, request)
         .save(&kind, Some(&id), draft)
         .await
 }
@@ -169,10 +181,10 @@ async fn change(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ViewEngine(mut view): ViewEngine<TeraView>,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
-    page::Page::new(&ctx, &session, &token, &view, &slug, &person, request)
+    page::Page::new(&ctx, &session, &token, &mut view, &slug, &person, request)
         .change(&kind, &id, &action, draft)
         .await
 }

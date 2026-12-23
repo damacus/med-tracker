@@ -12,7 +12,7 @@ use crate::models::{
 use crate::views::{dose_occurrences::BrowserDoseOccurrence, treatments::TreatmentSource};
 use axum::{
     Extension,
-    extract::{Form as AxumForm, Query},
+    extract::Form as AxumForm,
     http::{HeaderMap, StatusCode, header},
     response::IntoResponse,
 };
@@ -67,20 +67,29 @@ pub fn routes() -> Routes {
         )
 }
 
+impl super::shell::ReadQuery for dose_occurrences::RangeQuery {
+    const GET_LOOKUP: crate::models::access::MembershipLookup =
+        crate::models::access::MembershipLookup::Standard;
+}
+
 async fn index(
     State(ctx): State<AppContext>,
     Path(path): Path<(String, String, String, String)>,
     session: Session<SessionPgPool>,
     (headers, request): (HeaderMap, Option<Extension<LocoRequestId>>),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(query): Query<dose_occurrences::RangeQuery>,
+    super::shell::ReadShellView {
+        mut view,
+        filters: query,
+        deferred,
+        ..
+    }: super::shell::ReadShellView<dose_occurrences::RangeQuery>,
 ) -> Response {
     page::Page::new(
         &ctx,
         &session,
         &token,
-        &view,
+        &mut view,
         &path,
         browser::request_id(request),
         report_pdf::locale(
@@ -90,7 +99,7 @@ async fn index(
                 .unwrap_or("en"),
         ),
     )
-    .index(query)
+    .index(query, deferred)
     .await
 }
 
@@ -100,7 +109,7 @@ async fn change(
     session: Session<SessionPgPool>,
     (headers, request): (HeaderMap, Option<Extension<LocoRequestId>>),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ViewEngine(mut view): ViewEngine<TeraView>,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
     let path = (slug, person, kind, id);
@@ -108,7 +117,7 @@ async fn change(
         &ctx,
         &session,
         &token,
-        &view,
+        &mut view,
         &path,
         browser::request_id(request),
         report_pdf::locale(
