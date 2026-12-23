@@ -381,24 +381,96 @@ pub(super) async fn begin_with_membership_lookup(
     }
 }
 
+impl super::shell::ReadQuery for ShowRequest {
+    const GET_LOOKUP: MembershipLookup = MembershipLookup::Standard;
+}
+
 async fn show(
     State(ctx): State<AppContext>,
     Path((slug, id)): Path<(String, String)>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
-    Query(input): Query<ShowRequest>,
-    ViewEngine(view): ViewEngine<TeraView>,
+    super::shell::ReadShellView {
+        mut view,
+        filters: input,
+        deferred,
+        ..
+    }: super::shell::ReadShellView<ShowRequest>,
 ) -> Response {
     let request_id = request_id(request);
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
-    };
-    let detail = match browser_query::detail(&tenant, &id, principal.time_zone()).await {
-        Ok(detail) => detail,
-        Err(error) => return operation_error(error),
-    };
+    let (
+        zone,
+        tenant,
+        browser_query::DetailRead {
+            detail,
+            moved,
+            filter_location_name,
+        },
+    ) =
+        if let Some(shell) = deferred {
+            let page = match super::shell::start_page(&ctx, &session, &slug, request_id).await {
+                Ok(page) => page,
+                Err(response) => return *response,
+            };
+            let movement = input.moved_from.map(|from| (from, input.moved_to));
+            let (read, identity) =
+                match browser_query::detail_page(&page, &id, movement, input.filter_location_id)
+                    .await
+                {
+                    Ok(value) => value,
+                    Err(error) => return operation_error(error),
+                };
+            let zone = page.principal.time_zone();
+            let (tenant, layout) = super::shell::ShellData::from_page(page, identity);
+            if let Err(response) = shell.attach(&mut view, &slug, &token, layout) {
+                return *response;
+            }
+            (zone, tenant, read)
+        } else {
+            let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id).await {
+                Ok(value) => value,
+                Err(error) => return authentication_error(error),
+            };
+            let zone = principal.time_zone();
+            let detail = match browser_query::detail(&tenant, &id, zone).await {
+                Ok(value) => value,
+                Err(error) => return operation_error(error),
+            };
+            let moved = match input.moved_from {
+                Some(moved_from) => match browser_query::moved_locations(
+                    &tenant,
+                    detail.stock.medication.id,
+                    moved_from,
+                    input.moved_to,
+                )
+                .await
+                {
+                    Ok(value) => value,
+                    Err(error) => return operation_error(error),
+                },
+                None => None,
+            };
+            let filter_location_name = match input.filter_location_id {
+                Some(filter_id) => crate::models::care::locations::list(&tenant)
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|location| location.id == filter_id)
+                    .map(|location| location.name),
+                None => None,
+            };
+
+            (
+                zone,
+                tenant,
+                browser_query::DetailRead {
+                    detail,
+                    moved,
+                    filter_location_name,
+                },
+            )
+        };
     let selected = match (
         input.record_source_type.as_deref(),
         input.record_source_id,
@@ -414,41 +486,14 @@ async fn show(
             }) else {
                 return operation_error(OperationError::NotFound);
             };
-            Some(forms::dose_for(
-                source,
-                detail.stock.medication.id,
-                principal.time_zone(),
-            ))
+            Some(forms::dose_for(source, detail.stock.medication.id, zone))
         }
         _ => return operation_error(OperationError::NotFound),
     };
     let draft = selected
         .as_ref()
         .cloned()
-        .unwrap_or_else(|| forms::dose(&detail, principal.time_zone()));
-    let moved = match input.moved_from {
-        Some(moved_from) => match browser_query::moved_locations(
-            &tenant,
-            detail.stock.medication.id,
-            moved_from,
-            input.moved_to,
-        )
-        .await
-        {
-            Ok(value) => value,
-            Err(error) => return operation_error(error),
-        },
-        None => None,
-    };
-    let filter_location_name = match input.filter_location_id {
-        Some(filter_id) => crate::models::care::locations::list(&tenant)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .find(|location| location.id == filter_id)
-            .map(|location| location.name),
-        None => None,
-    };
+        .unwrap_or_else(|| forms::dose(&detail, zone));
     let navigation = rendering::ShowNavigation {
         moved,
         filter_location_id: input.filter_location_id,
@@ -461,7 +506,7 @@ async fn show(
         &slug,
         detail,
         rendering::DosePresentation {
-            zone: principal.time_zone(),
+            zone,
             language: headers
                 .get(header::ACCEPT_LANGUAGE)
                 .and_then(|value| value.to_str().ok())

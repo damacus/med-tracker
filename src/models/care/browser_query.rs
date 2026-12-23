@@ -17,6 +17,9 @@ use sea_orm::{
 use serde::Serialize;
 use std::collections::HashMap;
 
+mod detail_page;
+pub(crate) use detail_page::{DetailRead, detail_page};
+
 mod inventory_page;
 pub(crate) use inventory_page::{InventoryMove, InventoryRead, inventory_page};
 
@@ -639,6 +642,16 @@ async fn dose_sources(
             .map(|person| (person.id, person))
             .collect();
     access::recheck(tenant).await?;
+    Ok(assemble_sources(tenant, zone, records, schedules, &people))
+}
+
+fn assemble_sources(
+    tenant: &TenantTransaction,
+    zone: chrono_tz::Tz,
+    records: Vec<person_medication::Model>,
+    schedules: Vec<schedule::Model>,
+    people: &HashMap<i64, person::Model>,
+) -> Vec<Assignment> {
     let permissions: HashMap<i64, (bool, bool)> = people
         .iter()
         .map(|(person_id, subject)| {
@@ -712,7 +725,7 @@ async fn dose_sources(
             available: preview.available,
         });
     }
-    Ok(assignments)
+    assignments
 }
 
 pub struct MovedLocations {
