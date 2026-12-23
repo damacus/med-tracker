@@ -69,6 +69,8 @@ mod dose_history;
 mod dose_outcomes;
 #[path = "care_api/dose_recording_browser.rs"]
 mod dose_recording_browser;
+#[path = "care_api/dose_write_budget.rs"]
+mod dose_write_budget;
 #[path = "care_api/error_trace.rs"]
 mod error_trace;
 #[path = "care_api/fixture.rs"]

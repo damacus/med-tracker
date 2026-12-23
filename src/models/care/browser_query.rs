@@ -573,10 +573,7 @@ pub async fn detail(
             })
         })
         .collect();
-    let (schedules, disclosure) =
-        super::browser_treatments::stock_schedules(tenant, &stock.medication, zone).await?;
-    let (assignments, _) = dose_sources(tenant, stock.medication.id, zone, None, schedules).await?;
-    disclosure.verify(tenant).await?;
+    let assignments = detail_assignments(tenant, &stock.medication, zone).await?;
     Ok(Detail {
         stock,
         assignments,
@@ -585,6 +582,37 @@ pub async fn detail(
         can_adjust: can_adjust(tenant),
         location_name,
     })
+}
+
+pub(crate) async fn detail_dose_assignments(
+    tenant: &TenantTransaction,
+    id: &str,
+    zone: chrono_tz::Tz,
+) -> Result<Vec<Assignment>, OperationError> {
+    access::recheck(tenant).await?;
+    let locations = location::Entity::find()
+        .in_tenant(tenant.scope().household_id)
+        .select_only()
+        .column(location::Column::Id)
+        .into_query();
+    let stock = medications::visible_medication_query(tenant, id)
+        .filter(medication::Column::LocationId.in_subquery(locations))
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::NotFound)?;
+    detail_assignments(tenant, &stock, zone).await
+}
+
+async fn detail_assignments(
+    tenant: &TenantTransaction,
+    stock: &medication::Model,
+    zone: chrono_tz::Tz,
+) -> Result<Vec<Assignment>, OperationError> {
+    let (schedules, disclosure) =
+        super::browser_treatments::stock_schedules(tenant, stock, zone).await?;
+    let (assignments, _) = dose_sources(tenant, stock.id, zone, None, schedules).await?;
+    disclosure.verify(tenant).await?;
+    Ok(assignments)
 }
 
 pub(crate) async fn dose_assignments(
