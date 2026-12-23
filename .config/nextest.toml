@@ -284,3 +284,13 @@ binary(=migration_roles)
 test-group = 'api-global'
 threads-required = "num-test-threads"
 priority = 100
+
+[[profile.api.overrides]]
+filter = '''
+binary(=care_api) & (
+    test(=approved_sharing::guardian_page_read::shared_plans_recheck_approval_after_stock_lookup)
+    | test(=approved_sharing::guardian_page_read::encoded_shared_plans_recheck_approval_after_stock_lookup)
+)
+'''
+threads-required = 4
+priority = 90
