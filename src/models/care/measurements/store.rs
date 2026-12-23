@@ -184,6 +184,26 @@ pub(super) async fn trend_query(
         .filter(measurement::Column::LocalDate.between(first, last)))
 }
 
+pub(crate) async fn verify_personal_note(
+    db: &DatabaseTransaction,
+    person_id: i64,
+    id: Uuid,
+    version: i64,
+) -> Result<bool, OperationError> {
+    Ok(measurement::Entity::find()
+        .filter(measurement::Column::PersonId.eq(person_id))
+        .filter(measurement::Column::Id.eq(id))
+        .filter(measurement::Column::Version.eq(version))
+        .filter(measurement::Column::DeletedAt.is_null())
+        .filter(measurement::Column::Note.is_not_null())
+        .select_only()
+        .column(measurement::Column::Id)
+        .into_tuple::<Uuid>()
+        .one(db)
+        .await?
+        .is_some())
+}
+
 pub(crate) async fn personal_list(
     db: &DatabaseTransaction,
     person_id: i64,

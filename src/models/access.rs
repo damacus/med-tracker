@@ -106,8 +106,19 @@ pub async fn begin_browser_read(
     begin_with_lookup(db, scope, settings, MembershipLookup::BrowserRead).await
 }
 
+pub(crate) async fn verify_history_destination(
+    db: &DatabaseTransaction,
+    scope: &HouseholdScope,
+    person_id: i64,
+) -> Result<(), OperationError> {
+    let tenant = begin_with_lookup(db, scope, None, MembershipLookup::BrowserRead).await?;
+    let result = require_person_access(&tenant, person_id, PersonAccess::View).await;
+    tenant.rollback().await?;
+    result
+}
+
 async fn begin_with_lookup(
-    db: &DatabaseConnection,
+    db: &impl TransactionTrait<Transaction = DatabaseTransaction>,
     scope: &HouseholdScope,
     settings: Option<&serde_json::Value>,
     lookup: MembershipLookup,

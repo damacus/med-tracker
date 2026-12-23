@@ -13,7 +13,7 @@ mod audit;
 mod page;
 
 pub(crate) use page::{
-    BrowserPage, begin_browser_page,
+    BrowserPage, HistoryBinding, begin_browser_page, begin_history_page,
     episode::{
         EpisodePresentation, episode_guardian, finish_episode_page, finish_overview_page,
         finish_subject_page,
@@ -66,6 +66,21 @@ pub fn household_name(input: &str) -> Option<&str> {
 }
 
 impl BrowserPrincipal {
+    pub(crate) async fn check_history_session(
+        &self,
+        db: &DatabaseTransaction,
+    ) -> Result<(), crate::models::errors::OperationError> {
+        use crate::models::errors::OperationError;
+        project_preferences(db, &self.identity)
+            .await
+            .map(|_| ())
+            .map_err(|error| match error {
+                AuthenticationError::Unauthenticated => OperationError::Unauthenticated,
+                AuthenticationError::Unavailable => OperationError::Unavailable,
+                _ => OperationError::Forbidden,
+            })
+    }
+
     pub(crate) async fn guardian_declaration_transaction(
         &self,
         db: &DatabaseConnection,

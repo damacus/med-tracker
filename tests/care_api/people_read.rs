@@ -8,7 +8,7 @@ use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
 
 #[path = "people_read/authority.rs"]
-mod authority;
+pub(super) mod authority;
 
 const SECTIONS: [&str; 2] = ["people", "health"];
 

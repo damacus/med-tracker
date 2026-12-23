@@ -36,6 +36,8 @@ pub(super) struct NavigationLink {
 
 #[derive(Serialize)]
 pub(super) struct ShellContext {
+    #[serde(skip)]
+    history: Option<crate::models::identity::browser::HistoryBinding>,
     pub name: String,
     pub initials: String,
     pub avatar_key: Option<&'static str>,
@@ -394,6 +396,7 @@ fn shell_context(
         _ => selected_section,
     };
     ShellContext {
+        history: None,
         name,
         initials,
         avatar_key,
@@ -618,6 +621,9 @@ impl std::ops::Deref for ShellView {
     }
 }
 
+mod history;
+pub(crate) use history::HistoryView;
+
 impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
     type Rejection = Response;
 
@@ -625,9 +631,14 @@ impl FromRequestParts<AppContext> for ShellViewEngine<ShellView> {
         parts: &mut Parts,
         state: &AppContext,
     ) -> std::result::Result<Self, Self::Rejection> {
-        ShellView::extract(parts, state, MembershipLookup::Standard, false)
-            .await
-            .map(|(view, _)| Self(view))
+        ShellView::extract(
+            parts,
+            state,
+            MembershipLookup::Standard,
+            ShellLoading::Standard,
+        )
+        .await
+        .map(|(view, _)| Self(view))
     }
 }
 
@@ -648,7 +659,12 @@ impl<F: ReadQuery> FromRequestParts<AppContext> for ReadShellView<F> {
         let filters = Query::<F>::from_request_parts(parts, state).await;
         let defer_shell =
             parts.method == Method::GET && filters.is_ok() && F::can_defer(parts.uri.query());
-        let (view, deferred) = ShellView::extract(parts, state, lookup, defer_shell).await?;
+        let loading = if defer_shell {
+            ShellLoading::Deferred
+        } else {
+            ShellLoading::Standard
+        };
+        let (view, deferred) = ShellView::extract(parts, state, lookup, loading).await?;
         let Query(filters) = filters.map_err(IntoResponse::into_response)?;
         Ok(Self {
             view,
@@ -659,12 +675,18 @@ impl<F: ReadQuery> FromRequestParts<AppContext> for ReadShellView<F> {
     }
 }
 
+enum ShellLoading {
+    Standard,
+    Deferred,
+    History,
+}
+
 impl ShellView {
     async fn extract(
         parts: &mut Parts,
         state: &AppContext,
         lookup: MembershipLookup,
-        defer_shell: bool,
+        loading: ShellLoading,
     ) -> std::result::Result<(Self, Option<DeferredShell>), Response> {
         let ViewEngine(engine) = ViewEngine::<TeraView>::from_request_parts(parts, state)
             .await
@@ -688,7 +710,10 @@ impl ShellView {
                 .and_then(|value| value.household.clone())
         });
         let path = parts.uri.path();
-        let canonical_profile = path == "/profile" || path.starts_with("/profile/");
+        let history_flow = history::is_flow(parts, presentation.as_ref());
+        let canonical_profile = !history_flow
+            && !matches!(loading, ShellLoading::History)
+            && (path == "/profile" || path.starts_with("/profile/"));
         let canonical_workspace =
             canonical_profile || path == "/administration" || path.starts_with("/administration/");
         let profile_read = path == "/profile" && parts.method == Method::GET;
@@ -771,8 +796,17 @@ impl ShellView {
         } else {
             slug
         };
+        let canonical_workspace = canonical_workspace || history_flow;
         let mut deferred = None;
-        let shell = if defer_shell
+        let shell = if history_flow {
+            let slug = slug
+                .or_else(|| history::requested_household(parts.uri.query().unwrap_or_default()));
+            if presentation.as_ref().is_some_and(|flow| flow.fragment) && slug.is_none() {
+                None
+            } else {
+                history::load(parts, state, slug.as_deref()).await?.0
+            }
+        } else if matches!(loading, ShellLoading::Deferred)
             && presentation.is_none()
             && slug.as_ref().is_some_and(|slug| !slug.contains('%'))
         {
