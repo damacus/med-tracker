@@ -12,6 +12,8 @@ use loco_rs::model::TenantQueryExt;
 use sea_orm::{QuerySelect, QueryTrait};
 use std::collections::HashSet;
 
+pub(in crate::models::care) use page::finish_actions;
+
 mod detail_read;
 mod page;
 pub(in crate::models::care) mod personal;

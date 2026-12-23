@@ -108,6 +108,7 @@ binary(=migration_roles)
 | test(=nhs_dmd::nhs_dmd_rejects_tampered_archive_before_catalogue_writes)
 | test(=nhs_dmd::nhs_dmd_bad_zip_fails_and_does_not_publish_partial_catalogue)
 | test(=nhs_dmd::nhs_dmd_retries_terminal_cleanup_without_restarting_import)
+| test(/review_prompts::review_page_read::/)
 | test(=review_prompts::review_edit_requires_a_persisted_exclusive_lease_and_releases_after_save)
 | test(=review_prompts::review_save_with_unchanged_fields_releases_lease_without_history)
 | test(=review_prompts::changed_evidence_reopens_review_and_preserves_the_previous_snapshot)
@@ -283,3 +284,13 @@ binary(=migration_roles)
 test-group = 'api-global'
 threads-required = "num-test-threads"
 priority = 100
+
+[[profile.api.overrides]]
+filter = '''
+binary(=care_api) & (
+    test(=approved_sharing::guardian_page_read::shared_plans_recheck_approval_after_stock_lookup)
+    | test(=approved_sharing::guardian_page_read::encoded_shared_plans_recheck_approval_after_stock_lookup)
+)
+'''
+threads-required = 4
+priority = 90

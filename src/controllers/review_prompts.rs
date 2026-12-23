@@ -1,11 +1,13 @@
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::shell::{
+    ReadShellView, ShellData, ShellView as TeraView, ShellViewEngine as ViewEngine, start_page,
+};
 use crate::{
     controllers::medications::{
         authentication_error, begin, operation_error, rendering::appearance_context, request_id,
         unavailable,
     },
     models::{
-        access::{self, PersonAccess},
+        access::MembershipLookup,
         care::{
             report_pdf,
             review_prompts::{self, edit},
@@ -107,6 +109,13 @@ fn redirect(slug: &str) -> Response {
         .into_response()
 }
 
+#[derive(serde::Deserialize)]
+pub(super) struct ReviewShell {}
+
+impl super::shell::ReadQuery for ReviewShell {
+    const GET_LOOKUP: MembershipLookup = MembershipLookup::BrowserRead;
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn index(
     State(ctx): State<AppContext>,
@@ -115,39 +124,38 @@ async fn index(
     request: Option<Extension<LocoRequestId>>,
     headers: HeaderMap,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<ReviewShell>,
     query: std::result::Result<
         Query<review_prompts::ListQuery>,
         axum::extract::rejection::QueryRejection,
     >,
 ) -> Response {
-    let (_, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
+    let page = match start_page(&ctx, &session, &slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return *response,
     };
     let query = query.ok().map(|Query(value)| value).unwrap_or_default();
     let updated = query.updated.as_deref() == Some("1");
-    let result = review_prompts::index(&tenant, Some(query))
-        .await
-        .and_then(|body| serde_json::to_value(body).map_err(|_| OperationError::Unavailable));
-    let mut data = match result {
+    let review_prompts::page::Index {
+        reviews,
+        people: names,
+        managed,
+        identity,
+    } = match review_prompts::page::index(&page, query).await {
         Ok(value) => value,
         Err(error) => return operation_error(error),
     };
-    let people = match access::people_with_access(&tenant, PersonAccess::View).await {
-        Ok(value) => value,
-        Err(error) => return operation_error(error),
+    let (tenant, layout) = ShellData::from_page(page, identity);
+    if let Some(shell) = deferred
+        && let Err(response) = shell.attach(&mut view, &slug, &token, layout)
+    {
+        return *response;
+    }
+    let Ok(mut data) = serde_json::to_value(reviews) else {
+        return unavailable();
     };
-    let manageable = match access::people_with_access(&tenant, PersonAccess::Manage).await {
-        Ok(value) => value,
-        Err(error) => return operation_error(error),
-    };
-    let names: HashMap<i64, String> = people
-        .into_iter()
-        .map(|person| (person.id, person.name))
-        .collect();
-    let managed: std::collections::HashSet<i64> =
-        manageable.into_iter().map(|person| person.id).collect();
     if let Some(rows) = data["data"].as_array_mut() {
         for row in rows {
             if let Some(id) = row["person_id"].as_str().and_then(|id| id.parse().ok()) {
@@ -190,6 +198,9 @@ async fn index(
         payload,
         StatusCode::OK,
     );
+    if !response.status().is_success() {
+        return response;
+    }
     if tenant.commit().await.is_err() {
         return unavailable();
     }
@@ -203,18 +214,27 @@ async fn history(
     request: Option<Extension<LocoRequestId>>,
     headers: HeaderMap,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<ReviewShell>,
 ) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
+    let page = match start_page(&ctx, &session, &slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return *response,
     };
-    let mut data = match review_prompts::show(&tenant, &id)
-        .await
-        .and_then(|(body, _)| serde_json::to_value(body).map_err(|_| OperationError::Unavailable))
-    {
+    let (detail, identity) = match review_prompts::page::history(&page, &id).await {
         Ok(value) => value,
         Err(error) => return operation_error(error),
+    };
+    let zone = page.principal.time_zone();
+    let (tenant, layout) = ShellData::from_page(page, identity);
+    if let Some(shell) = deferred
+        && let Err(response) = shell.attach(&mut view, &slug, &token, layout)
+    {
+        return *response;
+    }
+    let Ok(mut data) = serde_json::to_value(detail) else {
+        return unavailable();
     };
     let date_format = if report_pdf::locale(language(&headers)) == "en" {
         "%d %b %Y, %H:%M:%S %Z"
@@ -225,12 +245,7 @@ async fn history(
         for item in history {
             if let Some(created_at) = item["created_at"].as_str() {
                 let display = chrono::DateTime::parse_from_rfc3339(created_at)
-                    .map(|instant| {
-                        instant
-                            .with_timezone(&principal.time_zone())
-                            .format(date_format)
-                            .to_string()
-                    })
+                    .map(|instant| instant.with_timezone(&zone).format(date_format).to_string())
                     .unwrap_or_else(|_| created_at.to_owned());
                 item["created_at_display"] = json!(display);
             }
@@ -245,6 +260,9 @@ async fn history(
         json!({"review":data}),
         StatusCode::OK,
     );
+    if !response.status().is_success() {
+        return response;
+    }
     if tenant.commit().await.is_err() {
         return unavailable();
     }
