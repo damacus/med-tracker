@@ -11,9 +11,18 @@ pub(crate) struct AccountAccess {
 pub(crate) async fn load(
     db: &DatabaseConnection,
     account_id: AccountId,
+    lookup: crate::models::access::MembershipLookup,
 ) -> Result<AccountAccess, OperationError> {
     let transaction = platform::begin(db).await?;
-    let platform_admin = match platform::administrator(&transaction, account_id.get()).await {
+    let administrator = match lookup {
+        crate::models::access::MembershipLookup::BrowserRead => {
+            platform::episode_layout_administrator(&transaction, account_id.get()).await
+        }
+        crate::models::access::MembershipLookup::Standard => {
+            platform::administrator(&transaction, account_id.get()).await
+        }
+    };
+    let platform_admin = match administrator {
         Ok(_) => true,
         Err(OperationError::Forbidden | OperationError::Unauthenticated) => false,
         Err(error) => return Err(error),
