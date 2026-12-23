@@ -40,7 +40,7 @@
     showStatus();
   }
 
-  async function refreshChart() {
+  async function refreshChart(initial) {
     if (suspended || document.visibilityState !== 'visible') return;
     pending?.abort();
     const request = new AbortController();
@@ -56,18 +56,23 @@
     const current = () => pending === request && !suspended && document.visibilityState === 'visible';
     if (!content.firstElementChild) showStatus('checking');
     try {
-      const chart = await fetch(chartUrl, options);
-      if (!current()) return;
-      if (chart.status === 409) {
-        clearChart();
-        location.replace(location.href);
-        return;
+      let markup;
+      if (initial) {
+        options.headers = { 'X-Weight-Direction': initial.token };
+      } else {
+        const chart = await fetch(chartUrl, options);
+        if (!current()) return;
+        if (chart.status === 409) {
+          clearChart();
+          location.replace(location.href);
+          return;
+        }
+        if (!chart.ok || !chart.headers.get('Content-Type')?.startsWith('text/html')) {
+          throw new Error('Invalid trend response');
+        }
+        markup = await chart.text();
+        if (!current()) return;
       }
-      if (!chart.ok || !chart.headers.get('Content-Type')?.startsWith('text/html')) {
-        throw new Error('Invalid trend response');
-      }
-      const markup = await chart.text();
-      if (!current()) return;
       const state = await fetch(stateUrl, options);
       if (!current()) return;
       if (!state.ok) throw new Error('Trend state unavailable');
@@ -84,9 +89,19 @@
         location.replace(location.href);
         return;
       }
-      const fragment = document.createElement('template');
-      fragment.innerHTML = markup;
-      content.replaceChildren(fragment.content);
+      if (initial) {
+        if (fresh.matches === false) {
+          clearChart();
+          void refreshChart();
+          return;
+        }
+        if (fresh.matches !== true) throw new Error('Invalid direction check');
+        content.replaceChildren(initial.chart);
+      } else {
+        const fragment = document.createElement('template');
+        fragment.innerHTML = markup;
+        content.replaceChildren(fragment.content);
+      }
       showStatus();
     } catch {
       if (!current()) return;
@@ -153,6 +168,12 @@
     }
     channel?.postMessage(change);
   }
-  if (document.visibilityState === 'visible') void refreshChart();
-  else clearChart();
+  const { directionToken } = content.dataset;
+  const chart = content.firstElementChild;
+  clearChart();
+  delete content.dataset.directionToken;
+  if (document.visibilityState === 'visible') {
+    const reuse = root.dataset.display === 'direction_only' && directionToken && chart;
+    void refreshChart(reuse ? { token: directionToken, chart } : undefined);
+  }
 })();

@@ -57,7 +57,7 @@
       <div data-weight-trend-invalidated class="min-h-80" hidden role="status">
         {{ t.unavailable }} <a class="link" href="{{ current_url }}">{{ t.retry }}</a>
       </div>
-      <div data-weight-trend-content>
+      <div data-weight-trend-content{% if hidden_figures %} data-direction-token="{{ direction_token }}" class="[@media(scripting:enabled)]:data-[direction-token]:hidden"{% endif %}>
         {% if hidden_figures %}{% include "people/weight-trend-chart.html" %}{% endif %}
       </div>
     </div>

@@ -131,6 +131,151 @@ async fn measurement_reads_keep_history_entry_and_trend_private_and_flat() {
     assert_flat(&calls);
 }
 
+fn attribute<'a>(html: &'a str, name: &str) -> &'a str {
+    html.split_once(&format!("{name}=\""))
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0
+}
+
+#[tokio::test]
+async fn measurement_reads_validate_the_rendered_direction_before_reuse() {
+    let app = Application::new().await;
+    let fixture = &app.fixture;
+    let token = app.token().await;
+    let path = format!(
+        "{}/measurements/trend?locale=en",
+        person_path(fixture, fixture.minor.id)
+    );
+    let cookie = platform::fixture_session(&app, fixture.account.id).await;
+    let (boot, server) = boot_page_server(&app).await;
+    let mut calls = Vec::new();
+    let mut previous: Option<(String, String)> = None;
+    let mut position = 0;
+    for size in [1, 10] {
+        while position < size {
+            weight(&app, &token, position).await;
+            position += 1;
+        }
+        let budget = PageQueryBudget::new();
+        let html = budget.read(&server, &path, &cookie).await;
+        let stamp = attribute(&html, "data-stamp");
+        let direction = attribute(&html, "data-direction-token");
+        assert!(!direction.is_empty());
+        let state = format!("{path}&part=state&stamp={stamp}");
+        let check = async |proof: &str| {
+            let response = server
+                .get(&state)
+                .add_header("cookie", cookie.as_str())
+                .add_header("x-weight-direction", proof)
+                .await;
+            assert_eq!(response.status_code(), StatusCode::OK);
+            assert_eq!(response.header(header::CACHE_CONTROL), "no-store");
+            serde_json::from_str::<Value>(&response.text()).unwrap()
+        };
+        assert_eq!(
+            budget.measure(check(direction)).await,
+            json!({"stamp": stamp, "matches": true})
+        );
+        calls.extend(budget.calls(2));
+        if let Some((old_stamp, old_direction)) = previous.take() {
+            assert_eq!(stamp, old_stamp);
+            assert_eq!(
+                check(&old_direction).await,
+                json!({"stamp": stamp, "matches": false})
+            );
+        }
+        previous = Some((stamp.to_owned(), direction.to_owned()));
+    }
+    println!("Trend document and direction check calls for one then ten {calls:?}");
+    close_page_server(boot, server, app).await;
+    assert_flat(&calls);
+}
+
+#[tokio::test]
+async fn measurement_reads_withhold_chart_and_direction_check_on_audit_failure() {
+    use med_tracker::models::_entities::security_audit_events::{Column, Entity};
+    use sea_orm::{
+        QueryOrder,
+        sea_query::{ConditionalStatement, Index},
+    };
+
+    let app = Application::new().await;
+    let fixture = &app.fixture;
+    let path = format!(
+        "{}/measurements/trend",
+        person_path(fixture, fixture.minor.id)
+    );
+    let cookie = platform::fixture_session(&app, fixture.account.id).await;
+    let (boot, server) = boot_page_server(&app).await;
+    let html = page_html(&server, &path, &cookie).await;
+    let stamp = attribute(&html, "data-stamp");
+    let direction = attribute(&html, "data-direction-token");
+    let db = &fixture.admin;
+    let audits = Entity::find()
+        .filter(Column::HouseholdId.eq(fixture.household.id))
+        .order_by_desc(Column::Id);
+    let last = audits.clone().one(db).await.unwrap().unwrap();
+    assert_eq!(last.metadata["controller"], "people/measurement_trends");
+    let name = format!("reject_trend_audit_{}", uuid::Uuid::new_v4().simple());
+    let index = Index::create()
+        .unique()
+        .name(&name)
+        .table(Entity)
+        .col(Column::HouseholdId)
+        .and_where(Column::HouseholdId.eq(fixture.household.id))
+        .and_where(Column::Id.gte(last.id))
+        .to_owned();
+    let backend = db.get_database_backend();
+    db.execute_raw(backend.build(&index)).await.unwrap();
+    let mut replies = Vec::new();
+    for url in [
+        path.clone(),
+        format!("{path}?part=chart&stamp={stamp}"),
+        format!("{path}?part=state&stamp={stamp}"),
+    ] {
+        replies.push(
+            server
+                .get(&url)
+                .add_header("cookie", cookie.as_str())
+                .add_header("x-weight-direction", direction)
+                .await,
+        );
+    }
+    db.execute_raw(backend.build(&Index::drop().name(&name).to_owned()))
+        .await
+        .unwrap();
+    assert_eq!(audits.one(db).await.unwrap().unwrap().id, last.id);
+    for reply in replies {
+        assert!(reply.status_code().is_server_error());
+        assert!(!reply.text().contains("weight-trend-summary"));
+        assert!(!reply.text().contains(stamp));
+        assert!(!reply.text().contains(direction));
+    }
+    let retry = server
+        .get(&format!("{path}?part=state&stamp={stamp}"))
+        .add_header("cookie", cookie.as_str())
+        .add_header("x-weight-direction", direction)
+        .await;
+    assert_eq!(retry.status_code(), StatusCode::OK);
+    let event = Entity::find()
+        .filter(Column::HouseholdId.eq(fixture.household.id))
+        .filter(Column::RequestId.eq(retry.header("x-request-id").to_str().unwrap()))
+        .one(db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(event.actor_account_id, Some(fixture.account.id));
+    assert_eq!(event.metadata["controller"], "people/measurement_trends");
+    for field in [event.metadata, event.audit_context] {
+        assert!(!field.to_string().contains(direction));
+        assert!(!field.to_string().contains(stamp));
+    }
+    close_page_server(boot, server, app).await;
+}
+
 #[tokio::test]
 async fn trend_rejects_a_stale_stamp_and_does_not_cache_responses() {
     let app = Application::new().await;
