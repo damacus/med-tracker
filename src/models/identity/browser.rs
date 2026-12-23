@@ -13,7 +13,7 @@ mod audit;
 mod page;
 
 pub(crate) use page::{
-    BrowserPage, begin_browser_page,
+    BrowserPage, HistoryBinding, begin_browser_page, begin_history_page,
     episode::{
         EpisodePresentation, episode_guardian, finish_episode_page, finish_overview_page,
         finish_subject_page,
@@ -66,6 +66,21 @@ pub fn household_name(input: &str) -> Option<&str> {
 }
 
 impl BrowserPrincipal {
+    pub(crate) async fn check_history_session(
+        &self,
+        db: &DatabaseTransaction,
+    ) -> Result<(), crate::models::errors::OperationError> {
+        use crate::models::errors::OperationError;
+        project_preferences(db, &self.identity)
+            .await
+            .map(|_| ())
+            .map_err(|error| match error {
+                AuthenticationError::Unauthenticated => OperationError::Unauthenticated,
+                AuthenticationError::Unavailable => OperationError::Unavailable,
+                _ => OperationError::Forbidden,
+            })
+    }
+
     pub(crate) async fn guardian_declaration_transaction(
         &self,
         db: &DatabaseConnection,
@@ -544,6 +559,14 @@ async fn project_preferences(
     transaction: &DatabaseTransaction,
     identity: &Identity,
 ) -> Result<serde_json::Value, AuthenticationError> {
+    project_allowed_preferences(transaction, identity, Expr::val(true)).await
+}
+
+async fn project_allowed_preferences(
+    transaction: &DatabaseTransaction,
+    identity: &Identity,
+    disclosure: Expr,
+) -> Result<serde_json::Value, AuthenticationError> {
     lock_identity_session(transaction, identity).await?;
     let session = identity_session::Entity::find()
         .select_only()
@@ -569,11 +592,33 @@ async fn project_preferences(
         .filter(account::Column::Status.eq(2))
         .filter(Expr::exists(session))
         .filter(Expr::not_exists(lockout))
+        .filter(disclosure)
         .into_tuple::<serde_json::Value>()
         .one(transaction)
         .await
         .map_err(|error| super::resource::operation_error(error.into()))?
         .ok_or(AuthenticationError::Unauthenticated)
+}
+
+pub(crate) async fn begin_account_read(
+    db: &DatabaseConnection,
+    session: &Session<SessionPgPool>,
+    settings: Option<&serde_json::Value>,
+) -> Result<(BrowserPrincipal, DatabaseTransaction), AuthenticationError> {
+    let identity = session
+        .get::<Identity>("identity")
+        .ok_or(AuthenticationError::Unauthenticated)?;
+    let transaction = transaction(db).await?;
+    bind_identity(&transaction, &identity).await?;
+    account::Entity::find_by_id(identity.account_id)
+        .lock(sea_orm::sea_query::LockType::Share)
+        .one(&transaction)
+        .await
+        .map_err(unavailable)?
+        .ok_or(AuthenticationError::Unauthenticated)?;
+    let preferences = project_preferences(&transaction, &identity).await?;
+    let principal = BrowserPrincipal::from_preferences(identity, &preferences, settings)?;
+    Ok((principal, transaction))
 }
 
 pub async fn authenticate(
@@ -844,4 +889,21 @@ pub async fn layers(
         store,
         csrf,
     }))
+}
+
+impl BrowserPrincipal {
+    pub(crate) async fn check_account_disclosure(
+        &self,
+        transaction: &DatabaseTransaction,
+        disclosure: Expr,
+    ) -> Result<(), crate::models::errors::OperationError> {
+        use crate::models::errors::OperationError;
+        project_allowed_preferences(transaction, &self.identity, disclosure)
+            .await
+            .map(|_| ())
+            .map_err(|error| match error {
+                AuthenticationError::Unavailable => OperationError::Unavailable,
+                _ => OperationError::Forbidden,
+            })
+    }
 }

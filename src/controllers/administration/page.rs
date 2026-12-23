@@ -181,12 +181,13 @@ impl<'a> Page<'a> {
         Ok((cards, service_status))
     }
 
-    async fn data(
+    async fn projection(
         &self,
         tenant: &TenantTransaction,
         screen: Screen,
         submitted: Option<&HashMap<String, String>>,
         error: Option<&OperationError>,
+        disclosure: &mut sea_orm::sea_query::Expr,
         zone: chrono_tz::Tz,
     ) -> std::result::Result<(&'static str, Value), OperationError> {
         administration::authorize(tenant).await?;
@@ -390,8 +391,9 @@ impl<'a> Page<'a> {
                 "administration/role.html"
             }
             Screen::Relationships => {
-                data["relationships"] =
-                    administration::delegation::list(tenant).await?["data"].clone();
+                let (relationships, check) = administration::delegation::page_list(tenant).await?;
+                *disclosure = check;
+                data["relationships"] = relationships["data"].clone();
                 data["unavailable_person"] =
                     labels["admin"]["carer_relationships"]["index"]["unavailable_person"].clone();
                 "administration/relationships.html"
@@ -410,7 +412,8 @@ impl<'a> Page<'a> {
                         ("relationship_type".into(), String::new()),
                     ])
                 });
-                let mut options = administration::delegation::options(tenant).await?;
+                let (mut options, check) = administration::delegation::page_options(tenant).await?;
+                *disclosure = check;
                 rendering::selected(&mut options, &draft);
                 data["carers"] = options["carers"].clone();
                 data["patients"] = options["patients"].clone();
@@ -419,6 +422,7 @@ impl<'a> Page<'a> {
             }
             Screen::Recovery => {
                 let options = recovery::options(tenant).await?;
+                *disclosure = recovery::disclosure(tenant, &options, None)?;
                 data["subjects"] = json!(
                     options
                         .subjects
@@ -432,6 +436,7 @@ impl<'a> Page<'a> {
             }
             Screen::RecoveryDetail(id) => {
                 let options = recovery::options(tenant).await?;
+                *disclosure = recovery::disclosure(tenant, &options, Some(id))?;
                 let subject = options
                     .subjects
                     .into_iter()
@@ -478,6 +483,62 @@ impl<'a> Page<'a> {
             }
         };
         Ok((template, data))
+    }
+
+    async fn data(
+        &self,
+        tenant: &TenantTransaction,
+        screen: Screen,
+        submitted: Option<&HashMap<String, String>>,
+        error: Option<&OperationError>,
+        zone: chrono_tz::Tz,
+    ) -> std::result::Result<(&'static str, Value), OperationError> {
+        self.projection(
+            tenant,
+            screen,
+            submitted,
+            error,
+            &mut sea_orm::sea_query::Expr::val(true),
+            zone,
+        )
+        .await
+    }
+
+    pub(super) async fn carer_data(
+        &self,
+        screen: Screen,
+    ) -> std::result::Result<
+        (&'static str, Value, crate::controllers::shell::ShellData),
+        Box<Response>,
+    > {
+        let page = crate::models::identity::browser::begin_browser_page(
+            &self.ctx.db,
+            self.session,
+            self.slug,
+            self.request_id.clone(),
+            self.ctx.config.settings.as_ref(),
+        )
+        .await
+        .map_err(|error| {
+            super::presentation_authentication_error(self.view, self.language, error)
+        })?;
+        let error = |error| Box::new(super::presentation_error(self.view, self.language, error));
+        let mut disclosure = sea_orm::sea_query::Expr::val(true);
+        let (template, data) = self
+            .projection(
+                &page.tenant,
+                screen,
+                None,
+                None,
+                &mut disclosure,
+                page.principal.time_zone(),
+            )
+            .await
+            .map_err(error)?;
+        let identity = page.finish_actor(disclosure).await.map_err(error)?;
+        let (tenant, layout) = crate::controllers::shell::ShellData::from_page(page, identity);
+        tenant.commit().await.map_err(error)?;
+        Ok((template, data, layout))
     }
 
     async fn member(
