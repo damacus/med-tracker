@@ -22,6 +22,10 @@ mod disclosure;
 mod sources;
 
 const LIMIT: usize = 12;
+const EXACT_COMMAND_OR_IDENTIFIER: i32 = 110;
+const EXACT_TITLE: i32 = 100;
+const EXACT_RAW_NAME: i32 = 90;
+const SPACED_TITLE: i32 = 85;
 
 #[derive(Clone, Copy)]
 enum Target {
@@ -86,7 +90,7 @@ fn score(title: &str, query: &str, secondary: &[&str]) -> i32 {
     let title_match = title.trim().to_lowercase();
     let query_match = query.trim().to_lowercase();
     if title_match == query_match {
-        100
+        EXACT_TITLE
     } else if title_match.starts_with(&query_match) {
         80
     } else if title_match.contains(&query_match) {
@@ -169,6 +173,9 @@ async fn search(
     }
     for result in &mut results {
         result.score = score(&result.title, query, &[&result.subtitle]);
+        if result.score == EXACT_TITLE {
+            result.score = EXACT_COMMAND_OR_IDENTIFIER;
+        }
     }
     if query.chars().count() >= 2 {
         results.extend(records(tenant, slug, query, labels).await?);
@@ -244,12 +251,52 @@ struct NamedRow {
 #[derive(FromQueryResult)]
 struct Medicine {
     id: i64,
+    exact_score: i32,
     location_id: i64,
     name: Option<String>,
     friendly_name: Option<String>,
     category: Option<String>,
     barcode: Option<String>,
     dmd_code: Option<String>,
+}
+
+fn spaced_milligrams(query: &str) -> Option<String> {
+    let mut numbers = query
+        .split(' ')
+        .filter(|word| word.contains(char::is_numeric));
+    let token = numbers.next()?;
+    if numbers.next().is_some() {
+        return None;
+    }
+    let (number, unit) = token.split_at_checked(token.len().checked_sub(2)?)?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|byte| byte.is_ascii_digit());
+    let decimal = number.split_once('.').map_or_else(
+        || digits(number),
+        |(whole, fraction)| digits(whole) && digits(fraction),
+    );
+    if !decimal || !unit.eq_ignore_ascii_case("mg") {
+        return None;
+    }
+    let start = query.find(token)?;
+    if !query[..start].contains(char::is_alphabetic) {
+        return None;
+    }
+    let mut spaced = query.to_owned();
+    spaced.insert(start + number.len(), ' ');
+    Some(spaced)
+}
+
+fn visible_medicine_name(literal: &str) -> Condition {
+    let no_alias = Condition::any()
+        .add(medication::Column::FriendlyName.is_null())
+        .add(medication::Column::FriendlyName.eq(""));
+    Condition::any()
+        .add(medication::Column::FriendlyName.ilike(literal))
+        .add(
+            Condition::all()
+                .add(no_alias)
+                .add(medication::Column::Name.ilike(literal)),
+        )
 }
 
 async fn records(
@@ -259,7 +306,8 @@ async fn records(
     labels: &Value,
 ) -> Result<Vec<SearchResult>, OperationError> {
     let household_id = tenant.scope().household_id;
-    let term = format!("%{}%", escape_pattern(query));
+    let literal = escape_pattern(query);
+    let term = format!("%{literal}%");
     let lower = query.to_lowercase();
     let people = access::person_queries::household_people(tenant.scope())
         .select_only()
@@ -283,6 +331,25 @@ async fn records(
             &[],
         ));
     }
+    let identifier = Condition::any()
+        .add(medication::Column::Barcode.eq(query))
+        .add(medication::Column::DmdCode.eq(query));
+    let mut exact_score = Expr::case(identifier, EXACT_COMMAND_OR_IDENTIFIER)
+        .case(visible_medicine_name(&literal), EXACT_TITLE);
+    if !query.contains(char::is_numeric) {
+        exact_score = exact_score.case(medication::Column::Name.ilike(&literal), EXACT_RAW_NAME);
+    }
+    let mut matches = Condition::any()
+        .add(medication::Column::Name.ilike(&term))
+        .add(medication::Column::FriendlyName.ilike(&term))
+        .add(medication::Column::Category.ilike(&term))
+        .add(medication::Column::Barcode.ilike(&term))
+        .add(medication::Column::DmdCode.ilike(&term));
+    if let Some(spaced) = spaced_milligrams(query) {
+        let visible = visible_medicine_name(&escape_pattern(&spaced));
+        exact_score = exact_score.case(visible.clone(), SPACED_TITLE);
+        matches = matches.add(visible);
+    }
     let medicines = access::medication_scope(tenant)
         .select_only()
         .columns([
@@ -294,15 +361,11 @@ async fn records(
             medication::Column::Barcode,
             medication::Column::DmdCode,
         ])
-        .filter(
-            Condition::any()
-                .add(medication::Column::Name.ilike(&term))
-                .add(medication::Column::FriendlyName.ilike(&term))
-                .add(medication::Column::Category.ilike(&term))
-                .add(medication::Column::Barcode.ilike(&term))
-                .add(medication::Column::DmdCode.ilike(&term)),
-        )
+        .expr_as(exact_score.finally(0), "exact_score")
+        .filter(matches)
+        .order_by_desc(Expr::col("exact_score"))
         .order_by_asc(medication::Column::Name)
+        .order_by_asc(medication::Column::Id)
         .limit(LIMIT as u64)
         .into_model::<Medicine>()
         .all(tenant.transaction())
@@ -334,7 +397,7 @@ async fn records(
         } else {
             subtitle
         };
-        results.push(SearchResult::new(
+        let mut result = SearchResult::new(
             Target::Medication(MedicationId::from_database(row.id)),
             medication_name(row.friendly_name.as_deref(), row.name.as_deref()),
             subtitle,
@@ -346,7 +409,9 @@ async fn records(
                 row.barcode.as_deref().unwrap_or_default(),
                 row.dmd_code.as_deref().unwrap_or_default(),
             ],
-        ));
+        );
+        result.score = result.score.max(row.exact_score);
+        results.push(result);
     }
     for location in locations
         .iter()
@@ -410,5 +475,43 @@ fn kind_order(kind: &str) -> usize {
         "schedule" => 4,
         "location" => 5,
         _ => 6,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spaced_milligrams;
+
+    #[test]
+    fn spaced_milligrams_inserts_only_one_space() {
+        for (query, expected) in [
+            ("Sample 010mg", "Sample 010 mg"),
+            ("Élan_% 0.50MG liquid", "Élan_% 0.50 MG liquid"),
+            ("A B 2.5mg XR", "A B 2.5 mg XR"),
+        ] {
+            assert_eq!(spaced_milligrams(query).as_deref(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn spaced_milligrams_requires_one_complete_number_and_unit() {
+        for query in [
+            "5mg",
+            "5mg liquid",
+            "000345mg",
+            "Sample .5mg",
+            "Sample 5.mg",
+            "Sample 5.1.2mg",
+            "Sample -5mg",
+            "Sample ５mg",
+            "Sample x5mg",
+            "Sample 5 mg",
+            "Sample 5mcg",
+            "Sample 5mg/ml",
+            "Sample 5mg 10mg",
+            "Sample 5mgXR",
+        ] {
+            assert!(spaced_milligrams(query).is_none());
+        }
     }
 }
