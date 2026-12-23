@@ -10,18 +10,28 @@ pub(super) async fn adjust(
     let db = tenant.transaction();
     lock_household(db, tenant.scope().household_id).await?;
     access::recheck(tenant).await?;
-    let found = visible_medication(tenant, &input.medication_id)
-        .await?
-        .ok_or(OperationError::NotFound)?;
-    if !access::can_manage_household(tenant) {
+    let manager = access::can_manage_household(tenant);
+    let query = visible_medication_query(tenant, &input.medication_id);
+    let found = if manager && scalar.is_some() {
+        query.lock_exclusive()
+    } else {
+        query
+    }
+    .one(db)
+    .await
+    .map_err(database_error)?
+    .ok_or(OperationError::NotFound)?;
+    if !manager {
         return Err(OperationError::Forbidden);
     }
     if let Some(scalar) = scalar {
-        lock_medication(db, found.id).await?;
         let current = visible_medication(tenant, &input.medication_id)
             .await?
             .ok_or(OperationError::NotFound)?;
         let current = snapshot(db, current, tenant.settings()).await?;
+        if scalar.original_etag != current.etag {
+            return Err(conflict());
+        }
         let has_options = dosage::Entity::find()
             .in_tenant(tenant.scope().household_id)
             .filter(dosage::Column::MedicationId.eq(found.id))
@@ -30,7 +40,7 @@ pub(super) async fn adjust(
             .await
             .map_err(database_error)?
             .is_some();
-        if scalar.original_etag != current.etag || has_options {
+        if has_options {
             return Err(conflict());
         }
     }
@@ -39,7 +49,9 @@ pub(super) async fn adjust(
     if !valid_stock_decimal(quantity) {
         return Err(validation("Quantity must be a valid nonnegative number"));
     }
-    lock_medication(db, found.id).await?;
+    if scalar.is_none() {
+        lock_medication(db, found.id).await?;
+    }
     let medication = visible_medication(tenant, &input.medication_id)
         .await?
         .ok_or(OperationError::NotFound)?;

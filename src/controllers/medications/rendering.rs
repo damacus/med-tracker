@@ -1,8 +1,6 @@
 use crate::controllers::shell::ShellView as TeraView;
-use crate::models::care::{
-    browser_query::{Assignment, Detail, Inventory},
-    medications::StockSnapshot,
-};
+use crate::models::care::browser_query::{Assignment, Detail, Inventory};
+use crate::models::entities::medication;
 use crate::models::errors::OperationError;
 use axum::{
     http::{StatusCode, header},
@@ -705,7 +703,7 @@ pub fn stock(
     language: &str,
 ) -> Response {
     let StockPage {
-        snapshot,
+        medication,
         draft,
         error,
         status,
@@ -722,17 +720,17 @@ pub fn stock(
     } else {
         error
     };
-    let mut data = context(slug, &snapshot.medication, draft, error);
+    let mut data = context(slug, medication, draft, error);
     data["lang"] = json!(locale);
     data["labels"] = labels;
     data["title"] = data["labels"]["medications"]["stock"]["adjust"].clone();
-    data["stock_tracked"] = json!(snapshot.medication.current_supply.is_some());
+    data["stock_tracked"] = json!(medication.current_supply.is_some());
     data["stock_changed"] = json!(changed);
     render(view, token, "medications/stock.html", data, status)
 }
 
 pub struct StockPage<'a> {
-    pub snapshot: StockSnapshot,
+    pub medication: &'a medication::Model,
     pub draft: &'a HashMap<String, String>,
     pub error: Option<String>,
     pub status: StatusCode,
