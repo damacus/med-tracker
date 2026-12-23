@@ -1,4 +1,5 @@
 pub(crate) mod bmi;
+pub(crate) mod browser;
 mod catalogue;
 pub(crate) mod store;
 pub(crate) mod trends;

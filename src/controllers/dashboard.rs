@@ -47,7 +47,7 @@ async fn show(
     Query(query): Query<Selection>,
 ) -> Response {
     let request_id = request_id(request);
-    if method == Method::GET && !headers.contains_key("x-medtracker-dashboard-fragment") {
+    if method == Method::GET {
         let page = match crate::models::identity::browser::begin_browser_page(
             &ctx.db,
             &session,
@@ -111,23 +111,28 @@ async fn full_page(
         read.can_manage_household,
         read.can_add_medication,
     );
-    let shell = super::shell::ShellData {
-        identity: read.shell_identity,
-        can_manage: read.can_manage_household,
-        system_administrator: page.system_administrator,
-        households: page.households,
-        active_household: page.active_household,
-    }
-    .into_context(
-        headers,
-        slug,
-        &format!("/households/{slug}/dashboard"),
-        &token,
-    )?;
-    data["shell"] = json!(shell);
-    data["version"] = json!(env!("CARGO_PKG_VERSION"));
+    let template = if headers.contains_key("x-medtracker-dashboard-fragment") {
+        "dashboard/panel.html"
+    } else {
+        let shell = super::shell::ShellData {
+            identity: read.shell_identity,
+            can_manage: read.can_manage_household,
+            system_administrator: page.system_administrator,
+            households: page.households,
+            active_household: page.active_household,
+        }
+        .into_context(
+            headers,
+            slug,
+            &format!("/households/{slug}/dashboard"),
+            &token,
+        )?;
+        data["shell"] = json!(shell);
+        data["version"] = json!(env!("CARGO_PKG_VERSION"));
+        "dashboard/show.html"
+    };
     let response = format::render()
-        .view(view, "dashboard/show.html", data)
+        .view(view, template, data)
         .map_err(|_| unavailable())?;
     page.tenant.commit().await.map_err(|_| unavailable())?;
     Ok((token, [(header::CACHE_CONTROL, "no-store")], response).into_response())
@@ -295,12 +300,8 @@ struct StockOption {
 
 async fn stock_options(
     tenant: &access::TenantTransaction,
-    ids: &[MedicationId],
+    medicines: &[medication::Model],
 ) -> Result<Vec<StockOption>, OperationError> {
-    let medicines = access::medication_scope(tenant)
-        .filter(medication::Column::Id.is_in(ids.iter().map(|id| id.get())))
-        .all(tenant.transaction())
-        .await?;
     let locations: HashMap<_, _> = location::Entity::find()
         .filter(location::Column::HouseholdId.eq(tenant.scope().household_id))
         .filter(location::Column::Id.is_in(medicines.iter().map(|medicine| medicine.location_id)))
@@ -309,10 +310,9 @@ async fn stock_options(
         .into_iter()
         .map(|location| (location.id, location.name))
         .collect();
-    Ok(ids
+    Ok(medicines
         .iter()
-        .filter_map(|id| {
-            let medicine = medicines.iter().find(|medicine| medicine.id == id.get())?;
+        .filter_map(|medicine| {
             let location = locations.get(&medicine.location_id)?;
             let supply = medicine
                 .current_supply
@@ -326,7 +326,7 @@ async fn stock_options(
                 "units"
             };
             Some(StockOption {
-                id: id.get().to_string(),
+                id: medicine.id.to_string(),
                 label: format!("{location} · {supply} {unit}"),
             })
         })
@@ -390,7 +390,7 @@ async fn take(
             .ok()
             .and_then(|id| dashboard::SourceKey::parse(kind, id))
             .ok_or(OperationError::Forbidden)?;
-        let assignments =
+        let (assignments, _) =
             browser_query::dose_assignments(&tenant, id, principal.time_zone(), Some(selected))
                 .await?;
         let input = super::medications::forms::take(&assignments, &draft, principal.time_zone())?;

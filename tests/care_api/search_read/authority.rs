@@ -142,6 +142,75 @@ async fn suspension_during_search_blocks_the_participant_and_their_medication() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gravatar_consent_withdrawn_during_search_removes_the_portrait_only() {
+    use sha2::{Digest, Sha256};
+
+    let app = Application::new().await;
+    let fixture = &app.fixture;
+    let [html, json, labels] = requests(fixture);
+    let cookie = platform::fixture_session(&app, fixture.account.id).await;
+    let digest = hex::encode(Sha256::digest(fixture.account.email.as_bytes()));
+    let admin = fixture.admin.clone();
+    let mut account = fixture.account.clone().into_active_model();
+    account.preferences = Set(json!({"gravatar_enabled": true}));
+    let enabled = account.update(&admin).await.unwrap();
+    let (server, armed) =
+        change_after_query(&app, r#"FROM "person_medications""#, async move || {
+            let mut account = enabled.clone().into_active_model();
+            account.preferences = Set(json!({"gravatar_enabled": false}));
+            account.update(&admin).await.unwrap();
+        })
+        .await;
+    assert!(page_html(&server, &html, &cookie).await.contains(&digest));
+    for route in [&json, &labels] {
+        assert!(!page_html(&server, route, &cookie).await.contains(&digest));
+    }
+    armed.store(true, Ordering::SeqCst);
+    let changed = page_html(&server, &html, &cookie).await;
+    assert!(!armed.load(Ordering::SeqCst));
+    assert!(!changed.contains(&digest));
+    assert!(changed.contains("Synthetic tablets"));
+    drop(server);
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relinking_a_visible_assignment_invalidates_the_pending_destination() {
+    for index in 0..2 {
+        let app = Application::new().await;
+        let fixture = &app.fixture;
+        let replacement = fixture.medication("Replacement liquid", Decimal::TEN).await;
+        let url = &requests(fixture)[index];
+        let cookie = platform::fixture_session(&app, fixture.account.id).await;
+        let admin = fixture.admin.clone();
+        let assignment = fixture.assignment.clone();
+        let fragment = format!("#person_medication_{}", assignment.id);
+        let (server, armed) =
+            change_after_query(&app, r#"FROM "person_medications""#, async move || {
+                let mut relinked = assignment.clone().into_active_model();
+                relinked.medication_id = Set(replacement.id);
+                relinked.update(&admin).await.unwrap();
+            })
+            .await;
+        assert!(page_html(&server, url, &cookie).await.contains(&fragment));
+        armed.store(true, Ordering::SeqCst);
+        let denied = server.get(url).add_header("cookie", cookie.as_str()).await;
+        assert!(!armed.load(Ordering::SeqCst));
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
+        assert!(!denied.text().contains(&fragment));
+        let changed = page_html(&server, url, &cookie).await;
+        assert!(changed.contains("Synthetic tablets"));
+        assert!(!changed.contains(&fragment));
+        let replacement_url = format!("{}?q=replacement", routes(fixture)[index]);
+        let current = page_html(&server, &replacement_url, &cookie).await;
+        assert!(current.contains("Replacement liquid"));
+        assert!(current.contains(&fragment));
+        drop(server);
+        app.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn retired_assignment_cannot_escape_through_a_still_visible_medicine() {
     for index in 0..2 {
         let app = Application::new().await;

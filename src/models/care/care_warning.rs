@@ -9,6 +9,35 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
+pub(crate) fn disclosure(
+    tenant: &TenantTransaction,
+    warnings: &HashMap<i64, Value>,
+) -> Result<sea_orm::sea_query::Expr, OperationError> {
+    use sea_orm::{
+        QueryTrait,
+        sea_query::{Expr, ExprTrait},
+    };
+    if warnings.is_empty() {
+        return Ok(Expr::val(true));
+    }
+    let assigned = carer_relationship::Entity::find()
+        .select_only()
+        .column(carer_relationship::Column::PatientId)
+        .in_tenant(tenant.scope().household_id)
+        .filter(carer_relationship::Column::Active.eq(true))
+        .into_query();
+    let current = access::person_queries::household_people(tenant.scope())
+        .filter(person::Column::Id.is_in(warnings.keys().copied()))
+        .filter(person::Column::PersonType.is_in([1, 2]))
+        .filter(person::Column::HasCapacity.eq(false))
+        .filter(person::Column::Id.not_in_subquery(assigned))
+        .select_only()
+        .expr(person::Column::Id.count())
+        .into_query();
+    let expected = i64::try_from(warnings.len()).map_err(|_| OperationError::Unavailable)?;
+    Ok(Expr::SubQuery(None, Box::new(current.into())).eq(expected))
+}
+
 pub async fn project(
     tenant: &TenantTransaction,
     selected: Option<&[i64]>,

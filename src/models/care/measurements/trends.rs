@@ -259,13 +259,14 @@ impl TrendResponse {
 }
 
 pub(crate) async fn chart_extents(
-    tenant: &TenantTransaction,
+    read: &super::browser::Read,
     query: &TrendQuery,
 ) -> Result<(Option<Decimal>, Option<Decimal>), OperationError> {
     use measurement::Column;
     let filters = &query.filters;
     let last = (filters.until - Days::new(1)).min(query.today);
-    let select = store::trend_query(tenant, &filters.person_id, filters.from, last).await?;
+    let tenant = &read.page.tenant;
+    let select = read.trend_query(&filters.person_id, filters.from, last)?;
     Ok(select
         .select_only()
         .column_as(Column::Kg.min(), "minimum")
@@ -514,17 +515,27 @@ pub(crate) async fn read(
     tenant: &TenantTransaction,
     query: &TrendQuery,
 ) -> Result<TrendResponse, OperationError> {
-    Ok(read_with_coverage(tenant, query).await?.0)
+    let (first, last) = query.input_dates();
+    let select = store::trend_query(tenant, &query.filters.person_id, first, last).await?;
+    Ok(coverage(tenant.transaction(), query, select).await?.0)
 }
 
 pub(crate) async fn read_with_coverage(
-    tenant: &TenantTransaction,
+    read: &super::browser::Read,
     query: &TrendQuery,
 ) -> Result<(TrendResponse, Vec<RecordedDay>), OperationError> {
     let filters = &query.filters;
     let (first, last) = query.input_dates();
-    let select = store::trend_query(tenant, &filters.person_id, first, last).await?;
-    let db = tenant.transaction();
+    let select = read.trend_query(&filters.person_id, first, last)?;
+    coverage(read.page.tenant.transaction(), query, select).await
+}
+
+async fn coverage(
+    db: &DatabaseTransaction,
+    query: &TrendQuery,
+    select: Select<measurement::Entity>,
+) -> Result<(TrendResponse, Vec<RecordedDay>), OperationError> {
+    let filters = &query.filters;
     let (readings, daily) = match filters.display {
         Display::ReadingsAndAverage => readings_and_daily(select, db, filters).await?,
         _ => (Vec::new(), daily_averages(select, db).await?),

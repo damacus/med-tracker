@@ -1,9 +1,15 @@
 use super::*;
+use sea_orm::{
+    QueryTrait,
+    sea_query::{Asterisk, Expr, ExprTrait, Query},
+};
 use serde::Serialize;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct BrowserLinkedEpisodeSummary {
+    #[serde(skip)]
+    pub(crate) link_id: i64,
     pub id: i64,
     pub portable_id: String,
     pub title: String,
@@ -74,65 +80,161 @@ pub async fn collection(
 ) -> Result<Vec<BrowserConditionSummary>, OperationError> {
     access::recheck(tenant).await?;
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
-    let rows = condition::Entity::find()
-        .in_tenant(tenant.scope().household_id)
-        .filter(condition::Column::PersonId.eq(person_id))
+    let portable = person::Entity::find_by_id(person_id)
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::NotFound)?
+        .portable_id;
+    Ok(records(tenant, person_id, &portable, None).await?.0)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Route<'a> {
+    Index,
+    Show(&'a str),
+    Form(Option<&'a str>),
+}
+
+pub(crate) struct Read {
+    pub person: crate::views::people::Person,
+    pub presentation: crate::models::identity::browser::EpisodePresentation,
+    pub conditions: Vec<BrowserConditionSummary>,
+}
+
+pub(crate) async fn read(
+    page: &crate::models::identity::browser::BrowserPage,
+    person_id: &str,
+    route: Route<'_>,
+) -> Result<Read, OperationError> {
+    let person = crate::models::care::people::browser::page_subject(page, person_id).await?;
+    let (conditions, disclosure) = match route {
+        Route::Form(None) => (Vec::new(), Expr::val(true)),
+        Route::Index => page_records(&page.tenant, &person, None).await?,
+        Route::Show(id) | Route::Form(Some(id)) => {
+            page_records(&page.tenant, &person, Some(id)).await?
+        }
+    };
+    let presentation =
+        crate::models::identity::browser::finish_subject_page(page, person.id, disclosure).await?;
+    if matches!(route, Route::Form(_)) && !presentation.can_manage {
+        return Err(OperationError::Forbidden);
+    }
+    if matches!(route, Route::Show(_) | Route::Form(Some(_))) && conditions.is_empty() {
+        return Err(OperationError::NotFound);
+    }
+    Ok(Read {
+        person,
+        presentation,
+        conditions,
+    })
+}
+
+pub(in crate::models::care) async fn page_records(
+    tenant: &TenantTransaction,
+    person: &crate::views::people::Person,
+    id: Option<&str>,
+) -> Result<(Vec<BrowserConditionSummary>, Expr), OperationError> {
+    records(tenant, person.id, &person.portable_id, id).await
+}
+
+async fn records(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    portable: &str,
+    id: Option<&str>,
+) -> Result<(Vec<BrowserConditionSummary>, Expr), OperationError> {
+    let subject = || scope(tenant).filter(condition::Column::PersonId.eq(person_id));
+    let mut query = subject();
+    if let Some(id) = id {
+        if !doses::valid_identifier(id) {
+            return Ok((Vec::new(), Expr::val(true)));
+        }
+        query = if let Ok(number) = id.parse::<i64>() {
+            query.filter(condition::Column::Id.eq(number))
+        } else {
+            query.filter(condition::Column::PortableId.eq(id))
+        };
+    }
+    let rows = query
         .order_by_asc(condition::Column::ActivityStatus)
         .order_by_asc(condition::Column::Title)
         .order_by_asc(condition::Column::Id)
         .all(tenant.transaction())
         .await?;
     if rows.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Expr::val(true)));
     }
-    let cond_ids = rows.iter().map(|r| r.id).collect::<Vec<_>>();
-    let links = health_event_condition::Entity::find()
-        .in_tenant(tenant.scope().household_id)
-        .filter(health_event_condition::Column::ConditionId.is_in(cond_ids))
+    let count = i64::try_from(rows.len()).map_err(|_| OperationError::Unavailable)?;
+    let mut current = Expr::exists(
+        subject()
+            .filter(condition::Column::Id.eq_any(rows.iter().map(|row| row.id)))
+            .select_only()
+            .expr(Expr::val(1))
+            .having(Expr::col(Asterisk).count().eq(count))
+            .into_query(),
+    );
+    let links = || {
+        health_event_condition::Entity::find()
+            .in_tenant(tenant.scope().household_id)
+            .filter(health_event_condition::Column::PersonId.eq(person_id))
+    };
+    let pairs = links()
+        .filter(health_event_condition::Column::ConditionId.eq_any(rows.iter().map(|row| row.id)))
         .order_by_asc(health_event_condition::Column::Id)
+        .find_also_related(health_event::Entity)
         .all(tenant.transaction())
         .await?;
-    let event_ids = links.iter().map(|l| l.health_event_id).collect::<Vec<_>>();
-    let events_by_id = if event_ids.is_empty() {
-        HashMap::new()
-    } else {
-        health_event::Entity::find()
-            .in_tenant(tenant.scope().household_id)
-            .filter(health_event::Column::Id.is_in(event_ids))
-            .all(tenant.transaction())
-            .await?
-            .into_iter()
-            .map(|e| (e.id, e))
-            .collect::<HashMap<_, _>>()
-    };
-    let mut linked_by_cond: HashMap<i64, Vec<BrowserLinkedEpisodeSummary>> = HashMap::new();
-    for link in links {
-        if let Some(ev) = events_by_id.get(&link.health_event_id) {
-            linked_by_cond.entry(link.condition_id).or_default().push(
-                BrowserLinkedEpisodeSummary {
-                    id: ev.id,
-                    portable_id: ev.portable_id.clone(),
-                    title: ev.title.clone(),
-                    event_kind: if ev.event_kind == 0 {
-                        "illness"
-                    } else {
-                        "suspected_side_effect"
-                    },
-                    started_on: ev.started_on.format("%Y-%m-%d").to_string(),
-                    ended_on: ev.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
-                    ongoing: ev.ended_on.is_none(),
-                },
-            );
+    if !pairs.is_empty() {
+        let expected = Query::select()
+            .column(Asterisk)
+            .from_values(
+                pairs
+                    .iter()
+                    .map(|(link, _)| (link.id, link.condition_id, link.health_event_id)),
+                "displayed_links",
+            )
+            .to_owned();
+        let count = i64::try_from(pairs.len()).map_err(|_| OperationError::Unavailable)?;
+        current = current.and(Expr::exists(
+            links()
+                .inner_join(health_event::Entity)
+                .filter(
+                    Expr::tuple([
+                        Expr::col(health_event_condition::Column::Id.as_column_ref()),
+                        Expr::col(health_event_condition::Column::ConditionId.as_column_ref()),
+                        Expr::col(health_event_condition::Column::HealthEventId.as_column_ref()),
+                    ])
+                    .in_subquery(expected),
+                )
+                .select_only()
+                .expr(Expr::val(1))
+                .having(Expr::col(Asterisk).count().eq(count))
+                .into_query(),
+        ));
+    }
+    let mut by_condition: HashMap<i64, Vec<BrowserLinkedEpisodeSummary>> = HashMap::new();
+    for (link, event) in pairs {
+        let event = event.ok_or(OperationError::NotFound)?;
+        by_condition
+            .entry(link.condition_id)
+            .or_default()
+            .push(episode_summary(link.id, event));
+    }
+    let mut summaries = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut episodes = by_condition.remove(&row.id).unwrap_or_default();
+        let linked = episodes
+            .iter()
+            .map(|ep| (ep.id, ep.portable_id.clone()))
+            .collect();
+        let data = condition_value(&row, Some(portable.to_owned()), linked);
+        let etag = response_etag(&ConditionResponse { data })?;
+        if id.is_some() {
+            episodes.sort_by(|a, b| (&b.started_on, b.id).cmp(&(&a.started_on, a.id)));
         }
+        summaries.push(to_browser_summary(&row, etag, episodes));
     }
-    let api_values = values(tenant.transaction(), &rows).await?;
-    let mut out = Vec::with_capacity(rows.len());
-    for (row, api_val) in rows.iter().zip(api_values) {
-        let etag = response_etag(&ConditionResponse { data: api_val })?;
-        let episodes = linked_by_cond.remove(&row.id).unwrap_or_default();
-        out.push(to_browser_summary(row, etag, episodes));
-    }
-    Ok(out)
+    Ok((summaries, current))
 }
 
 pub async fn options(
@@ -160,6 +262,23 @@ pub async fn options(
         .collect())
 }
 
+fn episode_summary(link_id: i64, ev: health_event::Model) -> BrowserLinkedEpisodeSummary {
+    BrowserLinkedEpisodeSummary {
+        link_id,
+        id: ev.id,
+        portable_id: ev.portable_id,
+        title: ev.title,
+        event_kind: if ev.event_kind == 0 {
+            "illness"
+        } else {
+            "suspected_side_effect"
+        },
+        started_on: ev.started_on.format("%Y-%m-%d").to_string(),
+        ended_on: ev.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
+        ongoing: ev.ended_on.is_none(),
+    }
+}
+
 pub async fn show(
     tenant: &TenantTransaction,
     person_id: i64,
@@ -169,42 +288,16 @@ pub async fn show(
     if row.person_id != person_id {
         return Err(OperationError::NotFound);
     }
-    let links = health_event_condition::Entity::find()
-        .in_tenant(tenant.scope().household_id)
-        .filter(health_event_condition::Column::ConditionId.eq(row.id))
-        .order_by_asc(health_event_condition::Column::Id)
-        .all(tenant.transaction())
-        .await?;
-    let event_ids = links.iter().map(|l| l.health_event_id).collect::<Vec<_>>();
-    let events = if event_ids.is_empty() {
-        Vec::new()
-    } else {
-        health_event::Entity::find()
-            .in_tenant(tenant.scope().household_id)
-            .filter(health_event::Column::Id.is_in(event_ids))
-            .order_by_desc(health_event::Column::StartedOn)
-            .order_by_desc(health_event::Column::Id)
-            .all(tenant.transaction())
-            .await?
-    };
-    let linked_episodes = events
-        .into_iter()
-        .map(|ev| BrowserLinkedEpisodeSummary {
-            id: ev.id,
-            portable_id: ev.portable_id,
-            title: ev.title,
-            event_kind: if ev.event_kind == 0 {
-                "illness"
-            } else {
-                "suspected_side_effect"
-            },
-            started_on: ev.started_on.format("%Y-%m-%d").to_string(),
-            ended_on: ev.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
-            ongoing: ev.ended_on.is_none(),
-        })
-        .collect();
-    let (_, etag) = representation(tenant.transaction(), &row).await?;
-    Ok(to_browser_summary(&row, etag, linked_episodes))
+    let portable = person::Entity::find_by_id(person_id)
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::NotFound)?
+        .portable_id;
+    records(tenant, person_id, &portable, Some(id))
+        .await?
+        .0
+        .pop()
+        .ok_or(OperationError::NotFound)
 }
 
 fn draft_attributes(

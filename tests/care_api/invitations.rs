@@ -8,7 +8,7 @@ use sea_orm::{
     sea_query::{Alias, Expr, ExprTrait, Func, Query},
 };
 
-async fn seed_invitation(
+pub(super) async fn seed_invitation(
     app: &Application,
     email: &str,
     digest: String,
@@ -31,7 +31,7 @@ async fn seed_invitation(
     .unwrap()
 }
 
-async fn invitation_effects(
+pub(super) async fn invitation_effects(
     app: &Application,
     household: i64,
 ) -> std::collections::BTreeMap<String, i64> {
@@ -142,7 +142,7 @@ async fn update_attempt(
         .unwrap();
 }
 
-async fn acceptance_effects(app: &Application, acceptance: &Acceptance) -> Vec<i64> {
+pub(super) async fn acceptance_effects(app: &Application, acceptance: &Acceptance) -> Vec<i64> {
     let household = acceptance.target_household.id;
     let memberships = household_memberships::Entity::find()
         .filter(household_memberships::Column::HouseholdId.eq(household))

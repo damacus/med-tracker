@@ -84,6 +84,22 @@ pub(in crate::models::care) async fn read_cards(
 pub(in crate::models::care) struct StockDisclosure(Option<Select<medication::Entity>>);
 
 impl StockDisclosure {
+    pub(in crate::models::care) fn current(
+        self,
+        tenant: &TenantTransaction,
+        stock: &medication::Model,
+    ) -> Expr {
+        let rows = self
+            .0
+            .unwrap_or_else(|| access::medication_scope(tenant).filter(stock_identity(stock)));
+        Expr::exists(
+            rows.filter(medication::Column::LocationId.eq(stock.location_id))
+                .select_only()
+                .column(medication::Column::Id)
+                .into_query(),
+        )
+    }
+
     pub(in crate::models::care) async fn verify(
         self,
         tenant: &TenantTransaction,
@@ -149,6 +165,28 @@ pub(in crate::models::care) async fn stock_schedules(
     .await
 }
 
+pub(in crate::models::care) async fn page_preview_schedule(
+    tenant: &TenantTransaction,
+    stock: &medication::Model,
+    source_id: i64,
+    person_id: i64,
+    plan: &str,
+) -> Result<(schedule::Model, Expr), OperationError> {
+    let filter = schedule::Column::Id
+        .eq(source_id)
+        .and(schedule::Column::PersonId.eq(person_id))
+        .and(schedule::Column::PersonScheduleId.eq(plan));
+    let (mut rows, check) = projected_stock(tenant, stock, filter, |_| true).await?;
+    let row = rows.pop().ok_or(OperationError::NotFound)?;
+    let approved = check
+        .0
+        .ok_or(OperationError::Forbidden)?
+        .select_only()
+        .column(medication::Column::Id)
+        .into_query();
+    Ok((row, Expr::exists(approved)))
+}
+
 pub(in crate::models::care) async fn preview_schedule(
     tenant: &TenantTransaction,
     stock_id: i64,
@@ -172,7 +210,7 @@ pub(in crate::models::care) async fn preview_schedule(
     Ok(row)
 }
 
-fn stock_identity(stock: &medication::Model) -> Condition {
+pub(super) fn stock_identity(stock: &medication::Model) -> Condition {
     let mut identity = Condition::all()
         .add(medication::Column::Id.eq(stock.id))
         .add(medication::Column::PortableId.eq(&stock.portable_id));
@@ -196,7 +234,10 @@ fn stock_identity(stock: &medication::Model) -> Condition {
     })
 }
 
-fn visible<E: EntityTrait>(query: Select<E>, count: usize) -> Result<Expr, OperationError> {
+pub(super) fn visible<E: EntityTrait>(
+    query: Select<E>,
+    count: usize,
+) -> Result<Expr, OperationError> {
     let count = i64::try_from(count).map_err(|_| OperationError::Unavailable)?;
     Ok(Expr::exists(
         query

@@ -36,6 +36,7 @@ use sha2::{Digest, Sha256};
 mod appointments;
 mod follow_up;
 mod measurements;
+mod plan_read;
 pub(crate) mod weekly;
 
 #[derive(Deserialize)]

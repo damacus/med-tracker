@@ -5,6 +5,7 @@ mod rendering;
 use super::medications::{
     authentication_error, begin, forms, operation_error, request_id, unavailable,
 };
+use super::shell::{ReadQuery, ReadShellView, ShellData, start_page};
 use crate::models::{
     access::TenantTransaction,
     care::{browser_query, locations},
@@ -14,7 +15,7 @@ use crate::models::{
 };
 use axum::{
     Extension,
-    extract::{Form as AxumForm, Query},
+    extract::Form as AxumForm,
     http::{StatusCode, header},
     response::IntoResponse,
 };
@@ -82,17 +83,99 @@ async fn index(
     response
 }
 
+#[derive(serde::Deserialize)]
+#[serde(transparent)]
+struct NewQuery(HashMap<String, String>);
+
+impl ReadQuery for NewQuery {
+    const GET_LOOKUP: crate::models::access::MembershipLookup =
+        crate::models::access::MembershipLookup::Standard;
+}
+
+enum LocationRead<'a> {
+    Detail(&'a str),
+    Form(Option<&'a str>, Option<&'a str>),
+}
+
+async fn read_page<F>(
+    ctx: &AppContext,
+    session: &Session<SessionPgPool>,
+    request: Option<Extension<LocoRequestId>>,
+    token: &CsrfToken,
+    slug: &str,
+    read: ReadShellView<F>,
+    target: LocationRead<'_>,
+) -> Response {
+    let ReadShellView {
+        mut view, deferred, ..
+    } = read;
+    let Some(shell) = deferred else {
+        let legacy = page::Page::new(ctx, session, token, &view, slug, request);
+        return match target {
+            LocationRead::Detail(id) => legacy.show(id, None).await,
+            LocationRead::Form(id, return_to) => legacy.form(id, None, None, return_to).await,
+        };
+    };
+    let page = match start_page(ctx, session, slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return *response,
+    };
+    let result = async {
+        match target {
+            LocationRead::Detail(id) => {
+                let (location, medications, identity) =
+                    browser_query::location_page(&page, id).await?;
+                let data = rendering::detail(
+                    slug,
+                    &location,
+                    &medications,
+                    crate::models::access::can_manage_household(&page.tenant),
+                    None,
+                );
+                Ok::<_, OperationError>(("locations/show.html", data, identity))
+            }
+            LocationRead::Form(id, return_to) => {
+                let (record, identity) = browser_query::location_form_page(&page, id).await?;
+                let draft = rendering::draft(slug, record.as_ref(), return_to);
+                let data = rendering::form(slug, record.as_ref(), &draft, None);
+                Ok(("locations/form.html", data, identity))
+            }
+        }
+    }
+    .await;
+    let (template, data, identity) = match result {
+        Ok(value) => value,
+        Err(error) => return operation_error(error),
+    };
+    let (tenant, layout) = ShellData::from_page(page, identity);
+    if let Err(response) = shell.attach(&mut view, slug, token, layout) {
+        return *response;
+    }
+    let response = rendering::render(&view, token, template, data, None);
+    if tenant.commit().await.is_err() {
+        return unavailable();
+    }
+    response
+}
+
 async fn show(
     State(ctx): State<AppContext>,
     Path((slug, id)): Path<(String, String)>,
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    read: ReadShellView<ListQuery>,
 ) -> Response {
-    page::Page::new(&ctx, &session, &token, &view, &slug, request)
-        .show(&id, None)
-        .await
+    read_page(
+        &ctx,
+        &session,
+        request,
+        &token,
+        &slug,
+        read,
+        LocationRead::Detail(&id),
+    )
+    .await
 }
 
 async fn new(
@@ -101,12 +184,19 @@ async fn new(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(query): Query<HashMap<String, String>>,
+    read: ReadShellView<NewQuery>,
 ) -> Response {
-    page::Page::new(&ctx, &session, &token, &view, &slug, request)
-        .form(None, None, None, query.get("return_to").map(String::as_str))
-        .await
+    let return_to = read.filters.0.get("return_to").cloned();
+    read_page(
+        &ctx,
+        &session,
+        request,
+        &token,
+        &slug,
+        read,
+        LocationRead::Form(None, return_to.as_deref()),
+    )
+    .await
 }
 
 async fn edit(
@@ -115,11 +205,18 @@ async fn edit(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    read: ReadShellView<ListQuery>,
 ) -> Response {
-    page::Page::new(&ctx, &session, &token, &view, &slug, request)
-        .form(Some(&id), None, None, None)
-        .await
+    read_page(
+        &ctx,
+        &session,
+        request,
+        &token,
+        &slug,
+        read,
+        LocationRead::Form(Some(&id), None),
+    )
+    .await
 }
 
 async fn create(

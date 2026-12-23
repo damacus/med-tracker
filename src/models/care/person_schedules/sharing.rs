@@ -39,10 +39,34 @@ pub(crate) async fn guardian_shares(
     db: &DatabaseTransaction,
     actor: AccountId,
 ) -> Result<Vec<GuardianShare>, OperationError> {
+    crate::models::access::verify_account(db, actor.get()).await?;
+    Ok(guardian_approvals()
+        .order_by_desc(sharing_approval::Column::Id)
+        .into_model::<GuardianShare>()
+        .all(db)
+        .await?)
+}
+
+pub(crate) fn guardian_disclosure(shares: &[GuardianShare]) -> Result<Expr, OperationError> {
+    use sea_orm::{QueryTrait, sea_query::Asterisk};
+    if shares.is_empty() {
+        return Ok(Expr::val(true));
+    }
+    let count = i64::try_from(shares.len()).map_err(|_| OperationError::Unavailable)?;
+    Ok(Expr::exists(
+        guardian_approvals()
+            .select_only()
+            .expr(Expr::val(1))
+            .filter(sharing_approval::Column::Id.is_in(shares.iter().map(|row| row.id)))
+            .having(Expr::col(Asterisk).count().eq(count))
+            .into_query(),
+    ))
+}
+
+fn guardian_approvals() -> sea_orm::Select<sharing_approval::Entity> {
     use crate::models::entities::{household, person};
     use sea_orm::JoinType;
-    crate::models::access::verify_account(db, actor.get()).await?;
-    Ok(sharing_approval::Entity::find()
+    sharing_approval::Entity::find()
         .select_only()
         .column(sharing_approval::Column::Id)
         .column(sharing_approval::Column::ApprovedAt)
@@ -70,10 +94,6 @@ pub(crate) async fn guardian_shares(
             ))))
             .is_not_null(),
         )
-        .order_by_desc(sharing_approval::Column::Id)
-        .into_model::<GuardianShare>()
-        .all(db)
-        .await?)
 }
 
 #[derive(Clone, Copy)]

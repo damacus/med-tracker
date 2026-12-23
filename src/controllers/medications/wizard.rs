@@ -1,9 +1,10 @@
 use super::*;
+use crate::controllers::shell::{DeferredShell, ShellData, start_page};
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 use crate::models::{
     access,
     care::{assignments, dosages, medication_lookup, treatments},
-    entities::{account, dosage, person},
+    entities::dosage,
 };
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
@@ -30,7 +31,8 @@ pub(super) async fn open(
     ctx: &AppContext,
     session: &Session<SessionPgPool>,
     token: &CsrfToken,
-    view: &TeraView,
+    view: &mut TeraView,
+    deferred: Option<DeferredShell>,
     request: WizardRequest<'_>,
 ) -> Response {
     let WizardRequest {
@@ -62,26 +64,39 @@ pub(super) async fn open(
     }) {
         draft.insert("wizard_step".into(), step.to_string());
     }
-    let (principal, tenant) = match begin(ctx, session, slug, &request_id).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
+    let (zone, tenant, wizard) = if let Some(shell) = deferred {
+        let page = match start_page(ctx, session, slug, request_id).await {
+            Ok(page) => page,
+            Err(response) => return *response,
+        };
+        let (wizard, identity) = match browser_query::wizard_page(&page).await {
+            Ok(result) => result,
+            Err(error) => return operation_error(error),
+        };
+        let zone = page.principal.time_zone();
+        let (tenant, layout) = ShellData::from_page(page, identity);
+        if let Err(response) = shell.attach(view, slug, token, layout) {
+            return *response;
+        }
+        (zone, tenant, wizard)
+    } else {
+        let (principal, tenant) = match begin(ctx, session, slug, &request_id).await {
+            Ok(value) => value,
+            Err(error) => return authentication_error(error),
+        };
+        let wizard = match browser_query::wizard_context(&tenant).await {
+            Ok(result) => result,
+            Err(error) => return operation_error(error),
+        };
+        (principal.time_zone(), tenant, wizard)
     };
-    match medications::crud::can_create(&tenant).await {
-        Ok(true) => {}
-        Ok(false) => return operation_error(OperationError::Forbidden),
-        Err(error) => return operation_error(error),
-    }
-    let context = match browser_query::form_context(&tenant, None).await {
-        Ok(value) => value,
-        Err(error) => return operation_error(error),
-    };
-    let account = match account::Entity::find_by_id(principal.account_id())
-        .one(tenant.transaction())
-        .await
-    {
-        Ok(Some(value)) => value,
-        _ => return unavailable(),
-    };
+    let browser_query::WizardData {
+        context,
+        account,
+        people,
+        profiles,
+        assignment_names,
+    } = wizard;
     let person_context_enabled =
         account.preferences["wizard_person_context"].as_bool() == Some(true);
     let wizard_variant = match account.preferences["wizard_variant"].as_str() {
@@ -104,18 +119,7 @@ pub(super) async fn open(
     } else {
         Vec::new()
     };
-    let people = match access::person_queries::household_people(tenant.scope())
-        .filter(person::Column::Id.in_subquery(access::participating_people(tenant.membership())))
-        .order_by_asc(person::Column::Name)
-        .all(tenant.transaction())
-        .await
-    {
-        Ok(value) => value,
-        Err(_) => return unavailable(),
-    };
-    let today = chrono::Utc::now()
-        .with_timezone(&principal.time_zone())
-        .date_naive();
+    let today = chrono::Utc::now().with_timezone(&zone).date_naive();
     let default_system = if draft
         .get("dmd_code")
         .is_some_and(|code| !code.trim().is_empty())
@@ -179,10 +183,6 @@ pub(super) async fn open(
     data["draft"] = json!(draft);
     data["duplicate_choices"] = json!(duplicate_choices);
     data["locations"] = json!(context.locations);
-    let profiles = match crate::models::care::dose_slots::wizard_profiles(&tenant).await {
-        Ok(profiles) => profiles,
-        Err(error) => return operation_error(error),
-    };
     data["slot_profiles"] = json!(people.iter().filter_map(|person| {
         let (times,revision) = profiles.get(&person.id)?;
         let choices = times.choices().into_iter().map(|choice|{
@@ -193,14 +193,6 @@ pub(super) async fn open(
         }).collect::<Vec<_>>();
         Some(json!({"id":person.id,"revision":revision,"choices":choices}))
     }).collect::<Vec<_>>());
-    let assignment_names = if person_context_enabled {
-        match assignments::wizard_assignment_names(&tenant, &people).await {
-            Ok(names) => names,
-            Err(error) => return operation_error(error),
-        }
-    } else {
-        Default::default()
-    };
     data["person_context_enabled"] = json!(person_context_enabled);
     data["people"] = json!(
         people
@@ -229,10 +221,7 @@ pub(super) async fn open(
         "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop", "sachet",
         "pad"
     ]);
-    if tenant.commit().await.is_err() {
-        return unavailable();
-    }
-    match format::render().view(view, "medications/wizard.html", data) {
+    let response = match format::render().view(&*view, "medications/wizard.html", data) {
         Ok(response) => (
             error.map(forms::status).unwrap_or(StatusCode::OK),
             token.clone(),
@@ -240,8 +229,12 @@ pub(super) async fn open(
             response,
         )
             .into_response(),
-        Err(_) => unavailable(),
+        Err(_) => return unavailable(),
+    };
+    if tenant.commit().await.is_err() {
+        return unavailable();
     }
+    response
 }
 
 pub(super) struct WizardRequest<'a> {
@@ -259,7 +252,7 @@ pub(super) async fn create(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ViewEngine(mut view): ViewEngine<TeraView>,
     headers: HeaderMap,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
@@ -332,7 +325,8 @@ pub(super) async fn create(
                 &ctx,
                 &session,
                 &token,
-                &view,
+                &mut view,
+                None,
                 WizardRequest {
                     slug: &slug,
                     request_id,

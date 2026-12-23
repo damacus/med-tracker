@@ -302,7 +302,10 @@ pub(super) async fn load(
         choices.display,
     )
     .validate(today)?;
-    let (response, recorded) = trends::read_with_coverage(&page.tenant, &query).await?;
+    let super::Admission::Read(read, _) = &page.admission else {
+        return Err(OperationError::Unavailable);
+    };
+    let (response, recorded) = trends::read_with_coverage(read, &query).await?;
     let hidden = choices.display == Display::DirectionOnly;
     let (points, readings): (Vec<_>, _) = match response.into_projection() {
         Projection::DirectionOnly { points } => (
@@ -324,7 +327,7 @@ pub(super) async fn load(
     let extents = if hidden {
         Default::default()
     } else {
-        trends::chart_extents(&page.tenant, &query).await?
+        trends::chart_extents(read, &query).await?
     };
     let scale = Scale::for_points(&points, extents, hidden);
     let last = points

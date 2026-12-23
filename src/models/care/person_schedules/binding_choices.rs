@@ -113,3 +113,57 @@ pub(crate) async fn list(tenant: &TenantTransaction) -> Result<Vec<Choice>, Oper
     access::recheck(tenant).await?;
     Ok(choices)
 }
+
+pub(crate) fn disclosure(
+    tenant: &TenantTransaction,
+    choices: &[Choice],
+) -> Result<sea_orm::sea_query::Expr, OperationError> {
+    use crate::models::entities::shared_schedule;
+    use sea_orm::{
+        QueryTrait,
+        sea_query::{Asterisk, Expr, ExprTrait, Query},
+    };
+    if choices.is_empty() {
+        return Ok(Expr::val(true));
+    }
+    let expected = Query::select()
+        .column(Asterisk)
+        .from_values(
+            choices.iter().map(|row| {
+                (
+                    row.plan.id.clone(),
+                    row.plan.person_id,
+                    row.plan.clinical_revision,
+                    row.approval,
+                )
+            }),
+            "displayed_plans",
+        )
+        .to_owned();
+    let count = i64::try_from(choices.len()).map_err(|_| OperationError::Unavailable)?;
+    let current = shared_schedule::Entity::find()
+        .select_only()
+        .expr(Expr::val(1))
+        .filter(shared_schedule::Column::RetiredAt.is_null())
+        .filter(sharing_approval::Column::HouseholdId.eq(tenant.scope().household_id))
+        .filter(sharing_approval::Column::EndedAt.is_null())
+        .filter(
+            Expr::tuple([
+                Expr::col(shared_schedule::Column::Id.as_column_ref()),
+                Expr::col(shared_schedule::Column::PersonId.as_column_ref()),
+                Expr::col(shared_schedule::Column::ClinicalRevision.as_column_ref()),
+                Expr::col(sharing_approval::Column::Id.as_column_ref()),
+            ])
+            .in_subquery(expected),
+        )
+        .having(Expr::col(Asterisk).count().eq(count))
+        .into_query()
+        .join(
+            JoinType::InnerJoin,
+            sharing_approval::Entity,
+            Expr::col(sharing_approval::Column::PersonId.as_column_ref())
+                .equals(shared_schedule::Column::PersonId.as_column_ref()),
+        )
+        .to_owned();
+    Ok(Expr::exists(current))
+}

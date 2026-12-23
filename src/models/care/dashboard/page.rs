@@ -1,4 +1,4 @@
-use super::{Snapshot, Sources, load_sources, read_panel, selected_people};
+use super::{Snapshot, load_sources, read_panel, selected_people};
 use crate::models::{
     access::{self, TenantTransaction},
     care::{dose_occurrences::DashboardRead, medications},
@@ -45,7 +45,7 @@ pub(crate) async fn read_page(
     };
     let ids = selected_people(people, selected)?;
     let sources = load_sources(tenant, &ids, DashboardRead::FullPage).await?;
-    let disclosure = disclosure(tenant, people, &sources)?;
+    let disclosure = disclosure(tenant, people, &sources.schedules, &sources.assignments)?;
     let mut snapshot = read_panel(
         tenant,
         page.principal.time_zone(),
@@ -80,19 +80,20 @@ fn all_visible<E: EntityTrait>(rows: Select<E>, count: usize) -> Result<Expr, Op
     ))
 }
 
-fn disclosure(
+pub(in crate::models::care) fn disclosure(
     tenant: &TenantTransaction,
     people: &[person::Model],
-    sources: &Sources,
+    source_schedules: &[schedule::Model],
+    source_assignments: &[person_medication::Model],
 ) -> Result<Expr, OperationError> {
     let participants = access::person_queries::household_people(tenant.scope())
         .filter(person::Column::Id.is_in(people.iter().map(|row| row.id)));
     let mut current = all_visible(participants, people.len())?;
-    if !sources.schedules.is_empty() {
+    if !source_schedules.is_empty() {
         let expected = Query::select()
             .column(Asterisk)
             .from_values(
-                sources.schedules.iter().map(|row| {
+                source_schedules.iter().map(|row| {
                     (
                         row.id,
                         row.person_id,
@@ -117,8 +118,7 @@ fn disclosure(
                     .equals(schedule::Column::ClinicalRevision.as_column_ref()),
             )
             .into_query();
-        let ended = sources
-            .schedules
+        let ended = source_schedules
             .iter()
             .filter(|row| row.execution_ended_at.is_some())
             .map(|row| row.id);
@@ -147,14 +147,13 @@ fn disclosure(
                     .or(schedule::Column::ExecutionEndedAt.is_not_null())
                     .or(Expr::exists(state)),
             );
-        current = current.and(all_visible(schedules, sources.schedules.len())?);
+        current = current.and(all_visible(schedules, source_schedules.len())?);
     }
-    if !sources.assignments.is_empty() {
+    if !source_assignments.is_empty() {
         let expected = Query::select()
             .column(Asterisk)
             .from_values(
-                sources
-                    .assignments
+                source_assignments
                     .iter()
                     .map(|row| (row.id, row.person_id, row.medication_id, row.updated_at)),
                 "displayed_assignments",
@@ -172,7 +171,7 @@ fn disclosure(
                 ])
                 .in_subquery(expected),
             );
-        current = current.and(all_visible(assignments, sources.assignments.len())?);
+        current = current.and(all_visible(assignments, source_assignments.len())?);
     }
     Ok(current)
 }
