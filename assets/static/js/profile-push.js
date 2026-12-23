@@ -77,7 +77,11 @@
     try {
       const response = await fetch(section.dataset.endpoint, { credentials: 'same-origin', cache: 'no-store' });
       if (!response.ok) throw Error('Notification status unavailable');
-      configuration = await response.json();
+      const settings = await response.json();
+      if (!section.dataset.accountId || settings.account_id !== section.dataset.accountId) {
+        throw Error('Notification account changed');
+      }
+      configuration = settings;
       if (!configuration.configured) { status.textContent = section.dataset.unconfigured; return; }
       if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { status.textContent = section.dataset.unsupported; return; }
       const worker = await navigator.serviceWorker.getRegistration('/');
@@ -86,5 +90,15 @@
       render(Notification.permission === 'denied' ? 'denied' : subscribed ? 'enabled' : 'disabled');
     } catch { status.textContent = section.dataset.failed; }
   }
-  void check();
+  const panel = section.closest('[data-profile-panel]');
+  if (panel?.hidden) {
+    const observer = new MutationObserver(() => {
+      if (panel.hidden) return;
+      observer.disconnect();
+      void check();
+    });
+    observer.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+  } else {
+    void check();
+  }
 })();

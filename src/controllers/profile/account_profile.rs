@@ -590,6 +590,7 @@ impl AccountPage<'_> {
                 .map_or_else(String::new, |query| format!("?{query}"))
         );
         data["profile_context_query"] = json!(context_query);
+        data["push_account_id"] = json!(account_id.get().to_string());
         data["name"] = json!(name);
         data["email"] = json!(snapshot.email);
         data["initials"] = json!(
