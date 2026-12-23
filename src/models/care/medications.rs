@@ -121,6 +121,31 @@ async fn snapshot(
     let row = projection::serialize_many(db, vec![medication.clone()], settings)
         .await?
         .remove(0);
+    stock_snapshot(medication, row)
+}
+
+pub(super) async fn page_snapshot(
+    tenant: &TenantTransaction,
+    medication: medication::Model,
+    location_portable_id: String,
+) -> Result<StockSnapshot, OperationError> {
+    let locations =
+        std::collections::HashMap::from([(medication.location_id, location_portable_id)]);
+    let row = projection::serialize_with_locations(
+        tenant.transaction(),
+        vec![medication.clone()],
+        tenant.settings(),
+        &locations,
+    )
+    .await?
+    .remove(0);
+    stock_snapshot(medication, row)
+}
+
+fn stock_snapshot(
+    medication: medication::Model,
+    row: crate::views::medications::Medication,
+) -> Result<StockSnapshot, OperationError> {
     let representation = MedicationResponse { data: row };
     let etag = crate::views::canonical_etag(&representation)?;
     Ok(StockSnapshot {
@@ -130,16 +155,22 @@ async fn snapshot(
     })
 }
 
+pub(super) fn visible_medication_query(
+    tenant: &TenantTransaction,
+    id: &str,
+) -> sea_orm::Select<medication::Entity> {
+    let query = access::medication_scope(tenant);
+    match id.parse::<i64>() {
+        Ok(id) => query.filter(medication::Column::Id.eq(id)),
+        Err(_) => query.filter(medication::Column::PortableId.eq(id)),
+    }
+}
+
 async fn visible_medication(
     tenant: &TenantTransaction,
     id: &str,
 ) -> Result<Option<medication::Model>, OperationError> {
-    let query = access::medication_scope(tenant);
-    let query = match id.parse::<i64>() {
-        Ok(id) => query.filter(medication::Column::Id.eq(id)),
-        Err(_) => query.filter(medication::Column::PortableId.eq(id)),
-    };
-    query
+    visible_medication_query(tenant, id)
         .one(tenant.transaction())
         .await
         .map_err(database_error)

@@ -91,6 +91,8 @@ mod locations;
 mod me;
 #[path = "care_api/measurements.rs"]
 mod measurements;
+#[path = "care_api/medication_detail_read.rs"]
+mod medication_detail_read;
 #[path = "care_api/medication_lookup.rs"]
 mod medication_lookup;
 #[path = "care_api/medication_reads.rs"]

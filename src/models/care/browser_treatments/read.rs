@@ -84,6 +84,22 @@ pub(in crate::models::care) async fn read_cards(
 pub(in crate::models::care) struct StockDisclosure(Option<Select<medication::Entity>>);
 
 impl StockDisclosure {
+    pub(in crate::models::care) fn current(
+        self,
+        tenant: &TenantTransaction,
+        stock: &medication::Model,
+    ) -> Expr {
+        let rows = self
+            .0
+            .unwrap_or_else(|| access::medication_scope(tenant).filter(stock_identity(stock)));
+        Expr::exists(
+            rows.filter(medication::Column::LocationId.eq(stock.location_id))
+                .select_only()
+                .column(medication::Column::Id)
+                .into_query(),
+        )
+    }
+
     pub(in crate::models::care) async fn verify(
         self,
         tenant: &TenantTransaction,
