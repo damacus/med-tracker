@@ -7,6 +7,7 @@ use crate::models::care::measurements::trends::{
 };
 use axum::Json;
 use chrono::NaiveDate;
+use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -74,6 +75,7 @@ pub(in crate::controllers::people) async fn index(
     Path(path): Path<(String, String)>,
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
+    headers: HeaderMap,
     token: CsrfToken,
     ReadShellView {
         view,
@@ -97,7 +99,10 @@ pub(in crate::controllers::people) async fn index(
         Err(response) => return response,
     };
     let fragment = matches!(location.part, Some(Part::Chart));
-    match open(&page, location).await {
+    let direction = headers
+        .get("x-weight-direction")
+        .and_then(|value| value.to_str().ok());
+    match open(&page, location, direction).await {
         Ok((status, body)) => {
             let (tenant, view, token) = match page.finish(None).await {
                 Ok(parts) => parts,
@@ -131,13 +136,21 @@ enum Open {
     Template(&'static str, Value),
 }
 
-async fn open(page: &Page, location: Location) -> DomainResult<(StatusCode, Open), OperationError> {
+async fn open(
+    page: &Page,
+    location: Location,
+    direction: Option<&str>,
+) -> DomainResult<(StatusCode, Open), OperationError> {
     let Admission::Read(read, _) = &page.admission else {
         return Err(OperationError::Unavailable);
     };
     let choices = read.choices;
     let stamp = choices.stamp(page.tenant(), &page.person.portable_id);
-    if matches!(location.part, Some(Part::State)) {
+    let hidden = choices.display == Display::DirectionOnly;
+    let state = matches!(location.part, Some(Part::State));
+    if state
+        && (!hidden || direction.is_none() || location.stamp.as_deref() != Some(stamp.as_str()))
+    {
         return Ok((StatusCode::OK, Open::State(json!({ "stamp": stamp }))));
     }
     let fragment = matches!(location.part, Some(Part::Chart));
@@ -145,8 +158,7 @@ async fn open(page: &Page, location: Location) -> DomainResult<(StatusCode, Open
         return Ok((StatusCode::CONFLICT, Open::State(json!({}))));
     }
 
-    let confirm_history = location.confirm_history == Some(1);
-    let hidden = choices.display == Display::DirectionOnly;
+    let confirm_history = location.confirm_history == Some(1) && !state;
     let needs_confirmation = choices.display != Display::ReadingsAndAverage;
     let history_url = format!("{}?locale={}", history_path(page), page.lang);
     if confirm_history && !needs_confirmation && !fragment {
@@ -182,19 +194,34 @@ async fn open(page: &Page, location: Location) -> DomainResult<(StatusCode, Open
         page.slug, page.person.id, page.lang
     ));
     data["history_url"] = json!(history_url);
-    if !fragment && !confirm_history {
+    if !state && !fragment && !confirm_history {
         data["can_record"] = json!(page.can_record().await?);
         data["entry_url"] = json!(format!("{}/new?locale={}", history_path(page), page.lang));
     }
 
     if fragment || (hidden && !confirm_history) {
-        data["chart"] =
-            json!(chart::load(page, choices, today, location.point, &data["labels"]).await?);
+        let chart = chart::load(page, choices, today, location.point, &data["labels"]).await?;
         crate::controllers::api::care::record_browser_measurement_trends(
             page.tenant(),
             page.principal().provenance(),
         )
         .await?;
+        if hidden && !fragment {
+            let bytes =
+                serde_json::to_vec(&(&stamp, today, page.principal().time_zone().name(), &chart))
+                    .map_err(|_| OperationError::Unavailable)?;
+            let token = hex::encode(Sha256::digest(bytes));
+            if state {
+                return Ok((
+                    StatusCode::OK,
+                    Open::State(json!({
+                        "stamp": stamp, "matches": direction == Some(token.as_str())
+                    })),
+                ));
+            }
+            data["direction_token"] = json!(token);
+        }
+        data["chart"] = json!(chart);
     }
     let template = if fragment {
         "people/weight-trend-chart.html"

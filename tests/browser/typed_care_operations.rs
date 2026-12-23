@@ -104,6 +104,17 @@ async fn show_weight_history(page: &Page) {
 
 const CHART_ROUTE: &str = "**/measurements/trend?*part=chart*";
 
+async fn trend_requests(page: &Page) -> Vec<String> {
+    page.wait_for_function(
+        "() => performance.getEntriesByType('resource').some(r => new URL(r.name).searchParams.get('part') === 'state')",
+        None,
+    ).await.unwrap();
+    page.evaluate(
+        "() => performance.getEntriesByType('resource').map(r => new URL(r.name)).filter(url => url.pathname.endsWith('/measurements/trend')).map(url => url.searchParams.get('part'))",
+        None::<()>,
+    ).await.unwrap()
+}
+
 async fn delay_numeric_chart(page: &Page) -> (Arc<Notify>, Arc<Notify>, Arc<Notify>) {
     let captured = Arc::new(Notify::new());
     let release = Arc::new(Notify::new());
@@ -908,6 +919,7 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                     .unwrap();
                 let today = chrono::Utc::now().date_naive();
                 for (days_ago, value) in [
+                    (13, "76.38"),
                     (12, "76.31"),
                     (11, "75.81"),
                     (9, "76.05"),
@@ -962,6 +974,7 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                     }
                 };
                 assert_hidden().await;
+                assert_eq!(trend_requests(page).await, ["state"]);
                 page.get_by_role(AriaRole::Button, named("Readings + average"))
                     .press("Enter", None)
                     .await
@@ -971,6 +984,7 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                     .await
                     .unwrap();
                 capture_trend(page, "readings").await;
+                assert_eq!(trend_requests(page).await, ["chart", "state"]);
                 let raw = page.locator("main details:has(> summary:text-is('Readings'))");
                 let readings = raw.locator("ul");
                 expect(readings.clone()).to_be_hidden().await.unwrap();
@@ -1059,6 +1073,45 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
 
                 let second = page.context().unwrap().new_page().await.unwrap();
                 let trend = format!("{weight}/trend?locale=en");
+                let state_route = "**/measurements/trend?*part=state*";
+                let waiting = Arc::new(Notify::new());
+                let release_state = Arc::new(Notify::new());
+                second
+                    .route(state_route, {
+                        let waiting = Arc::clone(&waiting);
+                        let release_state = Arc::clone(&release_state);
+                        move |route| {
+                            let waiting = Arc::clone(&waiting);
+                            let release_state = Arc::clone(&release_state);
+                            async move {
+                                waiting.notify_one();
+                                release_state.notified().await;
+                                route
+                                    .fulfill(FulfillOptions::builder().status(403).build())
+                                    .await
+                            }
+                        }
+                    })
+                    .await
+                    .unwrap();
+                second.goto(&trend, None).await.unwrap();
+                tokio::time::timeout(Duration::from_secs(10), waiting.notified())
+                    .await
+                    .unwrap();
+                expect(second.locator("#weight-trend-summary"))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+                release_state.notify_one();
+                expect(second.locator("[data-weight-trend-invalidated]"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(second.locator("#weight-trend-summary"))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+                second.unroute(state_route).await.unwrap();
                 second.goto(&trend, None).await.unwrap();
                 second
                     .get_by_role(AriaRole::Button, named("Readings + average"))
