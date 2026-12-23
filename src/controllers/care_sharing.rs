@@ -1,7 +1,7 @@
 use super::{
     administration,
     medications::{authentication_error, begin, operation_error, request_id, unavailable},
-    shell::{ShellView as TeraView, ShellViewEngine as ViewEngine},
+    shell::{GuardianView, ManagementView, ShellData},
 };
 use crate::models::{
     care::{
@@ -49,7 +49,7 @@ async fn plans(
     session: Session<SessionPgPool>,
     token: CsrfToken,
     request: Option<Extension<LocoRequestId>>,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ManagementView(mut view, shell): ManagementView,
     incoming: Request,
 ) -> Response {
     let query = incoming.uri().query();
@@ -57,28 +57,52 @@ async fn plans(
         Ok(value) => value,
         Err(_) => return administration::presentation_invalid_link(&view, incoming.headers()),
     };
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
-    };
-    let choices = match binding_choices::list(&tenant).await {
-        Ok(value) => value,
-        Err(error) => {
-            return private(operation_error(
-                tenant.rollback().await.err().unwrap_or(error),
-            ));
+    let (account_id, choices) = {
+        let page = match browser::begin_browser_page(
+            &ctx.db,
+            &session,
+            &slug,
+            request_id(request),
+            ctx.config.settings.as_ref(),
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(error) => return authentication_error(error),
+        };
+        let account_id = page.principal.account_id();
+        let choices = match binding_choices::list(&page.tenant).await {
+            Ok(value) => value,
+            Err(error) => {
+                return private(operation_error(
+                    page.tenant.rollback().await.err().unwrap_or(error),
+                ));
+            }
+        };
+        let disclosure = match binding_choices::disclosure(&page.tenant, &choices) {
+            Ok(value) => value,
+            Err(error) => return private(operation_error(error)),
+        };
+        let identity = match page.finish_actor(disclosure).await {
+            Ok(value) => value,
+            Err(error) => return private(operation_error(error)),
+        };
+        let (tenant, layout) = ShellData::from_page(page, identity);
+        if let Err(error) = tenant.commit().await {
+            return private(operation_error(error));
         }
+        if let Err(response) = shell.attach(&mut view, &slug, &token, layout) {
+            return *response;
+        }
+        (account_id, choices)
     };
-    if let Err(error) = tenant.commit().await {
-        return private(operation_error(error));
-    }
     let (Some(mut data), Ok(csrf)) = (labels(language), token.authenticity_token()) else {
         return unavailable();
     };
     data["title"] = data["sharing"]["plans"].clone();
     data["language_suffix"] = json!(administration::language_suffix(language, query.is_some()));
     data["authenticity_token"] = json!(csrf);
-    data["account_id"] = json!(principal.account_id());
+    data["account_id"] = json!(account_id);
     data["slug"] = json!(slug);
     data["choices"] = json!(choices);
     match format::render().view(&view, "administration/shared_plans.html", data) {
@@ -166,19 +190,15 @@ async fn index(
     State(ctx): State<AppContext>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    mut view: GuardianView,
     headers: HeaderMap,
     Query(page): Query<Review>,
 ) -> Response {
-    let principal =
-        match browser::authenticate(&ctx.db, &session, ctx.config.settings.as_ref()).await {
+    let (principal, db) =
+        match browser::begin_account_read(&ctx.db, &session, ctx.config.settings.as_ref()).await {
             Ok(value) => value,
             Err(error) => return authentication_error(error),
         };
-    let db = match principal.account_transaction(&ctx.db, false).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
-    };
     let actor = AccountId::from_database(principal.account_id());
     let shares = match sharing::guardian_shares(&db, actor).await {
         Ok(value) => value,
@@ -189,6 +209,9 @@ async fn index(
             return operation_error(error);
         }
     };
+    if let Err(error) = view.verify_sharing(&principal, &db, &shares).await {
+        return private(operation_error(error));
+    }
     if let Err(error) = db.commit().await {
         return operation_error(error.into());
     }
@@ -210,7 +233,7 @@ async fn index(
     data["review"] = json!(page.review);
     data["withdrawn"] = json!(session.get::<i64>("care_share_withdrawn") == Some(actor.get()));
     session.remove("care_share_withdrawn");
-    match format::render().view(&view, "profile/care_sharing.html", data) {
+    match format::render().view(&view.0, "profile/care_sharing.html", data) {
         Ok(response) => private((token, response).into_response()),
         Err(_) => unavailable(),
     }

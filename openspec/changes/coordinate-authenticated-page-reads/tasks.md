@@ -13,7 +13,7 @@
 - [x] 2.2a Verify person detail and measure database calls for assignments and shared schedules.
 - [x] 2.2c Verify signed-in search and measure database calls for HTML, results JSON and labels.
 - [x] 2.2b Verify and measure medication inventory, location list and navigation.
-- [ ] 2.3 Verify remaining medication, stock, order, location and dosage views.
+- [x] 2.3 Verify remaining medication, stock, order, location and dosage views. See [stock and dosage](https://github.com/damacus/med-tracker/pull/3488), [medication detail](https://github.com/damacus/med-tracker/pull/3489) and [management and preview](medication-management.md).
 - [ ] 2.4 Verify and measure person care, treatments, dose, episode lists, prompts and reports.
 - [ ] 2.5 Verify and measure profile, account, avatar and household switching.
 - [ ] 2.6 Verify and measure guardians, sharing, invitations, administration and platform views.

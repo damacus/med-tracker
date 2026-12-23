@@ -131,18 +131,27 @@ impl<'a> Page<'a> {
         &self,
         submitted: Option<&[(String, String)]>,
         error: Option<&OperationError>,
+        deferred: Option<crate::controllers::shell::DeferredShell>,
     ) -> Response {
-        let (principal, tenant) =
-            match begin(self.ctx, self.session, self.slug, &self.request_id).await {
-                Ok(value) => value,
-                Err(error) => {
-                    return super::super::administration::presentation_authentication_error(
-                        self.view,
-                        self.language,
-                        error,
-                    );
-                }
-            };
+        let admission = match crate::controllers::administration::read::Admission::begin(
+            self.ctx,
+            self.session,
+            self.slug,
+            &self.request_id,
+            deferred,
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(error) => {
+                return super::super::administration::presentation_authentication_error(
+                    self.view,
+                    self.language,
+                    error,
+                );
+            }
+        };
+        let (principal, tenant) = admission.parts();
         let labels = match crate::models::care::report_pdf::shared_translations(self.language) {
             Ok(labels) => labels,
             Err(_) => {
@@ -154,9 +163,9 @@ impl<'a> Page<'a> {
             }
         };
         let result = async {
-            let records = invitations::browser::browse(&tenant, self.cursor, &self.filters).await?;
+            let records = invitations::browser::browse(tenant, self.cursor, &self.filters).await?;
             let household_name =
-                crate::models::care::administration::overview::household_name(&tenant).await?;
+                crate::models::care::administration::overview::household_name(tenant).await?;
             let mut data = rendering::data(
                 self.slug,
                 &household_name,
@@ -196,15 +205,25 @@ impl<'a> Page<'a> {
         data["admin_labels"] = labels["administration"].clone();
         data["invite_labels"] = labels["admin"]["invitations"].clone();
         data["role_labels"] = labels["admin"]["labels"]["membership_roles"].clone();
-        let response = rendering::render(self.view, self.token, data, error);
-        if tenant.commit().await.is_err() {
-            return super::super::administration::presentation_error(
+        let attached = match admission
+            .finish(
                 self.view,
+                self.token,
+                self.slug,
                 self.language,
-                OperationError::Unavailable,
-            );
-        }
-        response
+                sea_orm::sea_query::Expr::val(true),
+            )
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return *response,
+        };
+        rendering::render(
+            attached.as_ref().unwrap_or(self.view),
+            self.token,
+            data,
+            error,
+        )
     }
 
     pub(super) async fn save(&self, change: Change, draft: Vec<(String, String)>) -> Response {
@@ -344,6 +363,7 @@ impl<'a> Page<'a> {
                     matches!(change, Change::Create | Change::CreateDependent)
                         .then_some(draft.as_slice()),
                     Some(&error),
+                    None,
                 )
                 .await
             }

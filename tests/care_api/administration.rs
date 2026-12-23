@@ -56,7 +56,11 @@ async fn role(app: &Application, role: &str) {
     membership.update(&app.fixture.admin).await.unwrap();
 }
 
-async fn relationship(app: &Application, patient: i64, kind: &str) -> carer_relationships::Model {
+pub(super) async fn relationship(
+    app: &Application,
+    patient: i64,
+    kind: &str,
+) -> carer_relationships::Model {
     let now = chrono::Utc::now().naive_utc();
     carer_relationships::ActiveModel {
         household_id: Set(app.fixture.household.id),

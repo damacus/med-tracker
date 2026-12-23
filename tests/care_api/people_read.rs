@@ -8,7 +8,7 @@ use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
 
 #[path = "people_read/authority.rs"]
-mod authority;
+pub(super) mod authority;
 
 const SECTIONS: [&str; 2] = ["people", "health"];
 
@@ -16,7 +16,7 @@ fn path(fixture: &Fixture, section: &str) -> String {
     format!("/households/{}/{section}", fixture.household.slug)
 }
 
-fn membership(household: i64, person: i64) -> household_memberships::ActiveModel {
+pub(super) fn membership(household: i64, person: i64) -> household_memberships::ActiveModel {
     let now = chrono::Utc::now().naive_utc();
     household_memberships::ActiveModel {
         household_id: Set(household),

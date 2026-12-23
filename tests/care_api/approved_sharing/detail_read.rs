@@ -489,3 +489,53 @@ async fn receiving_dose_history_keeps_the_bound_product_name_when_stock_is_empty
     );
     close_page_server(boot, server, app).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preview_denies_sharing_withdrawal_after_schedule_projection() {
+    use crate::signed_in_page::change_after_query;
+    use axum::http::StatusCode;
+    use std::sync::atomic::Ordering;
+
+    let app = sharing_app().await;
+    let (care, _, cookie) = receiving_detail(&app).await;
+    let source = schedules::Entity::find_by_id(care.source_b)
+        .filter(schedules::Column::HouseholdId.eq(care.invitation.target_household.id))
+        .one(&app.fixture.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    let approval = source.sharing_approval_id.unwrap();
+    let path = format!(
+        "/households/{}/medications/{}/doses/preview?source_type=schedule&source_id={}&taken_at={}T12%3A00",
+        care.invitation.target_slug,
+        care.stock_b.id,
+        source.portable_id,
+        chrono::Utc::now().date_naive() - chrono::Duration::days(1)
+    );
+    let client = app.client.clone();
+    let url = format!("{}/api/v1/auth/care-sharing/{approval}", app.origin);
+    let token = care.token_a;
+    let (server, armed) = change_after_query(
+        &app,
+        r#"LEFT JOIN "shared_schedule_states""#,
+        async move || {
+            let response = client
+                .delete(&url)
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status().as_u16(), 204);
+        },
+    )
+    .await;
+    let initial: Value = serde_json::from_str(&page_html(&server, &path, &cookie).await).unwrap();
+    assert_eq!(initial["available"], true);
+    armed.store(true, Ordering::SeqCst);
+    let denied = server.get(&path).add_header("cookie", cookie).await;
+    assert!(!armed.load(Ordering::SeqCst));
+    assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
+    assert!(!denied.text().contains("amount"));
+    drop(server);
+    app.close().await;
+}

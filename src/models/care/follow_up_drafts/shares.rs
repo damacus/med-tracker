@@ -58,12 +58,10 @@ struct Eligible {
     member: membership::Model,
 }
 
-async fn eligible(
-    tenant: &TenantTransaction,
-    subject: PersonId,
-) -> Result<Vec<Eligible>, OperationError> {
-    let household_id = tenant.scope().household_id;
-    let grants = grant::Entity::find()
+fn live_grants(household_id: i64, subject: PersonId) -> sea_orm::Select<grant::Entity> {
+    use sea_orm::sea_query::Func;
+    let now = Func::cust("timezone").args([Expr::val("UTC"), Func::cust("clock_timestamp").into()]);
+    grant::Entity::find()
         .filter(grant::Column::HouseholdId.eq(household_id))
         .filter(grant::Column::PersonId.eq(subject.get()))
         .filter(grant::Column::RevokedAt.is_null())
@@ -72,10 +70,14 @@ async fn eligible(
         .filter(
             Condition::any()
                 .add(grant::Column::ExpiresAt.is_null())
-                .add(grant::Column::ExpiresAt.gt(Utc::now().naive_utc())),
+                .add(Expr::col(grant::Column::ExpiresAt.as_column_ref()).gt(now)),
         )
-        .all(tenant.transaction())
-        .await?;
+}
+
+fn live_relationships(
+    household_id: i64,
+    subject: PersonId,
+) -> sea_orm::Select<carer_relationship::Entity> {
     let declaration = Alias::new("declaration");
     let current_declaration = Query::select()
         .expr(1)
@@ -102,7 +104,7 @@ async fn eligible(
         .and_where(Expr::col((declaration.clone(), "withdrawn_at")).is_null())
         .and_where(Expr::col((declaration, "superseded_at")).is_null())
         .to_owned();
-    let relationships = carer_relationship::Entity::find()
+    carer_relationship::Entity::find()
         .filter(
             Condition::any()
                 .add(carer_relationship::Column::GuardianDeclarationId.is_null())
@@ -112,22 +114,13 @@ async fn eligible(
         .filter(carer_relationship::Column::Active.eq(true))
         .filter(carer_relationship::Column::PatientId.eq(subject.get()))
         .filter(carer_relationship::Column::CarerId.ne(subject.get()))
-        .filter(
-            carer_relationship::Column::Id.is_in(
-                grants
-                    .iter()
-                    .filter_map(|grant| grant.carer_relationship_id),
-            ),
-        )
-        .all(tenant.transaction())
-        .await?;
-    let members = membership::Entity::find()
+}
+
+fn live_members(household_id: i64) -> sea_orm::Select<membership::Entity> {
+    membership::Entity::find()
         .filter(membership::Column::HouseholdId.eq(household_id))
         .filter(membership::Column::Status.eq("active"))
         .filter(membership::Column::RevokedAt.is_null())
-        .filter(
-            membership::Column::Id.is_in(grants.iter().map(|grant| grant.household_membership_id)),
-        )
         .filter(
             membership::Column::PersonId.in_subquery(
                 account::Entity::find()
@@ -137,6 +130,60 @@ async fn eligible(
                     .filter(account::Column::Status.eq(2))
                     .into_query(),
             ),
+        )
+}
+
+fn recipient_current(household_id: i64, subject: PersonId, recipient: &Eligible) -> Expr {
+    let member = &recipient.member;
+    let care = &recipient.care;
+    let grant = &recipient.grant;
+    let membership = live_members(household_id)
+        .filter(membership::Column::Id.eq(member.id))
+        .filter(membership::Column::PersonId.eq(member.person_id))
+        .filter(membership::Column::JoinedAt.eq(member.joined_at))
+        .select_only()
+        .column(membership::Column::Id)
+        .into_query();
+    let relationship = live_relationships(household_id, subject)
+        .filter(carer_relationship::Column::Id.eq(care.id))
+        .filter(carer_relationship::Column::CarerId.eq(member.person_id))
+        .filter(carer_relationship::Column::UpdatedAt.eq(care.updated_at))
+        .select_only()
+        .column(carer_relationship::Column::Id)
+        .into_query();
+    Expr::exists(
+        live_grants(household_id, subject)
+            .filter(grant::Column::Id.eq(grant.id))
+            .filter(grant::Column::UpdatedAt.eq(grant.updated_at))
+            .filter(grant::Column::HouseholdMembershipId.in_subquery(membership))
+            .filter(grant::Column::CarerRelationshipId.in_subquery(relationship))
+            .select_only()
+            .column(grant::Column::Id)
+            .into_query(),
+    )
+}
+
+async fn eligible(
+    tenant: &TenantTransaction,
+    subject: PersonId,
+) -> Result<Vec<Eligible>, OperationError> {
+    let household_id = tenant.scope().household_id;
+    let grants = live_grants(household_id, subject)
+        .all(tenant.transaction())
+        .await?;
+    let relationships = live_relationships(household_id, subject)
+        .filter(
+            carer_relationship::Column::Id.is_in(
+                grants
+                    .iter()
+                    .filter_map(|grant| grant.carer_relationship_id),
+            ),
+        )
+        .all(tenant.transaction())
+        .await?;
+    let members = live_members(household_id)
+        .filter(
+            membership::Column::Id.is_in(grants.iter().map(|grant| grant.household_membership_id)),
         )
         .all(tenant.transaction())
         .await?;
@@ -182,7 +229,7 @@ pub(crate) async fn picker(
     tenant: &TenantTransaction,
     subject: PersonId,
     task: Uuid,
-) -> Result<SharePage, OperationError> {
+) -> Result<(SharePage, Expr), OperationError> {
     let (revision, item) = reviewed_task(tenant, subject, task, false).await?;
     let relationships = eligible(tenant, subject).await?;
     let shares = projection::Entity::find()
@@ -203,18 +250,24 @@ pub(crate) async fn picker(
         .await?;
     let mut carers = Vec::new();
     let mut shared_with = Vec::new();
-    for Eligible {
-        grant,
-        care: relationship,
-        member,
-    } in relationships
-    {
+    let mut disclosure = current(tenant, subject, revision);
+    for recipient in relationships {
+        let Eligible {
+            grant,
+            care: relationship,
+            member,
+        } = &recipient;
         let Some(person) = people
             .iter()
             .find(|person| person.id == relationship.carer_id)
         else {
             continue;
         };
+        disclosure = disclosure.and(recipient_current(
+            tenant.scope().household_id,
+            subject,
+            &recipient,
+        ));
         let carer = Carer {
             id: grant.household_membership_id,
             name: person.name.clone(),
@@ -233,12 +286,15 @@ pub(crate) async fn picker(
     }
     carers.sort_by(|left, right| left.name.cmp(&right.name));
     shared_with.sort_by(|left, right| left.name.cmp(&right.name));
-    Ok(SharePage {
-        revision,
-        wording: item.evidence.wording,
-        carers,
-        shared_with,
-    })
+    Ok((
+        SharePage {
+            revision,
+            wording: item.evidence.wording,
+            carers,
+            shared_with,
+        },
+        disclosure,
+    ))
 }
 
 pub(crate) async fn share(
@@ -360,7 +416,7 @@ pub(crate) async fn has_received(tenant: &TenantTransaction) -> Result<bool, Ope
 
 pub(crate) async fn received_tasks(
     tenant: &TenantTransaction,
-) -> Result<Vec<SharedTask>, OperationError> {
+) -> Result<(Vec<SharedTask>, Expr), OperationError> {
     let received_people = received(tenant)
         .select_only()
         .column(projection::Column::PersonId);
@@ -371,16 +427,30 @@ pub(crate) async fn received_tasks(
     access::recheck(tenant).await?;
     let tasks = received(tenant).all(tenant.transaction()).await?;
     let mut output = Vec::new();
+    let mut ids = Vec::new();
     for task in tasks {
         if let Some(person) = people.iter().find(|person| person.id == task.person_id)
             && access::can_access_loaded_person(tenant, person, PersonAccess::View).await?
         {
+            ids.push(task.id);
             output.push(SharedTask {
                 person: person.name.clone(),
                 wording: task.wording,
             });
         }
     }
-    access::recheck(tenant).await?;
-    Ok(output)
+    let count = i64::try_from(ids.len()).map_err(|_| OperationError::Unavailable)?;
+    let disclosure = if ids.is_empty() {
+        Expr::val(true)
+    } else {
+        Expr::exists(
+            received(tenant)
+                .filter(projection::Column::Id.is_in(ids))
+                .select_only()
+                .expr(Expr::val(1))
+                .having(Expr::col(projection::Column::Id).count().eq(count))
+                .into_query(),
+        )
+    };
+    Ok((output, disclosure))
 }

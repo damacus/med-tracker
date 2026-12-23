@@ -169,7 +169,15 @@ pub(super) async fn status(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
 ) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
+    let (principal, tenant) = match crate::models::identity::browser::begin_episode_read(
+        &ctx.db,
+        &session,
+        &slug,
+        request_id(request),
+        ctx.config.settings.as_ref(),
+    )
+    .await
+    {
         Ok(value) => value,
         Err(error) => return authentication_error(error),
     };

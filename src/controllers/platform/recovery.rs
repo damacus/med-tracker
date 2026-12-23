@@ -60,14 +60,14 @@ pub(super) async fn show(
     Extension(service): Extension<IdentityService>,
     headers: HeaderMap,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    PlatformView(view, _): PlatformView,
     Query(query): Query<RecoveryQuery>,
 ) -> Response {
     let identity = match browser_identity(&service, &session_request(&headers)).await {
         Ok(identity) => identity,
         Err(_) => return unavailable(),
     };
-    let BrowserIdentity::Authenticated { user, .. } = identity else {
+    let BrowserIdentity::Authenticated { user, session } = identity else {
         return Redirect::to("/login").into_response();
     };
     let Ok(account_id) = user.id.display_string().and_then(|id| clinical_id(&id)) else {
@@ -85,6 +85,7 @@ pub(super) async fn show(
             }
             None => None,
         };
+        platform::finish_administrator(&transaction, account_id, &session, "platform_owner_recovery").await?;
         Ok((households, selected))
     };
     let (households, selected) = match page().await {

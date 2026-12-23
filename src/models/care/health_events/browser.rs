@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
+pub(crate) mod pages;
 mod read;
 pub(crate) use read::read_episode;
 
@@ -293,6 +294,16 @@ pub async fn collection_filtered(
 ) -> Result<Vec<BrowserHealthEventSummary>, OperationError> {
     access::recheck(tenant).await?;
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
+    let rows = filtered_rows(tenant, person_id, filter, limit).await?;
+    summarize_rows(tenant, &rows).await
+}
+
+async fn filtered_rows(
+    tenant: &TenantTransaction,
+    person_id: i64,
+    filter: &BrowserEventFilter,
+    limit: Option<u64>,
+) -> Result<Vec<health_event::Model>, OperationError> {
     let household_id = tenant.scope().household_id;
     let mut query = health_event::Entity::find()
         .in_tenant(household_id)
@@ -323,13 +334,12 @@ pub async fn collection_filtered(
     if let Some(q) = filter.q.as_deref().filter(|s| !s.trim().is_empty()) {
         query = query.filter(super::search_condition(household_id, q));
     }
-    let rows = query
+    Ok(query
         .order_by_desc(health_event::Column::StartedOn)
         .order_by_desc(health_event::Column::Id)
         .limit(limit)
         .all(tenant.transaction())
-        .await?;
-    summarize_rows(tenant, &rows).await
+        .await?)
 }
 
 pub async fn event(
@@ -577,6 +587,41 @@ async fn show_with_projection(
     assemble_detail(ctx, tenant, page, &row, med_links, data, None).await
 }
 
+fn entry_view(
+    data: crate::views::health_events::HealthEventEntry,
+) -> Result<BrowserEntryView, OperationError> {
+    let response = HealthEventEntryResponse { data };
+    let entry_etag = entries::response_etag(&response)?;
+    let entry = response.data;
+    Ok(BrowserEntryView {
+        id: entry.id,
+        portable_id: entry.portable_id,
+        entry_kind: entry.entry_kind.as_str(),
+        occurred_on: entry.occurred_on,
+        occurred_time: entry.occurred_time,
+        time_zone: entry.time_zone,
+        title: entry.title,
+        body: entry.body,
+        severity: entry.severity.map(|severity| match severity {
+            HealthEventSeverity::Mild => "mild",
+            HealthEventSeverity::Moderate => "moderate",
+            HealthEventSeverity::Severe => "severe",
+        }),
+        measurement_kind: entry.measurement_kind,
+        measurement_value: entry.measurement_value,
+        measurement_unit: entry.measurement_unit,
+        measurement_source: entry.measurement_source,
+        contact_kind: entry.contact_kind,
+        care_action: entry.care_action,
+        clinician_name: entry.clinician_name,
+        practice_name: entry.practice_name,
+        action_taken: entry.action_taken,
+        source: entry.source,
+        tags: entry.tags,
+        etag: entry_etag,
+    })
+}
+
 async fn assemble_detail(
     ctx: &AppContext,
     tenant: &TenantTransaction,
@@ -593,40 +638,11 @@ async fn assemble_detail(
     let summary = summarize_row(row, med_links, &response)?;
     let api_value = response.data;
 
-    let mut entry_views = Vec::with_capacity(api_value.entries.len());
-    for data in api_value.entries {
-        let response = HealthEventEntryResponse { data };
-        let entry_etag = entries::response_etag(&response)?;
-        let entry = response.data;
-        entry_views.push(BrowserEntryView {
-            id: entry.id,
-            portable_id: entry.portable_id,
-            entry_kind: entry.entry_kind.as_str(),
-            occurred_on: entry.occurred_on,
-            occurred_time: entry.occurred_time,
-            time_zone: entry.time_zone,
-            title: entry.title,
-            body: entry.body,
-            severity: entry.severity.map(|severity| match severity {
-                HealthEventSeverity::Mild => "mild",
-                HealthEventSeverity::Moderate => "moderate",
-                HealthEventSeverity::Severe => "severe",
-            }),
-            measurement_kind: entry.measurement_kind,
-            measurement_value: entry.measurement_value,
-            measurement_unit: entry.measurement_unit,
-            measurement_source: entry.measurement_source,
-            contact_kind: entry.contact_kind,
-            care_action: entry.care_action,
-            clinician_name: entry.clinician_name,
-            practice_name: entry.practice_name,
-            action_taken: entry.action_taken,
-            source: entry.source,
-            tags: entry.tags,
-            etag: entry_etag,
-        });
-    }
-
+    let entry_views = api_value
+        .entries
+        .into_iter()
+        .map(entry_view)
+        .collect::<Result<Vec<_>, _>>()?;
     let cond_links = api_value.conditions;
     let linked_cond_ids: HashSet<i64> = cond_links.iter().map(|c| c.condition_id).collect();
     let conditions_out = cond_links
@@ -753,9 +769,20 @@ pub async fn medication_options(
     tenant: &TenantTransaction,
     person_id: i64,
 ) -> Result<Vec<medication::Model>, OperationError> {
-    use sea_orm::QueryTrait;
     access::recheck(tenant).await?;
     access::require_person_access(tenant, person_id, PersonAccess::View).await?;
+    medication_choices(tenant, person_id)
+        .order_by_asc(medication::Column::Name)
+        .order_by_asc(medication::Column::Id)
+        .all(tenant.transaction())
+        .await
+        .map_err(Into::into)
+}
+
+fn medication_choices(
+    tenant: &TenantTransaction,
+    person_id: i64,
+) -> sea_orm::Select<medication::Entity> {
     let schedules = schedule::Entity::find()
         .select_only()
         .column(schedule::Column::MedicationId)
@@ -768,17 +795,11 @@ pub async fn medication_options(
         .in_tenant(tenant.scope().household_id)
         .filter(person_medication::Column::PersonId.eq(person_id))
         .into_query();
-    access::medication_scope(tenant)
-        .filter(
-            Condition::any()
-                .add(medication::Column::Id.in_subquery(schedules))
-                .add(medication::Column::Id.in_subquery(assignments)),
-        )
-        .order_by_asc(medication::Column::Name)
-        .order_by_asc(medication::Column::Id)
-        .all(tenant.transaction())
-        .await
-        .map_err(Into::into)
+    access::medication_scope(tenant).filter(
+        Condition::any()
+            .add(medication::Column::Id.in_subquery(schedules))
+            .add(medication::Column::Id.in_subquery(assignments)),
+    )
 }
 
 fn invalid(field: &str) -> OperationError {

@@ -17,8 +17,16 @@ use sea_orm::{
 use serde::Serialize;
 use std::collections::HashMap;
 
+mod detail_page;
+pub(crate) use detail_page::{DetailRead, detail_page};
+
 mod inventory_page;
 pub(crate) use inventory_page::{InventoryMove, InventoryRead, inventory_page};
+mod management_page;
+pub(crate) use management_page::{
+    WizardData, location_form_page, location_page, medication_form_page, wizard_context,
+    wizard_page,
+};
 
 #[derive(Serialize)]
 pub struct Assignment {
@@ -67,6 +75,13 @@ pub async fn form_context(
     id: Option<&str>,
 ) -> Result<FormContext, OperationError> {
     access::recheck(tenant).await?;
+    form_data(tenant, id).await
+}
+
+async fn form_data(
+    tenant: &TenantTransaction,
+    id: Option<&str>,
+) -> Result<FormContext, OperationError> {
     let household_id = tenant.scope().household_id;
     let locations = location::Entity::find()
         .in_tenant(household_id)
@@ -560,7 +575,7 @@ pub async fn detail(
         .collect();
     let (schedules, disclosure) =
         super::browser_treatments::stock_schedules(tenant, &stock.medication, zone).await?;
-    let assignments = dose_sources(tenant, stock.medication.id, zone, None, schedules).await?;
+    let (assignments, _) = dose_sources(tenant, stock.medication.id, zone, None, schedules).await?;
     disclosure.verify(tenant).await?;
     Ok(Detail {
         stock,
@@ -577,7 +592,7 @@ pub(crate) async fn dose_assignments(
     medication_id: i64,
     zone: chrono_tz::Tz,
     selected: Option<super::dose_occurrences::SourceKey>,
-) -> Result<Vec<Assignment>, OperationError> {
+) -> Result<(Vec<Assignment>, sea_orm::sea_query::Expr), OperationError> {
     use super::dose_occurrences::SourceKey;
     let schedules = if matches!(selected, Some(SourceKey::Assignment(_))) {
         Vec::new()
@@ -603,7 +618,7 @@ async fn dose_sources(
     zone: chrono_tz::Tz,
     selected: Option<super::dose_occurrences::SourceKey>,
     schedules: Vec<schedule::Model>,
-) -> Result<Vec<Assignment>, OperationError> {
+) -> Result<(Vec<Assignment>, sea_orm::sea_query::Expr), OperationError> {
     use super::dose_occurrences::SourceKey;
     let household_id = tenant.scope().household_id;
     let records = if matches!(selected, Some(SourceKey::Schedule(_))) {
@@ -623,22 +638,40 @@ async fn dose_sources(
             .all(tenant.transaction())
             .await?
     };
-    let people: HashMap<i64, person::Model> =
-        crate::models::access::person_queries::household_participants(household_id)
-            .filter(
-                person::Column::Id.is_in(
-                    records
-                        .iter()
-                        .map(|record| record.person_id)
-                        .chain(schedules.iter().map(|record| record.person_id)),
-                ),
-            )
-            .all(tenant.transaction())
-            .await?
-            .into_iter()
-            .map(|person| (person.id, person))
-            .collect();
+    let people = crate::models::access::person_queries::household_participants(household_id)
+        .filter(
+            person::Column::Id.is_in(
+                records
+                    .iter()
+                    .map(|record| record.person_id)
+                    .chain(schedules.iter().map(|record| record.person_id)),
+            ),
+        )
+        .all(tenant.transaction())
+        .await?;
+    let disclosure = if selected.is_some() {
+        super::dashboard::disclosure(tenant, &people, &schedules, &records)?
+    } else {
+        sea_orm::sea_query::Expr::val(true)
+    };
+    let people = people
+        .into_iter()
+        .map(|person| (person.id, person))
+        .collect();
     access::recheck(tenant).await?;
+    Ok((
+        assemble_sources(tenant, zone, records, schedules, &people),
+        disclosure,
+    ))
+}
+
+fn assemble_sources(
+    tenant: &TenantTransaction,
+    zone: chrono_tz::Tz,
+    records: Vec<person_medication::Model>,
+    schedules: Vec<schedule::Model>,
+    people: &HashMap<i64, person::Model>,
+) -> Vec<Assignment> {
     let permissions: HashMap<i64, (bool, bool)> = people
         .iter()
         .map(|(person_id, subject)| {
@@ -712,7 +745,7 @@ async fn dose_sources(
             available: preview.available,
         });
     }
-    Ok(assignments)
+    assignments
 }
 
 pub struct MovedLocations {

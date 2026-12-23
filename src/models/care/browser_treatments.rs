@@ -24,7 +24,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 
 mod read;
-pub(in crate::models::care) use read::{preview_schedule, read_cards, stock_schedules};
+pub(in crate::models::care) use read::{
+    page_preview_schedule, preview_schedule, read_cards, stock_schedules,
+};
 
 #[derive(Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -152,6 +154,59 @@ async fn load_medicines(
         .into_iter()
         .map(|stock| (stock.id, stock))
         .collect())
+}
+
+pub(crate) fn dose_stock_disclosure(
+    tenant: &TenantTransaction,
+    original: &medication::Model,
+    choices: &[medication::Model],
+    subject: Option<i64>,
+) -> Result<Expr, OperationError> {
+    use sea_orm::sea_query::ExprTrait;
+    let expected = |row: &medication::Model| {
+        read::stock_identity(row)
+            .add(medication::Column::UpdatedAt.eq(row.updated_at))
+            .add(medication::Column::LocationId.eq(row.location_id))
+            .add(match row.current_supply {
+                Some(value) => medication::Column::CurrentSupply.eq(value),
+                None => medication::Column::CurrentSupply.is_null(),
+            })
+    };
+    let mut identities = Condition::any().add(expected(original));
+    let mut count = 1;
+    for row in choices {
+        if row.id == original.id {
+            if row != original {
+                return Err(OperationError::Forbidden);
+            }
+        } else {
+            identities = identities.add(expected(row));
+            count += 1;
+        }
+    }
+    let mut rows = access::medication_scope(tenant).filter(identities);
+    if count > 1 && !access::can_manage_household(tenant) {
+        let person_id = subject.ok_or(OperationError::Forbidden)?;
+        let schedules = schedule::Entity::find()
+            .in_tenant(tenant.scope().household_id)
+            .filter(schedule::Column::PersonId.eq(person_id))
+            .select_only()
+            .column(schedule::Column::MedicationId)
+            .into_query();
+        let assignments = person_medication::Entity::find()
+            .in_tenant(tenant.scope().household_id)
+            .filter(person_medication::Column::PersonId.eq(person_id))
+            .select_only()
+            .column(person_medication::Column::MedicationId)
+            .into_query();
+        rows = rows.filter(
+            medication::Column::Id
+                .eq(original.id)
+                .or(medication::Column::Id.in_subquery(schedules))
+                .or(medication::Column::Id.in_subquery(assignments)),
+        );
+    }
+    read::visible(rows, count)
 }
 
 async fn load_periods(

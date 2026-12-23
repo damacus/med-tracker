@@ -86,10 +86,11 @@ pub(super) async fn show(
     State(ctx): State<AppContext>,
     session: Session<SessionPgPool>,
 ) -> Response {
-    let (principal, transaction) = match begin(&ctx, &session, false).await {
-        Ok(value) => value,
-        Err(error) => return private(authentication_error(error)),
-    };
+    let (principal, transaction) =
+        match browser::begin_account_read(&ctx.db, &session, ctx.config.settings.as_ref()).await {
+            Ok(value) => value,
+            Err(error) => return private(authentication_error(error)),
+        };
     let account_id = AccountId::from_database(principal.account_id());
     let attachment = match displayed_attachment(&transaction, account_id).await {
         Ok(Some(value)) => value,

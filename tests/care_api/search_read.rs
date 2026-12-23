@@ -6,6 +6,8 @@ use sea_orm::prelude::Decimal;
 
 #[path = "search_read/authority.rs"]
 mod authority;
+#[path = "search_read/quality.rs"]
+mod quality;
 
 fn routes(fixture: &Fixture) -> [String; 3] {
     let search = format!("/households/{}/search", fixture.household.slug);

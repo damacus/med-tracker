@@ -71,8 +71,12 @@ async fn export_subject(
     selection: Result<Query<ExportSelection>, QueryRejection>,
 ) -> Result<Export, Response> {
     let subject = (person_id > 0).then(|| PersonId::from_database(person_id));
-    let (principal, actor) = authenticate(ctx, session, request_id, subject).await?;
+    let (principal, actor, transaction) = authenticate(ctx, session, request_id, subject).await?;
     let (Some(subject), Ok(Query(selection))) = (subject, selection) else {
+        transaction
+            .rollback()
+            .await
+            .map_err(|error| operation_error(error.into()))?;
         return Err(refused_care_history(
             ctx,
             Some(&actor),
@@ -84,6 +88,15 @@ async fn export_subject(
     };
     for_subject(
         ctx,
+        (
+            transaction,
+            Disclosure::Export(
+                selection
+                    .note_id
+                    .as_deref()
+                    .and_then(measurements::note_revision),
+            ),
+        ),
         &principal,
         &actor,
         request_id,
@@ -124,10 +137,7 @@ async fn export_subject(
                 }
             }
             if selected_note.is_some() && !data.iter().any(|row| row.note.is_some()) {
-                return Err(OperationError::Conflict {
-                    code: "measurement_stale_note".into(),
-                    details: json!({"measurements":["The selected note changed."]}),
-                });
+                return Err(stale_note());
             }
             history::authorize_subject(transaction, &actor, subject).await?;
             let portable_id = person::Entity::find_by_id(subject.get())
@@ -152,7 +162,7 @@ pub(in crate::controllers::profile::account_profile) async fn index(
     Path(person_id): Path<i64>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    HistoryView(view, _): HistoryView,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     (filters, display): (
         Result<Query<Filters>, QueryRejection>,
@@ -164,7 +174,17 @@ pub(in crate::controllers::profile::account_profile) async fn index(
     let selection = filters.and_then(|Query(filters)| {
         display.map(|Query(display)| HistorySelection { filters, display })
     });
-    let response = match read(&ctx, &session, person_id, &request_id, selection, html).await {
+    let response = match read(
+        &ctx,
+        &session,
+        person_id,
+        &request_id,
+        selection,
+        html,
+        &view,
+    )
+    .await
+    {
         Ok((body, selection)) if html => {
             if selection.display.overview
                 || selection
@@ -352,10 +372,15 @@ async fn read(
     request_id: &str,
     selection: Result<HistorySelection, QueryRejection>,
     html: bool,
+    view: &TeraView,
 ) -> Result<(ResponseBody, HistorySelection), Response> {
     let subject = (person_id > 0).then(|| PersonId::from_database(person_id));
-    let (principal, actor) = authenticate(ctx, session, request_id, subject).await?;
+    let (principal, actor, transaction) = authenticate(ctx, session, request_id, subject).await?;
     let (Some(subject), Ok(selection)) = (subject, selection) else {
+        transaction
+            .rollback()
+            .await
+            .map_err(|error| operation_error(error.into()))?;
         return Err(refused_care_history(
             ctx,
             Some(&actor),
@@ -369,6 +394,10 @@ async fn read(
     let query = match selection.filters.query(&scope) {
         Ok(query) => query,
         Err(error) => {
+            transaction
+                .rollback()
+                .await
+                .map_err(|error| operation_error(error.into()))?;
             return Err(refused_care_history(
                 ctx,
                 Some(&actor),
@@ -381,6 +410,7 @@ async fn read(
     };
     let body = for_subject(
         ctx,
+        (transaction, Disclosure::View(view)),
         &principal,
         &actor,
         request_id,
@@ -419,11 +449,11 @@ async fn authenticate(
     session: &Session<SessionPgPool>,
     request_id: &str,
     subject: Option<PersonId>,
-) -> Result<(browser::BrowserPrincipal, HistoryActor), Response> {
-    match browser::authenticate(&ctx.db, session, ctx.config.settings.as_ref()).await {
-        Ok(principal) => {
+) -> Result<(browser::BrowserPrincipal, HistoryActor, DatabaseTransaction), Response> {
+    match browser::begin_account_read(&ctx.db, session, ctx.config.settings.as_ref()).await {
+        Ok((principal, transaction)) => {
             let actor = HistoryActor::browser(&principal);
-            Ok((principal, actor))
+            Ok((principal, actor, transaction))
         }
         Err(error) => {
             Err(
@@ -434,27 +464,27 @@ async fn authenticate(
     }
 }
 
+fn stale_note() -> OperationError {
+    OperationError::Conflict {
+        code: "measurement_stale_note".into(),
+        details: json!({"measurements":["The selected note changed."]}),
+    }
+}
+
+enum Disclosure<'a> {
+    View(&'a TeraView),
+    Export(Option<(uuid::Uuid, i64)>),
+}
+
 async fn for_subject<T>(
     ctx: &AppContext,
+    (transaction, disclosure): (DatabaseTransaction, Disclosure<'_>),
     principal: &browser::BrowserPrincipal,
     actor: &HistoryActor,
     request_id: &str,
     subject: PersonId,
     load: impl AsyncFnOnce(&sea_orm::DatabaseTransaction) -> Result<T, OperationError>,
 ) -> Result<T, Response> {
-    let transaction = match principal.account_transaction(&ctx.db, false).await {
-        Ok(transaction) => transaction,
-        Err(error) => {
-            return Err(refused_care_history(
-                ctx,
-                Some(actor),
-                request_id,
-                Some(subject),
-                authentication_error(error),
-            )
-            .await);
-        }
-    };
     let result = async {
         history::authorize_subject(&transaction, actor, subject).await?;
         let body = load(&transaction).await?;
@@ -466,6 +496,17 @@ async fn for_subject<T>(
             ReadScope::CareHistory(Some(subject)),
         )
         .await?;
+        match disclosure {
+            Disclosure::View(view) => view.check_history(principal, &transaction).await?,
+            Disclosure::Export(_) => principal.check_history_session(&transaction).await?,
+        }
+        history::authorize_subject(&transaction, actor, subject).await?;
+        if let Disclosure::Export(Some((id, version))) = disclosure {
+            store::verify_personal_note(&transaction, subject.get(), id, version)
+                .await?
+                .then_some(())
+                .ok_or_else(stale_note)?;
+        }
         Ok::<_, OperationError>(body)
     }
     .await;

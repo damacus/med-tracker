@@ -1,4 +1,5 @@
 use super::*;
+use crate::controllers::shell::{ReadQuery, ReadShellView, start_page};
 use axum::{Json, extract::rejection::JsonRejection, http::Method};
 use serde::Serialize;
 use uuid::Uuid;
@@ -66,20 +67,30 @@ fn private(response: Response) -> Response {
     response
 }
 
+impl ReadQuery for Choice {
+    const GET_LOOKUP: access::MembershipLookup = access::MembershipLookup::BrowserRead;
+}
+
 pub(super) async fn index(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
     (headers, request, method): (HeaderMap, Option<Extension<LocoRequestId>>, Method),
     token: CsrfToken,
-    Query(choice): Query<Choice>,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view,
+        filters: choice,
+        deferred,
+        ..
+    }: ReadShellView<Choice>,
 ) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return private(authentication_error(error)),
+    let page = match start_page(&ctx, &session, &slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return private(*response),
     };
     let result = async {
+        let principal = &page.principal;
+        let tenant = &page.tenant;
         if let Some(viewer) = headers.get("x-medtracker-draft-viewer")
             && viewer
                 .to_str()
@@ -107,13 +118,13 @@ pub(super) async fn index(
         data["viewer_id"] = json!(principal.account_id());
         let mut template = "reports/gp_appointment.html";
         let mut review = None;
-        if let Some(person_id) = choice.person_id {
-            let person = selection(&tenant, &person_id.to_string(), PersonAccess::Manage).await?;
-            let zone = weekly_recap::household_zone(&tenant).await?;
+        let identity = if let Some(person_id) = choice.person_id {
+            let person = plan_read::subject(tenant, person_id).await?;
+            let zone = weekly_recap::household_zone(tenant).await?;
             let now = Utc::now();
             let today = now.with_timezone(&zone).date_naive();
             let draft = gp_appointments::open(
-                &tenant,
+                tenant,
                 PersonId::from_database(person.id),
                 choice.draft_id,
                 choice.new == Some(true),
@@ -128,7 +139,7 @@ pub(super) async fn index(
                     });
                 }
                 let brief = publication::prepare(
-                    &tenant,
+                    tenant,
                     &person,
                     draft.content.clone(),
                     today,
@@ -156,7 +167,7 @@ pub(super) async fn index(
             } else {
                 data["other_appointments"] = json!(
                     gp_appointments::other_appointments(
-                        &tenant,
+                        tenant,
                         PersonId::from_database(person.id),
                         draft.id,
                         zone,
@@ -166,22 +177,22 @@ pub(super) async fn index(
             }
             data["person"] = json!({"id": person.id, "name": person.name});
             data["draft"] = json!(draft);
-            access::require_person_access(&tenant, person.id, PersonAccess::Manage).await?;
+            plan_read::managed(
+                &page,
+                person.id,
+                gp_appointments::current(tenant, person.id, &draft),
+            )
+            .await?
         } else {
             if choice.draft_id.is_some() || choice.review_revision.is_some() {
                 return Err(OperationError::NotFound);
             }
-            let people = report_data::accessible_people(&tenant, PersonAccess::Manage).await?;
+            let (people, identity) =
+                crate::models::care::people::browser::medication_chooser(&page).await?;
             data["people"] = json!(view_people(&people));
-            access::recheck(&tenant).await?;
-        }
-        principal
-            .revalidate_account_person(
-                tenant.transaction(),
-                PersonId::from_database(tenant.membership().person_id),
-            )
-            .await?;
-        tenant.commit().await?;
+            identity
+        };
+        plan_read::finish(page, identity, deferred, &mut view, &slug, &token).await?;
         let response = format::render()
             .view(&view, template, data)
             .map_err(|_| OperationError::Unavailable)?;
@@ -274,13 +285,15 @@ pub(super) async fn published(
     Path((slug, person_id, id)): Path<(String, i64, Uuid)>,
     session: Session<SessionPgPool>,
     (headers, request, method): (HeaderMap, Option<Extension<LocoRequestId>>, Method),
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView { view, .. }: ReadShellView<plan_read::Empty>,
 ) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return private(authentication_error(error)),
+    let page = match start_page(&ctx, &session, &slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return private(*response),
     };
     let result = async {
+        let principal = &page.principal;
+        let tenant = &page.tenant;
         if let Some(viewer) = headers.get("x-medtracker-draft-viewer")
             && viewer
                 .to_str()
@@ -290,27 +303,27 @@ pub(super) async fn published(
         {
             return Err(OperationError::Forbidden);
         }
-        let person = selection(&tenant, &person_id.to_string(), PersonAccess::Manage).await?;
-        let saved = publication::read(&tenant, PersonId::from_database(person.id), id).await?;
+        let person = plan_read::subject(tenant, person_id).await?;
+        let saved = publication::read(tenant, PersonId::from_database(person.id), id).await?;
         if method == Method::GET {
             report_data::record_download(
-                &tenant,
+                tenant,
                 "gp_appointment_brief.viewed",
                 json!({"person_id":person.id,"brief_id":id}),
             )
             .await?;
         }
-        principal
-            .revalidate_account_person(
-                tenant.transaction(),
-                PersonId::from_database(tenant.membership().person_id),
-            )
-            .await?;
-        access::require_person_access(&tenant, person.id, PersonAccess::Manage).await?;
-        tenant.commit().await?;
+        let viewer = principal.account_id();
+        plan_read::managed(
+            &page,
+            person.id,
+            publication::visible(tenant, person.id, id),
+        )
+        .await?;
+        page.tenant.commit().await?;
         let mut data = appearance_context();
         data["slug"] = json!(slug);
-        data["viewer_id"] = json!(principal.account_id());
+        data["viewer_id"] = json!(viewer);
         data["brief"] = json!(saved.brief);
         data["publication"] = json!(saved);
         data["labels"] = report_pdf::translations("en").map_err(|_| OperationError::Unavailable)?;

@@ -180,7 +180,7 @@ pub async fn page(
     actor_account_id: i64,
     search: Option<&str>,
 ) -> Result<Vec<RecoveryHousehold>, OperationError> {
-    authorize(transaction, actor_account_id, "platform_owner_recovery").await?;
+    read_administrator(transaction, actor_account_id, "platform_owner_recovery").await?;
     let statement = match search.map(str::trim).filter(|term| !term.is_empty()) {
         Some(term) => Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -205,7 +205,7 @@ pub async fn detail(
     actor_account_id: i64,
     household_id: i64,
 ) -> Result<Option<RecoveryHousehold>, OperationError> {
-    authorize(transaction, actor_account_id, "platform_owner_recovery").await?;
+    read_administrator(transaction, actor_account_id, "platform_owner_recovery").await?;
     let Some(row) = transaction
         .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
