@@ -2741,7 +2741,7 @@ async fn platform_settings_audit_failure_rolls_back() {
     app.close().await;
 }
 
-async fn household(app: &Application, label: &str, name: &str) -> households::Model {
+pub(super) async fn household(app: &Application, label: &str, name: &str) -> households::Model {
     let now = chrono::Utc::now().naive_utc();
     households::ActiveModel {
         created_by_account_id: Set(Some(app.fixture.account.id)),
