@@ -10,6 +10,9 @@ use med_tracker::models::care::review_prompts::refresh::{
 };
 use sea_orm::sea_query::{Expr, ExprTrait, Func, Query};
 
+#[path = "review_page_read.rs"]
+mod review_page_read;
+
 #[test]
 fn review_lease_delete_contract_allows_idempotent_omitted_token() {
     let spec: Value =

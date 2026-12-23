@@ -23,6 +23,45 @@ use sea_orm::{
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
+pub(in crate::models::care) async fn finish_actions(
+    page: &BrowserPage,
+    people: &[person::Model],
+    displayed: &[i64],
+    records: Expr,
+) -> Result<(ShellIdentity, HashSet<i64>), OperationError> {
+    let tenant = &page.tenant;
+    let actor = tenant.membership().person_id;
+    let current = disclosure(tenant, people, true)?.and(records);
+    if displayed.iter().all(|id| *id == actor) {
+        let subject = people
+            .iter()
+            .find(|row| row.id == actor)
+            .ok_or(OperationError::Forbidden)?;
+        let managed = if authorization::own_person_manage(tenant.membership(), subject) {
+            HashSet::from([actor])
+        } else {
+            HashSet::new()
+        };
+        return Ok((page.finish_actor(current).await?, managed));
+    }
+    let locked = guardians::lock(tenant, displayed).await?;
+    page.recheck().await?;
+    let mut portraits = shell_identity::page_portraits(tenant, &[]).await?;
+    let (account, facts) = page
+        .finish_with::<PeopleFacts>(current, |query| {
+            query
+                .expr_as(portraits.current_gravatars, "current_gravatars")
+                .expr_as(Func::cust("clock_timestamp"), "checked_at")
+                .expr_as(locked.current_subjects(), "declared")
+                .expr_as(Expr::val(Option::<Vec<i64>>::None), "assigned");
+        })
+        .await?;
+    let managed = facts.manageable(tenant, people, &account)?;
+    let identity =
+        ShellIdentity::from_options(account, &mut portraits.options, facts.current_gravatars);
+    Ok((identity, managed))
+}
+
 pub(crate) struct PageRead {
     pub records: Vec<Value>,
     pub meta: PaginationMeta,

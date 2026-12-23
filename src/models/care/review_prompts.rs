@@ -1,6 +1,7 @@
 use loco_rs::model::TenantQueryExt;
 pub(crate) mod edit;
 pub(crate) mod evidence;
+pub(crate) mod page;
 pub mod refresh;
 
 use crate::models::{
@@ -179,6 +180,20 @@ pub(crate) async fn index(
     tenant: &TenantTransaction,
     query: Option<ListQuery>,
 ) -> Result<ReviewCollection, OperationError> {
+    Ok(index_records(tenant, query).await?.0)
+}
+
+async fn index_records(
+    tenant: &TenantTransaction,
+    query: Option<ListQuery>,
+) -> Result<
+    (
+        ReviewCollection,
+        Vec<review_prompt::Model>,
+        Vec<person::Model>,
+    ),
+    OperationError,
+> {
     access::recheck(tenant).await?;
     let context = sync::review_prompts::AuthContext { tenant };
     if !sync::review_prompts::actor_adult(tenant.transaction(), &context).await? {
@@ -205,28 +220,39 @@ pub(crate) async fn index(
             review_prompt::Column::PersonId
                 .in_subquery(access::participating_people(tenant.membership())),
         );
-    let hidden_count = query
+    let counts = query
         .clone()
-        .filter(review_prompt::Column::Status.eq("hidden_low_signal"))
-        .count(tenant.transaction())
+        .select_only()
+        .column(review_prompt::Column::Status)
+        .column_as(review_prompt::Column::Id.count(), "total")
+        .group_by(review_prompt::Column::Status)
+        .into_tuple::<(String, i64)>()
+        .all(tenant.transaction())
         .await?;
+    let mut hidden_count = 0;
+    let mut review_counts = ReviewCounts {
+        needs_review: 0,
+        reviewed: 0,
+        all: 0,
+    };
+    for (status, count) in counts {
+        let count = u64::try_from(count).map_err(|_| OperationError::Unavailable)?;
+        match status.as_str() {
+            "hidden_low_signal" => {
+                hidden_count = count;
+                if !filters.show_hidden {
+                    continue;
+                }
+                review_counts.needs_review += count;
+            }
+            "needs_review" => review_counts.needs_review += count,
+            _ => review_counts.reviewed += count,
+        }
+        review_counts.all += count;
+    }
     if !filters.show_hidden {
         query = query.filter(review_prompt::Column::Status.ne("hidden_low_signal"));
     }
-    let review_counts = ReviewCounts {
-        needs_review: query
-            .clone()
-            .filter(review_prompt::Column::Status.eq("needs_review"))
-            .count(tenant.transaction())
-            .await?
-            + if filters.show_hidden { hidden_count } else { 0 },
-        reviewed: query
-            .clone()
-            .filter(review_prompt::Column::Status.is_not_in(["needs_review", "hidden_low_signal"]))
-            .count(tenant.transaction())
-            .await?,
-        all: query.clone().count(tenant.transaction()).await?,
-    };
     query = match filters.review_status.as_str() {
         "needs_review" if filters.show_hidden => {
             query.filter(review_prompt::Column::Status.is_in(["needs_review", "hidden_low_signal"]))
@@ -246,7 +272,15 @@ pub(crate) async fn index(
         ),
         _ => query,
     };
-    let total = query.clone().count(tenant.transaction()).await?;
+    let total = if filters.priority == "all" {
+        match filters.review_status.as_str() {
+            "needs_review" => review_counts.needs_review,
+            "reviewed" => review_counts.reviewed,
+            _ => review_counts.all,
+        }
+    } else {
+        query.clone().count(tenant.transaction()).await?
+    };
     let rows = query
         .order_by_asc(review_prompt::Column::PersonId)
         .order_by_asc(review_prompt::Column::CreatedAt)
@@ -255,25 +289,37 @@ pub(crate) async fn index(
         .limit(filters.size)
         .all(tenant.transaction())
         .await?;
-    Ok(ReviewCollection {
-        data: rows.iter().map(value).collect(),
-        meta: ReviewMeta {
-            page: filters.page,
-            per_page: filters.size,
-            total_count: total,
-            hidden_count,
-            review_counts,
-            active_status: filters.review_status,
-            active_priority: filters.priority,
-            show_hidden: filters.show_hidden,
+    Ok((
+        ReviewCollection {
+            data: rows.iter().map(value).collect(),
+            meta: ReviewMeta {
+                page: filters.page,
+                per_page: filters.size,
+                total_count: total,
+                hidden_count,
+                review_counts,
+                active_status: filters.review_status,
+                active_priority: filters.priority,
+                show_hidden: filters.show_hidden,
+            },
         },
-    })
+        rows,
+        people,
+    ))
 }
 
 pub(crate) async fn show(
     tenant: &TenantTransaction,
     id: &str,
 ) -> Result<(ReviewDetail, String), OperationError> {
+    let (body, record) = show_record(tenant, id).await?;
+    Ok((body, sync::review_prompts::tag(&record)))
+}
+
+async fn show_record(
+    tenant: &TenantTransaction,
+    id: &str,
+) -> Result<(ReviewDetail, review_prompt::Model), OperationError> {
     access::recheck(tenant).await?;
     let context = sync::review_prompts::AuthContext { tenant };
     if !sync::review_prompts::actor_adult(tenant.transaction(), &context).await? {
@@ -303,7 +349,7 @@ pub(crate) async fn show(
             data: value(&record),
             history,
         },
-        sync::review_prompts::tag(&record),
+        record,
     ))
 }
 
