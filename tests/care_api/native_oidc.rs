@@ -20,6 +20,9 @@ use std::{
     },
 };
 
+#[path = "account_page_read.rs"]
+mod account_page_read;
+
 #[test]
 fn oidc_environment_values_remain_strings_in_loco_configuration() {
     use loco_rs::{config::Config, environment::Environment};
