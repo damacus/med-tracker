@@ -54,11 +54,19 @@ pub(super) async fn render(
     view: TeraView,
     (query, failure): (DoseSelection, Option<DoseFailure>),
 ) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
+    let page = match crate::models::identity::browser::begin_browser_page(
+        &ctx.db,
+        &session,
+        &slug,
+        request_id(request),
+        ctx.config.settings.as_ref(),
+    )
+    .await
+    {
         Ok(value) => value,
         Err(error) => return authentication_error(error),
     };
-    let zone = principal.time_zone();
+    let zone = page.principal.time_zone();
     let locale = dashboard_locale(&headers);
     let status = failure.as_ref().map_or(StatusCode::OK, |failure| {
         super::super::medications::forms::status(&failure.error)
@@ -66,14 +74,14 @@ pub(super) async fn render(
     let Ok(authenticity_token) = token.authenticity_token() else {
         return unavailable();
     };
-    let dose = match context(&tenant, &slug, zone, locale, query, failure).await {
+    let dose = match context(&page, &slug, zone, locale, query, failure).await {
         Ok(mut dose) => {
             dose["authenticity_token"] = json!(authenticity_token);
             dose
         }
         Err(error) => return operation_error(error),
     };
-    if tenant.commit().await.is_err() {
+    if page.tenant.commit().await.is_err() {
         return unavailable();
     }
     match format::render().view(
@@ -93,7 +101,7 @@ pub(super) async fn render(
 }
 
 async fn context(
-    tenant: &access::TenantTransaction,
+    page: &crate::models::identity::browser::BrowserPage,
     slug: &str,
     zone: chrono_tz::Tz,
     locale: &str,
@@ -102,6 +110,8 @@ async fn context(
 ) -> Result<serde_json::Value, OperationError> {
     use super::super::medications::{forms, rendering};
 
+    use sea_orm::sea_query::{Expr, ExprTrait};
+    let tenant = &page.tenant;
     let medication_id = query.record_medication_id;
     let selected_source = if let Some(failure) = &failure {
         forms::field(&failure.draft, "source_id")
@@ -142,23 +152,23 @@ async fn context(
         .one(tenant.transaction())
         .await?
         .ok_or(OperationError::NotFound)?;
-    let mut assignments = if selected_source.is_some() {
+    let (mut assignments, disclosure) = if selected_source.is_some() {
         browser_query::dose_assignments(tenant, medication_id, zone, selected_source).await?
     } else {
-        Vec::new()
+        (Vec::new(), Expr::val(true))
     };
     assignments.retain(|source| {
         selected_source.is_some()
             && dashboard::SourceKey::parse(source.source_type, source.id) == selected_source
             && (failure.is_some() || Some(source.person_id) == query.record_person_id)
     });
-    let mut stock_ids = Vec::new();
+    let mut choices = Vec::new();
     let mut as_needed = false;
     if let Some((key, source)) = selected_source
         .zip(assignments.first())
         .filter(|(_, source)| source.can_record)
     {
-        (as_needed, stock_ids) =
+        (as_needed, choices) =
             treatments::projection::dose_form_stock(tenant, key, &stock, source.person_id).await?;
     }
     let mut draft = if let Some(failure) = &failure {
@@ -201,6 +211,10 @@ async fn context(
         source.unit = unit;
         source.available = preview.available;
     }
+    let stock_ids: Vec<_> = choices
+        .iter()
+        .map(|choice| MedicationId::from_database(choice.id))
+        .collect();
     let selected_stock = forms::field(&draft, "taken_from_medication_id")
         .parse::<i64>()
         .ok()
@@ -235,7 +249,15 @@ async fn context(
         dose["historical_record_url"] =
             json!(format!("/households/{slug}/medications/{medication_id}"));
     }
-    dose["stock_options"] = json!(stock_options(tenant, &stock_ids).await?);
+    let options = stock_options(tenant, &choices).await?;
+    let stock_disclosure = crate::models::care::browser_treatments::dose_stock_disclosure(
+        tenant,
+        &stock,
+        &choices,
+        assignments.first().map(|row| row.person_id),
+    )?;
+    page.finish_query(disclosure.and(stock_disclosure)).await?;
+    dose["stock_options"] = json!(options);
     dose["dose_i18n"]["stock_source"] =
         dose["labels"]["medications"]["take_action"]["stock_source"].clone();
     dose["as_needed"] = json!(as_needed);
