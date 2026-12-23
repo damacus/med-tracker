@@ -1,5 +1,7 @@
 use super::medications::{operation_error, unavailable};
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::shell::{
+    PlatformView, ShellView as TeraView, ShellViewEngine as ViewEngine,
+};
 use crate::models::{
     errors::OperationError,
     identity::better_auth::{
@@ -14,11 +16,8 @@ use axum::{
     response::{IntoResponse, Redirect},
 };
 use axum_csrf::CsrfToken;
-use axum_session::Session;
-use axum_session_sqlx::SessionPgPool;
 use better_auth_core::{AuthRequest, HttpMethod};
 use loco_rs::{controller::middleware::request_id::LocoRequestId, prelude::*};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -58,26 +57,20 @@ pub fn routes() -> Routes {
 
 async fn index(
     State(ctx): State<AppContext>,
-    session: Session<SessionPgPool>,
     token: CsrfToken,
     request: Option<Extension<LocoRequestId>>,
     headers: HeaderMap,
-    ViewEngine(view): ViewEngine<TeraView>,
+    PlatformView(view, workspace): PlatformView,
 ) -> Response {
-    let principal = match crate::models::identity::browser::authenticate(
-        &ctx.db,
-        &session,
-        ctx.config.settings.as_ref(),
-    )
-    .await
-    {
-        Ok(principal) => principal,
-        Err(error) => return super::medications::authentication_error(error),
+    let Some(workspace) = workspace else {
+        return super::medications::authentication_error(
+            crate::models::identity::resource::AuthenticationError::Unauthenticated,
+        );
     };
     let Ok(transaction) = platform::begin(&ctx.db).await else {
         return unavailable();
     };
-    let status = service_status(&ctx, &transaction, principal.account_id()).await;
+    let status = service_status(&ctx, &transaction, workspace.principal.account_id()).await;
     let status = match status {
         Ok(status) => status,
         Err(error) => {
@@ -90,16 +83,11 @@ async fn index(
     if let Err(error) = transaction.commit().await {
         return operation_error(error.into());
     }
-    let cards = match super::administration::household_cards(
-        &ctx,
-        &principal,
-        &super::medications::request_id(request),
-    )
-    .await
-    {
-        Ok(cards) => cards,
-        Err(error) => return operation_error(error),
-    };
+    let cards =
+        match household_cards(&ctx, &workspace, &super::medications::request_id(request)).await {
+            Ok(cards) => cards,
+            Err(error) => return operation_error(error),
+        };
     let locale = crate::models::care::report_pdf::locale(
         headers
             .get(header::ACCEPT_LANGUAGE)
@@ -131,12 +119,47 @@ async fn index(
     }
 }
 
+async fn household_cards(
+    ctx: &AppContext,
+    workspace: &crate::models::identity::browser::PlatformWorkspace,
+    request_id: &str,
+) -> std::result::Result<Vec<crate::models::care::administration::overview::Card>, OperationError> {
+    use crate::models::{access, care::administration::overview};
+    use sea_orm::sea_query::{Expr, ExprTrait};
+    let mut cards = Vec::new();
+    let mut disclosure = Expr::val(true);
+    for household in &workspace.households {
+        let tenant = match workspace
+            .card_tenant(
+                &ctx.db,
+                household.id,
+                request_id.to_owned(),
+                ctx.config.settings.as_ref(),
+            )
+            .await
+        {
+            Ok(tenant) => tenant,
+            Err(OperationError::Forbidden | OperationError::NotFound) => continue,
+            Err(error) => return Err(error),
+        };
+        if access::can_manage_household(&tenant) {
+            let card = overview::card(&tenant).await?;
+            access::recheck(&tenant).await?;
+            disclosure = disclosure.and(workspace.card_disclosure(&tenant, &card.slug));
+            cards.push(card);
+        }
+        tenant.commit().await?;
+    }
+    workspace.finish_overview(&ctx.db, disclosure).await?;
+    Ok(cards)
+}
+
 #[derive(serde::Serialize)]
 pub(super) struct ServiceStatus {
     registration_invite_only: bool,
     registration_locked: bool,
-    open_requests: u64,
-    active_sessions: u64,
+    open_requests: i64,
+    active_sessions: i64,
     import_status: &'static str,
     last_import: Option<String>,
 }
@@ -146,48 +169,25 @@ pub(super) async fn service_status(
     transaction: &sea_orm::DatabaseTransaction,
     account_id: i64,
 ) -> std::result::Result<ServiceStatus, OperationError> {
-    use crate::models::{_entities::support_access_sessions as support, entities::nhs_dmd_import};
     let settings =
         platform::settings(transaction, account_id, ctx.config.settings.as_ref()).await?;
-    let sessions = support::Entity::find()
-        .filter(support::Column::EndedAt.is_null())
-        .filter(support::Column::ExpiredAt.is_null())
-        .filter(support::Column::ExpiresAt.gt(chrono::Utc::now().naive_utc()));
-    let open_requests = sessions
-        .clone()
-        .filter(support::Column::ActivatedAt.is_null())
-        .count(transaction)
-        .await?;
-    let active_sessions = sessions
-        .filter(support::Column::ActivatedAt.is_not_null())
-        .count(transaction)
-        .await?;
-    let latest = nhs_dmd_import::Entity::find()
-        .order_by_desc(nhs_dmd_import::Column::Id)
-        .one(transaction)
-        .await?;
-    let completed = nhs_dmd_import::Entity::find()
-        .filter(nhs_dmd_import::Column::Status.eq(4))
-        .order_by_desc(nhs_dmd_import::Column::Id)
-        .one(transaction)
-        .await?;
+    let metrics = platform::service_metrics(transaction, account_id).await?;
     Ok(ServiceStatus {
         registration_invite_only: settings.invite_only,
         registration_locked: settings.invite_only_locked,
-        open_requests,
-        active_sessions,
-        import_status: latest.map_or("No catalogue imported", |row| match row.status {
-            0 => "Import queued",
-            1..=3 => "Import in progress",
-            4 => "Last import completed",
-            _ => "Latest import failed",
-        }),
-        last_import: completed.map(|row| {
-            row.completed_at
-                .unwrap_or(row.updated_at)
-                .format("%d %B %Y")
-                .to_string()
-        }),
+        open_requests: metrics.open_requests,
+        active_sessions: metrics.active_sessions,
+        import_status: metrics
+            .latest
+            .map_or("No catalogue imported", |status| match status {
+                0 => "Import queued",
+                1..=3 => "Import in progress",
+                4 => "Last import completed",
+                _ => "Latest import failed",
+            }),
+        last_import: metrics
+            .completed
+            .map(|instant| instant.format("%d %B %Y").to_string()),
     })
 }
 
@@ -261,13 +261,13 @@ async fn users(
     headers: HeaderMap,
     Query(params): Query<platform::UsersQuery>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    PlatformView(view, _): PlatformView,
 ) -> Response {
     let identity = match browser_identity(&service, &session_request(&headers)).await {
         Ok(identity) => identity,
         Err(_) => return unavailable(),
     };
-    let BrowserIdentity::Authenticated { user, .. } = identity else {
+    let BrowserIdentity::Authenticated { user, session } = identity else {
         return Redirect::to("/login").into_response();
     };
     let Ok(account_id) = user.id.display_string().and_then(|id| clinical_id(&id)) else {
@@ -277,13 +277,16 @@ async fn users(
         return unavailable();
     };
     let result = async {
-        platform::administrator(&transaction, account_id).await?;
-        platform::users(
+        platform::read_administrator(&transaction, account_id, "read_platform_users").await?;
+        let page = platform::users(
             &transaction,
             params.q.as_deref().unwrap_or_default(),
             params.page.unwrap_or(1),
         )
-        .await
+        .await?;
+        platform::finish_administrator(&transaction, account_id, &session, "read_platform_users")
+            .await?;
+        Ok(page)
     }
     .await;
     let page = match result {
@@ -539,13 +542,13 @@ async fn settings(
     Extension(service): Extension<IdentityService>,
     headers: HeaderMap,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    PlatformView(view, _): PlatformView,
 ) -> Response {
     let identity = match browser_identity(&service, &session_request(&headers)).await {
         Ok(identity) => identity,
         Err(_) => return unavailable(),
     };
-    let BrowserIdentity::Authenticated { user, .. } = identity else {
+    let BrowserIdentity::Authenticated { user, session } = identity else {
         return Redirect::to("/login").into_response();
     };
     let Ok(account_id) = user.id.display_string().and_then(|id| clinical_id(&id)) else {
@@ -554,7 +557,19 @@ async fn settings(
     let Ok(transaction) = platform::begin(&ctx.db).await else {
         return unavailable();
     };
-    let result = platform::settings(&transaction, account_id, ctx.config.settings.as_ref()).await;
+    let result = async {
+        let settings =
+            platform::settings(&transaction, account_id, ctx.config.settings.as_ref()).await?;
+        platform::finish_administrator(
+            &transaction,
+            account_id,
+            &session,
+            "read_platform_settings",
+        )
+        .await?;
+        Ok(settings)
+    }
+    .await;
     let settings = match result {
         Ok(settings) => settings,
         Err(error) => {

@@ -5,7 +5,7 @@ pub(super) async fn show(
     Extension(service): Extension<IdentityService>,
     headers: HeaderMap,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    PlatformView(view, _): PlatformView,
 ) -> Response {
     let Ok(identity) = browser_identity(&service, &session_request(&headers)).await else {
         return unavailable();
@@ -19,7 +19,9 @@ pub(super) async fn show(
     let Ok(transaction) = platform::begin(&ctx.db).await else {
         return unavailable();
     };
-    if let Err(error) = platform::administrator(&transaction, account_id).await {
+    if let Err(error) =
+        platform::read_administrator(&transaction, account_id, "read_platform_users").await
+    {
         return operation_error(error);
     }
     if transaction.commit().await.is_err() {

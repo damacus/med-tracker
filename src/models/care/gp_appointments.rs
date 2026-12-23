@@ -127,6 +127,21 @@ pub(crate) async fn other_appointments(
         .collect())
 }
 
+pub(crate) fn current(tenant: &TenantTransaction, person: i64, draft: &Draft) -> Expr {
+    use sea_orm::{QuerySelect, QueryTrait};
+    if draft.revision == 0 {
+        return Expr::val(true);
+    }
+    Expr::exists(
+        scoped(tenant, PersonId::from_database(person))
+            .filter(draft::Column::Id.eq(draft.id))
+            .filter(draft::Column::Revision.eq(draft.revision))
+            .select_only()
+            .column(draft::Column::Id)
+            .into_query(),
+    )
+}
+
 pub(crate) async fn open(
     tenant: &TenantTransaction,
     subject: PersonId,

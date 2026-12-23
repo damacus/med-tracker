@@ -192,6 +192,18 @@ pub(crate) async fn insert(
     Ok(())
 }
 
+pub(crate) fn visible(tenant: &TenantTransaction, person: i64, id: Uuid) -> Expr {
+    use sea_orm::QueryTrait;
+    Expr::exists(
+        record::Entity::find_by_id(id)
+            .filter(record::Column::OwnerAccountId.eq(tenant.scope().actor.account_id))
+            .filter(record::Column::PersonId.eq(person))
+            .select_only()
+            .column(record::Column::Id)
+            .into_query(),
+    )
+}
+
 pub(crate) async fn read(
     tenant: &TenantTransaction,
     subject: PersonId,

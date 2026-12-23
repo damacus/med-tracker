@@ -2,7 +2,7 @@ use super::*;
 use crate::models::access::PersonAccess;
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{
-    ConnectionTrait, FromQueryResult,
+    ConnectionTrait, FromQueryResult, QueryTrait,
     sea_query::{Alias, Expr, ExprTrait, JoinType, Query},
 };
 
@@ -85,6 +85,10 @@ fn snapshot(row: &carer_relationship::Model) -> Value {
     json!({"id":row.id,"household_id":row.household_id,"carer_id":row.carer_id,"patient_id":row.patient_id,"relationship_type":row.relationship_type,"active":row.active,"created_at":row.created_at,"updated_at":row.updated_at})
 }
 pub async fn list(tenant: &TenantTransaction) -> Result<Value, OperationError> {
+    page_list(tenant).await.map(|(value, _)| value)
+}
+
+pub(crate) async fn page_list(tenant: &TenantTransaction) -> Result<(Value, Expr), OperationError> {
     authorize(tenant).await?;
     let people: HashMap<i64, person::Model> =
         crate::models::access::person_queries::household_participants(tenant.scope().household_id)
@@ -113,11 +117,22 @@ pub async fn list(tenant: &TenantTransaction) -> Result<Value, OperationError> {
             value
         })
         .collect();
-    Ok(json!({"data":data}))
+    let displayed = rows
+        .iter()
+        .flat_map(|row| [row.carer_id, row.patient_id])
+        .filter(|id| people.contains_key(id))
+        .collect::<std::collections::BTreeSet<_>>();
+    Ok((
+        json!({"data":data}),
+        participant_check(tenant, displayed, None)?,
+    ))
 }
 pub async fn options(tenant: &TenantTransaction) -> Result<Value, OperationError> {
-    access::recheck(tenant).await?;
-    let grants = grant::Entity::find()
+    page_options(tenant).await.map(|(value, _)| value)
+}
+
+fn available_grants(tenant: &TenantTransaction) -> sea_orm::Select<grant::Entity> {
+    grant::Entity::find()
         .in_tenant(tenant.scope().household_id)
         .filter(grant::Column::HouseholdMembershipId.eq(tenant.membership().id))
         .filter(grant::Column::RevokedAt.is_null())
@@ -129,8 +144,51 @@ pub async fn options(tenant: &TenantTransaction) -> Result<Value, OperationError
                         .gt(Expr::cust("timezone('UTC', clock_timestamp())")),
                 ),
         )
-        .all(tenant.transaction())
-        .await?;
+}
+
+fn participant_check(
+    tenant: &TenantTransaction,
+    ids: std::collections::BTreeSet<i64>,
+    offered_carers: Option<Vec<i64>>,
+) -> Result<Expr, OperationError> {
+    if ids.is_empty() {
+        return Ok(Expr::val(true));
+    }
+    let count = i64::try_from(ids.len()).map_err(|_| OperationError::Unavailable)?;
+    let mut current =
+        crate::models::access::person_queries::household_participants(tenant.scope().household_id)
+            .select_only()
+            .expr(Expr::val(1))
+            .filter(person::Column::Id.is_in(ids));
+    if let Some(carers) = offered_carers {
+        if !carers.is_empty() {
+            current = current.filter(
+                person::Column::Id
+                    .is_not_in(carers)
+                    .or(person::Column::HasCapacity.eq(true)),
+            );
+        }
+        current = current.filter(
+            person::Column::Id.in_subquery(
+                available_grants(tenant)
+                    .select_only()
+                    .column(grant::Column::PersonId)
+                    .into_query(),
+            ),
+        );
+    }
+    Ok(Expr::exists(
+        current
+            .having(Expr::col(sea_orm::sea_query::Asterisk).count().eq(count))
+            .into_query(),
+    ))
+}
+
+pub(crate) async fn page_options(
+    tenant: &TenantTransaction,
+) -> Result<(Value, Expr), OperationError> {
+    access::recheck(tenant).await?;
+    let grants = available_grants(tenant).all(tenant.transaction()).await?;
     let rows =
         crate::models::access::person_queries::household_participants(tenant.scope().household_id)
             .filter(
@@ -149,7 +207,17 @@ pub async fn options(tenant: &TenantTransaction) -> Result<Value, OperationError
         .filter(|row| row.has_capacity)
         .map(|row| json!({"id":row.id,"name":row.name}))
         .collect();
-    Ok(json!({"carers":carers,"patients":patients}))
+    let disclosure = participant_check(
+        tenant,
+        rows.iter().map(|row| row.id).collect(),
+        Some(
+            rows.iter()
+                .filter(|row| row.has_capacity)
+                .map(|row| row.id)
+                .collect(),
+        ),
+    )?;
+    Ok((json!({"carers":carers,"patients":patients}), disclosure))
 }
 pub async fn assign(
     tenant: &TenantTransaction,

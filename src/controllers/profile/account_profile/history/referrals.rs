@@ -31,7 +31,7 @@ pub(in crate::controllers::profile::account_profile) async fn show(
     path: Result<Path<Destination>, PathRejection>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    HistoryView(view, health): HistoryView,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     options: Result<Query<Options>, QueryRejection>,
 ) -> Response {
@@ -42,7 +42,7 @@ pub(in crate::controllers::profile::account_profile) async fn show(
         token: &token,
         view: &view,
         request_id: request_id(request),
-        household: None,
+        household: health.as_deref(),
     };
     let response = Destination::run(&page, path, options, None).await;
     (token, response).into_response()
@@ -126,49 +126,53 @@ impl Destination {
             subject: Some(subject),
             write,
         };
-        let principal = match browser::authenticate(
-            &page.ctx.db,
-            page.session,
-            page.ctx.config.settings.as_ref(),
-        )
-        .await
-        {
-            Ok(principal) => principal,
+        let admission = if write {
+            let principal = match browser::authenticate(
+                &page.ctx.db,
+                page.session,
+                page.ctx.config.settings.as_ref(),
+            )
+            .await
+            {
+                Ok(value) => value,
+                Err(error) => {
+                    return Self::denied(page, None, scope(), authentication_error(error)).await;
+                }
+            };
+            match principal.account_transaction(&page.ctx.db, true).await {
+                Ok(db) => Ok((principal, db)),
+                Err(error) => {
+                    return Self::denied(
+                        page,
+                        Some(&HistoryActor::browser(&principal)),
+                        scope(),
+                        authentication_error(error),
+                    )
+                    .await;
+                }
+            }
+        } else {
+            browser::begin_account_read(
+                &page.ctx.db,
+                page.session,
+                page.ctx.config.settings.as_ref(),
+            )
+            .await
+        };
+        let (principal, db) = match admission {
+            Ok(value) => value,
             Err(error) => {
                 return Self::denied(page, None, scope(), authentication_error(error)).await;
             }
         };
         let actor = HistoryActor::browser(&principal);
-        let health_url = if !options.check
-            && self.id.is_none()
-            && !options.form
-            && form.is_none()
-            && !options.past
-        {
-            match health_destination(
-                page.ctx,
-                &principal,
-                PersonId::from_database(self.person_id),
-                &page.request_id,
-            )
-            .await
-            {
-                Ok(url) => url,
-                Err(response) => return Self::denied(page, Some(&actor), scope(), response).await,
-            }
-        } else {
-            None
-        };
-        let db = match principal
-            .account_transaction(&page.ctx.db, form.is_some())
-            .await
-        {
-            Ok(db) => db,
-            Err(error) => {
-                return Self::denied(page, Some(&actor), scope(), authentication_error(error))
-                    .await;
-            }
-        };
+        let health_url =
+            if !options.check && self.id.is_none() && !options.form && !write && !options.past {
+                page.household
+                    .map(|slug| format!("/households/{slug}/people/{}/health", subject.get()))
+            } else {
+                None
+            };
         let result = async {
             let access = store::Access::begin(&db, &actor, Some(subject)).await?;
             let viewer = hex::encode(Sha256::digest(format!(
@@ -288,6 +292,9 @@ impl Destination {
             principal
                 .revalidate_account_person(&db, access.recorder_person())
                 .await?;
+            if !write {
+                page.view.check_history(&principal, &db).await?;
+            }
             access.recheck(&db).await?;
             Ok::<_, OperationError>(response)
         }
