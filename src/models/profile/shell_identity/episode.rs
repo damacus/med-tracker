@@ -188,7 +188,7 @@ pub(crate) async fn episode_portraits(
 
 fn portrait_query(tenant: &TenantTransaction) -> Select<person::Entity> {
     let avatars = Alias::new("account_avatars");
-    let mut query = person_queries::household_people(tenant.scope())
+    let query = person_queries::household_people(tenant.scope())
         .column_as(account::Column::Id, "owner_id")
         .column_as(account::Column::Email, "owner_email")
         .column_as(account::Column::Preferences, "owner_preferences")
@@ -198,6 +198,14 @@ fn portrait_query(tenant: &TenantTransaction) -> Select<person::Entity> {
         )
         .column_as(attachment::Column::Id, "attachment_id")
         .column_as(blob::Column::ServiceName, "blob_service");
+    join_portrait(tenant, query)
+}
+
+pub(crate) fn join_portrait(
+    tenant: &TenantTransaction,
+    mut query: Select<person::Entity>,
+) -> Select<person::Entity> {
+    let avatars = Alias::new("account_avatars");
     QueryTrait::query(&mut query)
         .join(
             JoinType::LeftJoin,

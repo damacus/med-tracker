@@ -594,6 +594,18 @@ async fn preferences_for_locked_session(
     identity: &Identity,
     disclosure: Expr,
 ) -> Result<serde_json::Value, AuthenticationError> {
+    live_account(identity)
+        .select_only()
+        .column(account::Column::Preferences)
+        .filter(disclosure)
+        .into_tuple::<serde_json::Value>()
+        .one(transaction)
+        .await
+        .map_err(|error| super::resource::operation_error(error.into()))?
+        .ok_or(AuthenticationError::Unauthenticated)
+}
+
+fn live_account(identity: &Identity) -> sea_orm::Select<account::Entity> {
     let session = identity_session::Entity::find()
         .select_only()
         .column(identity_session::Column::Id)
@@ -612,18 +624,10 @@ async fn preferences_for_locked_session(
         .filter(account_lockout::Column::Deadline.gt(chrono::Utc::now().naive_utc()))
         .into_query();
     account::Entity::find_by_id(identity.account_id)
-        .select_only()
-        .column(account::Column::Preferences)
         .filter(account::Column::Active.eq(true))
         .filter(account::Column::Status.eq(2))
         .filter(Expr::exists(session))
         .filter(Expr::not_exists(lockout))
-        .filter(disclosure)
-        .into_tuple::<serde_json::Value>()
-        .one(transaction)
-        .await
-        .map_err(|error| super::resource::operation_error(error.into()))?
-        .ok_or(AuthenticationError::Unauthenticated)
 }
 
 pub(crate) async fn begin_account_read(
@@ -679,21 +683,43 @@ pub(crate) async fn begin_episode_read(
     let scope = principal.household_scope(&lookup, slug, request_id).await?;
     lookup.commit().await.map_err(unavailable)?;
 
-    let tenant = access::begin_browser_read(db, &scope, settings)
-        .await
-        .map_err(super::resource::operation_error)?;
-    let checked = if tenant.scope().actor.account_id == principal.account_id() {
-        project_preferences(tenant.transaction(), &principal.identity)
-            .await
-            .map(|_| ())
-    } else {
-        Err(AuthenticationError::Unauthenticated)
-    };
-    if let Err(error) = checked {
-        tenant.rollback().await.map_err(unavailable)?;
-        return Err(error);
-    }
+    let tenant = principal.begin_household_read(db, &scope, settings).await?;
     Ok((principal, tenant))
+}
+
+impl BrowserPrincipal {
+    pub(crate) async fn begin_household_read(
+        &self,
+        db: &DatabaseConnection,
+        scope: &HouseholdScope,
+        settings: Option<&serde_json::Value>,
+    ) -> Result<TenantTransaction, AuthenticationError> {
+        let tenant = access::begin_browser_read(db, scope, settings)
+            .await
+            .map_err(super::resource::operation_error)?;
+        let checked = if tenant.scope().actor.account_id == self.account_id() {
+            project_preferences(tenant.transaction(), &self.identity)
+                .await
+                .map(|_| ())
+        } else {
+            Err(AuthenticationError::Unauthenticated)
+        };
+        if let Err(error) = checked {
+            tenant.rollback().await.map_err(unavailable)?;
+            return Err(error);
+        }
+        Ok(tenant)
+    }
+
+    pub(crate) fn live_household(&self, tenant: &TenantTransaction, slug: &str) -> Expr {
+        Expr::exists(
+            live_account(&self.identity)
+                .select_only()
+                .column(account::Column::Id)
+                .filter(self.household_disclosure(tenant, slug))
+                .into_query(),
+        )
+    }
 }
 
 pub(super) async fn record_auth_token(

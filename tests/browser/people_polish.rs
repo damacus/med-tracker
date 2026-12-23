@@ -234,6 +234,14 @@ async fn people_polish_counts_consent_and_visibility() {
             page.goto(&format!("{}/households/persistence-fixture/people",journey.origin),None).await.unwrap();
             expect(page.locator("[data-person-card='73001'] img[src$='/73001/avatar']")).to_be_visible().await.unwrap();
             expect(page.locator("[data-person-card='73002'] img[src$='/73002/avatar']")).to_be_visible().await.unwrap();
+            let requests = page.evaluate::<Vec<String>>(
+                "() => performance.getEntriesByType('resource').map(entry => new URL(entry.name).pathname).filter(path => path.includes('/people/') && path.endsWith('/avatar')).sort()",
+                None::<()>
+            ).await.unwrap();
+            assert_eq!(requests, [
+                "/households/persistence-fixture/people/73001/avatar",
+                "/households/persistence-fixture/people/73002/avatar",
+            ]);
             assert_eq!(page.locator("main img[src*='gravatar']").count().await.unwrap(),0);
             let own_card = page.locator("[data-person-card='73001']");
             let artwork = own_card.locator("svg use[href^='/static/person-avatars.svg#']");

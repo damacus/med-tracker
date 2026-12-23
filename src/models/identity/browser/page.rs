@@ -389,8 +389,8 @@ pub(crate) struct PlatformWorkspace {
     pub active_id: Option<i64>,
 }
 
-impl PlatformWorkspace {
-    pub(crate) fn card_disclosure(&self, tenant: &TenantTransaction, slug: &str) -> Expr {
+impl BrowserPrincipal {
+    pub(super) fn household_disclosure(&self, tenant: &TenantTransaction, slug: &str) -> Expr {
         let member = tenant.membership();
         let current = membership::Entity::find_by_id(member.id)
             .select_only()
@@ -410,10 +410,16 @@ impl PlatformWorkspace {
             .filter(household::Column::LifecycleState.eq("active"))
             .into_query();
         account::Column::Id
-            .eq(self.principal.account_id())
+            .eq(self.account_id())
             .and(account::Column::PersonId.eq(member.person_id))
             .and(Expr::exists(current))
             .and(Expr::exists(open))
+    }
+}
+
+impl PlatformWorkspace {
+    pub(crate) fn card_disclosure(&self, tenant: &TenantTransaction, slug: &str) -> Expr {
+        self.principal.household_disclosure(tenant, slug)
     }
 
     pub(crate) async fn finish_overview(
