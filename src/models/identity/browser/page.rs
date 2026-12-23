@@ -624,3 +624,9 @@ async fn admit_page(
         }
     }
 }
+
+impl HistoryBinding {
+    pub(crate) fn require(&mut self, disclosure: Expr) {
+        self.disclosure = self.disclosure.clone().and(disclosure);
+    }
+}

@@ -354,26 +354,51 @@ async fn role_page(
         .show_read(deferred, page::Screen::Role(locator))
         .await
 }
+async fn carer_page(
+    ctx: &AppContext,
+    session: &Session<SessionPgPool>,
+    token: &CsrfToken,
+    slug: &str,
+    (request, incoming): (Option<Extension<LocoRequestId>>, Request),
+    read: super::shell::ManagementView,
+    screen: page::Screen,
+) -> Response {
+    let super::shell::ManagementView(mut view, shell) = read;
+    let language = match presentation_language(incoming.uri().query(), incoming.headers()) {
+        Ok(language) => language,
+        Err(_) => return rendering::invalid_link(&view, fallback_language(incoming.headers())),
+    };
+    let form = page::Page::new(ctx, session, token, &view, slug, request)
+        .with_language(language)
+        .with_explicit_language(incoming.uri().query().is_some());
+    let (template, data, layout) = match form.carer_data(screen).await {
+        Ok(value) => value,
+        Err(response) => return *response,
+    };
+    if let Err(response) = shell.attach(&mut view, slug, token, layout) {
+        return *response;
+    }
+    rendering::render(&view, token, template, data, None)
+}
 async fn relationships(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    read: super::shell::ManagementView,
     incoming: Request,
 ) -> Response {
-    let language = match presentation_language(incoming.uri().query(), incoming.headers()) {
-        Ok(language) => language,
-        Err(_) => {
-            return rendering::invalid_link(&view, fallback_language(incoming.headers()));
-        }
-    };
-    page::Page::new(&ctx, &session, &token, &view, &slug, request)
-        .with_language(language)
-        .with_explicit_language(incoming.uri().query().is_some())
-        .show(page::Screen::Relationships, None, None)
-        .await
+    carer_page(
+        &ctx,
+        &session,
+        &token,
+        &slug,
+        (request, incoming),
+        read,
+        page::Screen::Relationships,
+    )
+    .await
 }
 async fn new_relationship(
     State(ctx): State<AppContext>,
@@ -381,20 +406,19 @@ async fn new_relationship(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    read: super::shell::ManagementView,
     incoming: Request,
 ) -> Response {
-    let language = match presentation_language(incoming.uri().query(), incoming.headers()) {
-        Ok(language) => language,
-        Err(_) => {
-            return rendering::invalid_link(&view, fallback_language(incoming.headers()));
-        }
-    };
-    page::Page::new(&ctx, &session, &token, &view, &slug, request)
-        .with_language(language)
-        .with_explicit_language(incoming.uri().query().is_some())
-        .show(page::Screen::NewRelationship, None, None)
-        .await
+    carer_page(
+        &ctx,
+        &session,
+        &token,
+        &slug,
+        (request, incoming),
+        read,
+        page::Screen::NewRelationship,
+    )
+    .await
 }
 
 async fn recovery(
@@ -403,18 +427,19 @@ async fn recovery(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    read: super::shell::ManagementView,
     incoming: Request,
 ) -> Response {
-    let language = match presentation_language(incoming.uri().query(), incoming.headers()) {
-        Ok(language) => language,
-        Err(_) => return rendering::invalid_link(&view, fallback_language(incoming.headers())),
-    };
-    page::Page::new(&ctx, &session, &token, &view, &slug, request)
-        .with_language(language)
-        .with_explicit_language(incoming.uri().query().is_some())
-        .show(page::Screen::Recovery, None, None)
-        .await
+    carer_page(
+        &ctx,
+        &session,
+        &token,
+        &slug,
+        (request, incoming),
+        read,
+        page::Screen::Recovery,
+    )
+    .await
 }
 
 async fn recovery_detail(
@@ -423,18 +448,19 @@ async fn recovery_detail(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    read: super::shell::ManagementView,
     incoming: Request,
 ) -> Response {
-    let language = match presentation_language(incoming.uri().query(), incoming.headers()) {
-        Ok(language) => language,
-        Err(_) => return rendering::invalid_link(&view, fallback_language(incoming.headers())),
-    };
-    page::Page::new(&ctx, &session, &token, &view, &slug, request)
-        .with_language(language)
-        .with_explicit_language(incoming.uri().query().is_some())
-        .show(page::Screen::RecoveryDetail(id), None, None)
-        .await
+    carer_page(
+        &ctx,
+        &session,
+        &token,
+        &slug,
+        (request, incoming),
+        read,
+        page::Screen::RecoveryDetail(id),
+    )
+    .await
 }
 
 async fn save_recovery(

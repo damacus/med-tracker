@@ -916,3 +916,20 @@ pub async fn layers(
         csrf,
     }))
 }
+
+impl BrowserPrincipal {
+    pub(crate) async fn check_account_disclosure(
+        &self,
+        transaction: &DatabaseTransaction,
+        disclosure: Expr,
+    ) -> Result<(), crate::models::errors::OperationError> {
+        use crate::models::errors::OperationError;
+        project_allowed_preferences(transaction, &self.identity, disclosure)
+            .await
+            .map(|_| ())
+            .map_err(|error| match error {
+                AuthenticationError::Unavailable => OperationError::Unavailable,
+                _ => OperationError::Forbidden,
+            })
+    }
+}

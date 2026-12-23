@@ -1,3 +1,6 @@
+mod guardian;
+pub(super) use guardian::{GuardianView, ManagementView};
+
 use axum::{
     extract::FromRequestParts,
     http::{HeaderMap, Method, header, request::Parts},
@@ -760,6 +763,7 @@ impl ShellView {
             .map_err(|_| unavailable())?;
         let presentation = super::profile::dialogs::Presentation::from_request(parts)
             .map_err(|response| *response)?;
+        let own_shell = parts.extensions.get::<guardian::OwnShell>().is_some();
         let mut segments = parts.uri.path().split('/');
         let slug = match (
             segments.next(),
@@ -771,6 +775,7 @@ impl ShellView {
             | (Some(""), Some("profile"), Some("households"), Some(slug)) => Some(slug.to_owned()),
             _ => None,
         }
+        .filter(|_| !own_shell)
         .or_else(|| {
             presentation
                 .as_ref()
@@ -806,7 +811,9 @@ impl ShellView {
                     .find(|(key, _)| key == "household")
                     .filter(|_| !standalone)
                     .map(|(_, value)| value.into_owned());
-            if explicit.is_some() {
+            if own_shell {
+                None
+            } else if explicit.is_some() {
                 explicit
             } else if profile_read {
                 let session = Session::<SessionPgPool>::from_request_parts(parts, state)
