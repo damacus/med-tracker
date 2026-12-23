@@ -23,6 +23,7 @@ pub(crate) struct EpisodePresentation {
     pub can_manage: bool,
     pub can_manage_household: bool,
     pub ai_allowed: bool,
+    pub can_manage_referrals: bool,
 }
 
 #[derive(FromQueryResult)]
@@ -30,6 +31,7 @@ struct EpisodeFacts {
     actor_current: bool,
     subject_current: bool,
     ai_allowed: Option<bool>,
+    can_manage_referrals: bool,
 }
 
 #[derive(FromQueryResult)]
@@ -43,7 +45,7 @@ struct GuardedEpisode {
 pub(crate) struct EpisodeGuardian<'a> {
     page: &'a BrowserPage,
     subject_id: i64,
-    event_id: i64,
+    records: Expr,
     locked: Option<guardian_declarations::LockedDeclarations<'a>>,
 }
 
@@ -51,6 +53,28 @@ pub(crate) async fn episode_guardian(
     page: &BrowserPage,
     subject_id: i64,
     event_id: i64,
+) -> Result<EpisodeGuardian<'_>, OperationError> {
+    let event = health_event::Entity::find_by_id(event_id)
+        .in_tenant(page.tenant.scope().household_id)
+        .select_only()
+        .column(health_event::Column::Id)
+        .filter(health_event::Column::PersonId.eq(subject_id))
+        .into_query();
+    subject_guardian(page, subject_id, Expr::exists(event)).await
+}
+
+pub(crate) async fn finish_subject_page(
+    page: &BrowserPage,
+    subject_id: i64,
+    records: Expr,
+) -> Result<EpisodePresentation, OperationError> {
+    finish_episode_page(subject_guardian(page, subject_id, records).await?).await
+}
+
+async fn subject_guardian(
+    page: &BrowserPage,
+    subject_id: i64,
+    records: Expr,
 ) -> Result<EpisodeGuardian<'_>, OperationError> {
     let tenant = &page.tenant;
     let locked = if tenant.membership().person_id == subject_id {
@@ -63,7 +87,7 @@ pub(crate) async fn episode_guardian(
     Ok(EpisodeGuardian {
         page,
         subject_id,
-        event_id,
+        records,
         locked,
     })
 }
@@ -71,23 +95,37 @@ pub(crate) async fn episode_guardian(
 impl EpisodeGuardian<'_> {
     fn disclosure(&self) -> Expr {
         let scope = self.page.tenant.scope();
-        let participants = person_queries::household_people(scope)
+        let subject = person_queries::household_people(scope)
             .select_only()
             .column(crate::models::entities::person::Column::Id)
+            .filter(crate::models::entities::person::Column::Id.eq(self.subject_id))
             .into_query();
-        let event = health_event::Entity::find_by_id(self.event_id)
-            .in_tenant(scope.household_id)
-            .select_only()
-            .column(health_event::Column::Id)
-            .filter(health_event::Column::PersonId.eq(self.subject_id))
-            .filter(health_event::Column::PersonId.in_subquery(participants))
-            .into_query();
-        Expr::exists(event)
+        Expr::exists(subject).and(self.records.clone())
     }
 }
 
 pub(crate) async fn finish_episode_page(
     guardian: EpisodeGuardian<'_>,
+) -> Result<EpisodePresentation, OperationError> {
+    finish(guardian, Expr::val(false)).await
+}
+
+pub(crate) async fn finish_overview_page(
+    page: &BrowserPage,
+    subject_id: i64,
+    records: Expr,
+    referrals: Expr,
+) -> Result<EpisodePresentation, OperationError> {
+    finish(
+        subject_guardian(page, subject_id, records).await?,
+        referrals,
+    )
+    .await
+}
+
+async fn finish(
+    guardian: EpisodeGuardian<'_>,
+    referrals: Expr,
 ) -> Result<EpisodePresentation, OperationError> {
     let page = guardian.page;
     let tenant = &page.tenant;
@@ -106,6 +144,7 @@ pub(crate) async fn finish_episode_page(
         };
         query
             .expr_as(ai_allowed, "ai_allowed")
+            .expr_as(referrals, "can_manage_referrals")
             .expr_as(portraits.current(page.binding.person_id), "actor_current")
             .expr_as(subject_current, "subject_current");
     };
@@ -147,5 +186,6 @@ pub(crate) async fn finish_episode_page(
         can_manage,
         can_manage_household: access::can_manage_household(tenant),
         ai_allowed: facts.ai_allowed == Some(true),
+        can_manage_referrals: facts.can_manage_referrals,
     })
 }

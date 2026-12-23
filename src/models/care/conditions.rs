@@ -391,31 +391,39 @@ pub(crate) async fn values(
         .iter()
         .map(|row| {
             let linked = linked_by_cond.remove(&row.id).unwrap_or_default();
-            let linked_event_ids = linked.iter().map(|(id, _)| *id).collect();
-            let linked_event_portable_ids = linked.into_iter().map(|(_, p)| p).collect();
-            Condition {
-                id: row.id,
-                portable_id: row.portable_id.clone(),
-                person_id: row.person_id,
-                person_portable_id: people.get(&row.person_id).cloned(),
-                title: row.title.clone(),
-                activity_status: ConditionActivityStatus::from_db(row.activity_status),
-                certainty: ConditionCertainty::from_db(row.certainty),
-                provenance: ConditionProvenance::from_db(row.provenance),
-                diagnostic_source: row.diagnostic_source.clone(),
-                consulted_on: row.consulted_on,
-                service_type: row.service_type.clone(),
-                started_on: row.started_on.map(|d| d.format("%Y-%m-%d").to_string()),
-                ended_on: row.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
-                clinician_name: row.clinician_name.clone(),
-                practice_name: row.practice_name.clone(),
-                notes: row.notes.clone(),
-                linked_event_ids,
-                linked_event_portable_ids,
-                updated_at: row.updated_at.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
-            }
+            condition_value(row, people.get(&row.person_id).cloned(), linked)
         })
         .collect())
+}
+
+fn condition_value(
+    row: &condition::Model,
+    person_portable_id: Option<String>,
+    linked: Vec<(i64, String)>,
+) -> Condition {
+    let linked_event_ids = linked.iter().map(|(id, _)| *id).collect();
+    let linked_event_portable_ids = linked.into_iter().map(|(_, p)| p).collect();
+    Condition {
+        id: row.id,
+        portable_id: row.portable_id.clone(),
+        person_id: row.person_id,
+        person_portable_id,
+        title: row.title.clone(),
+        activity_status: ConditionActivityStatus::from_db(row.activity_status),
+        certainty: ConditionCertainty::from_db(row.certainty),
+        provenance: ConditionProvenance::from_db(row.provenance),
+        diagnostic_source: row.diagnostic_source.clone(),
+        consulted_on: row.consulted_on,
+        service_type: row.service_type.clone(),
+        started_on: row.started_on.map(|d| d.format("%Y-%m-%d").to_string()),
+        ended_on: row.ended_on.map(|d| d.format("%Y-%m-%d").to_string()),
+        clinician_name: row.clinician_name.clone(),
+        practice_name: row.practice_name.clone(),
+        notes: row.notes.clone(),
+        linked_event_ids,
+        linked_event_portable_ids,
+        updated_at: row.updated_at.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+    }
 }
 
 pub(crate) fn response_etag(response: &ConditionResponse) -> Result<String, OperationError> {
