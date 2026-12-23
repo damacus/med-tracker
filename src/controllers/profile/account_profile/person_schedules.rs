@@ -1,5 +1,7 @@
 use super::*;
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::shell::{
+    HistoryView, ShellView as TeraView, ShellViewEngine as ViewEngine,
+};
 use crate::models::care::{
     person_schedules::{self, ClinicalRevision, PersonScheduleId, PersonalAction, PersonalPlan},
     treatments,
@@ -11,7 +13,7 @@ pub(crate) async fn index(
     session: Session<SessionPgPool>,
     headers: HeaderMap,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    HistoryView(view, _): HistoryView,
 ) -> Response {
     render(&ctx, &session, &headers, &token, &view, None, None).await
 }
@@ -180,7 +182,11 @@ async fn render(
     error: Option<&str>,
     draft: Option<(&str, &HashMap<String, String>)>,
 ) -> Response {
-    let (principal, db) = match begin(ctx, session, false).await {
+    let (principal, db) = match if draft.is_none() {
+        browser::begin_account_read(&ctx.db, session, ctx.config.settings.as_ref()).await
+    } else {
+        begin(ctx, session, false).await
+    } {
         Ok(value) => value,
         Err(error) => return authentication_error(error),
     };
@@ -199,6 +205,9 @@ async fn render(
     )
     .await
     {
+        return operation_error(error);
+    }
+    if let Err(error) = view.check_history(&principal, &db).await {
         return operation_error(error);
     }
     if let Err(error) = db.commit().await {

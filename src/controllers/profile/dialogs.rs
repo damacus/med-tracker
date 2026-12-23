@@ -452,7 +452,7 @@ pub(crate) async fn open(input: Open) -> Response {
                 session,
                 token,
                 headers,
-                ShellViewEngine(view),
+                crate::controllers::shell::HistoryView(view, None),
                 request,
                 Ok(Query(Default::default())),
             )
@@ -464,7 +464,7 @@ pub(crate) async fn open(input: Open) -> Response {
                 session,
                 headers,
                 token,
-                ShellViewEngine(view),
+                crate::controllers::shell::HistoryView(view, None),
             )
             .await
         }

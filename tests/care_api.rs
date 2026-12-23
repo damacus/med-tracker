@@ -81,6 +81,8 @@ mod health_events;
 mod health_pages_conditions;
 #[path = "care_api/health_event_page_read.rs"]
 mod health_pages_events;
+#[path = "care_api/history_page_read.rs"]
+mod history_page_read;
 #[path = "care_api/inventory_read.rs"]
 mod inventory_read;
 #[path = "care_api/invitations.rs"]
