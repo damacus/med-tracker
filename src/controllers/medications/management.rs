@@ -1,3 +1,4 @@
+use crate::controllers::shell::{ReadQuery, ReadShellView, ShellData, start_page};
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 mod form;
 
@@ -37,32 +38,6 @@ impl<'a> Page<'a> {
             request_id: super::request_id(request),
             language: language.to_owned(),
         }
-    }
-
-    async fn open(self, id: Option<&str>) -> Response {
-        let (_, tenant) = match begin(self.ctx, self.session, self.slug, &self.request_id).await {
-            Ok(value) => value,
-            Err(error) => return authentication_error(error),
-        };
-        let allowed = match id {
-            Some(_) => Ok(forms::can_adjust(&tenant)),
-            None => medications::crud::can_create(&tenant).await,
-        };
-        match allowed {
-            Ok(true) => {}
-            Ok(false) => return operation_error(OperationError::Forbidden),
-            Err(error) => return operation_error(error),
-        }
-        let context = match browser_query::form_context(&tenant, id).await {
-            Ok(value) => value,
-            Err(error) => return operation_error(error),
-        };
-        let draft = form::draft(&context);
-        let response = self.render(&context, &draft, None);
-        if tenant.commit().await.is_err() {
-            return unavailable();
-        }
-        response
     }
 
     async fn save(
@@ -204,31 +179,6 @@ impl<'a> Page<'a> {
             };
             self.render(&context, draft, Some(error))
         };
-        if tenant.commit().await.is_err() {
-            return unavailable();
-        }
-        response
-    }
-
-    async fn open_move(self, id: &str, query: MoveQuery) -> Response {
-        let (_, tenant) = match begin(self.ctx, self.session, self.slug, &self.request_id).await {
-            Ok(value) => value,
-            Err(error) => return authentication_error(error),
-        };
-        if !forms::can_adjust(&tenant) {
-            return operation_error(OperationError::Forbidden);
-        }
-        let context = match browser_query::form_context(&tenant, Some(id)).await {
-            Ok(value) => value,
-            Err(error) => return operation_error(error),
-        };
-        let draft = form::move_draft(
-            &context,
-            query.destination_id,
-            query.filter_location_id,
-            query.filter_category.as_deref(),
-        );
-        let response = self.render_move(&context, &draft, None);
         if tenant.commit().await.is_err() {
             return unavailable();
         }
@@ -425,6 +375,79 @@ pub(super) struct MoveQuery {
     filter_category: Option<String>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(transparent)]
+pub(super) struct DraftQuery(HashMap<String, String>);
+
+impl ReadQuery for DraftQuery {
+    const GET_LOOKUP: MembershipLookup = MembershipLookup::Standard;
+}
+
+impl ReadQuery for MoveQuery {
+    const GET_LOOKUP: MembershipLookup = MembershipLookup::Standard;
+}
+
+async fn read_form<F>(
+    ctx: &AppContext,
+    session: &Session<SessionPgPool>,
+    token: &CsrfToken,
+    request: Option<Extension<LocoRequestId>>,
+    (slug, id): (String, String),
+    read: ReadShellView<F>,
+    movement: Option<(MoveQuery, &str)>,
+) -> Response {
+    let ReadShellView {
+        mut view, deferred, ..
+    } = read;
+    let (tenant, context) = if let Some(shell) = deferred {
+        let page = match start_page(ctx, session, &slug, super::request_id(request.clone())).await {
+            Ok(page) => page,
+            Err(response) => return *response,
+        };
+        let (context, identity) = match browser_query::medication_form_page(&page, &id).await {
+            Ok(result) => result,
+            Err(error) => return operation_error(error),
+        };
+        let (tenant, layout) = ShellData::from_page(page, identity);
+        if let Err(response) = shell.attach(&mut view, &slug, token, layout) {
+            return *response;
+        }
+        (tenant, context)
+    } else {
+        let (_, tenant) =
+            match begin(ctx, session, &slug, &super::request_id(request.clone())).await {
+                Ok(value) => value,
+                Err(error) => return authentication_error(error),
+            };
+        if !forms::can_adjust(&tenant) {
+            return operation_error(OperationError::Forbidden);
+        }
+        let context = match browser_query::form_context(&tenant, Some(&id)).await {
+            Ok(value) => value,
+            Err(error) => return operation_error(error),
+        };
+        (tenant, context)
+    };
+    let language = movement.as_ref().map_or("en", |(_, language)| *language);
+    let render = Page::new(ctx, session, token, &view, &slug, request, language);
+    let response = if let Some((query, _)) = movement {
+        let draft = form::move_draft(
+            &context,
+            query.destination_id,
+            query.filter_location_id,
+            query.filter_category.as_deref(),
+        );
+        render.render_move(&context, &draft, None)
+    } else {
+        let draft = form::draft(&context);
+        render.render(&context, &draft, None)
+    };
+    if tenant.commit().await.is_err() {
+        return unavailable();
+    }
+    response
+}
+
 fn accept_language(headers: &HeaderMap) -> &str {
     headers
         .get(header::ACCEPT_LANGUAGE)
@@ -432,22 +455,26 @@ fn accept_language(headers: &HeaderMap) -> &str {
         .unwrap_or("en")
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn new(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view,
+        filters: DraftQuery(draft),
+        deferred,
+        ..
+    }: ReadShellView<DraftQuery>,
     headers: HeaderMap,
-    Query(draft): Query<HashMap<String, String>>,
 ) -> Response {
     super::wizard::open(
         &ctx,
         &session,
         &token,
-        &view,
+        &mut view,
+        deferred,
         super::wizard::WizardRequest {
             slug: &slug,
             request_id: super::request_id(request),
@@ -467,11 +494,9 @@ pub(super) async fn edit(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    read: ReadShellView<DraftQuery>,
 ) -> Response {
-    Page::new(&ctx, &session, &token, &view, &slug, request, "en")
-        .open(Some(&id))
-        .await
+    read_form(&ctx, &session, &token, request, (slug, id), read, None).await
 }
 pub(super) async fn create(
     State(ctx): State<AppContext>,
@@ -505,19 +530,18 @@ pub(super) async fn open_move(
     session: Session<SessionPgPool>,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(query): Query<MoveQuery>,
+    mut read: ReadShellView<MoveQuery>,
 ) -> Response {
-    Page::new(
+    let query = std::mem::take(&mut read.filters);
+    read_form(
         &ctx,
         &session,
         &token,
-        &view,
-        &slug,
         request,
-        accept_language(&headers),
+        (slug, id),
+        read,
+        Some((query, accept_language(&headers))),
     )
-    .open_move(&id, query)
     .await
 }
 pub(super) async fn apply_move(

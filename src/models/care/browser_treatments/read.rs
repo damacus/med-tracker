@@ -165,6 +165,28 @@ pub(in crate::models::care) async fn stock_schedules(
     .await
 }
 
+pub(in crate::models::care) async fn page_preview_schedule(
+    tenant: &TenantTransaction,
+    stock: &medication::Model,
+    source_id: i64,
+    person_id: i64,
+    plan: &str,
+) -> Result<(schedule::Model, Expr), OperationError> {
+    let filter = schedule::Column::Id
+        .eq(source_id)
+        .and(schedule::Column::PersonId.eq(person_id))
+        .and(schedule::Column::PersonScheduleId.eq(plan));
+    let (mut rows, check) = projected_stock(tenant, stock, filter, |_| true).await?;
+    let row = rows.pop().ok_or(OperationError::NotFound)?;
+    let approved = check
+        .0
+        .ok_or(OperationError::Forbidden)?
+        .select_only()
+        .column(medication::Column::Id)
+        .into_query();
+    Ok((row, Expr::exists(approved)))
+}
+
 pub(in crate::models::care) async fn preview_schedule(
     tenant: &TenantTransaction,
     stock_id: i64,

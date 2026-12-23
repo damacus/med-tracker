@@ -3,6 +3,8 @@ mod changes;
 mod input;
 mod locking;
 mod persistence;
+mod preview;
+pub(crate) use preview::PreviewStock;
 mod replay;
 mod source;
 mod stock;

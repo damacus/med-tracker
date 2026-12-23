@@ -177,6 +177,10 @@ mod stock_allocations;
 mod stock_orders;
 #[path = "care_api/support_expiry.rs"]
 mod support_expiry;
+#[path = "care_api/lookup_read.rs"]
+mod supporting_lookup_read;
+#[path = "care_api/management_read.rs"]
+mod supporting_management_read;
 #[path = "care_api/sync.rs"]
 mod sync;
 #[path = "requests/storage_guard.rs"]

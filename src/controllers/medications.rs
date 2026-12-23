@@ -112,22 +112,25 @@ async fn dose_preview(
     request: Option<Extension<LocoRequestId>>,
     Query(input): Query<PreviewRequest>,
 ) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
+    let page = match super::shell::start_page(&ctx, &session, &slug, request_id(request)).await {
         Ok(value) => value,
-        Err(error) => return authentication_error(error),
+        Err(response) => return *response,
     };
-    let snapshot = match medications::read_stock_snapshot(&tenant, &id).await {
+    let snapshot = match doses::PreviewStock::load(&page, &id).await {
         Ok(value) => value,
         Err(error) => return operation_error(error),
     };
-    let local = forms::LocalDoseTime::parse(&input.taken_at, principal.time_zone());
+    let local = forms::LocalDoseTime::parse(&input.taken_at, page.principal.time_zone());
     let taken_at = match local.resolve(&input.taken_at_offset) {
         Ok(value) => value,
         Err(error) => {
             let Some(offsets) = local.offsets() else {
                 return operation_error(error);
             };
-            if tenant.commit().await.is_err() {
+            if let Err(error) = snapshot.offsets().await {
+                return operation_error(error);
+            }
+            if page.tenant.commit().await.is_err() {
                 return unavailable();
             }
             return (
@@ -137,19 +140,14 @@ async fn dose_preview(
                 .into_response();
         }
     };
-    let preview = match doses::browser_preview(
-        &tenant,
-        snapshot.medication.id,
-        &input.source_type,
-        &input.source_id,
-        taken_at,
-    )
-    .await
+    let preview = match snapshot
+        .preview(&input.source_type, &input.source_id, taken_at)
+        .await
     {
         Ok(value) => value,
         Err(error) => return operation_error(error),
     };
-    if tenant.commit().await.is_err() {
+    if page.tenant.commit().await.is_err() {
         return unavailable();
     }
     let label = preview
