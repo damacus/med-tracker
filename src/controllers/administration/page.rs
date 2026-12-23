@@ -97,6 +97,108 @@ impl<'a> Page<'a> {
         self
     }
 
+    async fn warnings(
+        tenant: &TenantTransaction,
+        data: &mut Value,
+    ) -> Result<sea_orm::sea_query::Expr, OperationError> {
+        use crate::models::care::care_warning;
+        let warnings = care_warning::project(tenant, None).await?;
+        let check = care_warning::disclosure(tenant, &warnings)?;
+        let mut warnings = warnings.into_values().collect::<Vec<_>>();
+        warnings.sort_by(|a, b| a["person_name"].as_str().cmp(&b["person_name"].as_str()));
+        data["care_warning_count"] = json!(warnings.len());
+        data["care_warnings"] = json!(warnings);
+        Ok(check)
+    }
+
+    pub(super) async fn show_read(
+        &self,
+        deferred: Option<DeferredShell>,
+        screen: Screen,
+    ) -> Response {
+        let Some(shell) = deferred else {
+            return self.show(screen, None, None).await;
+        };
+        let admission = match read::Admission::begin(
+            self.ctx,
+            self.session,
+            self.slug,
+            &self.request_id,
+            Some(shell),
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(error) => {
+                return super::presentation_authentication_error(self.view, self.language, error);
+            }
+        };
+        let (admission, mut workspace) = if matches!(screen, Screen::Index) {
+            match admission
+                .workspace(self.ctx, self.session, self.slug, &self.request_id)
+                .await
+            {
+                Ok(value) => value,
+                Err(error) => return super::presentation_error(self.view, self.language, error),
+            }
+        } else {
+            (admission, read::Workspace::empty())
+        };
+        let (principal, tenant) = admission.parts();
+        let (template, mut data) = match self
+            .data(tenant, screen, None, None, principal.time_zone())
+            .await
+        {
+            Ok(value) => value,
+            Err(error) => return super::presentation_error(self.view, self.language, error),
+        };
+        if matches!(screen, Screen::Index)
+            && let read::Admission::Page(page, _) = &admission
+        {
+            use sea_orm::sea_query::ExprTrait;
+            let warnings = match Self::warnings(tenant, &mut data).await {
+                Ok(value) => value,
+                Err(error) => return super::presentation_error(self.view, self.language, error),
+            };
+            workspace.disclosure = workspace.disclosure.and(warnings);
+            let mut cards = Vec::new();
+            for household in &page.households {
+                if household.id == tenant.scope().household_id {
+                    cards.push(data["current_card"].take());
+                } else if let Some(card) = workspace.cards.remove(&household.slug) {
+                    cards.push(json!(card));
+                }
+            }
+            data["household_cards"] = json!(cards);
+            data["service_status"] = json!(workspace.status);
+            data["settings_error"] = json!(false);
+        }
+        let attached = match admission
+            .finish(
+                self.view,
+                self.token,
+                self.slug,
+                self.language,
+                workspace.disclosure,
+            )
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return *response,
+        };
+        let response = rendering::render(
+            attached.as_ref().unwrap_or(self.view),
+            self.token,
+            template,
+            data,
+            None,
+        );
+        if response.status().is_success() && matches!(screen, Screen::Users) {
+            super::bulk_members::clear_review(self.session);
+        }
+        response
+    }
+
     pub(super) async fn show(
         &self,
         screen: Screen,
@@ -111,6 +213,9 @@ impl<'a> Page<'a> {
                 return super::presentation_authentication_error(self.view, self.language, error);
             }
         };
+        if let Err(error) = administration::authorize(&tenant).await {
+            return super::presentation_error(self.view, self.language, error);
+        }
         let result = self
             .data(&tenant, screen, submitted, error, principal.time_zone())
             .await;
@@ -118,6 +223,11 @@ impl<'a> Page<'a> {
             Ok(value) => value,
             Err(error) => return super::presentation_error(self.view, self.language, error),
         };
+        if matches!(screen, Screen::Index)
+            && let Err(error) = Self::warnings(&tenant, &mut data).await
+        {
+            return super::presentation_error(self.view, self.language, error);
+        }
         if tenant.commit().await.is_err() {
             return super::presentation_error(
                 self.view,
@@ -189,7 +299,6 @@ impl<'a> Page<'a> {
         error: Option<&OperationError>,
         zone: chrono_tz::Tz,
     ) -> std::result::Result<(&'static str, Value), OperationError> {
-        administration::authorize(tenant).await?;
         let mut data = rendering::context(self.slug, error);
         let labels = crate::models::care::report_pdf::shared_translations(self.language)
             .map_err(|_| OperationError::Unavailable)?;
@@ -238,26 +347,10 @@ impl<'a> Page<'a> {
                         .ok_or(OperationError::Unavailable)?
                 );
                 data["household_name"] = json!(overview.household_name);
-                data["active_members"] = json!(overview.active_members);
-                data["people_count"] = json!(overview.people);
-                data["pending_invitations"] = json!(overview.pending_invitations);
+                data["current_card"] = json!({"slug":self.slug,"name":overview.household_name,"active_members":overview.active_members,"pending_invitations":overview.pending_invitations,"ai_suggestions_enabled":overview.ai_suggestions_enabled});
                 data["expired_invitations"] = json!(overview.expired_invitations);
-                data["active_schedules"] = json!(overview.active_schedules);
-                data["recent_memberships"] = json!(overview.recent_memberships);
-                data["recent_audit_events"] = json!(overview.recent_audit_events);
                 data["title"] = json!(heading);
-                let warnings = crate::models::care::care_warning::project(tenant, None).await?;
-                let mut warnings = warnings.into_values().collect::<Vec<_>>();
-                warnings.sort_by(|a, b| a["person_name"].as_str().cmp(&b["person_name"].as_str()));
-                data["care_warning_count"] = json!(warnings.len());
-                data["care_warnings"] = json!(warnings);
                 data["care_warning_labels"] = labels["care_warning"].clone();
-                let recent = administration::audit_logs::recent(tenant).await?;
-                data["recent_activity"] = json!(super::audit_logs::summaries(
-                    &recent,
-                    labels,
-                    self.language
-                )?);
                 "administration/index.html"
             }
             Screen::Users => {

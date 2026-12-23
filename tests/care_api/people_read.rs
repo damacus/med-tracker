@@ -16,7 +16,7 @@ fn path(fixture: &Fixture, section: &str) -> String {
     format!("/households/{}/{section}", fixture.household.slug)
 }
 
-fn membership(household: i64, person: i64) -> household_memberships::ActiveModel {
+pub(super) fn membership(household: i64, person: i64) -> household_memberships::ActiveModel {
     let now = chrono::Utc::now().naive_utc();
     household_memberships::ActiveModel {
         household_id: Set(household),

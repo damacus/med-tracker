@@ -229,6 +229,7 @@ impl Presentation {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Frame {
     pub presentation: Presentation,
     name: String,

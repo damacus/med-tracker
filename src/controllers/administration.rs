@@ -2,7 +2,9 @@ use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEn
 mod audit_logs;
 mod bulk_members;
 mod page;
+pub(super) mod read;
 mod rendering;
+use super::shell::{DeferredShell, ReadShellView};
 
 use super::medications::{authentication_error, begin, forms, request_id, unavailable};
 use crate::models::{
@@ -26,8 +28,8 @@ use std::collections::HashMap;
 pub(super) struct HouseholdCard {
     slug: String,
     name: String,
-    active_members: u64,
-    pending_invitations: u64,
+    active_members: i64,
+    pending_invitations: i64,
     ai_suggestions_enabled: bool,
 }
 
@@ -189,7 +191,7 @@ async fn index(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView { view, deferred, .. }: ReadShellView<read::Filters>,
     incoming: Request,
 ) -> Response {
     let language = match presentation_language(incoming.uri().query(), incoming.headers()) {
@@ -201,7 +203,7 @@ async fn index(
     page::Page::new(&ctx, &session, &token, &view, &slug, request)
         .with_language(language)
         .with_explicit_language(incoming.uri().query().is_some())
-        .show(page::Screen::Index, None, None)
+        .show_read(deferred, page::Screen::Index)
         .await
 }
 async fn users(
@@ -210,7 +212,7 @@ async fn users(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView { view, deferred, .. }: ReadShellView<read::Filters>,
     incoming: Request,
 ) -> Response {
     let (query, explicit_language) =
@@ -231,7 +233,7 @@ async fn users(
         .with_language(language)
         .with_explicit_language(explicit_language.is_some())
         .with_member_query(query)
-        .show(page::Screen::Users, None, None)
+        .show_read(deferred, page::Screen::Users)
         .await
 }
 async fn member_detail(
@@ -240,7 +242,7 @@ async fn member_detail(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView { view, deferred, .. }: ReadShellView<read::Filters>,
     incoming: Request,
 ) -> Response {
     let id = match administration::member_browser::MembershipId::new(id) {
@@ -283,7 +285,7 @@ async fn member_detail(
         .with_language(language)
         .with_explicit_language(explicit.is_some())
         .with_member_query(query)
-        .show(page::Screen::Member(id, cursor), None, None)
+        .show_read(deferred, page::Screen::Member(id, cursor))
         .await
 }
 async fn role(
@@ -292,12 +294,13 @@ async fn role(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView { view, deferred, .. }: ReadShellView<read::Filters>,
     incoming: Request,
 ) -> Response {
     role_page(
         page::Page::new(&ctx, &session, &token, &view, &slug, request),
         incoming,
+        deferred,
         administration::member_browser::MemberLocator::membership(id),
     )
     .await
@@ -308,12 +311,13 @@ async fn membership_role(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView { view, deferred, .. }: ReadShellView<read::Filters>,
     incoming: Request,
 ) -> Response {
     role_page(
         page::Page::new(&ctx, &session, &token, &view, &slug, request),
         incoming,
+        deferred,
         administration::member_browser::MemberLocator::membership(id),
     )
     .await
@@ -321,6 +325,7 @@ async fn membership_role(
 async fn role_page(
     page: page::Page<'_>,
     incoming: Request,
+    deferred: Option<DeferredShell>,
     locator: Result<administration::member_browser::MemberLocator, OperationError>,
 ) -> Response {
     let locator = match locator {
@@ -346,7 +351,7 @@ async fn role_page(
     page.with_language(language)
         .with_explicit_language(explicit_language.is_some())
         .with_member_query(query)
-        .show(page::Screen::Role(locator), None, None)
+        .show_read(deferred, page::Screen::Role(locator))
         .await
 }
 async fn relationships(

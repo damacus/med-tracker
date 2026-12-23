@@ -96,7 +96,7 @@ async fn session(app: &Application) -> String {
     sign_in(app, app.fixture.account.id, &app.fixture.account.email).await
 }
 
-async fn seed_platform_admin(app: &Application) {
+pub(super) async fn seed_platform_admin(app: &Application) {
     use med_tracker::models::_entities::platform_admins;
     let now = chrono::Utc::now().naive_utc();
     platform_admins::Entity::insert(platform_admins::ActiveModel {

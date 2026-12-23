@@ -34,7 +34,7 @@ pub(super) struct NavigationLink {
     pub href: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(super) struct ShellContext {
     pub name: String,
     pub initials: String,
@@ -470,6 +470,7 @@ fn optional_shell_error<T>(
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct ShellView {
     canonical_workspace: bool,
     engine: TeraView,
@@ -483,6 +484,7 @@ pub(crate) struct ShellViewEngine<E>(pub E);
 
 pub(super) trait ReadQuery: serde::de::DeserializeOwned + Send {
     const GET_LOOKUP: MembershipLookup;
+    const USE_DECODED_HOUSEHOLD: bool = false;
 
     fn can_defer(_query: Option<&str>) -> bool {
         true
@@ -502,6 +504,18 @@ pub(super) struct DeferredShell {
 }
 
 impl DeferredShell {
+    pub(super) fn attached(
+        self,
+        source: &ShellView,
+        slug: &str,
+        token: &CsrfToken,
+        data: ShellData,
+    ) -> std::result::Result<ShellView, Box<Response>> {
+        let mut view = source.clone();
+        self.attach(&mut view, slug, token, data)?;
+        Ok(view)
+    }
+
     pub(super) fn attach(
         self,
         view: &mut ShellView,
@@ -629,6 +643,15 @@ impl<F: ReadQuery> FromRequestParts<AppContext> for ReadShellView<F> {
             parts.method == Method::GET && filters.is_ok() && F::can_defer(parts.uri.query());
         let (view, deferred) = ShellView::extract(parts, state, lookup, defer_shell).await?;
         let Query(filters) = filters.map_err(IntoResponse::into_response)?;
+        let deferred = if F::USE_DECODED_HOUSEHOLD && defer_shell && deferred.is_none() {
+            Some(DeferredShell {
+                request: ShellRequest::from_headers(&parts.headers)
+                    .map_err(|response| *response)?,
+                path: parts.uri.path().to_owned(),
+            })
+        } else {
+            deferred
+        };
         Ok(Self {
             view,
             filters,
