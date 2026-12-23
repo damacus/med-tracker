@@ -77,6 +77,10 @@ pub mod fixtures;
 mod guardian_declarations;
 #[path = "care_api/health_events.rs"]
 mod health_events;
+#[path = "care_api/condition_page_read.rs"]
+mod health_pages_conditions;
+#[path = "care_api/health_event_page_read.rs"]
+mod health_pages_events;
 #[path = "care_api/inventory_read.rs"]
 mod inventory_read;
 #[path = "care_api/invitations.rs"]

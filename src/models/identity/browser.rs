@@ -14,7 +14,10 @@ mod page;
 
 pub(crate) use page::{
     BrowserPage, begin_browser_page,
-    episode::{EpisodePresentation, episode_guardian, finish_episode_page},
+    episode::{
+        EpisodePresentation, episode_guardian, finish_episode_page, finish_overview_page,
+        finish_subject_page,
+    },
 };
 
 use super::{resource::AuthenticationError, store::Lifetime};

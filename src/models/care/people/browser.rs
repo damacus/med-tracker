@@ -218,3 +218,20 @@ pub(crate) fn birth_date(value: Option<&str>, labels: &Value) -> Option<String> 
             )
         })
 }
+pub(crate) async fn page_subject(
+    page: &crate::models::identity::browser::BrowserPage,
+    id: &str,
+) -> Result<Person, OperationError> {
+    let tenant = &page.tenant;
+    let record = super::projection::selected_query(tenant, id)
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::NotFound)?;
+    if !access::can_access_loaded_person(tenant, &record, PersonAccess::View).await? {
+        return Err(OperationError::Forbidden);
+    }
+    let today = Utc::now()
+        .with_timezone(&page.principal.time_zone())
+        .date_naive();
+    Ok(super::projection::value(&record, today, None))
+}
