@@ -320,10 +320,12 @@ impl PageQueryBudget {
         }
     }
 
+    pub(crate) async fn measure<T>(&self, request: impl Future<Output = T>) -> T {
+        request.with_subscriber(self.dispatch.clone()).await
+    }
+
     pub(crate) async fn read(&self, server: &TestServer, path: &str, cookie: &str) -> String {
-        page_html(server, path, cookie)
-            .with_subscriber(self.dispatch.clone())
-            .await
+        self.measure(page_html(server, path, cookie)).await
     }
 
     pub(crate) fn calls(&self, expected_requests: usize) -> Vec<u64> {
@@ -371,11 +373,19 @@ pub(crate) async fn change_after_query(
     query: &'static str,
     change: impl AsyncFn() + Send + Sync + 'static,
 ) -> (TestServer, Arc<AtomicBool>) {
+    change_after_matching_query(app, move |sql| sql.contains(query), change).await
+}
+
+pub(crate) async fn change_after_matching_query(
+    app: &Application,
+    matches: impl Fn(&str) -> bool + Send + Sync + 'static,
+    change: impl AsyncFn() + Send + Sync + 'static,
+) -> (TestServer, Arc<AtomicBool>) {
     let armed = Arc::new(AtomicBool::new(false));
     let pending = Arc::clone(&armed);
     let mut context = app.context.clone();
     context.db.set_metric_callback(move |info| {
-        if !info.statement.sql.contains(query) || !pending.swap(false, Ordering::SeqCst) {
+        if !matches(&info.statement.sql) || !pending.swap(false, Ordering::SeqCst) {
             return;
         }
         tokio::task::block_in_place(|| {

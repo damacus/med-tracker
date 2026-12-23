@@ -131,6 +131,8 @@ mod person_medication_reorder;
 mod person_owned_schedules;
 #[path = "care_api/personal_read.rs"]
 mod personal_read;
+#[path = "care_api/plan_page_read.rs"]
+mod plan_page_read;
 #[path = "care_api/platform.rs"]
 mod platform;
 #[path = "care_api/portable_export.rs"]

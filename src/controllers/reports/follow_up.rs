@@ -1,4 +1,5 @@
 use super::*;
+use crate::controllers::shell::{ReadQuery, ReadShellView, start_page};
 use axum::{Json, extract::rejection::JsonRejection};
 use uuid::Uuid;
 
@@ -28,16 +29,20 @@ pub(super) async fn edit(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<plan_read::Empty>,
 ) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return private(authentication_error(error)),
+    let page = match start_page(&ctx, &session, &slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return private(*response),
     };
     let result = async {
+        let principal = &page.principal;
+        let tenant = &page.tenant;
         let subject = PersonId::from_database(person_id);
-        let draft = follow_up_drafts::open(&tenant, subject).await?;
-        let person = selection(&tenant, &person_id.to_string(), PersonAccess::Manage).await?;
+        let draft = follow_up_drafts::open(tenant, subject).await?;
+        let person = plan_read::subject(tenant, person_id).await?;
         let mut data = appearance_context();
         data["title"] = json!("Make a follow-up plan");
         data["slug"] = json!(slug);
@@ -49,14 +54,12 @@ pub(super) async fn edit(
                 .map_err(|_| OperationError::Unavailable)?
         );
         data["visits"] = json!(
-            follow_up_drafts::visits(&tenant, subject, draft.content.visit_ref.as_deref()).await?
+            follow_up_drafts::visits(tenant, subject, draft.content.visit_ref.as_deref()).await?
         );
         data["draft"] = json!(draft);
-        principal
-            .revalidate_account_person(tenant.transaction(), subject)
-            .await?;
-        follow_up_drafts::authorize(&tenant, subject).await?;
-        tenant.commit().await?;
+        let records = follow_up_drafts::current(tenant, subject, draft.revision);
+        let identity = page.finish_actor(records).await?;
+        plan_read::finish(page, identity, deferred, &mut view, &slug, &token).await?;
         format::render()
             .view(&view, "reports/follow_up_draft.html", data)
             .map_err(|_| OperationError::Unavailable)
@@ -124,23 +127,27 @@ pub(super) async fn plan(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<plan_read::Empty>,
 ) -> Response {
     let preview = match surface.as_str() {
         "plan" => false,
         "print" => true,
         _ => return private(StatusCode::NOT_FOUND.into_response()),
     };
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return private(authentication_error(error)),
+    let page = match start_page(&ctx, &session, &slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return private(*response),
     };
     let result = async {
+        let principal = &page.principal;
+        let tenant = &page.tenant;
         let subject = PersonId::from_database(person_id);
         let plan =
-            follow_up_drafts::plan(&tenant, subject, (!preview).then(|| principal.time_zone()))
+            follow_up_drafts::plan(tenant, subject, (!preview).then(|| principal.time_zone()))
                 .await?;
-        let person = selection(&tenant, &person_id.to_string(), PersonAccess::Manage).await?;
+        let person = plan_read::subject(tenant, person_id).await?;
         let mut data = appearance_context();
         data["title"] = json!("My appointment plan");
         data["slug"] = json!(slug);
@@ -153,11 +160,9 @@ pub(super) async fn plan(
                 .authenticity_token()
                 .map_err(|_| OperationError::Unavailable)?
         );
-        principal
-            .revalidate_account_person(tenant.transaction(), subject)
-            .await?;
-        follow_up_drafts::authorize(&tenant, subject).await?;
-        tenant.commit().await?;
+        let records = follow_up_drafts::current(tenant, subject, plan.revision);
+        let identity = page.finish_actor(records).await?;
+        plan_read::finish(page, identity, deferred, &mut view, &slug, &token).await?;
         format::render()
             .view(&view, "reports/follow_up_plan.html", data)
             .map_err(|_| OperationError::Unavailable)
@@ -176,50 +181,71 @@ pub(super) struct PdfRequest {
     inline: bool,
 }
 
+impl ReadQuery for PdfRequest {
+    const GET_LOOKUP: access::MembershipLookup = access::MembershipLookup::BrowserRead;
+}
+
 pub(super) async fn pdf(
     State(ctx): State<AppContext>,
     Path((slug, person_id)): Path<(String, i64)>,
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
-    Query(input): Query<PdfRequest>,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        view,
+        filters: input,
+        ..
+    }: ReadShellView<PdfRequest>,
 ) -> Response {
     let request_id = request_id(request);
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id).await {
-        Ok(value) => value,
-        Err(error) => return private(authentication_error(error)),
+    let page = match start_page(&ctx, &session, &slug, request_id.clone()).await {
+        Ok(page) => page,
+        Err(response) => return private(*response),
     };
     let result = async {
+        let tenant = &page.tenant;
         let subject = PersonId::from_database(person_id);
-        let plan = follow_up_drafts::plan(&tenant, subject, None).await?;
+        let plan = follow_up_drafts::plan(tenant, subject, None).await?;
         if plan.revision != input.revision {
             return Err(OperationError::NotFound);
         }
-        let person = selection(&tenant, &person_id.to_string(), PersonAccess::Manage).await?;
-        principal.revalidate_account_person(tenant.transaction(), subject).await?;
-        tenant.commit().await?;
-        let expected_account = principal.account_id();
+        let person = plan_read::subject(tenant, person_id).await?;
+        let binding = |page: &crate::models::identity::browser::BrowserPage| {
+            let member = page.tenant.membership();
+            (
+                page.principal.account_id(),
+                page.tenant.scope().household_id,
+                member.id,
+                member.person_id,
+                member.permissions_version,
+                member.role.clone(),
+            )
+        };
+        let expected = binding(&page);
+        page.finish_query(sea_orm::sea_query::Expr::val(true)).await?;
+        page.tenant.commit().await?;
         let engine = view.document_engine();
         let bytes = tokio::task::spawn_blocking(move || report_pdf::render_follow_up(&engine, plan, person.name))
             .await
             .map_err(|_| OperationError::unavailable("follow_up_pdf_join"))?
             .map_err(|_| OperationError::unavailable("follow_up_pdf_render"))?;
-        let (principal, tenant) = begin(&ctx, &session, &slug, &request_id).await
+        let page = start_page(&ctx, &session, &slug, request_id)
+            .await
             .map_err(|_| OperationError::NotFound)?;
-        if principal.account_id() != expected_account {
+        let tenant = &page.tenant;
+        if expected != binding(&page) {
             return Err(OperationError::NotFound);
         }
-        let revision = follow_up_drafts::revision(&tenant, subject).await?;
+        let revision = follow_up_drafts::revision(tenant, subject).await?;
         if revision != input.revision {
             return Err(OperationError::NotFound);
         }
-        principal.revalidate_account_person(tenant.transaction(), subject).await?;
         let event = if input.inline { "reports.follow_up_plan.previewed" } else { "reports.follow_up_plan.downloaded" };
         report_data::record_download(
-            &tenant, event,
+            tenant, event,
             json!({"person_id":person_id, "revision":revision, "format":"pdf", "outcome":"success"}),
         ).await?;
-        tenant.commit().await?;
+        page.finish_query(follow_up_drafts::current(tenant, subject, revision)).await?;
+        page.tenant.commit().await?;
         let disposition = if input.inline { "inline" } else { "attachment; filename=\"medtracker-follow-up-plan.pdf\"" };
         Ok((
             [
