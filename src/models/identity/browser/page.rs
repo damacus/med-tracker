@@ -314,6 +314,124 @@ impl BrowserPage {
     }
 }
 
+pub(crate) struct PlatformWorkspace {
+    pub principal: BrowserPrincipal,
+    pub households: Vec<BrowserHousehold>,
+    pub active_id: Option<i64>,
+}
+
+impl PlatformWorkspace {
+    pub(crate) fn card_disclosure(&self, tenant: &TenantTransaction, slug: &str) -> Expr {
+        let member = tenant.membership();
+        let current = membership::Entity::find_by_id(member.id)
+            .select_only()
+            .column(membership::Column::Id)
+            .filter(membership::Column::PersonId.eq(member.person_id))
+            .filter(membership::Column::HouseholdId.eq(tenant.scope().household_id))
+            .filter(membership::Column::Role.eq(member.role.as_str()))
+            .filter(membership::Column::PermissionsVersion.eq(member.permissions_version))
+            .filter(membership::Column::Status.eq("active"))
+            .filter(membership::Column::RevokedAt.is_null())
+            .into_query();
+        let open = household::Entity::find_by_id(tenant.scope().household_id)
+            .select_only()
+            .column(household::Column::Id)
+            .filter(household::Column::Slug.eq(slug))
+            .filter(household::Column::Status.eq("active"))
+            .filter(household::Column::LifecycleState.eq("active"))
+            .into_query();
+        account::Column::Id
+            .eq(self.principal.account_id())
+            .and(account::Column::PersonId.eq(member.person_id))
+            .and(Expr::exists(current))
+            .and(Expr::exists(open))
+    }
+
+    pub(crate) async fn finish_overview(
+        &self,
+        db: &DatabaseConnection,
+        disclosure: Expr,
+    ) -> Result<(), OperationError> {
+        let lookup = platform::begin(db).await?;
+        let account_id = self.principal.account_id();
+        platform::account_scope(&lookup, account_id).await?;
+        lock_identity_session(&lookup, &self.principal.identity)
+            .await
+            .map_err(|error| match error {
+                AuthenticationError::Unavailable => OperationError::Unavailable,
+                _ => OperationError::Unauthenticated,
+            })?;
+        let live = identity_session::Entity::find()
+            .select_only()
+            .column(identity_session::Column::Id)
+            .filter(identity_session::Column::UserId.eq(account_id))
+            .filter(identity_session::Column::Token.eq(self.principal.session_token()))
+            .filter(identity_session::Column::Active.eq(true))
+            .filter(identity_session::Column::ClinicalSessionPurpose.eq("authenticated"))
+            .filter(
+                Expr::col(identity_session::Column::ExpiresAt.as_column_ref())
+                    .gt(Func::cust("clock_timestamp")),
+            )
+            .into_query();
+        platform::check_overview(&lookup, account_id, disclosure.and(Expr::exists(live))).await?;
+        lookup.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn card_tenant(
+        &self,
+        db: &DatabaseConnection,
+        household_id: i64,
+        request_id: String,
+        settings: Option<&serde_json::Value>,
+    ) -> Result<TenantTransaction, OperationError> {
+        let scope = HouseholdScope {
+            actor: Actor {
+                account_id: self.principal.account_id(),
+            },
+            household_id,
+            request_id,
+        };
+        let tenant = access::begin_browser_read(db, &scope, settings).await?;
+        if lock_identity_session(tenant.transaction(), &self.principal.identity)
+            .await
+            .is_err()
+        {
+            tenant.rollback().await?;
+            return Err(OperationError::Unavailable);
+        }
+        Ok(tenant)
+    }
+}
+
+pub(crate) async fn platform_workspace(
+    db: &DatabaseConnection,
+    session: &Session<SessionPgPool>,
+    settings: Option<&serde_json::Value>,
+) -> Result<PlatformWorkspace, AuthenticationError> {
+    let identity = session
+        .get::<Identity>("identity")
+        .ok_or(AuthenticationError::Unauthenticated)?;
+    let lookup = transaction(db).await?;
+    bind_identity(&lookup, &identity).await?;
+    lock_identity_session(&lookup, &identity).await?;
+    let rows = roster_query(&identity, Expr::val(true))
+        .into_model::<RosterRow>()
+        .all(&lookup)
+        .await
+        .map_err(super::unavailable)?;
+    let actor = rows.first().ok_or(AuthenticationError::Unauthenticated)?;
+    let principal =
+        BrowserPrincipal::from_preferences(identity, &actor.account.preferences, settings)?;
+    let active_id = actor.active_household_id;
+    lookup.commit().await.map_err(super::unavailable)?;
+    Ok(PlatformWorkspace {
+        principal,
+        households: rows.into_iter().filter_map(|row| row.household).collect(),
+        active_id,
+    })
+}
+
 pub(crate) async fn begin_browser_page(
     db: &DatabaseConnection,
     session: &Session<SessionPgPool>,

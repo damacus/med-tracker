@@ -20,7 +20,10 @@ use crate::models::{
     entities::account,
     errors::OperationError,
     identity::{
-        browser::{BrowserHousehold, BrowserPage, BrowserPrincipal, begin_browser_page},
+        browser::{
+            BrowserHousehold, BrowserPage, BrowserPrincipal, PlatformWorkspace, begin_browser_page,
+            platform_workspace,
+        },
         resource::AuthenticationError,
     },
     platform, profile,
@@ -481,6 +484,47 @@ pub(crate) struct ShellView {
 
 pub(crate) struct ShellViewEngine<E>(pub E);
 
+#[derive(Clone)]
+struct PlatformSelection(Option<String>);
+
+pub(super) struct PlatformView(pub ShellView, pub Option<PlatformWorkspace>);
+
+impl FromRequestParts<AppContext> for PlatformView {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppContext,
+    ) -> std::result::Result<Self, Self::Rejection> {
+        let session = Session::<SessionPgPool>::from_request_parts(parts, state)
+            .await
+            .map_err(|_| unavailable())?;
+        let workspace =
+            match platform_workspace(&state.db, &session, state.config.settings.as_ref()).await {
+                Ok(workspace) => Some(workspace),
+                Err(error) => optional_shell_error(error).map_err(|response| *response)?,
+            };
+        if let Some(workspace) = &workspace {
+            let explicit =
+                url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes())
+                    .find(|(key, _)| key == "household")
+                    .map(|(_, value)| value);
+            let slug = workspace
+                .households
+                .iter()
+                .find(|household| match explicit.as_deref() {
+                    Some(slug) => slug == household.slug,
+                    None => Some(household.id) == workspace.active_id,
+                })
+                .map(|household| household.slug.clone());
+            parts.extensions.insert(PlatformSelection(slug));
+        }
+        let ShellViewEngine(view) =
+            ShellViewEngine::<ShellView>::from_request_parts(parts, state).await?;
+        Ok(Self(view, workspace))
+    }
+}
+
 pub(super) trait ReadQuery: serde::de::DeserializeOwned + Send {
     const GET_LOOKUP: MembershipLookup;
 
@@ -666,6 +710,14 @@ impl ShellView {
                 .as_ref()
                 .and_then(|value| value.household.clone())
         });
+        let platform = parts.extensions.remove::<PlatformSelection>();
+        let lookup = if platform.is_some() {
+            MembershipLookup::BrowserRead
+        } else {
+            lookup
+        };
+        let standalone = matches!(platform, Some(PlatformSelection(None)));
+        let slug = slug.or_else(|| platform.and_then(|selected| selected.0));
         let path = parts.uri.path();
         let canonical_profile = path == "/profile" || path.starts_with("/profile/");
         let canonical_workspace =
@@ -674,6 +726,7 @@ impl ShellView {
             let explicit =
                 url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes())
                     .find(|(key, _)| key == "household")
+                    .filter(|_| !standalone)
                     .map(|(_, value)| value.into_owned());
             if explicit.is_some() {
                 explicit
@@ -681,30 +734,36 @@ impl ShellView {
                 let session = Session::<SessionPgPool>::from_request_parts(parts, state)
                     .await
                     .map_err(|_| unavailable())?;
-                match crate::models::identity::browser::authenticate(
-                    &state.db,
-                    &session,
-                    state.config.settings.as_ref(),
-                )
-                .await
-                {
-                    Ok(principal) => match principal.active_household(&state.db).await {
-                        Ok(Some(household)) => Some(household.slug),
-                        Ok(None) if canonical_profile => {
-                            match principal.households(&state.db).await {
-                                Ok(mut households) if households.len() == 1 => {
-                                    households.pop().map(|household| household.slug)
-                                }
-                                Ok(_) => None,
-                                Err(error) => {
-                                    optional_shell_error(error).map_err(|response| *response)?
+                if standalone {
+                    None
+                } else {
+                    match crate::models::identity::browser::authenticate(
+                        &state.db,
+                        &session,
+                        state.config.settings.as_ref(),
+                    )
+                    .await
+                    {
+                        Ok(principal) => match principal.active_household(&state.db).await {
+                            Ok(Some(household)) => Some(household.slug),
+                            Ok(None) if canonical_profile => {
+                                match principal.households(&state.db).await {
+                                    Ok(mut households) if households.len() == 1 => {
+                                        households.pop().map(|household| household.slug)
+                                    }
+                                    Ok(_) => None,
+                                    Err(error) => {
+                                        optional_shell_error(error).map_err(|response| *response)?
+                                    }
                                 }
                             }
-                        }
-                        Ok(None) => None,
+                            Ok(None) => None,
+                            Err(error) => {
+                                optional_shell_error(error).map_err(|response| *response)?
+                            }
+                        },
                         Err(error) => optional_shell_error(error).map_err(|response| *response)?,
-                    },
-                    Err(error) => optional_shell_error(error).map_err(|response| *response)?,
+                    }
                 }
             }
         } else {
