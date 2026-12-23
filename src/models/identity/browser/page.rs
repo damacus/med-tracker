@@ -210,6 +210,7 @@ async fn platform_navigation(
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct HistoryBinding {
     binding: Binding,
     disclosure: Expr,

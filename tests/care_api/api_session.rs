@@ -7,7 +7,7 @@ use med_tracker::models::{
 use sea_orm::sea_query::{Expr, Func, Query};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel,
-    QueryFilter, TransactionTrait,
+    QueryFilter, QuerySelect, TransactionTrait,
 };
 use sha2::{Digest, Sha256};
 
@@ -200,7 +200,15 @@ async fn change_authority(
                     row.access_expires_at = Set(if restore {
                         now() + chrono::Duration::minutes(15)
                     } else {
-                        now()
+                        api_sessions::Entity::find_by_id(session.id)
+                            .select_only()
+                            .expr(Func::cust("clock_timestamp").args(Vec::<Expr>::new()))
+                            .into_tuple::<chrono::DateTime<chrono::Utc>>()
+                            .one(&fixture.admin)
+                            .await
+                            .unwrap()
+                            .unwrap()
+                            .naive_utc()
                     })
                 }
                 AuthorityChange::Revoked => {
