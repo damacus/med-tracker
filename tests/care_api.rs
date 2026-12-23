@@ -169,6 +169,8 @@ mod signup_timezone;
 mod startup_diagnostics;
 #[path = "care_api/stock_allocations.rs"]
 mod stock_allocations;
+#[path = "care_api/stock_form_read.rs"]
+mod stock_form_read;
 #[path = "care_api/stock_orders.rs"]
 mod stock_orders;
 #[path = "care_api/support_expiry.rs"]

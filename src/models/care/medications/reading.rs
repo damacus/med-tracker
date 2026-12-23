@@ -8,6 +8,16 @@ use crate::views::{PaginationMeta, medications::MedicationCollectionResponse};
 use chrono::NaiveDateTime;
 use sea_orm::{ColumnTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect};
 
+pub(crate) async fn form_medication(
+    tenant: &TenantTransaction,
+    id: &str,
+) -> Result<medication::Model, OperationError> {
+    access::recheck(tenant).await?;
+    super::visible_medication(tenant, id)
+        .await?
+        .ok_or(OperationError::NotFound)
+}
+
 pub async fn list(
     tenant: &TenantTransaction,
     page: i64,

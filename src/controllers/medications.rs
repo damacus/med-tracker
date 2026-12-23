@@ -4,6 +4,7 @@ mod management;
 pub(super) mod rendering;
 mod scanner;
 mod stock_check;
+pub(super) mod stock_read;
 mod wizard;
 mod workflow;
 
@@ -484,20 +485,28 @@ async fn edit_stock(
     session: Session<SessionPgPool>,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    super::shell::ReadShellView {
+        mut view, deferred, ..
+    }: super::shell::ReadShellView<stock_read::NoFilters>,
 ) -> Response {
-    let request_id = request_id(request);
-    let (_, tenant) = match begin(&ctx, &session, &slug, &request_id).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
-    };
-    let snapshot = match medications::read_stock_snapshot(&tenant, &id).await {
+    let read =
+        match stock_read::Read::start(&ctx, &session, &slug, request_id(request), deferred).await {
+            Ok(value) => value,
+            Err(response) => return *response,
+        };
+    let snapshot = match medications::read_stock_snapshot(read.tenant(), &id).await {
         Ok(value) => value,
         Err(error) => return operation_error(error),
     };
-    if !forms::can_adjust(&tenant) {
+    if !forms::can_adjust(read.tenant()) {
         return operation_error(OperationError::Forbidden);
     }
+    let subjects =
+        crate::models::care::stock_check::disclosure::Subjects::medication(snapshot.medication.id);
+    let tenant = match read.finish(&mut view, &slug, &token, subjects).await {
+        Ok(value) => value,
+        Err(response) => return *response,
+    };
     let draft = HashMap::from([
         ("etag".into(), snapshot.etag.clone()),
         (
