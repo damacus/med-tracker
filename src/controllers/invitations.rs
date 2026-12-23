@@ -80,7 +80,9 @@ async fn index(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    super::shell::ReadShellView { view, deferred, .. }: super::shell::ReadShellView<
+        super::administration::read::Filters,
+    >,
     incoming: Request,
 ) -> Response {
     let query = match index_query(incoming.uri().query(), incoming.headers()) {
@@ -91,7 +93,7 @@ async fn index(
     };
     page::Page::new(&ctx, &session, &token, &view, &slug, request)
         .with_query(query)
-        .index(None, None)
+        .index(None, None, deferred)
         .await
 }
 #[allow(clippy::too_many_arguments)]

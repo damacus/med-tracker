@@ -799,7 +799,7 @@ async fn audit_browser_retains_invalid_filter_drafts_after_authorization()
     Ok(())
 }
 
-async fn seed_event(
+pub(super) async fn seed_event(
     app: &Application,
     scenario: &crate::scenario::Scenario,
     kind: &str,

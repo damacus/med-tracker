@@ -2,6 +2,8 @@
 mod account_closure_mail;
 #[path = "care_api/account_sessions.rs"]
 mod account_sessions;
+#[path = "care_api/admin_page_read.rs"]
+mod admin_page_read;
 #[path = "care_api/administration.rs"]
 mod administration;
 #[path = "care_api/ai_suggestions.rs"]
