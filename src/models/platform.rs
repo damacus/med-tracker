@@ -199,28 +199,164 @@ pub(crate) async fn episode_layout_administrator(
     transaction: &DatabaseTransaction,
     account_id: i64,
 ) -> Result<Administrator, OperationError> {
-    account_scope(transaction, account_id).await?;
+    read_administrator(transaction, account_id, "read_platform_users").await
+}
+
+fn verified_actor(account_id: i64) -> sea_orm::Select<account::Entity> {
     let lockout = account_lockout::Entity::find_by_id(account_id)
         .select_only()
         .column(account_lockout::Column::AccountId)
         .filter(account_lockout::Column::Deadline.gt(chrono::Utc::now().naive_utc()))
         .into_query();
-    let (account, admin) = account::Entity::find_by_id(account_id)
+    account::Entity::find_by_id(account_id)
         .filter(account::Column::Active.eq(true))
         .filter(account::Column::Status.eq(2))
         .filter(Expr::not_exists(lockout))
         .join(JoinType::InnerJoin, account::Relation::People.def())
+}
+
+fn current_session(
+    account_id: i64,
+    session: &better_auth_core::wire::SessionView,
+) -> Result<Expr, OperationError> {
+    use crate::models::{entities::identity_session, identity::better_auth::clinical_id};
+    use sea_orm::sea_query::{ExprTrait, Func};
+    let id = session
+        .id
+        .display_string()
+        .and_then(|value| clinical_id(&value))
+        .map_err(|_| OperationError::Unauthenticated)?;
+    let token = session
+        .token
+        .typed()
+        .map_err(|_| OperationError::Unauthenticated)?;
+    let live = identity_session::Entity::find_by_id(id)
+        .select_only()
+        .column(identity_session::Column::Id)
+        .filter(identity_session::Column::UserId.eq(account_id))
+        .filter(identity_session::Column::Token.eq(token.as_str()))
+        .filter(identity_session::Column::Active.eq(true))
+        .filter(identity_session::Column::ClinicalSessionPurpose.eq("authenticated"))
+        .filter(
+            Expr::col(identity_session::Column::ExpiresAt.as_column_ref())
+                .gt(Func::cust("clock_timestamp")),
+        )
+        .into_query();
+    Ok(Expr::exists(live))
+}
+
+pub(crate) async fn finish_administrator(
+    transaction: &DatabaseTransaction,
+    account_id: i64,
+    session: &better_auth_core::wire::SessionView,
+    action: &str,
+) -> Result<(), OperationError> {
+    let actor = verified_actor(account_id).filter(current_session(account_id, session)?);
+    check_administrator(transaction, actor, action).await?;
+    Ok(())
+}
+
+pub(crate) async fn read_administrator(
+    transaction: &DatabaseTransaction,
+    account_id: i64,
+    action: &str,
+) -> Result<Administrator, OperationError> {
+    account_scope(transaction, account_id).await?;
+    check_administrator(transaction, verified_actor(account_id), action).await
+}
+
+pub(crate) async fn check_overview(
+    transaction: &DatabaseTransaction,
+    account_id: i64,
+    disclosure: Expr,
+) -> Result<(), OperationError> {
+    check_administrator(
+        transaction,
+        verified_actor(account_id).filter(disclosure),
+        "read_platform_settings",
+    )
+    .await
+    .map_err(|error| match error {
+        OperationError::Unauthenticated => OperationError::Forbidden,
+        error => error,
+    })?;
+    Ok(())
+}
+
+async fn check_administrator(
+    transaction: &DatabaseTransaction,
+    actor: sea_orm::Select<account::Entity>,
+    action: &str,
+) -> Result<Administrator, OperationError> {
+    let (account, admin) = actor
         .find_also_related(platform_admin::Entity)
         .one(transaction)
         .await?
         .ok_or(OperationError::Unauthenticated)?;
     let admin = admin
-        .filter(|admin| authorization::platform_access(&account, admin, "read_platform_users"))
+        .filter(|admin| authorization::platform_access(&account, admin, action))
         .ok_or(OperationError::Forbidden)?;
     Ok(Administrator {
         admin,
         person_id: account.person_id,
     })
+}
+
+#[derive(sea_orm::FromQueryResult)]
+pub(crate) struct ServiceMetrics {
+    pub open_requests: i64,
+    pub active_sessions: i64,
+    pub latest: Option<i32>,
+    pub completed: Option<chrono::NaiveDateTime>,
+}
+
+pub(crate) async fn service_metrics(
+    transaction: &DatabaseTransaction,
+    account_id: i64,
+) -> Result<ServiceMetrics, OperationError> {
+    use crate::models::{
+        _entities::support_access_sessions as support, entities::nhs_dmd_import as import,
+    };
+    use sea_orm::sea_query::{Func, SelectStatement};
+    let scalar = |query: SelectStatement| Expr::SubQuery(None, Box::new(query.into()));
+    let sessions = support::Entity::find()
+        .select_only()
+        .expr(support::Column::Id.count())
+        .filter(support::Column::EndedAt.is_null())
+        .filter(support::Column::ExpiredAt.is_null())
+        .filter(support::Column::ExpiresAt.gt(chrono::Utc::now().naive_utc()));
+    let open = sessions
+        .clone()
+        .filter(support::Column::ActivatedAt.is_null())
+        .into_query();
+    let active = sessions
+        .filter(support::Column::ActivatedAt.is_not_null())
+        .into_query();
+    let latest = import::Entity::find()
+        .select_only()
+        .order_by_desc(import::Column::Id)
+        .limit(1);
+    let completed = latest
+        .clone()
+        .expr(Func::coalesce([
+            Expr::col(import::Column::CompletedAt),
+            Expr::col(import::Column::UpdatedAt),
+        ]))
+        .filter(import::Column::Status.eq(4))
+        .into_query();
+    verified_actor(account_id)
+        .select_only()
+        .expr_as(scalar(open), "open_requests")
+        .expr_as(scalar(active), "active_sessions")
+        .expr_as(
+            scalar(latest.column(import::Column::Status).into_query()),
+            "latest",
+        )
+        .expr_as(scalar(completed), "completed")
+        .into_model::<ServiceMetrics>()
+        .one(transaction)
+        .await?
+        .ok_or(OperationError::Unauthenticated)
 }
 
 pub async fn users(
@@ -712,7 +848,7 @@ pub async fn settings(
     actor_account_id: i64,
     settings_config: Option<&serde_json::Value>,
 ) -> Result<Settings, OperationError> {
-    authorize(transaction, actor_account_id, "read_platform_settings").await?;
+    read_administrator(transaction, actor_account_id, "read_platform_settings").await?;
     let row = transaction
         .query_one_raw(Statement::from_string(
             DbBackend::Postgres,

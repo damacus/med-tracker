@@ -6,8 +6,12 @@ use crate::models::{
     errors::OperationError,
     identity::credentials::CredentialProvenance,
 };
+use crate::models::{
+    care::people::browser::personal, identity::browser::BrowserPage,
+    profile::shell_identity::ShellIdentity,
+};
 use loco_rs::model::TenantQueryExt;
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::{Asterisk, Expr, ExprTrait, Query};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -58,14 +62,44 @@ fn eligible(tenant: &TenantTransaction, visible: bool) -> sea_orm::Select<person
 
 pub async fn page(tenant: &TenantTransaction, id: i64) -> Result<Value, OperationError> {
     let patient = selected(tenant, id).await?;
+    let (data, current) = relationship_data(tenant, &patient).await?;
+    access::recheck(tenant).await?;
+    access::person_queries::household_people(tenant.scope())
+        .filter(person::Column::Id.eq(id))
+        .filter(current)
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::Forbidden)?;
+    Ok(data)
+}
+
+pub(crate) async fn read_page(
+    page: &BrowserPage,
+    id: &str,
+) -> Result<(Value, ShellIdentity), OperationError> {
+    let patient = personal::subject(page, id).await?;
+    if !matches!(patient.person_type, 1 | 2) || patient.has_capacity {
+        return Err(OperationError::Forbidden);
+    }
+    let (data, current) = relationship_data(&page.tenant, &patient).await?;
+    let shell = page.finish_actor(current).await?;
+    Ok((data, shell))
+}
+
+async fn relationship_data(
+    tenant: &TenantTransaction,
+    patient: &person::Model,
+) -> Result<(Value, Expr), OperationError> {
+    let id = patient.id;
     let manager = access::can_manage_household(tenant);
-    let can_assign = authorization::may_delegate(tenant.membership(), &patient);
+    let can_assign = authorization::may_delegate(tenant.membership(), patient);
     let mut query = carer_relationship::Entity::find()
         .in_tenant(tenant.scope().household_id)
         .filter(carer_relationship::Column::PatientId.eq(id));
     if !manager {
         query = query.filter(carer_relationship::Column::Active.eq(true));
     }
+    let current_rows = query.clone();
     let rows = query
         .order_by_asc(carer_relationship::Column::Id)
         .all(tenant.transaction())
@@ -78,6 +112,45 @@ pub async fn page(tenant: &TenantTransaction, id: i64) -> Result<Value, Operatio
             .into_iter()
             .map(|row| (row.id, row.name))
             .collect();
+    let mut disclosure = personal::current(tenant, patient)?;
+    let count = i64::try_from(rows.len()).map_err(|_| OperationError::Unavailable)?;
+    let matches_count = |query: sea_orm::Select<carer_relationship::Entity>| {
+        Expr::exists(
+            query
+                .select_only()
+                .expr(Expr::val(1))
+                .having(Expr::col(Asterisk).count().eq(count))
+                .into_query(),
+        )
+    };
+    disclosure = disclosure.and(matches_count(current_rows.clone()));
+    if !rows.is_empty() {
+        let expected = Query::select()
+            .column(Asterisk)
+            .from_values(
+                rows.iter()
+                    .map(|row| (row.id, row.carer_id, row.active, row.updated_at)),
+                "displayed_relationships",
+            )
+            .to_owned();
+        disclosure = disclosure.and(matches_count(
+            current_rows.filter(
+                Expr::tuple([
+                    Expr::col(carer_relationship::Column::Id.as_column_ref()),
+                    Expr::col(carer_relationship::Column::CarerId.as_column_ref()),
+                    Expr::col(carer_relationship::Column::Active.as_column_ref()),
+                    Expr::col(carer_relationship::Column::UpdatedAt.as_column_ref()),
+                ])
+                .in_subquery(expected),
+            ),
+        ));
+    }
+    if !names.is_empty() {
+        let visible = access::person_queries::household_participants(tenant.scope().household_id)
+            .filter(person::Column::Id.eq_any(names.keys().copied()));
+        disclosure = disclosure.and(visible_count(visible, names.len())?);
+    }
+    let warning = (!rows.iter().any(|row|row.active)).then(||json!({"person_id":patient.id,"person_name":patient.name,"can_assign":manager && can_assign}));
     let records = rows
         .into_iter()
         .map(|row| {
@@ -88,20 +161,41 @@ pub async fn page(tenant: &TenantTransaction, id: i64) -> Result<Value, Operatio
         })
         .collect::<Vec<_>>();
     let options = if manager && can_assign {
-        eligible(tenant, true)
+        let options = eligible(tenant, true)
             .order_by_asc(person::Column::Name)
             .order_by_asc(person::Column::Id)
             .all(tenant.transaction())
-            .await?
+            .await?;
+        if !options.is_empty() {
+            let eligible = eligible(tenant, true)
+                .filter(person::Column::Id.eq_any(options.iter().map(|row| row.id)));
+            disclosure = disclosure.and(visible_count(eligible, options.len())?);
+        }
+        options
             .into_iter()
             .map(|row| json!({"id":row.id,"name":row.name}))
             .collect::<Vec<_>>()
     } else {
         Vec::new()
     };
-    Ok(
-        json!({"person":{"id":patient.id,"name":patient.name},"manager":manager,"can_assign":can_assign,"records":records,"options":options}),
-    )
+    Ok((
+        json!({"care_warning":warning,"person":{"id":patient.id,"name":patient.name},"manager":manager,"can_assign":can_assign,"records":records,"options":options}),
+        disclosure,
+    ))
+}
+
+fn visible_count(
+    query: sea_orm::Select<person::Entity>,
+    expected: usize,
+) -> Result<Expr, OperationError> {
+    let count = i64::try_from(expected).map_err(|_| OperationError::Unavailable)?;
+    Ok(Expr::exists(
+        query
+            .select_only()
+            .expr(Expr::val(1))
+            .having(Expr::col(Asterisk).count().eq(count))
+            .into_query(),
+    ))
 }
 
 pub enum AssignmentOutcome {

@@ -1,6 +1,6 @@
 use super::*;
 use crate::models::care::medications::decimal_string;
-use crate::models::entities::{membership, person, platform_admin};
+use crate::models::entities::{household, membership, person, platform_admin};
 use sea_orm::{QuerySelect, QueryTrait};
 
 pub struct SupportEntry {
@@ -118,7 +118,16 @@ async fn expire(
     support_id: i64,
     session: &SessionRow,
 ) -> Result<bool, OperationError> {
-    if session.expires_at > db_now(transaction).await? {
+    expire_at(transaction, support_id, session, db_now(transaction).await?).await
+}
+
+async fn expire_at(
+    transaction: &DatabaseTransaction,
+    support_id: i64,
+    session: &SessionRow,
+    now: chrono::NaiveDateTime,
+) -> Result<bool, OperationError> {
+    if session.expires_at > now {
         return Ok(false);
     }
     if session.expired_at.is_none() {
@@ -319,7 +328,7 @@ pub async fn page(
     actor_account_id: i64,
     requested_page: i64,
 ) -> Result<SupportPage, OperationError> {
-    authorize(transaction, actor_account_id, "support_request").await?;
+    read_administrator(transaction, actor_account_id, "support_request").await?;
     let total: i64 = transaction
         .query_one_raw(Statement::from_string(
             DbBackend::Postgres,
@@ -692,13 +701,80 @@ pub async fn end(
     })
 }
 
+async fn check_read(
+    transaction: &DatabaseTransaction,
+    browser: &better_auth_core::wire::SessionView,
+    actor_account_id: i64,
+    support_id: i64,
+    session: &SessionRow,
+) -> Result<(), OperationError> {
+    let (Some(owner), Some(member), Some(version)) = (
+        session.approved_by_account_id,
+        session.approved_by_membership_id,
+        session.approved_permissions_version,
+    ) else {
+        return Err(OperationError::Forbidden);
+    };
+    let approval = owner_memberships(owner)
+        .select_only()
+        .column(membership::Column::Id)
+        .filter(membership::Column::Id.eq(member))
+        .filter(membership::Column::HouseholdId.eq(session.household_id))
+        .filter(membership::Column::PermissionsVersion.eq(version))
+        .into_query();
+    let open = household::Entity::find_by_id(session.household_id)
+        .select_only()
+        .column(household::Column::Id)
+        .filter(household::Column::Status.eq("active"))
+        .filter(household::Column::LifecycleState.eq("active"))
+        .into_query();
+    let live = current_session(actor_account_id, browser)?;
+    let actor = verified_actor(actor_account_id)
+        .filter(live.clone())
+        .filter(Expr::exists(approval))
+        .filter(Expr::exists(open))
+        .find_also_related(platform_admin::Entity)
+        .one(transaction)
+        .await?;
+    let now = db_now(transaction).await?;
+    if expire_at(transaction, support_id, session, now).await? {
+        return Err(OperationError::Forbidden);
+    }
+    let Some((account, Some(admin))) = actor else {
+        verified_actor(actor_account_id)
+            .filter(live)
+            .one(transaction)
+            .await?
+            .ok_or(OperationError::Unauthenticated)?;
+        return Err(OperationError::Forbidden);
+    };
+    if admin.id != session.platform_admin_id
+        || !authorization::support_household_access(
+            &account,
+            &admin,
+            session.household_id,
+            session.ended_at.is_some(),
+            session.expired_at.is_some(),
+            session.expires_at.and_utc().timestamp_micros(),
+            now.and_utc().timestamp_micros(),
+        )
+    {
+        return Err(OperationError::Forbidden);
+    }
+    Ok(())
+}
+
 pub async fn read(
     transaction: &DatabaseTransaction,
+    browser: &better_auth_core::wire::SessionView,
     actor_account_id: i64,
     support_id: i64,
 ) -> Result<SupportRead, OperationError> {
     account_scope(transaction, actor_account_id).await?;
-    access::verify_account_actor(transaction, actor_account_id).await?;
+    verified_actor(actor_account_id)
+        .one(transaction)
+        .await?
+        .ok_or(OperationError::Unauthenticated)?;
     let session = session_row(transaction, support_id, true).await?;
     let Some(_) = admin_record(transaction, actor_account_id)
         .await?
@@ -716,34 +792,8 @@ pub async fn read(
     if expire(transaction, support_id, &session).await? {
         return Err(OperationError::Forbidden);
     }
-    let approved = approval_current(transaction, &session).await?;
-    access::verify_account_actor(transaction, actor_account_id).await?;
-    let account = target_account(transaction, actor_account_id).await?;
-    let Some(admin) = admin_record(transaction, actor_account_id)
-        .await?
-        .filter(|admin| admin.id == session.platform_admin_id)
-    else {
-        return Err(OperationError::Forbidden);
-    };
-    if !household_open(transaction, session.household_id).await? {
-        return Err(OperationError::Forbidden);
-    }
-    if expire(transaction, support_id, &session).await? || !approved {
-        return Err(OperationError::Forbidden);
-    }
-    let now = db_now(transaction).await?;
-    if !authorization::support_household_access(
-        &account,
-        &admin,
-        session.household_id,
-        session.ended_at.is_some(),
-        session.expired_at.is_some(),
-        session.expires_at.and_utc().timestamp_micros(),
-        now.and_utc().timestamp_micros(),
-    ) {
-        return Err(OperationError::Forbidden);
-    }
     household_scope(transaction, session.household_id).await?;
+    check_read(transaction, browser, actor_account_id, support_id, &session).await?;
     let names = async |sql: &str| {
         transaction
             .query_all_raw(Statement::from_sql_and_values(
@@ -808,6 +858,7 @@ pub async fn read(
         ))
         .await?
         .ok_or(OperationError::NotFound)?;
+    check_read(transaction, browser, actor_account_id, support_id, &session).await?;
     Ok(SupportRead {
         household_name: get(&household, "name")?,
         expires_at: deadline_label(session.expires_at),

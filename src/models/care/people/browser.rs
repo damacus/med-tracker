@@ -12,8 +12,10 @@ pub(in crate::models::care) use page::finish_actions;
 
 mod detail_read;
 mod page;
+pub(in crate::models::care) mod personal;
 pub(crate) use detail_read::read_detail;
-pub(crate) use page::read_page;
+pub(in crate::models::care) use page::chooser_authority;
+pub(crate) use page::{chooser_with_disclosure, medication_chooser, read_form, read_page};
 
 pub(crate) async fn detail(
     tenant: &TenantTransaction,
@@ -219,4 +221,21 @@ pub(crate) fn birth_date(value: Option<&str>, labels: &Value) -> Option<String> 
                 date.year()
             )
         })
+}
+pub(crate) async fn page_subject(
+    page: &crate::models::identity::browser::BrowserPage,
+    id: &str,
+) -> Result<Person, OperationError> {
+    let tenant = &page.tenant;
+    let record = super::projection::selected_query(tenant, id)
+        .one(tenant.transaction())
+        .await?
+        .ok_or(OperationError::NotFound)?;
+    if !access::can_access_loaded_person(tenant, &record, PersonAccess::View).await? {
+        return Err(OperationError::Forbidden);
+    }
+    let today = Utc::now()
+        .with_timezone(&page.principal.time_zone())
+        .date_naive();
+    Ok(super::projection::value(&record, today, None))
 }

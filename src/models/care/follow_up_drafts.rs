@@ -240,6 +240,24 @@ pub(crate) async fn entry_state(
         .transpose()
 }
 
+pub(crate) fn current(
+    tenant: &TenantTransaction,
+    person: PersonId,
+    revision: i64,
+) -> sea_orm::sea_query::Expr {
+    use sea_orm::{QueryTrait, sea_query::Expr};
+    if revision == 0 {
+        return Expr::val(true);
+    }
+    Expr::exists(
+        scoped(tenant, person)
+            .filter(draft::Column::Revision.eq(revision))
+            .select_only()
+            .column(draft::Column::Id)
+            .into_query(),
+    )
+}
+
 pub(crate) async fn open(
     tenant: &TenantTransaction,
     person: PersonId,

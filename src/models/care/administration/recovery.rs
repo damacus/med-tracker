@@ -302,6 +302,79 @@ fn subject_options_query(household_id: i64) -> SelectStatement {
         .to_owned()
 }
 
+pub(crate) fn disclosure(
+    tenant: &TenantTransaction,
+    options: &RecoveryOptions,
+    detail: Option<i64>,
+) -> Result<Expr, OperationError> {
+    use sea_orm::sea_query::Asterisk;
+    let household = tenant.scope().household_id;
+    let subjects: Vec<_> = options
+        .subjects
+        .iter()
+        .filter(|row| detail.is_none_or(|id| row.id.get() == id))
+        .map(|row| {
+            (
+                row.id.get(),
+                row.snapshot.token,
+                row.snapshot.revision,
+                row.snapshot.link_token,
+            )
+        })
+        .collect();
+    let mut allowed = Expr::val(true);
+    if !subjects.is_empty() {
+        let count = i64::try_from(subjects.len()).map_err(|_| OperationError::Unavailable)?;
+        let expected = Query::select()
+            .column(Asterisk)
+            .from_values(subjects, "expected_subjects")
+            .to_owned();
+        let current = Query::select()
+            .expr(Expr::val(1))
+            .from_subquery(subject_options_query(household), "subject")
+            .and_where(
+                Expr::tuple(
+                    ["id", "snapshot_token", "snapshot_revision", "link_token"]
+                        .map(|column| Expr::col(("subject", column))),
+                )
+                .in_subquery(expected),
+            )
+            .and_having(Expr::col(Asterisk).count().eq(count))
+            .to_owned();
+        allowed = Expr::exists(current);
+    }
+    if detail.is_some() && !options.guardians.is_empty() {
+        let count =
+            i64::try_from(options.guardians.len()).map_err(|_| OperationError::Unavailable)?;
+        let current = Query::select()
+            .expr(Expr::val(1))
+            .from_subquery(guardian_options_query(household), "guardian")
+            .and_where(
+                Expr::col(("guardian", "id"))
+                    .is_in(options.guardians.iter().map(|row| row.id.get())),
+            )
+            .and_having(Expr::col(Asterisk).count().eq(count))
+            .to_owned();
+        allowed = allowed.and(Expr::exists(current));
+    }
+    if let Some(id) = detail
+        && let Some(link) = options
+            .subjects
+            .iter()
+            .find(|subject| subject.id.get() == id)
+            .and_then(|subject| subject.restorable.as_ref())
+    {
+        let current = restorable_query(household, vec![id])
+            .and_where(Expr::col(("d", "id")).eq(link.declaration_id))
+            .and_where(Expr::col(("d", "revision")).eq(link.declaration_revision))
+            .and_where(Expr::col(("c", "id")).eq(link.relationship_id))
+            .and_where(Expr::col(("guardian", "id")).eq(link.guardian_id.get()))
+            .to_owned();
+        allowed = allowed.and(Expr::exists(current));
+    }
+    Ok(allowed)
+}
+
 pub async fn options(tenant: &TenantTransaction) -> Result<RecoveryOptions, OperationError> {
     access::recheck(tenant).await?;
     if !access::can_manage_household(tenant) {

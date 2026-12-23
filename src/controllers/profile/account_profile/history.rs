@@ -1,5 +1,7 @@
 use super::*;
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::shell::{
+    HistoryView, ShellView as TeraView, ShellViewEngine as ViewEngine,
+};
 use crate::models::identity::resource::{HistoryActor, deny_history, deny_personal_history};
 use crate::models::{
     ids::PersonId,
@@ -37,7 +39,7 @@ pub(crate) async fn care_history(
     Path(person_id): Path<i64>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    navigation: HistoryView,
     (headers, request): (HeaderMap, Option<Extension<LocoRequestId>>),
     pagination: Result<Query<CarePagination>, QueryRejection>,
 ) -> Response {
@@ -51,7 +53,7 @@ pub(crate) async fn care_history(
     let response = read_care_history(
         &ctx,
         &session,
-        &view,
+        &navigation,
         person_id,
         &request_id,
         pagination,
@@ -69,64 +71,18 @@ pub(crate) async fn care_history(
     response
 }
 
-async fn health_destination(
-    ctx: &AppContext,
-    principal: &browser::BrowserPrincipal,
-    subject: PersonId,
-    request_id: &str,
-) -> std::result::Result<Option<String>, Response> {
-    let slug = match principal
-        .active_household(&ctx.db)
-        .await
-        .map_err(authentication_error)?
-    {
-        Some(active) => active.slug,
-        None => {
-            let households = principal
-                .households(&ctx.db)
-                .await
-                .map_err(authentication_error)?;
-            let [only] = households.as_slice() else {
-                return Ok(None);
-            };
-            only.slug.clone()
-        }
-    };
-    let tenant = match principal
-        .begin_household_slug(
-            &ctx.db,
-            &slug,
-            request_id.to_owned(),
-            ctx.config.settings.as_ref(),
-        )
-        .await
-    {
-        Ok(tenant) => tenant,
-        Err(AuthenticationError::Forbidden | AuthenticationError::NotFound) => return Ok(None),
-        Err(error) => return Err(authentication_error(error)),
-    };
-    let person = subject.get();
-    let allowed = access::can_access_person(&tenant, person, access::PersonAccess::View).await;
-    tenant.rollback().await.map_err(operation_error)?;
-    match allowed {
-        Ok(true) => Ok(Some(format!("/households/{slug}/people/{person}/health"))),
-        Ok(false) | Err(OperationError::Forbidden | OperationError::NotFound) => Ok(None),
-        Err(error) => Err(operation_error(error)),
-    }
-}
-
 async fn read_care_history(
     ctx: &AppContext,
     session: &Session<SessionPgPool>,
-    view: &TeraView,
+    navigation: &HistoryView,
     person_id: i64,
     request_id: &str,
     pagination: Result<Query<CarePagination>, QueryRejection>,
     locale: &str,
 ) -> Response {
     let subject = (person_id > 0).then(|| PersonId::from_database(person_id));
-    let principal =
-        match browser::authenticate(&ctx.db, session, ctx.config.settings.as_ref()).await {
+    let (principal, transaction) =
+        match browser::begin_account_read(&ctx.db, session, ctx.config.settings.as_ref()).await {
             Ok(principal) => principal,
             Err(error) => {
                 return refused_care_history(
@@ -155,6 +111,9 @@ async fn read_care_history(
         }
     });
     let (Some(subject), Some(before)) = (subject, parsed_cursor) else {
+        if let Err(error) = transaction.rollback().await {
+            return operation_error(error.into());
+        }
         return refused_care_history(
             ctx,
             Some(&actor),
@@ -164,20 +123,14 @@ async fn read_care_history(
         )
         .await;
     };
-    let transaction = match principal.account_transaction(&ctx.db, false).await {
-        Ok(transaction) => transaction,
-        Err(error) => {
-            return refused_care_history(
-                ctx,
-                Some(&actor),
-                request_id,
-                Some(subject),
-                authentication_error(error),
-            )
-            .await;
-        }
-    };
-    let page = match history::page(&transaction, &actor, subject, before, request_id).await {
+    let result = async {
+        let page = history::page(&transaction, &actor, subject, before, request_id).await?;
+        navigation.0.check_history(&principal, &transaction).await?;
+        history::authorize_subject(&transaction, &actor, subject).await?;
+        Ok::<_, OperationError>(page)
+    }
+    .await;
+    let page = match result {
         Ok(page) => page,
         Err(error) => {
             if let Err(rollback) = transaction.rollback().await {
@@ -217,10 +170,10 @@ async fn read_care_history(
     };
     let mut data = crate::controllers::medications::rendering::appearance_context();
     data["title"] = labels["profiles"]["personal"]["care_history"]["title"].clone();
-    let destination = match health_destination(ctx, &principal, subject, request_id).await {
-        Ok(url) => url,
-        Err(response) => return response,
-    };
+    let destination = navigation
+        .1
+        .as_ref()
+        .map(|slug| format!("/households/{slug}/people/{person_id}/health"));
     data["person_name"] = json!(page.person_name);
     data["breadcrumb"] = json!({
         "earlier": [],
@@ -236,7 +189,7 @@ async fn read_care_history(
     data["measurement_json_url"] = json!(format!("{measurements_url}/export"));
     data["weight_history_url"] = json!(measurements_url);
     data["timeline_url"] = json!(format!("/profile/care-history/{person_id}/timeline"));
-    match format::render().view(view, "profile/care-history.html", data) {
+    match format::render().view(&navigation.0, "profile/care-history.html", data) {
         Ok(response) => response.into_response(),
         Err(_error) => {
             tracing::warn!(error.type = "render", "Care history rendering failed");
@@ -263,7 +216,7 @@ pub(crate) async fn index(
     session: Session<SessionPgPool>,
     token: CsrfToken,
     headers: HeaderMap,
-    ViewEngine(view): ViewEngine<TeraView>,
+    HistoryView(view, _): HistoryView,
     request: Option<Extension<LocoRequestId>>,
     page: Result<Query<Pagination>, QueryRejection>,
 ) -> Response {
@@ -287,18 +240,12 @@ async fn read(
     request_id: &str,
     page: Result<Query<Pagination>, QueryRejection>,
 ) -> Response {
-    let principal =
-        match browser::authenticate(&ctx.db, session, ctx.config.settings.as_ref()).await {
+    let (principal, transaction) =
+        match browser::begin_account_read(&ctx.db, session, ctx.config.settings.as_ref()).await {
             Ok(value) => value,
             Err(error) => return refused(ctx, None, request_id, authentication_error(error)).await,
         };
     let actor = HistoryActor::browser(&principal);
-    let transaction = match principal.account_transaction(&ctx.db, false).await {
-        Ok(value) => value,
-        Err(error) => {
-            return refused(ctx, Some(&actor), request_id, authentication_error(error)).await;
-        }
-    };
     let before = match page.map(|Query(page)| (page.before_id, page.before_taken_at)) {
         Ok((None, None)) => None,
         Ok((Some(id), Some(taken_at))) if id > 0 => {
@@ -317,9 +264,18 @@ async fn read(
             .await;
         }
     };
-    let page =
-        crate::models::profile::personal_history::page(&transaction, &actor, before, request_id)
-            .await;
+    let page = async {
+        let page = crate::models::profile::personal_history::page(
+            &transaction,
+            &actor,
+            before,
+            request_id,
+        )
+        .await?;
+        view.check_history(&principal, &transaction).await?;
+        Ok::<_, OperationError>(page)
+    }
+    .await;
     let page = match page {
         Ok(value) => value,
         Err(error) => {

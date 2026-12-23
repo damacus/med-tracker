@@ -1,3 +1,4 @@
+use crate::models::identity::browser::BrowserPage;
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
     care::medications,
@@ -9,7 +10,8 @@ use crate::views::medication_lookup::{
     Permissions, Product, ReviewGuidance, StockMatch,
 };
 use loco_rs::model::TenantQueryExt;
-use sea_orm::sea_query::{Expr, ExprTrait, Func};
+use sea_orm::QueryTrait;
+use sea_orm::sea_query::{Asterisk, Expr, ExprTrait, Func};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
     Statement, TransactionTrait,
@@ -485,31 +487,84 @@ pub(crate) async fn search(
     if !can_create && !can_refill {
         return Err(OperationError::Forbidden);
     }
+    let (found, _) = search_authorized(tenant, search, provider, can_create, None).await?;
+    Ok(found)
+}
+
+pub(crate) async fn page_search(
+    page: &BrowserPage,
+    slug: &str,
+    search: &Search,
+    provider: Option<&open_food_facts::ClientService>,
+) -> Result<Found, OperationError> {
+    let tenant = &page.tenant;
+    let manager = access::can_manage_household(tenant);
+    if !manager && !access::has_person_access(tenant, PersonAccess::View).await? {
+        return Err(OperationError::Forbidden);
+    }
+    let (mut found, ids) = search_authorized(tenant, search, provider, manager, Some(slug)).await?;
+    let current = if ids.is_empty() {
+        Expr::val(true)
+    } else {
+        let count = i64::try_from(ids.len()).map_err(|_| OperationError::Unavailable)?;
+        Expr::exists(
+            access::medication_scope(tenant)
+                .filter(medication::Column::Id.eq_any(ids))
+                .select_only()
+                .expr(Expr::val(1))
+                .having(Expr::col(Asterisk).count().eq(count))
+                .into_query(),
+        )
+    };
+    if manager {
+        page.finish_query(current).await?;
+    } else {
+        let (people, _) = super::people::browser::chooser_with_disclosure(page, current).await?;
+        found.body.permissions.can_create = !people.is_empty();
+    }
+    Ok(found)
+}
+
+async fn search_authorized(
+    tenant: &TenantTransaction,
+    search: &Search,
+    provider: Option<&open_food_facts::ClientService>,
+    can_create: bool,
+    slug: Option<&str>,
+) -> Result<(Found, Vec<i64>), OperationError> {
     let query = search.q.trim();
     let permissions = Permissions {
         can_create,
         can_update: false,
     };
     if query.is_empty() {
-        return Ok(Found {
-            body: Lookup {
-                results: Vec::new(),
-                permissions,
-                details: None,
+        return Ok((
+            Found {
+                body: Lookup {
+                    results: Vec::new(),
+                    permissions,
+                    details: None,
+                },
+                matches: Vec::new(),
             },
-            matches: Vec::new(),
-        });
+            Vec::new(),
+        ));
     }
     if query.len() > 256 {
         return Err(OperationError::Validation {
             details: json!({"errors":{"q":["is too long"]}}),
         });
     }
-    let slug = household::Entity::find_by_id(tenant.scope().household_id)
-        .one(tenant.transaction())
-        .await?
-        .ok_or(OperationError::NotFound)?
-        .slug;
+    let slug = match slug {
+        Some(slug) => slug.to_owned(),
+        None => {
+            household::Entity::find_by_id(tenant.scope().household_id)
+                .one(tenant.transaction())
+                .await?
+                .ok_or(OperationError::NotFound)?
+                .slug
+        }
+    };
     let form = normalized_form(search.form.as_deref());
     let strength = search
         .strength
@@ -622,7 +677,10 @@ pub(crate) async fn search(
         permissions,
         details: Some(details),
     };
-    Ok(Found { body, matches })
+    Ok((
+        Found { body, matches },
+        visible.iter().map(|row| row.id).collect(),
+    ))
 }
 
 fn form_matches(entry: &Product, requested: &str) -> bool {

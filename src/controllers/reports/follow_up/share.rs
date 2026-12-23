@@ -18,16 +18,20 @@ pub(in crate::controllers::reports) async fn picker(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<plan_read::Empty>,
 ) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return private(authentication_error(error)),
+    let page = match start_page(&ctx, &session, &slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return private(*response),
     };
-    let subject = PersonId::from_database(person_id);
     let result = async {
-        let share = shares::picker(&tenant, subject, task).await?;
-        let person = selection(&tenant, &person_id.to_string(), PersonAccess::Manage).await?;
+        let principal = &page.principal;
+        let tenant = &page.tenant;
+        let subject = PersonId::from_database(person_id);
+        let (share, records) = shares::picker(tenant, subject, task).await?;
+        let person = plan_read::subject(tenant, person_id).await?;
         let mut data = appearance_context();
         data["title"] = json!("Ask for help");
         data["slug"] = json!(slug);
@@ -41,11 +45,8 @@ pub(in crate::controllers::reports) async fn picker(
                 .authenticity_token()
                 .map_err(|_| OperationError::Unavailable)?
         );
-        principal
-            .revalidate_account_person(tenant.transaction(), subject)
-            .await?;
-        follow_up_drafts::authorize(&tenant, subject).await?;
-        tenant.commit().await?;
+        let identity = page.finish_actor(records).await?;
+        plan_read::finish(page, identity, deferred, &mut view, &slug, &token).await?;
         format::render()
             .view(&view, "reports/follow_up_share.html", data)
             .map_err(|_| OperationError::Unavailable)
@@ -109,22 +110,24 @@ pub(in crate::controllers::reports) async fn received(
     Path(slug): Path<String>,
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
-    ViewEngine(view): ViewEngine<TeraView>,
+    token: CsrfToken,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<plan_read::Empty>,
 ) -> Response {
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return private(authentication_error(error)),
+    let page = match start_page(&ctx, &session, &slug, request_id(request)).await {
+        Ok(page) => page,
+        Err(response) => return private(*response),
     };
     let result = async {
+        let tenant = &page.tenant;
         let mut data = appearance_context();
         data["title"] = json!("Tasks shared with me");
         data["slug"] = json!(slug);
-        let current_person = PersonId::from_database(tenant.membership().person_id);
-        principal
-            .revalidate_account_person(tenant.transaction(), current_person)
-            .await?;
-        data["tasks"] = json!(shares::received_tasks(&tenant).await?);
-        tenant.commit().await?;
+        let (tasks, disclosure) = shares::received_tasks(tenant).await?;
+        data["tasks"] = json!(tasks);
+        let identity = page.finish_actor(disclosure).await?;
+        plan_read::finish(page, identity, deferred, &mut view, &slug, &token).await?;
         format::render()
             .view(&view, "reports/follow_up_received.html", data)
             .map_err(|_| OperationError::Unavailable)

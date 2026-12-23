@@ -1559,6 +1559,75 @@ async fn guardian_recovery_definer_rejects_ordinary_member_and_foreign_subject()
     result
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn guardian_page_read_rechecks_restorable_guardian_outside_first_hundred() -> Result<(), DbErr>
+{
+    use std::sync::atomic::Ordering;
+    let app = Application::new().await;
+    let f = &app.fixture;
+    let mut manager = f.membership.clone().into_active_model();
+    manager.role = Set("owner".into());
+    manager.update(&f.admin).await?;
+    for n in 0..100 {
+        actor(&app, &format!("Appointment candidate {n:03}"), "member").await?;
+    }
+    let guardian = actor(&app, "Zulu restoration recipient", "administrator").await?;
+    let subject = orphan(&app, "Recovery subject").await?;
+    let tenant = access::begin(
+        &f.runtime,
+        &scope(guardian.account.id, f.household.id),
+        None,
+    )
+    .await
+    .map_err(db_error)?;
+    let declaration = initial_link(
+        tenant.transaction(),
+        f.household.id,
+        guardian.person.id,
+        guardian.account.id,
+        subject.person.id,
+        &subject.person.name,
+    )
+    .await?;
+    tenant.commit().await.map_err(db_error)?;
+    let changed = carer_relationships::Entity::update_many()
+        .col_expr(carer_relationships::Column::Active, Expr::val(false))
+        .filter(carer_relationships::Column::GuardianDeclarationId.eq(declaration))
+        .exec(&f.admin)
+        .await?;
+    assert_eq!(changed.rows_affected, 1);
+    let path = format!(
+        "/households/{}/admin/carer_relationships/recover/{}",
+        f.household.slug, subject.person.id
+    );
+    let cookie = crate::platform::fixture_session(&app, f.account.id).await;
+    let admin = f.admin.clone();
+    let (server, armed) =
+        crate::signed_in_page::change_after_query(&app, r#"AS "guardian_name""#, async move || {
+            lockout(&admin, guardian.account.id).await.unwrap();
+        })
+        .await;
+    let html = crate::signed_in_page::page_html(&server, &path, &cookie).await;
+    assert!(html.contains(r#"name="action" value="restore""#));
+    assert!(html.contains(&guardian.person.name));
+    assert!(!html.contains(&format!(r#"<option value="{}""#, guardian.person.id)));
+    armed.store(true, Ordering::SeqCst);
+    let denied = server
+        .get(&path)
+        .add_header("cookie", cookie.as_str())
+        .await;
+    assert!(!armed.load(Ordering::SeqCst));
+    assert_eq!(denied.status_code(), axum::http::StatusCode::FORBIDDEN);
+    assert!(!denied.text().contains(&guardian.person.name));
+    assert!(!denied.text().contains("snapshot_token"));
+    let next = crate::signed_in_page::page_html(&server, &path, &cookie).await;
+    assert!(!next.contains(&guardian.person.name));
+    assert!(!next.contains(r#"name="action" value="restore""#));
+    drop(server);
+    app.close().await;
+    Ok(())
+}
+
 #[tokio::test]
 async fn guardian_recovery_restores_only_the_exact_open_local_link() -> Result<(), DbErr> {
     let app = Application::new().await;
