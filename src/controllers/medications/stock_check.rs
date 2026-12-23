@@ -10,6 +10,10 @@ pub(super) struct StockCheckQuery {
     location_id: Option<i64>,
 }
 
+impl crate::controllers::shell::ReadQuery for StockCheckQuery {
+    const GET_LOOKUP: MembershipLookup = MembershipLookup::Standard;
+}
+
 pub(super) fn empty_location<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -22,7 +26,6 @@ where
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn show(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
@@ -30,20 +33,25 @@ pub(super) async fn show(
     request: Option<Extension<LocoRequestId>>,
     headers: HeaderMap,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(query): Query<StockCheckQuery>,
+    crate::controllers::shell::ReadShellView {
+        view,
+        filters: query,
+        deferred,
+        ..
+    }: crate::controllers::shell::ReadShellView<StockCheckQuery>,
 ) -> Response {
-    let (_, tenant) = match begin(&ctx, &session, &slug, &request_id(request)).await {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
-    };
+    let read =
+        match stock_read::Read::start(&ctx, &session, &slug, request_id(request), deferred).await {
+            Ok(read) => read,
+            Err(response) => return *response,
+        };
     render_page(
-        tenant,
+        read,
         RenderPage {
             slug: &slug,
             headers: &headers,
             token,
-            view: &view,
+            view,
         },
         query.location_id,
         &HashMap::new(),
@@ -56,11 +64,11 @@ struct RenderPage<'a> {
     slug: &'a str,
     headers: &'a HeaderMap,
     token: CsrfToken,
-    view: &'a TeraView,
+    view: TeraView,
 }
 
 async fn render_page(
-    tenant: TenantTransaction,
+    read: stock_read::Read,
     page: RenderPage<'_>,
     location_id: Option<i64>,
     draft: &HashMap<String, String>,
@@ -70,11 +78,16 @@ async fn render_page(
         slug,
         headers,
         token,
-        view,
+        mut view,
     } = page;
-    let snapshot = match stock_check::read(&tenant, location_id).await {
+    let snapshot = match stock_check::read(read.tenant(), location_id).await {
         Ok(value) => value,
         Err(error) => return operation_error(error),
+    };
+    let subjects = stock_check::disclosure::Subjects::stock(&snapshot, location_id);
+    let tenant = match read.finish(&mut view, slug, &token, subjects).await {
+        Ok(value) => value,
+        Err(response) => return *response,
     };
     let locale = report_pdf::locale(
         headers
@@ -146,19 +159,20 @@ async fn render_page(
         Some(_) => data["labels"]["medications"]["stock_check"]["errors"]["unavailable"].clone(),
         None => serde_json::Value::Null,
     };
+    let response = match format::render().view(&view, "medications/stock_check.html", data) {
+        Ok(response) => response,
+        Err(_) => return unavailable(),
+    };
     if tenant.commit().await.is_err() {
         return unavailable();
     }
-    match format::render().view(view, "medications/stock_check.html", data) {
-        Ok(response) => (
-            error.map_or(StatusCode::OK, forms::status),
-            token,
-            [(header::CACHE_CONTROL, "no-store")],
-            response,
-        )
-            .into_response(),
-        Err(_) => unavailable(),
-    }
+    (
+        error.map_or(StatusCode::OK, forms::status),
+        token,
+        [(header::CACHE_CONTROL, "no-store")],
+        response,
+    )
+        .into_response()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -233,12 +247,12 @@ pub(super) async fn apply(
                 Err(error) => return authentication_error(error),
             };
             render_page(
-                tenant,
+                stock_read::Read::Fallback(Box::new(tenant)),
                 RenderPage {
                     slug: &slug,
                     headers: &headers,
                     token,
-                    view: &view,
+                    view,
                 },
                 query.location_id,
                 &draft,

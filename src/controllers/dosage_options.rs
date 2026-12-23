@@ -2,11 +2,12 @@ use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEn
 mod form;
 
 use super::medications::{
-    authentication_error, begin, forms, operation_error, rendering, request_id, unavailable,
+    authentication_error, begin, forms, operation_error, rendering, request_id, stock_read,
+    unavailable,
 };
 use crate::models::{
     access::TenantTransaction,
-    care::{dosages, medications},
+    care::{dosages, medications, stock_check::disclosure::Subjects},
     errors::OperationError,
 };
 use axum::{
@@ -36,22 +37,43 @@ struct Page<'a> {
     ctx: &'a AppContext,
     session: &'a Session<SessionPgPool>,
     token: &'a CsrfToken,
-    view: &'a TeraView,
+    view: TeraView,
     slug: &'a str,
     medication: &'a str,
     request_id: String,
 }
 
 impl Page<'_> {
-    async fn open(&self, id: Option<&str>, listing: bool) -> Response {
-        let (_, tenant) = match begin(self.ctx, self.session, self.slug, &self.request_id).await {
+    async fn open(
+        mut self,
+        id: Option<&str>,
+        listing: bool,
+        deferred: Option<super::shell::DeferredShell>,
+    ) -> Response {
+        let read = match stock_read::Read::start(
+            self.ctx,
+            self.session,
+            self.slug,
+            self.request_id.clone(),
+            deferred,
+        )
+        .await
+        {
             Ok(value) => value,
-            Err(error) => return authentication_error(error),
+            Err(error) => return *error,
         };
-        let response = match self.data(&tenant, id, listing).await {
-            Ok(data) => self.render(data, listing, StatusCode::OK),
+        let (data, subjects) = match self.data(read.tenant(), id, listing).await {
+            Ok(data) => data,
             Err(error) => return operation_error(error),
         };
+        let tenant = match read
+            .finish(&mut self.view, self.slug, self.token, subjects)
+            .await
+        {
+            Ok(value) => value,
+            Err(error) => return *error,
+        };
+        let response = self.render(data, listing, StatusCode::OK);
         if tenant.commit().await.is_err() {
             return unavailable();
         }
@@ -63,14 +85,15 @@ impl Page<'_> {
         tenant: &TenantTransaction,
         id: Option<&str>,
         listing: bool,
-    ) -> std::result::Result<Value, OperationError> {
+    ) -> std::result::Result<(Value, Subjects), OperationError> {
         if !dosages::can_manage(tenant).await? {
             return Err(OperationError::Forbidden);
         }
-        let parent = medications::read_stock_snapshot(tenant, self.medication).await?;
+        let parent = medications::reading::form_medication(tenant, self.medication).await?;
+        let mut subjects = Subjects::medication(parent.id);
         let base = format!(
             "/households/{}/medications/{}/dosage_options",
-            self.slug, parent.medication.id
+            self.slug, parent.id
         );
         let mut data = rendering::appearance_context();
         data["title"] = json!(if listing {
@@ -84,22 +107,30 @@ impl Page<'_> {
         data["base"] = json!(base);
         data["medication_url"] = json!(format!(
             "/households/{}/medications/{}",
-            self.slug, parent.medication.id
+            self.slug, parent.id
         ));
-        data["medication_name"] = json!(parent.representation.data.display_name);
+        data["medication_name"] = json!(
+            parent
+                .friendly_name
+                .as_ref()
+                .filter(|name| !name.is_empty())
+                .or(parent.name.as_ref())
+        );
         data["error"] = Value::Null;
         data["errors"] = json!({});
         data["changed"] = json!(false);
         if listing {
-            data["options"] =
-                json!(dosages::for_medication(tenant, &parent.medication.id.to_string()).await?);
+            let options = dosages::for_medication(tenant, &parent.id.to_string()).await?;
+            subjects = Subjects::for_options(parent.id, options.iter().map(|row| row.id));
+            data["options"] = json!(options);
         } else {
             let (record, etag) = match id {
                 Some(id) => {
                     let (body, etag) = dosages::read(tenant, id).await?;
-                    if body.data.medication_id != parent.medication.id {
+                    if body.data.medication_id != parent.id {
                         return Err(OperationError::NotFound);
                     }
+                    subjects = Subjects::for_options(parent.id, [body.data.id]);
                     (
                         serde_json::to_value(body.data).map_err(|_| OperationError::Unavailable)?,
                         etag,
@@ -111,7 +142,7 @@ impl Page<'_> {
             data["latest_url"] = json!(id.map(|id| format!("{base}/{id}/edit")));
             data["draft"] = json!(form::draft(&record, &etag));
         }
-        Ok(data)
+        Ok((data, subjects))
     }
 
     fn render(&self, mut data: Value, listing: bool, status: StatusCode) -> Response {
@@ -147,7 +178,7 @@ impl Page<'_> {
         } else {
             "dosage_options/form.html"
         };
-        match format::render().view(self.view, template, data) {
+        match format::render().view(&self.view, template, data) {
             Ok(mut response) => {
                 *response.status_mut() = status;
                 response.headers_mut().insert(
@@ -259,7 +290,7 @@ impl Page<'_> {
                     Ok(value) => value,
                     Err(error) => return authentication_error(error),
                 };
-                let mut data = match self.data(&tenant, id, deleting).await {
+                let (mut data, _) = match self.data(&tenant, id, deleting).await {
                     Ok(value) => value,
                     Err(error) => return operation_error(error),
                 };
@@ -287,18 +318,20 @@ async fn index(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    super::shell::ReadShellView { view, deferred, .. }: super::shell::ReadShellView<
+        stock_read::NoFilters,
+    >,
 ) -> Response {
     Page {
         ctx: &ctx,
         session: &session,
         token: &token,
-        view: &view,
+        view,
         slug: &slug,
         medication: &medication,
         request_id: request_id(request),
     }
-    .open(None, true)
+    .open(None, true, deferred)
     .await
 }
 async fn new(
@@ -307,18 +340,20 @@ async fn new(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    super::shell::ReadShellView { view, deferred, .. }: super::shell::ReadShellView<
+        stock_read::NoFilters,
+    >,
 ) -> Response {
     Page {
         ctx: &ctx,
         session: &session,
         token: &token,
-        view: &view,
+        view,
         slug: &slug,
         medication: &medication,
         request_id: request_id(request),
     }
-    .open(None, false)
+    .open(None, false, deferred)
     .await
 }
 async fn edit(
@@ -327,18 +362,20 @@ async fn edit(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    super::shell::ReadShellView { view, deferred, .. }: super::shell::ReadShellView<
+        stock_read::NoFilters,
+    >,
 ) -> Response {
     Page {
         ctx: &ctx,
         session: &session,
         token: &token,
-        view: &view,
+        view,
         slug: &slug,
         medication: &medication,
         request_id: request_id(request),
     }
-    .open(Some(&id), false)
+    .open(Some(&id), false, deferred)
     .await
 }
 async fn create(
@@ -354,7 +391,7 @@ async fn create(
         ctx: &ctx,
         session: &session,
         token: &token,
-        view: &view,
+        view,
         slug: &slug,
         medication: &medication,
         request_id: request_id(request),
@@ -375,7 +412,7 @@ async fn update(
         ctx: &ctx,
         session: &session,
         token: &token,
-        view: &view,
+        view,
         slug: &slug,
         medication: &medication,
         request_id: request_id(request),
@@ -396,7 +433,7 @@ async fn destroy(
         ctx: &ctx,
         session: &session,
         token: &token,
-        view: &view,
+        view,
         slug: &slug,
         medication: &medication,
         request_id: request_id(request),

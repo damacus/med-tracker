@@ -1,3 +1,4 @@
+pub(crate) mod disclosure;
 use crate::models::{
     access::{self, TenantTransaction},
     care::{dosages, locations, medications},
