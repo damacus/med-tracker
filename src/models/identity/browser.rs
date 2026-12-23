@@ -9,6 +9,8 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 
+pub(crate) use self::page::{PlatformWorkspace, platform_workspace};
+
 mod audit;
 mod page;
 

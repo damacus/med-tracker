@@ -7,6 +7,9 @@ use sea_orm::TransactionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait, Func, Query};
 use sea_orm::{ActiveValue::NotSet, IntoActiveModel};
 
+#[path = "platform_page_read.rs"]
+mod platform_page_read;
+
 #[tokio::test]
 async fn platform_owner_recovery_cannot_be_bypassed_through_membership_updates() {
     for other in [false, true] {
