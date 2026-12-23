@@ -105,7 +105,7 @@ async fn another_participants_avatar_opt_out_after_loading_portraits_hides_the_i
     }
 }
 
-async fn guarded_child(app: &Application) -> i64 {
+pub(crate) async fn guarded_child(app: &Application) -> i64 {
     let response = app
         .client
         .post(format!(

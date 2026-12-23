@@ -1,4 +1,4 @@
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::shell::GuardianView;
 use crate::{
     controllers::medications::{authentication_error, operation_error, request_id, unavailable},
     models::{
@@ -37,22 +37,15 @@ async fn index(
     State(ctx): State<AppContext>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    view: GuardianView,
     headers: HeaderMap,
     Query(page): Query<Pagination>,
 ) -> Response {
-    let principal =
-        match browser::authenticate(&ctx.db, &session, ctx.config.settings.as_ref()).await {
+    let (principal, transaction) =
+        match browser::begin_account_read(&ctx.db, &session, ctx.config.settings.as_ref()).await {
             Ok(value) => value,
             Err(error) => return authentication_error(error),
         };
-    let transaction = match principal
-        .guardian_declaration_transaction(&ctx.db, false)
-        .await
-    {
-        Ok(value) => value,
-        Err(error) => return authentication_error(error),
-    };
     let records =
         guardian_declarations::own_page(&transaction, principal.account_id(), 25, page.before_id)
             .await;
@@ -65,6 +58,9 @@ async fn index(
             return operation_error(error);
         }
     };
+    if let Err(error) = view.verify(&principal, &transaction).await {
+        return no_store(operation_error(error));
+    }
     if let Err(error) = transaction.commit().await {
         return operation_error(error.into());
     }
@@ -88,7 +84,7 @@ async fn index(
     data["declarations"] = json!(records.records);
     data["next_before_id"] = json!(records.next_before_id);
     data["authenticity_token"] = json!(authenticity);
-    match format::render().view(&view, "profile/guardian_declarations.html", data) {
+    match format::render().view(&view.0, "profile/guardian_declarations.html", data) {
         Ok(response) => no_store((token, response).into_response()),
         Err(_) => unavailable(),
     }

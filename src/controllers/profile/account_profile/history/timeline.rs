@@ -30,7 +30,7 @@ pub(in crate::controllers::profile::account_profile) async fn index(
     Path(person_id): Path<i64>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    HistoryView(view, _): HistoryView,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     filters: Result<Query<Filters>, QueryRejection>,
 ) -> Response {
@@ -52,7 +52,7 @@ pub(in crate::controllers::profile::account_profile) async fn source(
     Path((person_id, kind, id)): Path<(i64, String, String)>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    HistoryView(view, _): HistoryView,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     filters: Result<Query<Filters>, QueryRejection>,
 ) -> Response {
@@ -100,7 +100,7 @@ pub(in crate::controllers::profile::account_profile) async fn authority(
     Path(person_id): Path<i64>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    HistoryView(view, _): HistoryView,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
 ) -> Response {
     let page = AccountPage {
@@ -149,26 +149,35 @@ async fn read(
     action: Action,
 ) -> Response {
     let requested = (person_id > 0).then(|| PersonId::from_database(person_id));
-    let (principal, transaction) =
-        match begin(page.ctx, page.session, matches!(action, Action::Weights(_))).await {
-            Ok(session) => session,
-            Err(error) => {
-                return refused_care_history(
-                    page.ctx,
-                    None,
-                    &page.request_id,
-                    requested,
-                    authentication_error(error),
-                )
-                .await;
-            }
-        };
+    let (principal, transaction) = match if matches!(action, Action::Weights(_)) {
+        begin(page.ctx, page.session, true).await
+    } else {
+        browser::begin_account_read(
+            &page.ctx.db,
+            page.session,
+            page.ctx.config.settings.as_ref(),
+        )
+        .await
+    } {
+        Ok(session) => session,
+        Err(error) => {
+            return refused_care_history(
+                page.ctx,
+                None,
+                &page.request_id,
+                requested,
+                authentication_error(error),
+            )
+            .await;
+        }
+    };
     let actor = HistoryActor::browser(&principal);
     let result = async {
         let subject = requested.ok_or_else(bad_filters)?;
         let Query(filters) = filters.map_err(|_| bad_filters())?;
         let viewer = health_timeline::viewer(&transaction, &actor, subject).await?;
         let account_person = viewer.account_person;
+        let read_only = !matches!(action, Action::Weights(_));
         let output = execute(&transaction, &actor, page, viewer, filters, action).await?;
         record_scoped_access(
             &transaction,
@@ -181,6 +190,9 @@ async fn read(
         principal
             .revalidate_account_person(&transaction, account_person)
             .await?;
+        if read_only {
+            page.view.check_history(&principal, &transaction).await?;
+        }
         history::authorize_subject(&transaction, &actor, subject).await?;
         Ok::<_, OperationError>(output)
     }

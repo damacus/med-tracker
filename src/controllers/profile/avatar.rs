@@ -1,6 +1,4 @@
-use super::super::medications::{
-    authentication_error, begin, operation_error, request_id, unavailable,
-};
+use super::super::medications::{authentication_error, operation_error, request_id, unavailable};
 use crate::models::{errors::OperationError, profile::avatar};
 use axum::{
     Extension,
@@ -50,7 +48,15 @@ async fn show_image(
     person: String,
 ) -> Response {
     let request_id = request_id(request);
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id).await {
+    let (principal, tenant) = match crate::models::identity::browser::begin_episode_read(
+        &ctx.db,
+        &session,
+        &slug,
+        request_id.clone(),
+        ctx.config.settings.as_ref(),
+    )
+    .await
+    {
         Ok(value) => value,
         Err(error) => return private(authentication_error(error)),
     };

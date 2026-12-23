@@ -7,6 +7,9 @@ use sea_orm::TransactionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait, Func, Query};
 use sea_orm::{ActiveValue::NotSet, IntoActiveModel};
 
+#[path = "platform_page_read.rs"]
+mod platform_page_read;
+
 #[tokio::test]
 async fn platform_owner_recovery_cannot_be_bypassed_through_membership_updates() {
     for other in [false, true] {
@@ -96,7 +99,7 @@ async fn session(app: &Application) -> String {
     sign_in(app, app.fixture.account.id, &app.fixture.account.email).await
 }
 
-async fn seed_platform_admin(app: &Application) {
+pub(super) async fn seed_platform_admin(app: &Application) {
     use med_tracker::models::_entities::platform_admins;
     let now = chrono::Utc::now().naive_utc();
     platform_admins::Entity::insert(platform_admins::ActiveModel {

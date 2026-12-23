@@ -13,7 +13,7 @@ mod page;
 pub(in crate::models::care) mod personal;
 pub(crate) use detail_read::read_detail;
 pub(in crate::models::care) use page::chooser_authority;
-pub(crate) use page::{chooser_with_disclosure, medication_chooser, read_page};
+pub(crate) use page::{chooser_with_disclosure, medication_chooser, read_form, read_page};
 
 pub(crate) async fn detail(
     tenant: &TenantTransaction,

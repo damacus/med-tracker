@@ -129,9 +129,9 @@ pub(super) async fn index(
     Extension(service): Extension<IdentityService>,
     headers: HeaderMap,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    PlatformView(view, _): PlatformView,
 ) -> Response {
-    let (account_id, _) = match platform_account(&service, &headers).await {
+    let (account_id, session) = match platform_account(&service, &headers).await {
         Ok(account) => account,
         Err(response) => return *response,
     };
@@ -153,7 +153,15 @@ pub(super) async fn index(
                 };
             }
         };
-    let response = render_index(&view, &token, &page);
+    let response =
+        match platform::finish_administrator(&transaction, account_id, &session, "support_request")
+            .await
+        {
+            Ok(()) => render_index(&view, &token, &page),
+            Err(OperationError::Unauthenticated) => Redirect::to("/login").into_response(),
+            Err(OperationError::Forbidden) => operation_error(OperationError::Forbidden),
+            Err(error) => return operation_error(error),
+        };
     if transaction.commit().await.is_err() {
         return unavailable();
     }
@@ -249,17 +257,17 @@ pub(super) async fn read(
     Extension(service): Extension<IdentityService>,
     headers: HeaderMap,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    PlatformView(view, _): PlatformView,
     Path(support_id): Path<i64>,
 ) -> Response {
-    let (account_id, _) = match platform_account(&service, &headers).await {
+    let (account_id, session) = match platform_account(&service, &headers).await {
         Ok(account) => account,
         Err(response) => return *response,
     };
     let Ok(transaction) = platform::begin(&ctx.db).await else {
         return unavailable();
     };
-    match platform::support::read(&transaction, account_id, support_id).await {
+    match platform::support::read(&transaction, &session, account_id, support_id).await {
         Ok(read) => {
             let response = render_read(&view, &token, &read);
             if transaction.commit().await.is_err() {

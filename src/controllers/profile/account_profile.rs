@@ -69,7 +69,7 @@ pub fn routes() -> Routes {
         .add("/avatar/choice", post(avatar::save_choice))
 }
 
-async fn begin(
+pub(super) async fn begin(
     ctx: &AppContext,
     session: &Session<SessionPgPool>,
     write: bool,
@@ -288,6 +288,22 @@ fn redirect(household: Option<&str>, tab: &str) -> Response {
 }
 
 impl AccountPage<'_> {
+    async fn read_account(
+        &self,
+    ) -> std::result::Result<(browser::BrowserPrincipal, DatabaseTransaction), AuthenticationError>
+    {
+        if self.view.deferred_profile {
+            browser::begin_account_read(
+                &self.ctx.db,
+                self.session,
+                self.ctx.config.settings.as_ref(),
+            )
+            .await
+        } else {
+            begin(self.ctx, self.session, false).await
+        }
+    }
+
     pub(super) async fn render(&self, draft: Option<HashMap<String, String>>) -> Response {
         self.render_with_avatar_retry(draft, None).await
     }
@@ -297,7 +313,7 @@ impl AccountPage<'_> {
         draft: Option<HashMap<String, String>>,
         retry: Option<(uuid::Uuid, profile::builtin_avatar::BuiltInAvatar)>,
     ) -> Response {
-        let (principal, transaction) = match begin(self.ctx, self.session, false).await {
+        let (principal, transaction) = match self.read_account().await {
             Ok(value) => value,
             Err(error) => return authentication_error(error),
         };
@@ -333,7 +349,21 @@ impl AccountPage<'_> {
             Ok(_) => return operation_error(OperationError::Forbidden),
             Err(_) => return unavailable(),
         };
-        let (principal, transaction) = match begin(self.ctx, self.session, false).await {
+        let profile_access = if self.view.deferred_profile {
+            match profile::account_access::load(
+                &self.ctx.db,
+                security.account_id,
+                access::MembershipLookup::BrowserRead,
+            )
+            .await
+            {
+                Ok(value) => Some(value),
+                Err(error) => return operation_error(error),
+            }
+        } else {
+            None
+        };
+        let (principal, transaction) = match self.read_account().await {
             Ok(value) => value,
             Err(error) => return authentication_error(error),
         };
@@ -357,6 +387,17 @@ impl AccountPage<'_> {
                 Ok(value) => value,
                 Err(error) => return operation_error(error),
             };
+        let selection = if self.view.deferred_profile {
+            match principal
+                .profile_households(&transaction, self.household.is_none())
+                .await
+            {
+                Ok(value) => Some(value),
+                Err(error) => return authentication_error(error),
+            }
+        } else {
+            None
+        };
         let avatar_key = profile::builtin_avatar::key(person.avatar_key);
         let avatar_source = avatar_choice::Source::from_code(person.avatar_source);
         if let Err(error) = transaction.commit().await {
@@ -388,7 +429,9 @@ impl AccountPage<'_> {
                 palette["label"] = labels["profiles"]["theme_picker"]["themes"][&key].clone();
             }
         }
-        let household_selection = if self.household.is_none() {
+        let household_selection = if let Some(selection) = selection {
+            Ok(selection)
+        } else if self.household.is_none() {
             principal.households_with_active(&self.ctx.db, None).await
         } else {
             principal
@@ -415,7 +458,64 @@ impl AccountPage<'_> {
             None => None,
         };
         let slug = scope.map_or("", |household| household.slug.as_str());
-        let can_manage = if scope.is_some() {
+        let mut attached = None;
+        let mut current_households = None;
+        let mut gravatar_enabled = snapshot.gravatar_enabled;
+        let mut gravatar_url =
+            if gravatar_enabled && avatar_source.can_show_gravatar(snapshot.avatar_attached) {
+                profile::gravatar::image_url(&snapshot.email)
+            } else {
+                None
+            };
+        let can_manage = if self.view.deferred_profile && scope.is_some() {
+            let page = match crate::controllers::shell::start_page(
+                self.ctx,
+                self.session,
+                slug,
+                self.request_id.clone(),
+            )
+            .await
+            {
+                Ok(value) => value,
+                Err(error) => return *error,
+            };
+            if page.principal.account_id() != account_id.get()
+                || page.tenant.membership().person_id != original_person
+                || Some(page.tenant.scope().household_id) != scope.map(|household| household.id)
+            {
+                return operation_error(OperationError::Forbidden);
+            }
+            data["notifications"] = match super::notifications::context(
+                &page.tenant,
+                principal.account_id(),
+                &labels,
+                draft.as_ref(),
+            )
+            .await
+            {
+                Ok(value) => value,
+                Err(error) => return operation_error(error),
+            };
+            let (tenant, layout) = match crate::controllers::shell::ShellData::finish(page).await {
+                Ok(value) => value,
+                Err(error) => return *error,
+            };
+            let can_manage = layout.can_manage;
+            current_households = Some(layout.households.clone());
+            gravatar_enabled &= profile::gravatar::enabled(&layout.identity.account.preferences);
+            if !gravatar_enabled || gravatar_url != layout.identity.gravatar_url {
+                gravatar_url = None;
+            }
+            let shell = match layout.into_context(self.headers, slug, "/profile", self.token) {
+                Ok(value) => value,
+                Err(error) => return *error,
+            };
+            if let Err(error) = tenant.commit().await {
+                return operation_error(error);
+            }
+            attached = Some(self.view.profile_with_shell(shell));
+            can_manage
+        } else if scope.is_some() {
             let tenant = match principal
                 .begin_household_slug(
                     &self.ctx.db,
@@ -451,8 +551,11 @@ impl AccountPage<'_> {
         } else {
             true
         };
+        let view = attached.as_ref().unwrap_or(self.view);
+        let roster = current_households.as_ref().unwrap_or(&households);
+        let scope = scope.and_then(|selected| roster.iter().find(|row| row.id == selected.id));
         data["profile_households"] = json!(
-            households
+            roster
                 .iter()
                 .map(|household| { json!({"slug": household.slug, "name": household.name}) })
                 .collect::<Vec<_>>()
@@ -541,21 +644,15 @@ impl AccountPage<'_> {
         data["avatar_saved"] = json!(avatar_saved);
         data["avatar_picker_open"] = json!(avatar_saved || setting == Some("avatar"));
         data["can_edit_profile"] = json!(true);
-        data["gravatar_url"] = json!(if snapshot.gravatar_enabled
-            && avatar_source.can_show_gravatar(snapshot.avatar_attached)
-        {
-            profile::gravatar::image_url(&snapshot.email)
-        } else {
-            None
-        });
-        data["gravatar_enabled"] = json!(snapshot.gravatar_enabled);
+        data["gravatar_url"] = json!(gravatar_url);
+        data["gravatar_enabled"] = json!(gravatar_enabled);
         data["selected_gravatar"] = json!(if setting == Some("gravatar") {
             draft
                 .as_ref()
                 .and_then(|fields| fields.get("gravatar_enabled"))
                 .is_some_and(|value| value == "true")
         } else {
-            snapshot.gravatar_enabled
+            gravatar_enabled
                 && matches!(
                     avatar_source,
                     avatar_choice::Source::Gravatar | avatar_choice::Source::Automatic
@@ -600,7 +697,7 @@ impl AccountPage<'_> {
         data["shortcut_choices"] = json!(super::shortcut_choices(
             slug,
             &labels,
-            can_manage || self.view.system_administrator()
+            can_manage || view.system_administrator()
         ));
         let stored = serde_json::to_value(snapshot.mobile_shortcuts).unwrap_or_default();
         data["shortcut_slots"] = json!((1..=3).map(|slot| {
@@ -609,11 +706,20 @@ impl AccountPage<'_> {
         }).collect::<Vec<_>>());
         data["sidebar_links"] = json!([]);
         data["authenticity_token"] = json!(authenticity_token);
-        data["account_access"] =
-            match profile::account_access::load(&self.ctx.db, security.account_id).await {
+        data["account_access"] = if let Some(value) = profile_access {
+            json!(value)
+        } else {
+            match profile::account_access::load(
+                &self.ctx.db,
+                security.account_id,
+                access::MembershipLookup::Standard,
+            )
+            .await
+            {
                 Ok(value) => json!(value),
                 Err(error) => return operation_error(error),
-            };
+            }
+        };
         data["security"] = json!(crate::views::profile_security::context(
             &security,
             principal.time_zone(),
@@ -622,7 +728,7 @@ impl AccountPage<'_> {
         ));
         data["labels"] = labels;
         data["system_info"] = json!({"development":self.ctx.environment == loco_rs::environment::Environment::Development,"version":env!("CARGO_PKG_VERSION"),"worktree":env!("MEDTRACKER_BUILD_WORKTREE"),"commit":env!("MEDTRACKER_BUILD_COMMIT")});
-        match format::render().view(self.view, "profile/show.html", data) {
+        match format::render().view(view, "profile/show.html", data) {
             Ok(response) => (
                 if draft.is_some() {
                     StatusCode::UNPROCESSABLE_ENTITY

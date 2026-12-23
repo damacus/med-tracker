@@ -2,6 +2,8 @@
 mod account_closure_mail;
 #[path = "care_api/account_sessions.rs"]
 mod account_sessions;
+#[path = "care_api/admin_page_read.rs"]
+mod admin_page_read;
 #[path = "care_api/administration.rs"]
 mod administration;
 #[path = "care_api/ai_suggestions.rs"]
@@ -53,6 +55,8 @@ mod dashboard;
 mod dashboard_benchmark;
 #[path = "care_api/dashboard_read.rs"]
 mod dashboard_read;
+#[path = "care_api/remaining_form_read.rs"]
+mod dashboard_remaining_form_read;
 #[path = "care_api/data_exports.rs"]
 mod data_exports;
 #[path = "care_api/detail_read.rs"]
@@ -81,6 +85,8 @@ mod health_events;
 mod health_pages_conditions;
 #[path = "care_api/health_event_page_read.rs"]
 mod health_pages_events;
+#[path = "care_api/history_page_read.rs"]
+mod history_page_read;
 #[path = "care_api/inventory_read.rs"]
 mod inventory_read;
 #[path = "care_api/invitations.rs"]
@@ -131,6 +137,8 @@ mod person_medication_reorder;
 mod person_owned_schedules;
 #[path = "care_api/personal_read.rs"]
 mod personal_read;
+#[path = "care_api/plan_page_read.rs"]
+mod plan_page_read;
 #[path = "care_api/platform.rs"]
 mod platform;
 #[path = "care_api/portable_export.rs"]
@@ -141,6 +149,8 @@ mod portable_imports;
 mod profile;
 #[path = "care_api/profile_export.rs"]
 mod profile_export;
+#[path = "care_api/profile_page_read.rs"]
+mod profile_page_read;
 #[path = "care_api/push_subscriptions.rs"]
 mod push_subscriptions;
 #[path = "care_api/referrals.rs"]

@@ -107,6 +107,16 @@ pub(crate) struct Presentation {
 }
 
 impl Presentation {
+    pub(crate) fn account_fragment(&self) -> bool {
+        self.fragment
+            && !self.complete
+            && self.household.is_none()
+            && !matches!(
+                self.kind,
+                FlowKind::History | FlowKind::Plans | FlowKind::Operation
+            )
+    }
+
     pub(crate) fn from_request(parts: &Parts) -> Result<Option<Self>, Box<Response>> {
         let path = parts.uri.path();
         let canonical = path == "/profile";
@@ -229,6 +239,7 @@ impl Presentation {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Frame {
     pub presentation: Presentation,
     name: String,
@@ -250,24 +261,17 @@ impl Frame {
         session: &Session<SessionPgPool>,
         headers: &HeaderMap,
         presentation: Presentation,
+        profile_read: bool,
     ) -> Result<Option<Self>, Box<Response>> {
         use crate::models::{errors::OperationError, identity::resource::AuthenticationError};
 
-        let principal =
-            match browser::authenticate(&ctx.db, session, ctx.config.settings.as_ref()).await {
-                Ok(principal) => principal,
-                Err(
-                    AuthenticationError::Unauthenticated
-                    | AuthenticationError::Forbidden
-                    | AuthenticationError::NotFound
-                    | AuthenticationError::InsufficientScope { .. },
-                ) => return Ok(None),
-                Err(error @ AuthenticationError::Unavailable) => {
-                    return Err(Box::new(authentication_error(error)));
-                }
-            };
-        let transaction = match principal.account_transaction(&ctx.db, false).await {
-            Ok(transaction) => transaction,
+        let authority = if profile_read {
+            browser::begin_account_read(&ctx.db, session, ctx.config.settings.as_ref()).await
+        } else {
+            super::account_profile::begin(ctx, session, false).await
+        };
+        let (principal, transaction) = match authority {
+            Ok(value) => value,
             Err(
                 AuthenticationError::Unauthenticated
                 | AuthenticationError::Forbidden
@@ -452,7 +456,7 @@ pub(crate) async fn open(input: Open) -> Response {
                 session,
                 token,
                 headers,
-                ShellViewEngine(view),
+                crate::controllers::shell::HistoryView(view, None),
                 request,
                 Ok(Query(Default::default())),
             )
@@ -464,7 +468,7 @@ pub(crate) async fn open(input: Open) -> Response {
                 session,
                 headers,
                 token,
-                ShellViewEngine(view),
+                crate::controllers::shell::HistoryView(view, None),
             )
             .await
         }
