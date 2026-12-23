@@ -1,3 +1,7 @@
+pub(crate) use page::{
+    lock_report_actions, report_actions, report_identity, verify_health_download,
+};
+
 use super::*;
 use crate::models::{
     entities::{account, active_storage_attachment, medication, person_medication, schedule},

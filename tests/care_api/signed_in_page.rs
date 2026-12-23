@@ -320,10 +320,12 @@ impl PageQueryBudget {
         }
     }
 
+    pub(crate) async fn measure<T>(&self, request: impl Future<Output = T>) -> T {
+        request.with_subscriber(self.dispatch.clone()).await
+    }
+
     pub(crate) async fn read(&self, server: &TestServer, path: &str, cookie: &str) -> String {
-        page_html(server, path, cookie)
-            .with_subscriber(self.dispatch.clone())
-            .await
+        self.measure(page_html(server, path, cookie)).await
     }
 
     pub(crate) fn calls(&self, expected_requests: usize) -> Vec<u64> {

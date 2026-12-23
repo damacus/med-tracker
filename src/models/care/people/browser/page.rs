@@ -263,3 +263,103 @@ pub(super) fn care_warning(
         Value::Null
     }
 }
+
+pub(crate) async fn report_identity(
+    page: &BrowserPage,
+    people: &[person::Model],
+    today: NaiveDate,
+) -> Result<ShellIdentity, OperationError> {
+    let current = report_access(page, people, today)?;
+    page.finish_actor(current).await
+}
+
+fn report_access(
+    page: &BrowserPage,
+    people: &[person::Model],
+    today: NaiveDate,
+) -> Result<Expr, OperationError> {
+    let tenant = &page.tenant;
+    let actor = people
+        .iter()
+        .find(|person| person.id == tenant.membership().person_id)
+        .ok_or(OperationError::Forbidden)?;
+    if !access::can_manage_household(tenant)
+        && !crate::models::care::reports::is_adult(actor, today)
+    {
+        return Err(OperationError::Forbidden);
+    }
+    disclosure(tenant, people, true)
+}
+
+pub(crate) async fn lock_report_actions<'a>(
+    page: &'a BrowserPage,
+    people: &[person::Model],
+    today: NaiveDate,
+) -> Result<crate::models::care::guardian_declarations::LockedDeclarations<'a>, OperationError> {
+    let current = report_access(page, people, today)?;
+    let ids = people.iter().map(|person| person.id).collect::<Vec<_>>();
+    let locked = guardians::lock(&page.tenant, &ids).await?;
+    page.finish_query(current).await?;
+    Ok(locked)
+}
+
+pub(crate) async fn report_actions(
+    page: &BrowserPage,
+    locked: crate::models::care::guardian_declarations::LockedDeclarations<'_>,
+    people: &[person::Model],
+    today: NaiveDate,
+    options: &mut [crate::models::care::person_selector::PersonOption],
+    current_gravatars: Expr,
+) -> Result<(ShellIdentity, HashSet<i64>), OperationError> {
+    let tenant = &page.tenant;
+    let current = report_access(page, people, today)?;
+    let (account, facts) = page
+        .finish_with::<PeopleFacts>(current, |query| {
+            query
+                .expr_as(current_gravatars, "current_gravatars")
+                .expr_as(Func::cust("clock_timestamp"), "checked_at")
+                .expr_as(locked.current_subjects(), "declared")
+                .expr_as(Expr::val(Option::<Vec<i64>>::None), "assigned");
+        })
+        .await?;
+    let managed = facts.manageable(tenant, people, &account)?;
+    let identity = ShellIdentity::from_options(account, options, facts.current_gravatars);
+    Ok((identity, managed))
+}
+
+pub(crate) async fn verify_health_download(
+    page: &BrowserPage,
+    ids: &[i64],
+    today: NaiveDate,
+) -> Result<(), OperationError> {
+    let tenant = &page.tenant;
+    let actor = tenant.membership().person_id;
+    let people = access::person_queries::household_people(tenant.scope())
+        .filter(person::Column::Id.is_in(ids.iter().copied().chain([actor])))
+        .all(tenant.transaction())
+        .await?;
+    let current = report_access(page, &people, today)?;
+    if ids == [actor]
+        && people
+            .iter()
+            .any(|p| p.id == actor && authorization::own_person_manage(tenant.membership(), p))
+    {
+        return page.finish_query(current).await;
+    }
+    let locked = guardians::lock(tenant, ids).await?;
+    let (account, facts) = page
+        .finish_with::<PeopleFacts>(current, |query| {
+            query
+                .expr_as(Expr::val(Option::<Vec<i64>>::None), "current_gravatars")
+                .expr_as(Func::cust("clock_timestamp"), "checked_at")
+                .expr_as(locked.current_subjects(), "declared")
+                .expr_as(Expr::val(Option::<Vec<i64>>::None), "assigned");
+        })
+        .await?;
+    let managed = facts.manageable(tenant, &people, &account)?;
+    if ids.iter().all(|id| managed.contains(id)) {
+        Ok(())
+    } else {
+        Err(OperationError::Forbidden)
+    }
+}

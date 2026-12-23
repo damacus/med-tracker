@@ -2,7 +2,9 @@ use super::medications::{
     authentication_error, begin, operation_error, rendering::appearance_context, request_id,
     unavailable,
 };
+use super::shell::{ReadShellView, ShellData, start_page};
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::models::care::people::browser::{lock_report_actions, report_actions, report_identity};
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
     care::{
@@ -35,6 +37,21 @@ mod appointments;
 mod follow_up;
 mod measurements;
 pub(crate) mod weekly;
+
+#[derive(Deserialize)]
+struct ReportShell {}
+
+impl super::shell::ReadQuery for ReportShell {
+    const GET_LOOKUP: crate::models::access::MembershipLookup =
+        crate::models::access::MembershipLookup::BrowserRead;
+}
+
+async fn commit_render(tenant: TenantTransaction, response: Response) -> Response {
+    if !response.status().is_server_error() && tenant.commit().await.is_err() {
+        return unavailable();
+    }
+    response
+}
 
 #[derive(Default, Deserialize)]
 struct Filters {
@@ -192,9 +209,16 @@ async fn selector(
     selected: Option<&person::Model>,
 ) -> Result<Value, OperationError> {
     let choices = person_selector::options(tenant, people).await?;
+    Ok(selector_data(&choices, selected))
+}
+
+fn selector_data(
+    choices: &[person_selector::PersonOption],
+    selected: Option<&person::Model>,
+) -> Value {
     let current =
         selected.and_then(|person| choices.iter().find(|choice| choice.id.get() == person.id));
-    Ok(json!({
+    json!({
         "people": choices,
         "selected": current.map(|person| person.id),
         "selected_name": current.map(|person| &person.name),
@@ -202,11 +226,13 @@ async fn selector(
         "selected_avatar_key": current.and_then(|person| person.avatar_key),
         "selected_avatar": current.is_some_and(|person| person.avatar),
         "selected_gravatar_url": current.and_then(|person| person.gravatar_url.as_deref()),
-    }))
+    })
 }
 
-fn view_people(rows: &[person::Model]) -> Vec<report_data::ReportPerson> {
-    rows.iter()
+fn view_people<'a>(
+    rows: impl IntoIterator<Item = &'a person::Model>,
+) -> Vec<report_data::ReportPerson> {
+    rows.into_iter()
         .map(|row| report_data::ReportPerson {
             id: row.id,
             id_string: row.id.to_string(),
@@ -313,14 +339,18 @@ async fn index(
     headers: HeaderMap,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<ReportShell>,
     query: std::result::Result<Query<Filters>, QueryRejection>,
 ) -> Response {
     let request_id = request_id(request);
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id).await {
+    let browser = match start_page(&ctx, &session, &slug, request_id).await {
         Ok(value) => value,
-        Err(error) => return authentication_error(error),
+        Err(response) => return *response,
     };
+    let principal = &browser.principal;
+    let tenant = &browser.tenant;
     let language = headers
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|value| value.to_str().ok())
@@ -334,7 +364,7 @@ async fn index(
     let today = now.with_timezone(&personal_zone).date_naive();
     let zone = match filters.report_zone {
         Some(ReportZone::Household) => {
-            match crate::models::care::weekly_recap::household_zone(&tenant).await {
+            match crate::models::care::weekly_recap::household_zone(tenant).await {
                 Ok(zone) => zone,
                 Err(error) => return operation_error(error),
             }
@@ -342,20 +372,39 @@ async fn index(
         None => personal_zone,
     };
     let report_today = now.with_timezone(&zone).date_naive();
+    let mut portraits =
+        match crate::models::profile::shell_identity::participant_portraits(tenant).await {
+            Ok(rows) => rows,
+            Err(error) => return operation_error(error),
+        };
+    let people = &mut portraits.people;
+    people.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    portraits
+        .options
+        .sort_by(|a, b| a.name.cmp(&b.name).then(a.id.get().cmp(&b.id.get())));
+    if !access::can_manage_household(tenant)
+        && !people
+            .iter()
+            .any(|p| p.id == tenant.membership().person_id && report_data::is_adult(p, today))
+    {
+        return operation_error(OperationError::Forbidden);
+    }
+    let selected = match selected_person(people, filters.person_id.as_deref()) {
+        Ok(value) => value,
+        Err(error) => return operation_error(error),
+    };
+    let locked = match lock_report_actions(&browser, people, today).await {
+        Ok(locked) => locked,
+        Err(error) => return operation_error(error),
+    };
     let result = async {
-        report_data::require_ordinary_report_access(&tenant, today).await?;
-        let people = report_data::accessible_people(&tenant, PersonAccess::View).await?;
-        let selected = selected_person(&people, filters.person_id.as_deref())?;
         let (start, end) =
             ordinary_dates(&filters, report_today).ok_or(OperationError::Validation {
                 details: json!({"error":"Report date range is invalid"}),
             })?;
-        let manageable = report_data::accessible_people(&tenant, PersonAccess::Manage).await?;
         let selected_rows = selected.map_or(people.as_slice(), std::slice::from_ref);
         let mut data =
-            report_data::ordinary_history(&tenant, selected_rows, start, end, now, zone).await?;
-        let selector = selector(&tenant, &people, selected).await?;
-        data.manageable_people = Some(view_people(&manageable));
+            report_data::ordinary_history(tenant, selected_rows, start, end, now, zone).await?;
         data.include_medication_takes =
             Some(filters.include_medication_takes.as_deref() == Some("1"));
         let membership = tenant.membership();
@@ -369,21 +418,19 @@ async fn index(
             membership.role,
             zone
         )));
-        access::recheck(&tenant).await?;
+
         let mut page = json!(data);
-        page["selector"] = selector;
         page["viewer"] = json!(viewer);
         page["viewer_id"] = json!(principal.account_id());
         page["household_report_zone"] = json!(filters.report_zone.is_some());
-        page["has_shared_follow_up"] =
-            json!(follow_up_drafts::shares::has_received(&tenant).await?);
-        if follow_up_drafts::reminders::has_due(&tenant, now).await? {
+        page["has_shared_follow_up"] = json!(follow_up_drafts::shares::has_received(tenant).await?);
+        if follow_up_drafts::reminders::has_due(tenant, now).await? {
             page["due_follow_up_person"] = json!(membership.person_id);
         }
         if let Some(subject) = selected.map(|person| PersonId::from_database(person.id))
-            && follow_up_drafts::can_edit(&tenant, subject).await?
+            && follow_up_drafts::can_edit(tenant, subject).await?
         {
-            let state = follow_up_drafts::entry_state(&tenant, subject).await?;
+            let state = follow_up_drafts::entry_state(tenant, subject).await?;
             page["follow_up"] = json!({
                 "person_id": subject.get(),
                 "has_draft": state.is_some(),
@@ -393,8 +440,8 @@ async fn index(
         Ok::<_, OperationError>(page)
     }
     .await;
-    let data = match result {
-        Ok(data) => data,
+    let (mut data, status) = match result {
+        Ok(data) => (data, StatusCode::OK),
         Err(error @ OperationError::Validation { .. }) => {
             let end = date(filters.end_date.as_deref(), report_today);
             let start =
@@ -415,26 +462,45 @@ async fn index(
             } else {
                 "end_before_start"
             };
-            return invalid_page(
-                &view,
-                &token,
-                &slug,
-                language,
-                tenant,
-                InvalidReport {
-                    filters: &filters,
-                    key,
-                    gp_draft: None,
-                },
+            (
+                json!({
+                    "error_key":key, "start_date":filters.start_date,"end_date":filters.end_date,
+                    "include_medication_takes":filters.include_medication_takes.as_deref()==Some("1"),
+                    "household_report_zone":filters.report_zone.is_some(),"viewer_id":principal.account_id(),
+                    "gp_draft": null
+                }),
+                StatusCode::UNPROCESSABLE_ENTITY,
             )
-            .await;
         }
         Err(error) => return operation_error(error),
     };
-    if tenant.commit().await.is_err() {
-        return unavailable();
+    let (identity, managed) = match report_actions(
+        &browser,
+        locked,
+        people,
+        today,
+        &mut portraits.options,
+        portraits.current_gravatars,
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(error) => return operation_error(error),
+    };
+    if data.get("follow_up").is_some() && selected.is_some_and(|row| !managed.contains(&row.id)) {
+        return operation_error(OperationError::Forbidden);
     }
-    page(&view, &token, &slug, data, StatusCode::OK, language)
+    data["selector"] = selector_data(&portraits.options, selected);
+    data["manageable_people"] = json!(view_people(
+        people.iter().filter(|row| managed.contains(&row.id))
+    ));
+    let (tenant, layout) = ShellData::from_page(browser, identity);
+    if let Some(shell) = deferred
+        && let Err(response) = shell.attach(&mut view, &slug, &token, layout)
+    {
+        return *response;
+    }
+    commit_render(tenant, page(&view, &token, &slug, data, status, language)).await
 }
 
 async fn gp_download(
@@ -443,7 +509,7 @@ async fn gp_download(
     session: Session<SessionPgPool>,
     headers: HeaderMap,
     request: Option<Extension<LocoRequestId>>,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView { view, .. }: ReadShellView<ReportShell>,
     query: std::result::Result<Query<Filters>, QueryRejection>,
 ) -> Response {
     let filters = query.ok().map(|Query(filters)| filters);
@@ -544,11 +610,24 @@ async fn gp_response(
     filters: Option<Filters>,
     consent: Option<GpConsent<'_>>,
 ) -> Response {
-    let (principal, tenant) =
+    let (principal, tenant) = if consent.is_none() {
+        match start_page(
+            context.ctx,
+            context.session,
+            context.slug,
+            request_id.to_owned(),
+        )
+        .await
+        {
+            Ok(page) => (page.principal, page.tenant),
+            Err(response) => return *response,
+        }
+    } else {
         match begin(context.ctx, context.session, context.slug, request_id).await {
             Ok(value) => value,
             Err(error) => return authentication_error(error),
-        };
+        }
+    };
     if consent.is_some_and(|consent| consent.viewer_id != principal.account_id()) {
         return operation_error(OperationError::Forbidden);
     }
@@ -652,23 +731,20 @@ async fn gp_response(
         }
         Err(error) => return operation_error(error),
     };
-    download(
-        context,
-        tenant,
-        view,
-        DownloadPayload {
-            data: report_pdf::Document::Gp(data),
-            filename: &filename,
-            event_type: "health_history_report.downloaded",
-            metadata,
-            account: principal.account_id(),
-            level: PersonAccess::Manage,
-            people,
-        },
-        request_id,
-        language,
-    )
-    .await
+    let payload = DownloadPayload {
+        data: report_pdf::Document::Gp(data),
+        filename: &filename,
+        event_type: "health_history_report.downloaded",
+        metadata,
+        account: principal.account_id(),
+        level: PersonAccess::Manage,
+        people,
+    };
+    if consent.is_none() {
+        health_download(context, tenant, view, payload, request_id, language).await
+    } else {
+        download(context, tenant, view, payload, request_id, language).await
+    }
 }
 
 async fn review_download(
@@ -807,13 +883,10 @@ async fn download(
     if tenant.commit().await.is_err() {
         return unavailable();
     }
-    let view = view.document_engine();
-    let language = language.to_owned();
-    let rendered =
-        tokio::task::spawn_blocking(move || report_pdf::render(&view, data, &language)).await;
+    let rendered = render_document(view, data, language).await;
     let bytes = match rendered {
-        Ok(Ok(bytes)) => bytes,
-        _ => {
+        Some(bytes) => bytes,
+        None => {
             return no_store(
                 (
                     StatusCode::SERVICE_UNAVAILABLE,
@@ -906,6 +979,98 @@ async fn download(
         return unavailable();
     }
     let disposition = format!("attachment; filename=\"{filename}\"");
+    pdf_response(bytes, disposition, request_id)
+}
+
+async fn render_document(
+    view: &TeraView,
+    data: report_pdf::Document,
+    language: &str,
+) -> Option<Vec<u8>> {
+    let view = view.document_engine();
+    let language = language.to_owned();
+    tokio::task::spawn_blocking(move || report_pdf::render(&view, data, &language))
+        .await
+        .ok()?
+        .ok()
+}
+
+async fn health_download(
+    context: DownloadContext<'_>,
+    tenant: TenantTransaction,
+    view: &TeraView,
+    payload: DownloadPayload<'_>,
+    request_id: &str,
+    language: &str,
+) -> Response {
+    let member = tenant.membership();
+    let expected = (
+        tenant.scope().household_id,
+        member.id,
+        member.permissions_version,
+    );
+    if tenant.commit().await.is_err() {
+        return unavailable();
+    }
+    let Some(bytes) = render_document(view, payload.data, language).await else {
+        return no_store(
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Report is temporarily unavailable",
+            )
+                .into_response(),
+        );
+    };
+    let page = match start_page(
+        context.ctx,
+        context.session,
+        context.slug,
+        request_id.to_owned(),
+    )
+    .await
+    {
+        Ok(page) => page,
+        Err(response) => return *response,
+    };
+    let tenant = &page.tenant;
+    let member = tenant.membership();
+    if page.principal.account_id() != payload.account
+        || expected
+            != (
+                tenant.scope().household_id,
+                member.id,
+                member.permissions_version,
+            )
+    {
+        return operation_error(OperationError::Forbidden);
+    }
+    let mut metadata = payload.metadata;
+    metadata["format"] = json!("pdf");
+    metadata["outcome"] = json!("success");
+    if report_data::record_download(tenant, payload.event_type, metadata)
+        .await
+        .is_err()
+    {
+        return unavailable();
+    }
+    let today = Utc::now()
+        .with_timezone(&page.principal.time_zone())
+        .date_naive();
+    if let Err(error) =
+        crate::models::care::people::browser::verify_health_download(&page, &payload.people, today)
+            .await
+    {
+        return operation_error(error);
+    }
+    if page.tenant.commit().await.is_err() {
+        return unavailable();
+    }
+    let filename = payload.filename;
+    let disposition = format!("attachment; filename=\"{filename}\"");
+    pdf_response(bytes, disposition, request_id)
+}
+
+fn pdf_response(bytes: Vec<u8>, disposition: String, request_id: &str) -> Response {
     let mut response = (
         StatusCode::OK,
         [

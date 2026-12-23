@@ -137,6 +137,8 @@ mod profile_export;
 mod push_subscriptions;
 #[path = "care_api/referrals.rs"]
 mod referrals;
+#[path = "care_api/report_page_read.rs"]
+mod report_page_read;
 #[path = "care_api/reports.rs"]
 mod reports;
 #[path = "support/request_trace_capture.rs"]

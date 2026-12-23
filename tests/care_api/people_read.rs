@@ -8,7 +8,7 @@ use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
 
 #[path = "people_read/authority.rs"]
-mod authority;
+pub(super) mod authority;
 
 const SECTIONS: [&str; 2] = ["people", "health"];
 
@@ -30,7 +30,7 @@ fn membership(household: i64, person: i64) -> household_memberships::ActiveModel
     }
 }
 
-async fn add_participants(fixture: &Fixture) -> Vec<i64> {
+pub(super) async fn add_participants(fixture: &Fixture) -> Vec<i64> {
     let now = chrono::Utc::now().naive_utc();
     let mut ids = person::Entity::insert_many((1..=30).map(|index| person::ActiveModel {
         name: Set(format!("Synthetic participant {index}")),
