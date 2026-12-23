@@ -195,6 +195,8 @@ mod stock_allocations;
 mod stock_form_read;
 #[path = "care_api/stock_orders.rs"]
 mod stock_orders;
+#[path = "care_api/stock_write_budget.rs"]
+mod stock_write_budget;
 #[path = "care_api/support_expiry.rs"]
 mod support_expiry;
 #[path = "care_api/lookup_read.rs"]
