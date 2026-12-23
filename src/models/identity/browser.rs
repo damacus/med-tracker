@@ -257,10 +257,10 @@ impl BrowserPrincipal {
         transaction: &DatabaseTransaction,
         implicit: bool,
     ) -> Result<(Vec<BrowserHousehold>, Option<BrowserHousehold>), AuthenticationError> {
-        preferences_for_locked_session(transaction, &self.identity).await?;
+        preferences_for_locked_session(transaction, &self.identity, Expr::val(true)).await?;
         let households = self.load_households(transaction).await?;
         let active = if implicit {
-            preferences_for_locked_session(transaction, &self.identity).await?;
+            preferences_for_locked_session(transaction, &self.identity, Expr::val(true)).await?;
             self.load_active_household(transaction).await?
         } else {
             None
@@ -560,13 +560,22 @@ async fn project_preferences(
     transaction: &DatabaseTransaction,
     identity: &Identity,
 ) -> Result<serde_json::Value, AuthenticationError> {
+    project_allowed_preferences(transaction, identity, Expr::val(true)).await
+}
+
+async fn project_allowed_preferences(
+    transaction: &DatabaseTransaction,
+    identity: &Identity,
+    disclosure: Expr,
+) -> Result<serde_json::Value, AuthenticationError> {
     lock_identity_session(transaction, identity).await?;
-    preferences_for_locked_session(transaction, identity).await
+    preferences_for_locked_session(transaction, identity, disclosure).await
 }
 
 async fn preferences_for_locked_session(
     transaction: &DatabaseTransaction,
     identity: &Identity,
+    disclosure: Expr,
 ) -> Result<serde_json::Value, AuthenticationError> {
     let session = identity_session::Entity::find()
         .select_only()
@@ -592,6 +601,7 @@ async fn preferences_for_locked_session(
         .filter(account::Column::Status.eq(2))
         .filter(Expr::exists(session))
         .filter(Expr::not_exists(lockout))
+        .filter(disclosure)
         .into_tuple::<serde_json::Value>()
         .one(transaction)
         .await
