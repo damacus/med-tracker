@@ -210,7 +210,7 @@ pub(in crate::models::care) async fn preview_schedule(
     Ok(row)
 }
 
-fn stock_identity(stock: &medication::Model) -> Condition {
+pub(super) fn stock_identity(stock: &medication::Model) -> Condition {
     let mut identity = Condition::all()
         .add(medication::Column::Id.eq(stock.id))
         .add(medication::Column::PortableId.eq(&stock.portable_id));
@@ -234,7 +234,10 @@ fn stock_identity(stock: &medication::Model) -> Condition {
     })
 }
 
-fn visible<E: EntityTrait>(query: Select<E>, count: usize) -> Result<Expr, OperationError> {
+pub(super) fn visible<E: EntityTrait>(
+    query: Select<E>,
+    count: usize,
+) -> Result<Expr, OperationError> {
     let count = i64::try_from(count).map_err(|_| OperationError::Unavailable)?;
     Ok(Expr::exists(
         query

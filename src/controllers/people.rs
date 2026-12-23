@@ -37,9 +37,9 @@ pub fn routes() -> Routes {
         .prefix("/households")
         .add("/{slug}/people", get(index::<false>).post(create))
         .add("/{slug}/health", get(index::<true>))
-        .add("/{slug}/people/new", get(new))
+        .add("/{slug}/people/new", get(form))
         .add("/{slug}/people/{id}", get(show).post(update))
-        .add("/{slug}/people/{id}/edit", get(edit))
+        .add("/{slug}/people/{id}/edit", get(form))
         .add(
             "/{slug}/people/{id}/measurements",
             get(measurements::index).post(measurements::submit),
@@ -277,32 +277,21 @@ async fn show(
     page::commit_response(&session, tenant, notice_key, response).await
 }
 
-async fn new(
-    State(ctx): State<AppContext>,
-    Path(slug): Path<String>,
-    session: Session<SessionPgPool>,
-    (request, headers, RawQuery(query)): (Option<Extension<LocoRequestId>>, HeaderMap, RawQuery),
-    token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-) -> Response {
-    let page = match page::Page::new(&ctx, &session, &token, &view, &slug, request).form_language(
-        &headers,
-        query.as_deref(),
-        &[],
-    ) {
-        Ok(page) => page,
-        Err(_) => return super::administration::presentation_invalid_link(&view, &headers),
-    };
-    page.form(None, None, None).await
+#[derive(serde::Deserialize)]
+struct FormPath {
+    slug: String,
+    id: Option<String>,
 }
 
-async fn edit(
+async fn form(
     State(ctx): State<AppContext>,
-    Path((slug, id)): Path<(String, String)>,
+    Path(FormPath { slug, id }): Path<FormPath>,
     session: Session<SessionPgPool>,
     (request, headers, RawQuery(query)): (Option<Extension<LocoRequestId>>, HeaderMap, RawQuery),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    ReadShellView {
+        mut view, deferred, ..
+    }: ReadShellView<DetailQuery>,
 ) -> Response {
     let page = match page::Page::new(&ctx, &session, &token, &view, &slug, request).form_language(
         &headers,
@@ -312,7 +301,17 @@ async fn edit(
         Ok(page) => page,
         Err(_) => return super::administration::presentation_invalid_link(&view, &headers),
     };
-    page.form(Some(&id), None, None).await
+    let (tenant, layout, data) = match page.form_data(id.as_deref(), None, None).await {
+        Ok(result) => result,
+        Err(response) => return *response,
+    };
+    if let Some(shell) = deferred
+        && let Err(response) = shell.attach(&mut view, &slug, &token, layout)
+    {
+        return *response;
+    }
+    let response = rendering::render(&view, &token, "people/form.html", data, None);
+    page::commit_response(&session, tenant, None, response).await
 }
 
 async fn create(

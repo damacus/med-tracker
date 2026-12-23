@@ -53,6 +53,8 @@ mod dashboard;
 mod dashboard_benchmark;
 #[path = "care_api/dashboard_read.rs"]
 mod dashboard_read;
+#[path = "care_api/remaining_form_read.rs"]
+mod dashboard_remaining_form_read;
 #[path = "care_api/data_exports.rs"]
 mod data_exports;
 #[path = "care_api/detail_read.rs"]

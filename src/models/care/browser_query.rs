@@ -575,7 +575,7 @@ pub async fn detail(
         .collect();
     let (schedules, disclosure) =
         super::browser_treatments::stock_schedules(tenant, &stock.medication, zone).await?;
-    let assignments = dose_sources(tenant, stock.medication.id, zone, None, schedules).await?;
+    let (assignments, _) = dose_sources(tenant, stock.medication.id, zone, None, schedules).await?;
     disclosure.verify(tenant).await?;
     Ok(Detail {
         stock,
@@ -592,7 +592,7 @@ pub(crate) async fn dose_assignments(
     medication_id: i64,
     zone: chrono_tz::Tz,
     selected: Option<super::dose_occurrences::SourceKey>,
-) -> Result<Vec<Assignment>, OperationError> {
+) -> Result<(Vec<Assignment>, sea_orm::sea_query::Expr), OperationError> {
     use super::dose_occurrences::SourceKey;
     let schedules = if matches!(selected, Some(SourceKey::Assignment(_))) {
         Vec::new()
@@ -618,7 +618,7 @@ async fn dose_sources(
     zone: chrono_tz::Tz,
     selected: Option<super::dose_occurrences::SourceKey>,
     schedules: Vec<schedule::Model>,
-) -> Result<Vec<Assignment>, OperationError> {
+) -> Result<(Vec<Assignment>, sea_orm::sea_query::Expr), OperationError> {
     use super::dose_occurrences::SourceKey;
     let household_id = tenant.scope().household_id;
     let records = if matches!(selected, Some(SourceKey::Schedule(_))) {
@@ -638,23 +638,31 @@ async fn dose_sources(
             .all(tenant.transaction())
             .await?
     };
-    let people: HashMap<i64, person::Model> =
-        crate::models::access::person_queries::household_participants(household_id)
-            .filter(
-                person::Column::Id.is_in(
-                    records
-                        .iter()
-                        .map(|record| record.person_id)
-                        .chain(schedules.iter().map(|record| record.person_id)),
-                ),
-            )
-            .all(tenant.transaction())
-            .await?
-            .into_iter()
-            .map(|person| (person.id, person))
-            .collect();
+    let people = crate::models::access::person_queries::household_participants(household_id)
+        .filter(
+            person::Column::Id.is_in(
+                records
+                    .iter()
+                    .map(|record| record.person_id)
+                    .chain(schedules.iter().map(|record| record.person_id)),
+            ),
+        )
+        .all(tenant.transaction())
+        .await?;
+    let disclosure = if selected.is_some() {
+        super::dashboard::disclosure(tenant, &people, &schedules, &records)?
+    } else {
+        sea_orm::sea_query::Expr::val(true)
+    };
+    let people = people
+        .into_iter()
+        .map(|person| (person.id, person))
+        .collect();
     access::recheck(tenant).await?;
-    Ok(assemble_sources(tenant, zone, records, schedules, &people))
+    Ok((
+        assemble_sources(tenant, zone, records, schedules, &people),
+        disclosure,
+    ))
 }
 
 fn assemble_sources(
