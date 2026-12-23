@@ -36,7 +36,10 @@ impl Choices {
     }
 }
 
-fn read_from(account: &account::Model, person: &str) -> Choices {
+pub(in crate::models::care::measurements) fn read_from(
+    account: &account::Model,
+    person: &str,
+) -> Choices {
     account.preferences[KEY]
         .get(format!("body_weight:{person}"))
         .and_then(|value| Choices::deserialize(value).ok())

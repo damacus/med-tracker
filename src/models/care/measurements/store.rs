@@ -107,7 +107,7 @@ pub(crate) async fn authorize_record_write(
         .map(|_| ())
 }
 
-fn household_scope(tenant: &TenantTransaction) -> Select<measurement::Entity> {
+pub(super) fn household_scope(tenant: &TenantTransaction) -> Select<measurement::Entity> {
     measurement::Entity::find()
         .filter(measurement::Column::HouseholdId.eq(tenant.scope().household_id))
         .filter(
@@ -193,7 +193,7 @@ pub(crate) async fn personal_list(
     page(db, query, history).await
 }
 
-async fn page(
+pub(super) async fn page(
     db: &DatabaseTransaction,
     mut query: Select<measurement::Entity>,
     history: &HistoryQuery,

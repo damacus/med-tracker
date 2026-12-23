@@ -10,6 +10,7 @@ use std::collections::HashSet;
 
 mod detail_read;
 mod page;
+pub(in crate::models::care) mod personal;
 pub(crate) use detail_read::read_detail;
 pub(crate) use page::read_page;
 

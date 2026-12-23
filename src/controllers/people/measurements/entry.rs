@@ -13,17 +13,31 @@ pub(in crate::controllers::people) async fn index(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(query): Query<HistoryPage>,
+    ReadShellView {
+        view,
+        deferred,
+        filters: query,
+        ..
+    }: ReadShellView<HistoryPage>,
 ) -> Response {
-    let page = match Page::open(&ctx, &session, path, request, token, view, &query.locale).await {
+    let page = match Page::read(
+        &ctx,
+        &session,
+        path,
+        request,
+        token,
+        (view, deferred),
+        &query.locale,
+    )
+    .await
+    {
         Ok(page) => page,
         Err(response) => return response,
     };
-    if let Err(error) =
-        access::require_person_access(&page.tenant, page.person.id, PersonAccess::Record).await
-    {
-        return operation_error(error);
+    match page.can_record().await {
+        Ok(true) => {}
+        Ok(false) => return operation_error(OperationError::Forbidden),
+        Err(error) => return operation_error(error),
     }
     let draft = page.draft();
     render(page, draft, None).await
@@ -46,7 +60,7 @@ pub(in crate::controllers::people) async fn submit(
         Ok(page) => page,
         Err(response) => return response,
     };
-    if form.viewer_id != page.tenant.scope().actor.account_id
+    if form.viewer_id != page.tenant().scope().actor.account_id
         || fields.person_id != page.person.portable_id
     {
         return operation_error(OperationError::Forbidden);

@@ -22,7 +22,7 @@ impl HistoryPage {
             return Ok((None, None));
         };
         let today = Utc::now()
-            .with_timezone(&household_zone(&page.tenant).await?)
+            .with_timezone(&household_zone(page.tenant()).await?)
             .date_naive();
         let dates = match range {
             Range::Week => (Some(today - Days::new(6)), Some(today)),
@@ -305,18 +305,6 @@ struct Latest<'a> {
     value: Option<String>,
 }
 
-async fn most_recent(page: &Page, kind: Kind) -> DomainResult<Option<Reading>, OperationError> {
-    let scope = weight::scope(&page.tenant, &page.person.portable_id);
-    let query = Filters {
-        kind: Some(kind),
-        limit: Some(1),
-        ..Default::default()
-    }
-    .query(&scope)?;
-    let rows = store::list(&page.tenant, &page.person.portable_id, &query).await?;
-    rows.into_iter().next().map(Reading::try_from).transpose()
-}
-
 pub(super) async fn overview(
     page: &Page,
     query: &HistoryPage,
@@ -325,10 +313,22 @@ pub(super) async fn overview(
     let latest = query.latest;
     let labels = &data["labels"];
     let mut rows = Vec::with_capacity(Kind::ALL.len());
-    let choices = weight::trends::preferences::read(&page.tenant, &page.person.portable_id).await?;
+    let Admission::Read(read, _) = &page.admission else {
+        return Err(OperationError::Unavailable);
+    };
+    let choices = read.choices;
+    let mut readings = read
+        .latest()
+        .await?
+        .into_iter()
+        .map(|row| (row.kind.clone(), row))
+        .collect::<HashMap<_, _>>();
     let show_weight = latest && choices.display == weight::trends::Display::ReadingsAndAverage;
     for kind in Kind::ALL {
-        let reading = most_recent(page, kind).await?;
+        let reading = readings
+            .remove(kind.as_str())
+            .map(Reading::try_from)
+            .transpose()?;
         let ordering = reading.as_ref().map(|value| value.observed_at);
         let preview = reading
             .as_ref()
@@ -375,7 +375,7 @@ struct Bmi {
 
 async fn bmi(page: &Page, labels: &Value) -> DomainResult<Option<Bmi>, OperationError> {
     let Some(result) = weight::bmi::latest(
-        &page.tenant,
+        page.tenant(),
         &page.person.portable_id,
         page.person
             .date_of_birth
@@ -420,7 +420,7 @@ pub(super) async fn weight_check(
         .observed_at
         .date_naive()
         .checked_sub_months(Months::new(1));
-    let scope = weight::scope(&page.tenant, &page.person.portable_id);
+    let scope = weight::scope(page.tenant(), &page.person.portable_id);
     let mut query = Filters {
         kind: Some(Kind::BodyWeight),
         from: first,
@@ -430,7 +430,7 @@ pub(super) async fn weight_check(
     }
     .query(&scope)?;
     query.before = Some((input.observed_at.naive_utc(), Uuid::nil()));
-    let rows = store::list(&page.tenant, &page.person.portable_id, &query).await?;
+    let rows = store::list(page.tenant(), &page.person.portable_id, &query).await?;
     let Some(previous) = rows.into_iter().next() else {
         return Ok(None);
     };
@@ -464,41 +464,35 @@ pub(super) async fn chart_range(
     dates: Option<(NaiveDate, NaiveDate)>,
     labels: &Value,
 ) -> DomainResult<ChartRange, OperationError> {
-    const LIMIT: usize = 1_000;
+    const LIMIT: u64 = 1_000;
     let (from, through) = if let Some(dates) = dates {
         dates
     } else {
         let today = Utc::now()
-            .with_timezone(&household_zone(&page.tenant).await?)
+            .with_timezone(&household_zone(page.tenant()).await?)
             .date_naive();
         (today - Days::new(29), today)
     };
-    let scope = weight::scope(&page.tenant, &page.person.portable_id);
-    let mut filters = Filters {
-        kind: Some(kind),
+    let scope = weight::scope(page.tenant(), &page.person.portable_id);
+    let query = weight::HistoryQuery {
+        kind,
         from: Some(from),
         until: through.succ_opt(),
-        limit: Some(100),
-        ..Default::default()
+        before: None,
+        limit: LIMIT,
     };
-    let mut readings = Vec::new();
-    loop {
-        let query = filters.query(&scope)?;
-        let rows = store::list(&page.tenant, &page.person.portable_id, &query).await?;
-        let history = weight::history(rows, &query, &scope)?;
-        readings.extend(history.data);
-        if history.next_cursor.is_none() {
-            return Ok(ChartRange {
-                charts: charts(&readings, Some(from), Some(through), labels),
-                dense: false,
-            });
-        }
-        if readings.len() >= LIMIT {
-            return Ok(ChartRange {
-                charts: Vec::new(),
-                dense: true,
-            });
-        }
-        filters.cursor = history.next_cursor;
-    }
+    let rows = match &page.admission {
+        Admission::Read(read, _) => read.chart(&query).await?,
+        Admission::Write(_) => store::list(page.tenant(), &page.person.portable_id, &query).await?,
+    };
+    let history = weight::history(rows, &query, &scope)?;
+    let dense = history.next_cursor.is_some();
+    Ok(ChartRange {
+        charts: if dense {
+            Vec::new()
+        } else {
+            charts(&history.data, Some(from), Some(through), labels)
+        },
+        dense,
+    })
 }

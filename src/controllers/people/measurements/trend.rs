@@ -26,6 +26,10 @@ pub(in crate::controllers::people) struct Location {
     updated: Option<u8>,
 }
 
+impl shell::ReadQuery for Location {
+    const GET_LOOKUP: access::MembershipLookup = access::MembershipLookup::Standard;
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::controllers::people) struct PreferenceForm {
@@ -71,26 +75,51 @@ pub(in crate::controllers::people) async fn index(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
-    Query(location): Query<Location>,
+    ReadShellView {
+        view,
+        deferred,
+        filters: location,
+        ..
+    }: ReadShellView<Location>,
 ) -> Response {
-    let page = match Page::open(&ctx, &session, path, request, token, view, &location.locale).await
+    let page = match Page::read(
+        &ctx,
+        &session,
+        path,
+        request,
+        token,
+        (view, deferred),
+        &location.locale,
+    )
+    .await
     {
         Ok(page) => page,
         Err(response) => return response,
     };
+    let fragment = matches!(location.part, Some(Part::Chart));
     match open(&page, location).await {
         Ok((status, body)) => {
-            if page.tenant.commit().await.is_err() {
-                return unavailable();
-            }
-            match body {
+            let (tenant, view, token) = match page.finish(None).await {
+                Ok(parts) => parts,
+                Err(response) if fragment && response.status() == StatusCode::CONFLICT => {
+                    return (StatusCode::CONFLICT, Json(json!({}))).into_response();
+                }
+                Err(response) => return response,
+            };
+            let response = match body {
                 Open::State(value) => (status, Json(value)).into_response(),
                 Open::Go(url) => (status, [(header::LOCATION, url)]).into_response(),
                 Open::Template(template, data) => {
-                    rendering::render(&page.view, &page.token, template, data, None)
+                    rendering::render(&view, &token, template, data, None)
                 }
+            };
+            if response.status().is_server_error() {
+                return response;
             }
+            if tenant.commit().await.is_err() {
+                return unavailable();
+            }
+            response
         }
         Err(error) => operation_error(error),
     }
@@ -103,8 +132,11 @@ enum Open {
 }
 
 async fn open(page: &Page, location: Location) -> DomainResult<(StatusCode, Open), OperationError> {
-    let choices = preferences::read(&page.tenant, &page.person.portable_id).await?;
-    let stamp = choices.stamp(&page.tenant, &page.person.portable_id);
+    let Admission::Read(read, _) = &page.admission else {
+        return Err(OperationError::Unavailable);
+    };
+    let choices = read.choices;
+    let stamp = choices.stamp(page.tenant(), &page.person.portable_id);
     if matches!(location.part, Some(Part::State)) {
         return Ok((StatusCode::OK, Open::State(json!({ "stamp": stamp }))));
     }
@@ -125,14 +157,14 @@ async fn open(page: &Page, location: Location) -> DomainResult<(StatusCode, Open
     let mut data = super::super::super::medications::rendering::appearance_context();
     let trend = trend_url(page, location.point);
     let today = Utc::now()
-        .with_timezone(&page.principal.time_zone())
+        .with_timezone(&page.principal().time_zone())
         .date_naive();
     data["title"] = labels["weight"]["trends"]["title"].clone();
     data["labels"] = labels;
     data["lang"] = json!(page.lang);
     data["slug"] = json!(page.slug);
     data["person"] = json!(page.person);
-    data["viewer_id"] = json!(page.tenant.scope().actor.account_id);
+    data["viewer_id"] = json!(page.tenant().scope().actor.account_id);
     data["choices"] = json!(choices);
     data["hidden_figures"] = json!(hidden);
     data["needs_confirmation"] = json!(needs_confirmation);
@@ -151,9 +183,7 @@ async fn open(page: &Page, location: Location) -> DomainResult<(StatusCode, Open
     ));
     data["history_url"] = json!(history_url);
     if !fragment && !confirm_history {
-        data["can_record"] = json!(
-            access::can_access_person(&page.tenant, page.person.id, PersonAccess::Record).await?
-        );
+        data["can_record"] = json!(page.can_record().await?);
         data["entry_url"] = json!(format!("{}/new?locale={}", history_path(page), page.lang));
     }
 
@@ -161,8 +191,8 @@ async fn open(page: &Page, location: Location) -> DomainResult<(StatusCode, Open
         data["chart"] =
             json!(chart::load(page, choices, today, location.point, &data["labels"]).await?);
         crate::controllers::api::care::record_browser_measurement_trends(
-            &page.tenant,
-            page.principal.provenance(),
+            page.tenant(),
+            page.principal().provenance(),
         )
         .await?;
     }
@@ -194,14 +224,14 @@ pub(in crate::controllers::people) async fn save(
         Ok(url) => url,
         Err(error) => return operation_error(error),
     };
-    if page.tenant.commit().await.is_err() {
+    if page.admission.into_tenant().commit().await.is_err() {
         return unavailable();
     }
     (StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response()
 }
 
 async fn apply(page: &Page, form: PreferenceForm) -> DomainResult<String, OperationError> {
-    if page.tenant.scope().actor.account_id != form.viewer_id
+    if page.tenant().scope().actor.account_id != form.viewer_id
         || form.person_id != page.person.portable_id
     {
         return Err(OperationError::Forbidden);
@@ -218,11 +248,11 @@ async fn apply(page: &Page, form: PreferenceForm) -> DomainResult<String, Operat
         },
         (None, Some(period), None) => Choices { period, ..expected },
         (None, None, Some(1)) => {
-            preferences::read(&page.tenant, &form.person_id).await?;
+            preferences::read(page.tenant(), &form.person_id).await?;
             return Ok(format!("{}?locale={}", history_path(page), page.lang));
         }
         _ => return Err(crate::models::care::measurements::trends::invalid_range()),
     };
-    preferences::write(&page.tenant, &form.person_id, expected, updated).await?;
+    preferences::write(page.tenant(), &form.person_id, expected, updated).await?;
     Ok(format!("{}&updated=1", trend_url(page, form.point)))
 }
