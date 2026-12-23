@@ -142,6 +142,13 @@ pub(crate) async fn wizard_profiles(
 ) -> Result<std::collections::HashMap<i64, (Times, i64)>, OperationError> {
     let mut ids = super::guardian_declarations::manageable_subjects(tenant).await?;
     ids.push(tenant.membership().person_id);
+    authorized_profiles(tenant, ids).await
+}
+
+pub(super) async fn authorized_profiles(
+    tenant: &crate::models::access::TenantTransaction,
+    ids: Vec<i64>,
+) -> Result<std::collections::HashMap<i64, (Times, i64)>, OperationError> {
     let mut result: std::collections::HashMap<_, _> =
         ids.iter().map(|&id| (id, (Times::default(), 0))).collect();
     for row in notification_preference::Entity::find()

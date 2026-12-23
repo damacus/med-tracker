@@ -4,10 +4,10 @@ use crate::{
         access::{self, TenantTransaction},
         authorization,
         care::{
-            guardian_declarations::page as guardians,
+            guardian_declarations::{LockedDeclarations, page as guardians},
             people::{Pagination, age, projection},
         },
-        entities::{carer_relationship as link, person},
+        entities::{account, carer_relationship as link, person},
         errors::OperationError,
         identity::browser::BrowserPage,
         profile::shell_identity::{self, ShellIdentity},
@@ -17,7 +17,7 @@ use crate::{
 use chrono::{DateTime, NaiveDate, Utc};
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{
-    ColumnTrait, EntityTrait, FromQueryResult, QueryFilter, QuerySelect, QueryTrait,
+    ColumnTrait, EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect, QueryTrait,
     sea_query::{Asterisk, Expr, ExprTrait, Func, Query, extension::postgres::PgFunc},
 };
 use serde_json::{Value, json};
@@ -123,6 +123,73 @@ pub(crate) async fn read_page<const HEALTH: bool>(
         meta,
         can_create,
         shell_identity,
+    })
+}
+
+pub(crate) async fn medication_chooser(
+    page: &BrowserPage,
+) -> Result<(Vec<person::Model>, ShellIdentity), OperationError> {
+    chooser_with_disclosure(page, Expr::val(true)).await
+}
+
+pub(crate) async fn chooser_with_disclosure(
+    page: &BrowserPage,
+    additional: Expr,
+) -> Result<(Vec<person::Model>, ShellIdentity), OperationError> {
+    let tenant = &page.tenant;
+    let mut people = access::person_queries::household_people(tenant.scope())
+        .order_by_asc(person::Column::Name)
+        .all(tenant.transaction())
+        .await?;
+    let ids = people.iter().map(|row| row.id).collect::<Vec<_>>();
+    let locked = guardians::lock(tenant, &ids).await?;
+    page.recheck().await?;
+    let mut portraits = shell_identity::page_portraits(tenant, &[]).await?;
+    let approved = chooser_authority(
+        page,
+        &people,
+        &locked,
+        additional,
+        portraits.current_gravatars,
+    )
+    .await?;
+    people.retain(|row| approved.manageable.contains(&row.id));
+    let identity = ShellIdentity::from_options(
+        approved.account,
+        &mut portraits.options,
+        approved.current_gravatars,
+    );
+    Ok((people, identity))
+}
+
+pub(in crate::models::care) struct ChooserAuthority {
+    pub account: account::Model,
+    pub manageable: HashSet<i64>,
+    pub current_gravatars: Option<Vec<i64>>,
+}
+
+pub(in crate::models::care) async fn chooser_authority(
+    page: &BrowserPage,
+    people: &[person::Model],
+    locked: &LockedDeclarations<'_>,
+    additional: Expr,
+    current_gravatars: Expr,
+) -> Result<ChooserAuthority, OperationError> {
+    let tenant = &page.tenant;
+    let (account, facts) = page
+        .finish_with::<PeopleFacts>(disclosure(tenant, people, true)?.and(additional), |query| {
+            query
+                .expr_as(current_gravatars, "current_gravatars")
+                .expr_as(Func::cust("clock_timestamp"), "checked_at")
+                .expr_as(locked.current_subjects(), "declared")
+                .expr_as(Expr::val(Vec::<i64>::new()), "assigned");
+        })
+        .await?;
+    let manageable = facts.manageable(tenant, people, &account)?;
+    Ok(ChooserAuthority {
+        account,
+        manageable,
+        current_gravatars: facts.current_gravatars,
     })
 }
 

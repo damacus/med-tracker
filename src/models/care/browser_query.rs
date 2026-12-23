@@ -19,6 +19,11 @@ use std::collections::HashMap;
 
 mod inventory_page;
 pub(crate) use inventory_page::{InventoryMove, InventoryRead, inventory_page};
+mod management_page;
+pub(crate) use management_page::{
+    WizardData, location_form_page, location_page, medication_form_page, wizard_context,
+    wizard_page,
+};
 
 #[derive(Serialize)]
 pub struct Assignment {
@@ -67,6 +72,13 @@ pub async fn form_context(
     id: Option<&str>,
 ) -> Result<FormContext, OperationError> {
     access::recheck(tenant).await?;
+    form_data(tenant, id).await
+}
+
+async fn form_data(
+    tenant: &TenantTransaction,
+    id: Option<&str>,
+) -> Result<FormContext, OperationError> {
     let household_id = tenant.scope().household_id;
     let locations = location::Entity::find()
         .in_tenant(household_id)

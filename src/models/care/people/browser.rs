@@ -11,7 +11,8 @@ use std::collections::HashSet;
 mod detail_read;
 mod page;
 pub(crate) use detail_read::read_detail;
-pub(crate) use page::read_page;
+pub(in crate::models::care) use page::chooser_authority;
+pub(crate) use page::{chooser_with_disclosure, medication_chooser, read_page};
 
 pub(crate) async fn detail(
     tenant: &TenantTransaction,
