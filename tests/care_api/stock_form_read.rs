@@ -174,7 +174,7 @@ async fn forms_preserve_head_and_distinguish_view_from_management() {
 #[tokio::test]
 async fn live_permission_change_denies_pending_forms() {
     for i in 0..6 {
-        let app = Application::new().await;
+        let app = Application::new_single_connection(None).await;
         let option = seed(&app.fixture, 1).await;
         let url = &paths(&app.fixture, option.id)[i];
         assert_actor_change_denied(

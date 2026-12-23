@@ -242,6 +242,10 @@ pub(crate) async fn assert_actor_change_denied(
     expected: &str,
     change: ActorChange,
 ) {
+    assert_eq!(
+        app.context.config.database.max_connections, 1,
+        "the actor change must gate tenant validation on a single connection"
+    );
     let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
     let (boot, server) = boot_page_server(&app).await;
     let initial = page_html(&server, path, &cookie).await;
