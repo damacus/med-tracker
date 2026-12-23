@@ -2,9 +2,7 @@ use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
     care::{
         dose_occurrences::SourceKey,
-        people,
         treatment_command::{DoseCycle, ScheduleType},
-        treatments::projection,
     },
     entities::{
         dosage, medication, pause_period, person, person_medication, schedule, shared_pause_closure,
@@ -15,13 +13,15 @@ use crate::models::{
 use chrono::{Datelike, NaiveDate};
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{
-    ColumnTrait, Condition, EntityTrait, FromQueryResult, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, QueryTrait,
+    ColumnTrait, Condition, EntityTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect,
+    QueryTrait,
     sea_query::{Expr, JoinType},
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
+
+pub(crate) use read::page::TreatmentPage;
 
 mod read;
 pub(in crate::models::care) use read::{
@@ -553,51 +553,6 @@ fn limit_summary(
     })
 }
 
-pub async fn index(
-    tenant: &TenantTransaction,
-    id: &str,
-    page: i64,
-    zone: chrono_tz::Tz,
-) -> Result<Value, OperationError> {
-    if page < 1 {
-        return Err(OperationError::Validation {
-            details: json!({"errors":{"page":["must be positive"]}}),
-        });
-    }
-    let (person_data, _) = people::read(tenant, id, zone).await?;
-    let person_id = person_data.data.id;
-    let schedule_query =
-        access::schedule_scope(tenant).filter(schedule::Column::PersonId.eq(person_id));
-    let assignment_query = person_medication::Entity::find()
-        .in_tenant(tenant.scope().household_id)
-        .filter(person_medication::Column::PersonId.eq(person_id))
-        .filter(person_medication::Column::RetiredAt.is_null());
-    let schedule_count = schedule_query.clone().count(tenant.transaction()).await?;
-    let assignment_count = assignment_query.clone().count(tenant.transaction()).await?;
-    let offset = page.saturating_sub(1).saturating_mul(20) as u64;
-    let schedules = schedule_query
-        .order_by_asc(schedule::Column::Id)
-        .limit(20)
-        .offset(offset)
-        .all(tenant.transaction())
-        .await?;
-    let assignments = assignment_query
-        .order_by_asc(person_medication::Column::Id)
-        .limit(20)
-        .offset(offset)
-        .all(tenant.transaction())
-        .await?;
-    let schedules =
-        projection::serialize_schedules(tenant.transaction(), tenant, schedules).await?;
-    let assignments =
-        projection::serialize_assignments(tenant.transaction(), tenant, assignments).await?;
-    let can_manage = access::can_access_person(tenant, person_id, PersonAccess::Manage).await?;
-    let medications = super::browser_query::index(tenant).await?;
-    Ok(
-        json!({"person":person_data.data,"schedules":schedules,"assignments":assignments,"medications":medications,"can_manage":can_manage,"page":page,"has_next":schedule_count.max(assignment_count)>(page as u64).saturating_mul(20)}),
-    )
-}
-
 pub(crate) struct SlotSettings {
     pub(crate) person_id: PersonId,
     pub(crate) person_name: String,
@@ -632,20 +587,29 @@ pub(crate) async fn slot_settings(
 
 pub async fn options(tenant: &TenantTransaction, person_id: &str) -> Result<Value, OperationError> {
     let slots = slot_settings(tenant, person_id).await?;
+    form_options(tenant, slots)
+        .await
+        .map(|(options, _)| options)
+}
+
+async fn form_options(
+    tenant: &TenantTransaction,
+    slots: SlotSettings,
+) -> Result<(Value, Vec<medication::Model>), OperationError> {
     let medications = access::medication_scope(tenant)
         .order_by_asc(medication::Column::Name)
         .all(tenant.transaction())
         .await?;
-    let ids: Vec<i64> = medications.iter().map(|row| row.id).collect();
     let dosages = dosage::Entity::find()
         .in_tenant(tenant.scope().household_id)
-        .filter(dosage::Column::MedicationId.is_in(ids))
+        .filter(dosage::Column::MedicationId.is_in(medications.iter().map(|row| row.id)))
         .order_by_asc(dosage::Column::Id)
         .all(tenant.transaction())
         .await?;
-    Ok(
+    Ok((
         json!({"person_id":slots.person_id,"person_name":slots.person_name,"dose_slots":slots.times.choices(),"medications":medications.iter().map(|row| json!({"id":row.id,"name":row.friendly_name.as_deref().filter(|name| !name.is_empty()).or(row.name.as_deref()).unwrap_or("Medication")})).collect::<Vec<_>>(),"dosages":dosages.iter().map(|row|json!({"id":row.id,"medication_id":row.medication_id,"amount":row.amount.normalize().to_string(),"unit":row.unit})).collect::<Vec<_>>()}),
-    )
+        medications,
+    ))
 }
 
 pub async fn source_option(

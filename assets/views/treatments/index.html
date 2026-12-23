@@ -16,7 +16,7 @@
     <h2 class="text-2xl font-semibold" id="{{ group.kind }}-heading">{{ group.label }}</h2>
     {% for record in group.records %}
     <article class="card shell-card mt-4" aria-label="{{ record.medication_name }} {{ group.kind }}"><div class="card-body">
-      <h3 class="card-title"><a class="link" href="/households/{{ slug }}/medications/{{ record.medication_id }}">{{ record.medication_name }}</a></h3>
+      <h3 class="card-title">{% if record.medication_id %}<a class="link" href="/households/{{ slug }}/medications/{{ record.medication_id }}">{{ record.medication_name }}</a>{% else %}{{ record.medication_name }}{% endif %}</h3>
       <a class="btn btn-outline self-start" href="/households/{{ slug }}/people/{{ person_id }}/treatments/{{ group.kind }}/{{ record.id }}/doses">Dose records</a>
       <p>{{ record.dose_amount | default(value="Not specified") }} {{ record.dose_unit | default(value="") }} · {% if record.paused %}Paused{% elif record.active %}Active{% else %}Outside scheduled dates{% endif %}</p>
       <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
@@ -39,7 +39,7 @@
         {% if record.current_pause_period %}<dt class="font-semibold">Pause</dt><dd>{{ record.current_pause_period.reason | replace(from="_",to=" ") }}{% if record.current_pause_period.note %} · {{ record.current_pause_period.note }}{% endif %}</dd>{% endif %}
       </dl>
       {% if record.can_manage %}
-      <a class="btn btn-ghost self-start" href="/households/{{ slug }}/people/{{ person_id }}/treatments/{{ group.kind }}/{{ record.id }}/edit">{% if group.kind == "schedules" %}Edit schedule{% else %}Edit assignment{% endif %}</a>
+      {% if record.medication_id %}<a class="btn btn-ghost self-start" href="/households/{{ slug }}/people/{{ person_id }}/treatments/{{ group.kind }}/{{ record.id }}/edit">{% if group.kind == "schedules" %}Edit schedule{% else %}Edit assignment{% endif %}</a>{% endif %}
       {% if record.paused %}
       <form method="post" action="/households/{{ slug }}/people/{{ person_id }}/treatments/{{ group.kind }}/{{ record.id }}/resume">
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><button class="btn btn-outline" type="submit">Resume treatment</button>

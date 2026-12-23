@@ -49,7 +49,7 @@ pub async fn actor_adult(
     Ok(is_adult(&actor, today))
 }
 
-pub(super) fn is_adult(actor: &person::Model, today: NaiveDate) -> bool {
+pub(crate) fn is_adult(actor: &person::Model, today: NaiveDate) -> bool {
     let by_age = actor.date_of_birth.is_some_and(|born| {
         let mut age = today.year() - born.year();
         if (today.month(), today.day()) < (born.month(), born.day()) {

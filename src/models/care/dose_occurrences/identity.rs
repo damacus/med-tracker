@@ -15,7 +15,7 @@ impl Kind {
     }
 }
 
-pub(super) enum Source {
+pub(in crate::models::care) enum Source {
     Schedule(schedule::Model),
     Assignment(person_medication::Model),
 }

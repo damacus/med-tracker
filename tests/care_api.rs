@@ -155,6 +155,8 @@ mod profile_page_read;
 mod push_subscriptions;
 #[path = "care_api/referrals.rs"]
 mod referrals;
+#[path = "care_api/report_page_read.rs"]
+mod report_page_read;
 #[path = "care_api/reports.rs"]
 mod reports;
 #[path = "support/request_trace_capture.rs"]
@@ -189,6 +191,8 @@ mod signup_timezone;
 mod startup_diagnostics;
 #[path = "care_api/stock_allocations.rs"]
 mod stock_allocations;
+#[path = "care_api/stock_form_read.rs"]
+mod stock_form_read;
 #[path = "care_api/stock_orders.rs"]
 mod stock_orders;
 #[path = "care_api/support_expiry.rs"]
@@ -201,6 +205,8 @@ mod supporting_management_read;
 mod sync;
 #[path = "requests/storage_guard.rs"]
 mod template;
+#[path = "care_api/treatment_page_read.rs"]
+mod treatment_page_read;
 #[path = "care_api/treatment_timestamps.rs"]
 mod treatment_timestamps;
 #[path = "care_api/treatments.rs"]
