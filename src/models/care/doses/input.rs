@@ -129,7 +129,8 @@ pub(super) async fn prepare(
         .await
         .map_err(OperationError::from)?;
     let all_stock = access::can_manage_household(context.tenant);
-    let linked_ids: HashSet<MedicationId> = if all_stock {
+    let needs_links = !all_stock && candidates.iter().any(|row| row.id != original.id);
+    let linked_ids: HashSet<MedicationId> = if !needs_links {
         HashSet::new()
     } else {
         let schedule_ids = schedule::Entity::find()

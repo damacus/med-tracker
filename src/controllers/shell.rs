@@ -533,6 +533,60 @@ impl FromRequestParts<AppContext> for PlatformView {
     }
 }
 
+pub(super) struct PostShellView {
+    view: ShellView,
+    deferred: Option<DeferredShell>,
+}
+
+impl FromRequestParts<AppContext> for PostShellView {
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppContext,
+    ) -> std::result::Result<Self, Self::Rejection> {
+        let (view, deferred) = ShellView::extract(
+            parts,
+            state,
+            MembershipLookup::Standard,
+            ShellLoading::Deferred,
+        )
+        .await?;
+        Ok(Self { view, deferred })
+    }
+}
+
+impl PostShellView {
+    pub(super) async fn for_error(
+        mut self,
+        ctx: &AppContext,
+        session: &Session<SessionPgPool>,
+        slug: &str,
+        request_id: &str,
+        headers: &HeaderMap,
+        token: &CsrfToken,
+    ) -> std::result::Result<ShellView, Box<Response>> {
+        if let Some(deferred) = self.deferred {
+            let authority = begin(ctx, session, slug, request_id)
+                .await
+                .map_err(authentication_error)?;
+            self.view.shell = Some(
+                load_authorized(
+                    ctx,
+                    authority,
+                    slug,
+                    headers,
+                    token,
+                    &deferred.path,
+                    MembershipLookup::Standard,
+                )
+                .await?,
+            );
+        }
+        Ok(self.view)
+    }
+}
+
 pub(super) trait ReadQuery: serde::de::DeserializeOwned + Send {
     const GET_LOOKUP: MembershipLookup;
     const USE_DECODED_HOUSEHOLD: bool = false;

@@ -590,7 +590,7 @@ async fn take(
     session: Session<SessionPgPool>,
     token: CsrfToken,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
-    ViewEngine(view): ViewEngine<TeraView>,
+    view: super::shell::PostShellView,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
     if token
@@ -605,8 +605,9 @@ async fn take(
         Err(error) => return authentication_error(error),
     };
     let result = async {
-        let detail = browser_query::detail(&tenant, &id, principal.time_zone()).await?;
-        let input = forms::take(&detail.assignments, &draft, principal.time_zone())?;
+        let assignments =
+            browser_query::detail_dose_assignments(&tenant, &id, principal.time_zone()).await?;
+        let input = forms::take(&assignments, &draft, principal.time_zone())?;
         doses::execute_attempt_in_timezone(
             &tenant,
             input,
@@ -627,6 +628,13 @@ async fn take(
             if tenant.rollback().await.is_err() {
                 return unavailable();
             }
+            let view = match view
+                .for_error(&ctx, &session, &slug, &request_id, &headers, &token)
+                .await
+            {
+                Ok(view) => view,
+                Err(response) => return *response,
+            };
             let tenant = match principal
                 .begin_household_slug(&ctx.db, &slug, request_id, ctx.config.settings.as_ref())
                 .await
@@ -778,7 +786,7 @@ async fn adjust_stock(
     session: Session<SessionPgPool>,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    view: super::shell::PostShellView,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
     if token
@@ -835,6 +843,13 @@ async fn adjust_stock(
             if tenant.rollback().await.is_err() {
                 return unavailable();
             }
+            let view = match view
+                .for_error(&ctx, &session, &slug, &request_id, &headers, &token)
+                .await
+            {
+                Ok(view) => view,
+                Err(response) => return *response,
+            };
             let tenant = match principal
                 .begin_household_slug(&ctx.db, &slug, request_id, ctx.config.settings.as_ref())
                 .await
