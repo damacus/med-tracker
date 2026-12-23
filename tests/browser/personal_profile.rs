@@ -16,6 +16,126 @@ use std::sync::{
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn push_status_waits_for_the_notifications_panel() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.add_init_script(
+                    r#"(() => {
+                const request = window.fetch;
+                window.pushRequests = [];
+                window.fetch = function (url, options) {
+                    const path = new URL(url, location.href).pathname;
+                    if (/^\/profile\/households\/[^/]+\/push(\/status)?$/.test(path)) {
+                        window.pushRequests.push(options?.method || 'GET');
+                    }
+                    return request.call(this, url, options);
+                };
+            })()"#,
+                )
+                .await
+                .unwrap();
+                let profile = format!("{}/profile", journey.origin);
+                let panel = page.locator("#notifications");
+                let status = page.locator("[data-push-status]");
+                page.goto(&profile, None).await.unwrap();
+                expect(panel.clone()).to_be_hidden().await.unwrap();
+                let initial = page
+                    .evaluate::<Vec<String>>("() => window.pushRequests", None::<()>)
+                    .await
+                    .unwrap();
+                println!("Default profile push requests {initial:?}");
+                assert!(initial.is_empty(), "{initial:?}");
+                let advanced = page.locator("[data-profile-tab=advanced]");
+                advanced.click(None).await.unwrap();
+                advanced.press("ArrowLeft", None).await.unwrap();
+                expect(panel.clone()).to_be_visible().await.unwrap();
+                expect(status.clone())
+                    .to_have_text("Browser notification delivery is not configured.")
+                    .await
+                    .unwrap();
+                page.locator("[data-profile-tab=profile]")
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.locator("[data-profile-tab=notifications]")
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(panel.clone()).to_be_visible().await.unwrap();
+                for suffix in ["", "#notifications"] {
+                    if !suffix.is_empty() {
+                        page.goto(&format!("{profile}?locale=en{suffix}"), None)
+                            .await
+                            .unwrap();
+                        expect(panel.clone()).to_be_visible().await.unwrap();
+                        expect(status.clone())
+                            .to_have_text("Browser notification delivery is not configured.")
+                            .await
+                            .unwrap();
+                    }
+                    let calls = page
+                        .evaluate::<Vec<String>>("() => window.pushRequests", None::<()>)
+                        .await
+                        .unwrap();
+                    println!("Opened notifications {suffix:?} push requests {calls:?}");
+                    assert_eq!(calls, ["GET"]);
+                }
+                for (mode, label, post) in [
+                    (
+                        "other",
+                        "The notification request failed. Try again.",
+                        false,
+                    ),
+                    (
+                        "unavailable",
+                        "The notification request failed. Try again.",
+                        false,
+                    ),
+                    ("empty", "Browser notifications are disabled.", false),
+                    ("registered", "Browser notifications are disabled.", true),
+                    (
+                        "denied",
+                        "Notifications are blocked in browser settings.",
+                        true,
+                    ),
+                ] {
+                    page.goto(&profile, None).await.unwrap();
+                    page.evaluate::<()>(include_str!("profile-push-fixture.js"), Some(mode))
+                        .await
+                        .unwrap();
+                    expect(status.clone()).to_have_text(label).await.unwrap();
+                    let calls = page
+                        .evaluate::<Vec<String>>("() => window.pushRequests", None::<()>)
+                        .await
+                        .unwrap();
+                    let expected = if post {
+                        vec!["GET", "POST"]
+                    } else {
+                        vec!["GET"]
+                    };
+                    assert_eq!(calls, expected, "{mode}");
+                    if matches!(mode, "other" | "unavailable" | "denied") {
+                        expect(page.locator("[data-push-enable]"))
+                            .to_be_disabled()
+                            .await
+                            .unwrap();
+                    }
+                }
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn profile_avatar_picker_previews_cancels_and_restores_retained_photo() {
     harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {
         Box::pin(async move {

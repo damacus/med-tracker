@@ -62,6 +62,72 @@ async fn root_and_chooser_follow_current_membership() {
 }
 
 #[tokio::test]
+async fn profile_push_subscription_status_checks_the_current_session() {
+    let app = Application::new().await;
+    let f = &app.fixture;
+    let cookie = platform::fixture_session(&app, f.account.id).await;
+    let endpoint = format!("/profile/households/{}/push/status", f.household.slug);
+    let (boot, server) = boot_page_server(&app).await;
+    let budget = PageQueryBudget::new();
+    let origin = app.context.config.server.full_url();
+    let public = url::Url::parse(&origin).unwrap();
+    let authority = &public[url::Position::BeforeHost..url::Position::AfterPort];
+    let page = budget
+        .measure(async {
+            server
+                .get("/profile")
+                .add_header(header::HOST, authority)
+                .add_header(header::COOKIE, cookie.as_str())
+                .await
+        })
+        .await;
+    assert_eq!(page.status_code(), StatusCode::OK);
+    let cookies = format!(
+        "{cookie}; medtracker_csrf={}",
+        page.cookie("medtracker_csrf").value()
+    );
+    let document = scraper::Html::parse_document(&page.text());
+    let section = scraper::Selector::parse("[data-profile-push]").unwrap();
+    let token = document
+        .select(&section)
+        .next()
+        .unwrap()
+        .attr("data-token")
+        .unwrap();
+    let request = |csrf: &str| {
+        let body = serde_json::json!({
+            "authenticity_token": csrf,
+            "endpoint": "https://example.invalid/push/test"
+        });
+        server
+            .post(&endpoint)
+            .add_header("sec-fetch-site", "same-origin")
+            .add_header(header::COOKIE, cookies.as_str())
+            .add_header(header::HOST, authority)
+            .add_header(header::ORIGIN, origin.trim_end_matches('/'))
+            .json(&body)
+    };
+    let invalid = request("invalid").await;
+    assert_eq!(invalid.status_code(), StatusCode::FORBIDDEN);
+    assert!(!invalid.text().contains("subscribed"));
+    let response = budget.measure(async { request(token).await }).await;
+    assert_eq!(response.status_code(), StatusCode::OK);
+    assert_eq!(response.header(header::CACHE_CONTROL), "no-store");
+    assert_eq!(
+        response.json::<Value>(),
+        serde_json::json!({"subscribed": false})
+    );
+    avatar::revoke_membership(f, &f.membership).await;
+    let denied = request(token).await;
+    assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
+    assert!(!denied.text().contains("subscribed"));
+    let calls = budget.calls(2);
+    println!("Profile GET and push status POST {calls:?}");
+    assert!(calls[0] <= 70 && calls[1] <= 28, "{calls:?}");
+    close_page_server(boot, server, app).await;
+}
+
+#[tokio::test]
 async fn profile_retains_account_settings_without_revoked_household_controls() {
     let app = Application::new().await;
     let f = &app.fixture;
