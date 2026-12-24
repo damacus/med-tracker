@@ -117,6 +117,20 @@ async fn location_breadcrumb_keeps_ancestors_in_keyboard_order_on_mobile() {
                     .unwrap();
                 assert!(reachable);
                 assert_no_horizontal_overflow(page).await;
+
+                let medication = page.get_by_role(AriaRole::Link, named("Synthetic tablets"));
+                let move_link = page.get_by_role(AriaRole::Link, named("Move Synthetic tablets"));
+                medication.press("Tab", None).await.unwrap();
+                expect(move_link.clone()).to_be_focused().await.unwrap();
+                move_link.press("Enter", None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Move Medication")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Synthetic cabinet")
+                    .await
+                    .unwrap();
             })
         },
     )

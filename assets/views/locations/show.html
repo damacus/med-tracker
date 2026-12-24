@@ -15,24 +15,23 @@
     <li class="card inventory-card"><div class="card-body p-4">
       <h3 class="card-title"><a class="link" href="/households/{{ slug }}/medications/{{ medication.id }}?filter_location_id={{ location.id }}">{{ medication.name }}</a></h3>
       {% if medication.quantity != null %}<p>Stock: {{ medication.quantity }} {{ medication.unit }}</p>{% endif %}
-      {% if can_manage %}<div class="flex flex-wrap gap-2 mt-2"><a class="btn btn-outline btn-sm" aria-label="Move {{ medication.name }}" href="/households/{{ slug }}/medications/{{ medication.id }}/move?filter_location_id={{ location.id }}">Move</a></div>{% endif %}
+      {% if can_manage %}<div class="card-actions mt-2"><a class="btn btn-soft btn-primary btn-sm" aria-label="Move {{ medication.name }}" href="/households/{{ slug }}/medications/{{ medication.id }}/move?filter_location_id={{ location.id }}">Move</a></div>{% endif %}
     </div></li>
   {% else %}<li>No medications are stored here.</li>{% endfor %}
   </ul>
   {% if can_manage %}
   <div class="flex flex-wrap items-center gap-3 mt-6">
-    <a class="btn btn-ghost w-fit" href="/households/{{ slug }}/locations/{{ location.id }}/edit">Edit Location</a>
-    <button type="button" class="btn btn-outline btn-error w-fit" data-dialog-open="delete-location">Delete Location</button>
+    <a class="btn btn-soft btn-primary w-fit" href="/households/{{ slug }}/locations/{{ location.id }}/edit">Edit Location</a>
+    <button type="button" class="btn btn-soft btn-error w-fit" data-dialog-open="delete-location">Delete Location</button>
   </div>
-  <dialog id="delete-location" class="modal" aria-labelledby="delete-location-title">
+  <dialog id="delete-location" class="modal" aria-labelledby="delete-location-title" aria-describedby="delete-location-description">
     <div class="modal-box">
-      <h2 id="delete-location-title" class="text-xl font-semibold">Delete Location</h2>
-      <p class="mt-4">Delete {{ location.name }}?</p>
-      <p class="mt-4">Only empty locations without administration history can be deleted. Medications and care records are never deleted with a location.</p>
+      <h2 id="delete-location-title" class="text-xl font-semibold">Delete {{ location.name }}?</h2>
+      <p id="delete-location-description" class="mt-4">Only empty locations without administration history can be deleted. Medications and care records are never deleted with a location.</p>
       <form method="post" action="/households/{{ slug }}/locations/{{ location.id }}/destroy" class="modal-action">
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
         <input type="hidden" name="etag" value="{{ etag }}">
-        <button type="button" class="btn btn-ghost" data-dialog-close>Cancel</button>
+        <button type="button" class="btn" data-dialog-close>Cancel</button>
         <button type="submit" class="btn btn-error">Delete</button>
       </form>
     </div>
