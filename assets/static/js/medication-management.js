@@ -61,6 +61,14 @@ export function mountMedicationManagement(document) {
     request?.abort();
     const current = new AbortController();
     request = current;
+    url.searchParams.set('medication_panel', '1');
+    if (url.pathname.endsWith('/locations/new') && url.searchParams.has('return_to')) {
+      const back = medicationUrl(url.searchParams.get('return_to'), medicine);
+      if (back?.pathname === medicine.pathname + '/move') {
+        back.searchParams.set('medication_panel', '1');
+        url.searchParams.set('return_to', back.pathname + back.search);
+      }
+    }
     const mutation = init.method === 'POST';
     busy = mutation;
     status.hidden = true;

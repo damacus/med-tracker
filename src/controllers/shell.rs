@@ -481,6 +481,7 @@ fn optional_shell_error<T>(
 
 #[derive(Clone)]
 pub(crate) struct ShellView {
+    medication_panel: bool,
     pub(super) deferred_profile: bool,
     canonical_workspace: bool,
     engine: TeraView,
@@ -647,6 +648,7 @@ impl ShellView {
         shell: Option<ShellContext>,
     ) -> Self {
         Self {
+            medication_panel: false,
             deferred_profile: false,
             canonical_workspace: true,
             engine,
@@ -1033,6 +1035,21 @@ impl ShellView {
             None
         };
         let view = Self {
+            medication_panel: presentation.is_none()
+                && parts
+                    .headers
+                    .get(header::ACCEPT)
+                    .is_some_and(|value| value == "text/html")
+                && flow.is_none()
+                && matches!(parts.method, Method::GET | Method::POST)
+                && parts
+                    .headers
+                    .get("sec-fetch-dest")
+                    .is_some_and(|value| value == "empty")
+                && parts.uri.query().is_some_and(|query| {
+                    url::form_urlencoded::parse(query.as_bytes())
+                        .any(|(k, v)| k == "medication_panel" && v == "1")
+                }),
             deferred_profile,
             canonical_workspace,
             engine,
@@ -1045,6 +1062,17 @@ impl ShellView {
             flow,
         };
         Ok((view, deferred))
+    }
+}
+
+fn medication_panel_template(key: &str) -> Option<&'static str> {
+    match key {
+        "medications/form.html" => Some("medications/edit_panel.html"),
+        "medications/move.html" => Some("medications/move_panel.html"),
+        "dosage_options/index.html" => Some("dosage_options/list.html"),
+        "dosage_options/form.html" => Some("dosage_options/form_panel.html"),
+        "locations/form.html" => Some("locations/form_panel.html"),
+        _ => None,
     }
 }
 
@@ -1075,6 +1103,11 @@ impl ViewRenderer for ShellView {
             }
             if data.get("lang").is_none() {
                 data["lang"] = json!(shell.locale);
+            }
+            if self.medication_panel
+                && let Some(panel) = medication_panel_template(key)
+            {
+                return self.engine.render(panel, data);
             }
             let labels = &data["labels"];
             let mut choices = choices(
