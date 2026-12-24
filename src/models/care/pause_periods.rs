@@ -243,39 +243,6 @@ impl ResumeInput {
     }
 }
 
-#[cfg(test)]
-mod typed_command_tests {
-    use super::*;
-
-    #[test]
-    fn pause_create_parses_source_and_reason_without_a_json_write_command() {
-        let command = PauseCreate::parse(&json!({"medication_pause_period": {
-            "source_type": "schedule",
-            "source_id": "00112233-4455-6677-8899-aabbccddeeff",
-            "reason": "clinician_advice",
-            "note": "Synthetic note"
-        }}))
-        .unwrap();
-        assert_eq!(command.source_kind(), "schedule");
-        assert_eq!(command.reason(), "clinician_advice");
-    }
-
-    #[test]
-    fn invalid_pause_reason_precedes_invalid_note() {
-        let error = PauseCreate::from_fields(
-            "schedule",
-            "00112233-4455-6677-8899-aabbccddeeff",
-            Some(&json!("bad")),
-            Some(&json!(42)),
-        )
-        .err()
-        .expect("both fields are invalid");
-        let OperationError::Validation { details } = error else {
-            panic!("expected validation")
-        };
-        assert_eq!(details["errors"]["reason"], json!(["is invalid"]));
-    }
-}
 type ApiError = OperationError;
 struct AuthContext<'a> {
     tenant: &'a TenantTransaction,
@@ -484,4 +451,38 @@ async fn record_change(
     let now = Utc::now().naive_utc();
     api_change_event::ActiveModel{household_id:Set(context.tenant.scope().household_id),household_membership_id:Set(Some(context.tenant.membership().id)),account_id:Set(Some(context.tenant.scope().actor.account_id)),action:Set(row.action.into()),record_type:Set(row.record_type.into()),record_id:Set(row.record_id),record_portable_id:Set(Some(row.portable_id.into())),request_id:Set(Some(request_id.into())),metadata:Set(json!({"record_type":row.record_type,"record_id":row.record_id,"portable_id":row.portable_id,"person_portable_id":row.person_portable_id})),occurred_at:Set(now),created_at:Set(now),updated_at:Set(now),..Default::default()}.insert(db).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod typed_command_tests {
+    use super::*;
+
+    #[test]
+    fn pause_create_parses_source_and_reason_without_a_json_write_command() {
+        let command = PauseCreate::parse(&json!({"medication_pause_period": {
+            "source_type": "schedule",
+            "source_id": "00112233-4455-6677-8899-aabbccddeeff",
+            "reason": "clinician_advice",
+            "note": "Synthetic note"
+        }}))
+        .unwrap();
+        assert_eq!(command.source_kind(), "schedule");
+        assert_eq!(command.reason(), "clinician_advice");
+    }
+
+    #[test]
+    fn invalid_pause_reason_precedes_invalid_note() {
+        let error = PauseCreate::from_fields(
+            "schedule",
+            "00112233-4455-6677-8899-aabbccddeeff",
+            Some(&json!("bad")),
+            Some(&json!(42)),
+        )
+        .err()
+        .expect("both fields are invalid");
+        let OperationError::Validation { details } = error else {
+            panic!("expected validation")
+        };
+        assert_eq!(details["errors"]["reason"], json!(["is invalid"]));
+    }
 }
