@@ -372,7 +372,13 @@ async fn take(
     {
         return operation_error(OperationError::Forbidden);
     }
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id(request.clone())).await
+    let (principal, tenant) = match super::medications::begin_medication_write(
+        &ctx,
+        &session,
+        &slug,
+        &request_id(request.clone()),
+    )
+    .await
     {
         Ok(value) => value,
         Err(error) => return authentication_error(error),

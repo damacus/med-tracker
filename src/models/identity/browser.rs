@@ -666,6 +666,32 @@ pub async fn authenticate(
     Ok(principal)
 }
 
+pub(crate) async fn begin_medication_write(
+    db: &DatabaseConnection,
+    session: &Session<SessionPgPool>,
+    slug: &str,
+    request_id: String,
+    settings: Option<&serde_json::Value>,
+) -> Result<(BrowserPrincipal, TenantTransaction), AuthenticationError> {
+    let identity = session
+        .get::<Identity>("identity")
+        .ok_or(AuthenticationError::Unauthenticated)?;
+    let lookup = transaction(db).await?;
+    let account = validate(&lookup, &identity, true).await?;
+    let principal = BrowserPrincipal::from_preferences(identity, &account.preferences, settings)?;
+    let scope = principal.household_scope(&lookup, slug, request_id).await?;
+    lookup.commit().await.map_err(unavailable)?;
+
+    let tenant = access::begin_medication_write(db, &scope, settings)
+        .await
+        .map_err(super::resource::operation_error)?;
+    if let Err(error) = validate(tenant.transaction(), &principal.identity, false).await {
+        tenant.rollback().await.map_err(unavailable)?;
+        return Err(error);
+    }
+    Ok((principal, tenant))
+}
+
 pub(crate) async fn begin_episode_read(
     db: &DatabaseConnection,
     session: &Session<SessionPgPool>,

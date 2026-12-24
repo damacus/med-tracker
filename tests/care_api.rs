@@ -20,6 +20,8 @@ mod audit_logs;
 mod audit_logs_browser;
 #[path = "care_api/canonical_identity.rs"]
 mod canonical_identity;
+#[path = "care_api/medication_write_admission.rs"]
+mod medication_write_admission;
 
 #[path = "care_api/approved_sharing.rs"]
 mod approved_sharing;

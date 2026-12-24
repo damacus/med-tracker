@@ -106,6 +106,14 @@ pub async fn begin_browser_read(
     begin_with_lookup(db, scope, settings, MembershipLookup::BrowserRead).await
 }
 
+pub(crate) async fn begin_medication_write(
+    db: &DatabaseConnection,
+    scope: &HouseholdScope,
+    settings: Option<&serde_json::Value>,
+) -> Result<TenantTransaction, OperationError> {
+    begin_with_lookup(db, scope, settings, MembershipLookup::BrowserRead).await
+}
+
 pub(crate) async fn verify_history_destination(
     db: &DatabaseTransaction,
     scope: &HouseholdScope,

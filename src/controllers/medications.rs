@@ -348,6 +348,22 @@ async fn index(
     response
 }
 
+pub(super) async fn begin_medication_write(
+    ctx: &AppContext,
+    session: &Session<SessionPgPool>,
+    slug: &str,
+    request_id: &str,
+) -> std::result::Result<(BrowserPrincipal, TenantTransaction), AuthenticationError> {
+    browser::begin_medication_write(
+        &ctx.db,
+        session,
+        slug,
+        request_id.to_owned(),
+        ctx.config.settings.as_ref(),
+    )
+    .await
+}
+
 pub(super) async fn begin(
     ctx: &AppContext,
     session: &Session<SessionPgPool>,
@@ -600,7 +616,8 @@ async fn take(
         return operation_error(OperationError::Forbidden);
     }
     let request_id = request_id(request);
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id).await {
+    let (principal, tenant) = match begin_medication_write(&ctx, &session, &slug, &request_id).await
+    {
         Ok(value) => value,
         Err(error) => return authentication_error(error),
     };
@@ -788,7 +805,8 @@ async fn adjust_stock(
         return operation_error(OperationError::Forbidden);
     }
     let request_id = request_id(request);
-    let (principal, tenant) = match begin(&ctx, &session, &slug, &request_id).await {
+    let (principal, tenant) = match begin_medication_write(&ctx, &session, &slug, &request_id).await
+    {
         Ok(value) => value,
         Err(error) => return authentication_error(error),
     };
