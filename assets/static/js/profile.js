@@ -63,6 +63,52 @@ if (tablist) {
   selectTab(location.hash.slice(1));
 }
 
+let pendingProfileSaves = 0;
+let needsDockRefresh = false;
+let profileRevision = 0;
+
+function profileShortcuts(response, result, slug) {
+  const url = new URL(response.url);
+  const profile = result.querySelector('[data-avatar-profile-session]')?.dataset;
+  const dock = result.querySelector('[data-mobile-shortcuts]');
+  const label = dock?.getAttribute('aria-label');
+  if (url.origin !== location.origin || url.pathname !== '/profile'
+      || response.status !== 200 || !response.headers.get('content-type')?.startsWith('text/html')
+      || !/(?:^|,)\s*no-store\s*(?:,|$)/i.test(response.headers.get('cache-control') || '')
+      || !profile?.avatarProfileSession
+      || profile.avatarProfileSession !== document.querySelector('[data-avatar-profile-session]')?.dataset.avatarProfileSession
+      || profile.profileHousehold !== slug || profile.profileLanguage !== document.documentElement.lang
+      || !label || dock.children.length > 3) return null;
+  const links = [];
+  for (const anchor of dock.children) {
+    const icon = anchor.querySelector('svg use')?.getAttribute('href');
+    const id = icon?.match(/^\/static\/profile-icons\.svg#([a-z_]+)$/)?.[1];
+    const href = anchor.getAttribute('href');
+    const label = anchor.getAttribute('aria-label');
+    const link = { id, href, label };
+    if (!shortcutTarget(link, slug)) return null;
+    links.push(link);
+  }
+  return { links, label };
+}
+
+async function refreshProfileDock(slug, revision) {
+  try {
+    const response = await fetch(`/profile?household=${encodeURIComponent(slug)}`, {
+      cache: 'no-store', headers: { Accept: 'text/html', 'Accept-Language': document.documentElement.lang },
+    });
+    const template = document.createElement('template');
+    template.innerHTML = await response.text();
+    if (revision !== profileRevision || document.body.dataset.navigationHousehold !== slug) return;
+    const detail = profileShortcuts(response, template.content, slug);
+    if (!detail) return location.reload();
+    needsDockRefresh = false;
+    document.dispatchEvent(new CustomEvent('profile-saved', { detail }));
+  } catch {
+    if (revision === profileRevision) location.reload();
+  }
+}
+
 document.addEventListener('submit', async event => {
   const form = event.target.closest('form[data-profile-form]');
   const dialog = form?.closest('dialog');
@@ -83,6 +129,9 @@ document.addEventListener('submit', async event => {
   const body = form.enctype === 'multipart/form-data' ? new FormData(form) : new URLSearchParams(new FormData(form));
   const controls = [...pendingRegion.querySelectorAll('button, input, select, textarea')].filter(control => !control.disabled);
   controls.forEach(control => { control.disabled = true; });
+  const slug = document.body?.dataset.navigationHousehold;
+  const revision = ++profileRevision;
+  pendingProfileSaves++;
   let avatarError;
   try {
     const response = await fetch(form.action, { method: 'POST', body, headers: { Accept: 'text/html' }, cache: 'no-store' });
@@ -102,7 +151,9 @@ document.addEventListener('submit', async event => {
     const responseTemplate = document.createElement('template');
     responseTemplate.innerHTML = await response.text();
     const documentResult = responseTemplate.content;
-    const responseSession = documentResult.querySelector('[data-avatar-profile-session]')?.dataset.avatarProfileSession;
+    const resultProfile = documentResult.querySelector('[data-avatar-profile-session]')?.dataset;
+    const responseSession = resultProfile?.avatarProfileSession;
+    const responseHousehold = resultProfile?.profileHousehold || undefined;
     if (avatarUnavailable) {
       if (profileSession && responseSession && responseSession !== profileSession) {
         location.reload();
@@ -113,7 +164,8 @@ document.addEventListener('submit', async event => {
       }
       throw new Error('Avatar setting unavailable');
     }
-    if (profileSession && responseSession !== profileSession) {
+    if ((profileSession && responseSession !== profileSession)
+        || (response.ok && (slug !== document.body?.dataset.navigationHousehold || slug !== responseHousehold))) {
       location.reload();
       return;
     }
@@ -152,7 +204,12 @@ document.addEventListener('submit', async event => {
     } else if (dialog) dialog.close();
     else (region ? document.getElementById(region.id) : replacement)?.querySelector('[type="submit"]')?.focus();
     if (profileStatus) profileStatus.textContent = avatarNotice ? '' : profileStatus.dataset.savedLabel;
-    document.dispatchEvent(new Event('profile-saved'));
+    if (slug) {
+      const detail = pendingProfileSaves === 1 && revision === profileRevision && !needsDockRefresh
+        && profileShortcuts(response, documentResult, slug);
+      if (detail) document.dispatchEvent(new CustomEvent('profile-saved', { detail }));
+      else needsDockRefresh = true;
+    }
   } catch {
     let error = form.querySelector('[data-profile-submit-error]');
     if (!error) {
@@ -166,6 +223,10 @@ document.addEventListener('submit', async event => {
     error.textContent = (avatarForm ? avatarError || labels?.avatarUncertain : labels?.failureLabel) || '';
     error.focus();
   } finally {
+    pendingProfileSaves--;
+    if (!pendingProfileSaves && needsDockRefresh && slug === document.body?.dataset.navigationHousehold) {
+      void refreshProfileDock(slug, profileRevision);
+    }
     delete pendingRegion.dataset.submitting;
     controls.forEach(control => { control.disabled = false; });
   }

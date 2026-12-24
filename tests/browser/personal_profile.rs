@@ -646,3 +646,69 @@ async fn profile_zip_explains_archive_limits_before_download() {
     )
     .await;
 }
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn profile_saves_refresh_shortcuts_from_the_saved_page() {
+    harness::journey(Viewport { width: 390, height: 844 }, |journey| {
+        Box::pin(async move {
+            harness::sign_in(journey).await;
+            let page = &journey.page;
+            page.goto(&format!("{}/profile?household=persistence-fixture", journey.origin), None).await.unwrap();
+            let (sender, mut requests) = tokio::sync::mpsc::unbounded_channel();
+            page.on_request(move |request| {
+                let url = url::Url::parse(&request.url()).unwrap();
+                if url.path() == "/profile" || url.path().starts_with("/profile/") {
+                    sender.send((request.method(), url.path().to_owned(), request.is_navigation_request())).unwrap();
+                }
+                async { Ok(()) }
+            }).await.unwrap();
+            let dock = page.locator("[data-mobile-shortcuts]");
+            let mut counts = Vec::new();
+            for setting in ["avatar", "timezone", "shortcuts"] {
+                if setting == "timezone" {
+                    page.locator("[data-profile-tab=look-and-feel]").click(None).await.unwrap();
+                }
+                let summary = page.locator(format!("#profile-{setting} > summary"));
+                expect(summary.clone()).to_be_visible().await.unwrap();
+                summary.click(None).await.unwrap();
+                let form = match setting {
+                    "avatar" => {
+                        page.locator("#profile-avatar-library > summary").click(None).await.unwrap();
+                        let rocket = page.locator("#profile-avatar-picker-form input[value=rocket]");
+                        expect(rocket.clone()).to_be_visible().await.unwrap();
+                        rocket.press("Space", None).await.unwrap();
+                        expect(rocket).to_be_checked().await.unwrap();
+                        "avatar-picker"
+                    }
+                    "timezone" => {
+                        page.locator("#profile-timezone-select").select_option("America/New_York", None).await.unwrap();
+                        setting
+                    }
+                    _ => {
+                        for (index, choice) in ["profile", "inventory", "dashboard"].iter().enumerate() {
+                            page.locator(format!("#profile-shortcut-{}", index + 1)).select_option(*choice, None).await.unwrap();
+                        }
+                        setting
+                    }
+                };
+                dock.evaluate::<()>("dock => dock.replaceChildren()", None::<()>).await.unwrap();
+                page.locator(format!("#profile-{form}-form button[type=submit]")).press("Enter", None).await.unwrap();
+                expect(dock.locator("a").first()).to_be_visible().await.unwrap();
+                match setting {
+                    "avatar" => expect(page.locator("main [data-profile-avatar] svg use").first()).to_have_attribute("href", "/static/person-avatars.svg#rocket").await.unwrap(),
+                    "timezone" => expect(page.locator("#profile-timezone-summary")).to_contain_text("America/New_York").await.unwrap(),
+                    _ => expect(dock.locator("a").first()).to_have_attribute("aria-current", "page").await.unwrap(),
+                }
+                let mut observed = Vec::new();
+                while let Ok(request) = requests.try_recv() {
+                    observed.push(request);
+                }
+                println!("{setting} profile requests (method, path, document navigation) {observed:?}");
+                assert!(observed.iter().all(|entry| !entry.2));
+                counts.push(observed.len());
+            }
+            assert_eq!(counts, [2, 2, 2]);
+        })
+    }).await;
+}
