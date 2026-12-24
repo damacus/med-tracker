@@ -199,8 +199,8 @@ async fn refills(
 
 #[derive(Serialize)]
 pub struct Recap {
-    start: NaiveDate,
-    end: NaiveDate,
+    pub(crate) start: NaiveDate,
+    pub(crate) end: NaiveDate,
     recorded: usize,
     missed: usize,
     stock_changes: usize,

@@ -10,6 +10,81 @@ use crate::harness;
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn weekly_recap_distinguishes_current_stock_from_the_report_week() {
+    use med_tracker::models::_entities::medications;
+    use sea_orm::prelude::Decimal;
+
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                medications::ActiveModel {
+                    id: Set(80001),
+                    current_supply: Set(Some(Decimal::ZERO)),
+                    ..Default::default()
+                }
+                .update(&journey.admin)
+                .await
+                .unwrap();
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let reports = format!("{}/households/persistence-fixture/reports", journey.origin);
+                page.goto(&format!("{reports}/weekly/2024-12-30"), None)
+                    .await
+                    .unwrap();
+                let refills =
+                    page.get_by_role(AriaRole::Region, harness::named("Refills to arrange"));
+                expect(refills.get_by_text("Out of stock", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(refills.get_by_text("Based on current stock", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.get_by_text("30 Dec 2024 to 5 Jan 2025", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                let reports_link = page
+                    .get_by_role(AriaRole::Navigation, harness::named("Breadcrumb"))
+                    .get_by_role(AriaRole::Link, harness::named("Reports"));
+                let details =
+                    page.get_by_role(AriaRole::Link, harness::named("View detailed report"));
+                for (width, height, layout) in [(390, 844, "mobile"), (1440, 1000, "desktop")] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    reports_link.press("Tab", None).await.unwrap();
+                    expect(details.clone()).to_be_focused().await.unwrap();
+                    for mode in ["light", "dark"] {
+                        harness::device_appearance(page, mode).await;
+                        harness::capture(page, &format!("weekly-recap-activity-{layout}-{mode}"))
+                            .await;
+                    }
+                }
+                page.keyboard().press("Enter", None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Heading, harness::named("Health Report")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    page.url(),
+                    format!(
+                        "{reports}?start_date=2024-12-30&end_date=2025-01-05&report_zone=household"
+                    )
+                );
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn gp_appointment_waits_for_autosave_before_accepting_input() {
     harness::journey(
         Viewport {

@@ -428,7 +428,6 @@ es:
   breadcrumb:
     label: "Ruta de navegación"
     health: "Salud"
-    earlier: "Mostrar páginas anteriores"
   health_events:
     episode:
       timeline: "Cronología del episodio"

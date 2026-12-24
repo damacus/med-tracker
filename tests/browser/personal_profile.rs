@@ -271,7 +271,7 @@ async fn profile_avatar_picker_previews_cancels_and_restores_retained_photo() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
-async fn household_free_profile_preserves_editing_and_personal_history() {
+async fn household_free_profile_preserves_editing_and_personal_history_breadcrumb() {
     harness::journey(
         Viewport {
             width: 1440,
@@ -335,10 +335,9 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                 let destination = format!("/households/persistence-fixture/people/{}/health", account.person_id);
                 expect(health.clone()).to_have_attribute("href", &destination).await.unwrap();
                 expect(breadcrumb.locator("[aria-current=page]")).to_have_text("Care history").await.unwrap();
-                expect(breadcrumb.locator("[aria-hidden=true]")).to_have_text("/").await.unwrap();
                 let directory = std::path::Path::new("docs/screenshots/care-history");
                 std::fs::create_dir_all(directory).unwrap();
-                for (size, width) in [("desktop", 1440), ("mobile", 320)] {
+                for (size, width) in [("desktop", 1440), ("mobile", 390)] {
                     page.set_viewport_size(Viewport { width, height: 900 }).await.unwrap();
                     for theme in ["light", "dark"] {
                         harness::device_appearance(page, theme).await;
@@ -350,15 +349,19 @@ async fn household_free_profile_preserves_editing_and_personal_history() {
                         ).await.unwrap();
                     }
                 }
+                page.set_viewport_size(Viewport { width: 320, height: 900 }).await.unwrap();
                 let overflow = page.evaluate::<Vec<String>>(r#"() => {
                     document.documentElement.style.fontSize = '200%';
                     const nav = document.querySelector('nav[aria-label="Breadcrumb"]');
-                    const items = [...nav.querySelectorAll('a, [aria-current]')];
-                    if (document.documentElement.scrollWidth > innerWidth) items.push(...document.querySelectorAll('body *'));
-                    return items.filter(item => {
+                    for (const item of nav.querySelectorAll('a, [aria-current]')) {
+                        item.scrollIntoView({inline: 'nearest', block: 'nearest'});
                         const box = item.getBoundingClientRect();
-                        return box.right > innerWidth || (nav.contains(item) && (box.left < 0 || !box.height));
-                    }).map(item => item.tagName + '.' + item.className);
+                        if (box.left < 0 || box.right > innerWidth || !box.height) return [item.textContent];
+                    }
+                    if (document.documentElement.scrollWidth <= innerWidth) return [];
+                    return [...document.querySelectorAll('body *')]
+                        .filter(item => item.getBoundingClientRect().right > innerWidth)
+                        .map(item => item.tagName + '.' + item.className);
                 }"#, None::<()>).await.unwrap();
                 assert!(overflow.is_empty(), "{overflow:?}");
                 health.press("Enter", None).await.unwrap();

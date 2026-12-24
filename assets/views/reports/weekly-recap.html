@@ -1,34 +1,45 @@
 {% extends "layouts/base.html" %}
 {% block content %}
-<section class="max-w-3xl mx-auto space-y-6">
+<section class="max-w-3xl mx-auto space-y-4 sm:space-y-6">
   {{ <Breadcrumb
     parent={ {"label": "Reports", "href": "/households/" ~ slug ~ "/reports"} }
     current={title}
   /> }}
-  <header>
-    <h1 class="text-3xl font-semibold">Weekly recap</h1>
-    <p class="text-base-content/70"><time datetime="{{ recap.start }}">{{ recap.start }}</time> to <time datetime="{{ recap.end }}">{{ recap.end }}</time></p>
-  </header>
+  <h1 class="text-3xl font-semibold">Weekly recap</h1>
   {% if recap.refills | length > 0 %}
-  <section class="card bg-base-100 border border-base-300" aria-labelledby="recap-refills">
-    <div class="card-body">
+  <section class="shell-panel p-5 sm:p-6" aria-labelledby="recap-refills">
+    <header class="mb-4">
       <h2 id="recap-refills" class="card-title">Refills to arrange</h2>
-      <ul class="divide-y divide-base-300">
-        {% for refill in recap.refills %}
-        <li class="py-2">
-          <strong>{{ refill.name }}{% if refill.option %} · {{ refill.option }}{% endif %}</strong>
-          <p>{% if refill.days == 0 %}Out of stock. Refill as soon as possible.{% elif refill.days == 1 %}About 1 day left. Refill as soon as possible.{% elif refill.days %}About {{ refill.days }} days left. Refill as soon as possible.{% else %}At reorder threshold. Plan a refill.{% endif %}</p>
-        </li>
-        {% endfor %}
-      </ul>
-    </div>
+      <p class="shell-muted text-sm">Based on current stock</p>
+    </header>
+    <ul class="divide-y divide-base-300 border-t border-base-300">
+      {% for refill in recap.refills %}
+      <li class="pt-4 pb-4 last:pb-0 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <strong class="wrap-anywhere">{{ refill.name }}{% if refill.option %} · {{ refill.option }}{% endif %}</strong>
+          {% if refill.days == 0 %}
+          <span class="badge badge-error">Out of stock</span>
+          {% elif refill.days %}
+          <span class="badge badge-warning">About {{ refill.days }} day{% if refill.days != 1 %}s{% endif %} left</span>
+          {% else %}
+          <span class="badge badge-neutral">At reorder threshold</span>
+          {% endif %}
+        </div>
+        <p class="text-sm">{% if refill.days == 0 or refill.days %}Refill as soon as possible.{% else %}Plan a refill.{% endif %}</p>
+      </li>
+      {% endfor %}
+    </ul>
   </section>
   {% endif %}
-  <dl class="grid gap-4 sm:grid-cols-3" aria-label="Weekly activity">
-    <div class="card bg-base-100 border border-base-300 p-4"><dt>Recorded doses</dt><dd class="text-2xl font-semibold">{{ recap.recorded }}</dd></div>
-    <div class="card bg-base-100 border border-base-300 p-4"><dt>Missed doses</dt><dd class="text-2xl font-semibold">{{ recap.missed }}</dd></div>
-    <div class="card bg-base-100 border border-base-300 p-4"><dt>Stock changes</dt><dd class="text-2xl font-semibold">{{ recap.stock_changes }}</dd></div>
-  </dl>
-  <a class="link" href="/households/{{ slug }}/reports?start_date={{ recap.start }}&amp;end_date={{ recap.end }}&amp;report_zone=household">View detailed report</a>
+  <section class="shell-panel p-5 sm:p-6" aria-labelledby="recap-activity">
+    <h2 id="recap-activity" class="card-title">Weekly activity</h2>
+    <p class="shell-muted text-sm"><time datetime="{{ recap.start }}">{{ start_label }}</time> to <time datetime="{{ recap.end }}">{{ end_label }}</time></p>
+    <dl class="my-4 grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-base-300 border-y border-base-300 text-sm tabular-nums">
+      <div class="flex items-center justify-between py-3 sm:block"><dt>Recorded doses</dt><dd class="text-xl font-semibold">{{ recap.recorded }}</dd></div>
+      <div class="flex items-center justify-between py-3 sm:block sm:pl-5"><dt>Missed doses</dt><dd class="text-xl font-semibold">{{ recap.missed }}</dd></div>
+      <div class="flex items-center justify-between py-3 sm:block sm:pl-5"><dt>Stock changes</dt><dd class="text-xl font-semibold">{{ recap.stock_changes }}</dd></div>
+    </dl>
+    <a class="btn btn-primary min-h-11 w-full sm:w-auto" href="/households/{{ slug }}/reports?start_date={{ recap.start }}&amp;end_date={{ recap.end }}&amp;report_zone=household">View detailed report</a>
+  </section>
 </section>
 {% endblock %}
