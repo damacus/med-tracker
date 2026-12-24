@@ -14,12 +14,18 @@ MedTracker aims for **WCAG 2.2 Level AA** compliance.
 Use a target at least 24×24 CSS pixels unless one of the WCAG 2.5.8
 exceptions applies. Aim for 44×44 CSS pixels on touch controls.
 
-In Tera views, use DaisyUI buttons and give compact controls explicit minimum
-dimensions. For a control with no visible text, give it an accessible name.
+In Tera views, choose a native DaisyUI size and measure the rendered target.
+For example, a larger Save button can use the native large variant.
+Give controls without visible text an accessible name.
 
 ```html
-<button class="btn btn-primary min-h-11 min-w-11" type="submit">Save</button>
+<button class="btn btn-primary btn-lg" type="submit">Save</button>
 ```
+
+Existing explicit minimum dimensions for compact controls remain a recorded
+accessibility decision. Check the target before removing them. If native
+sizes and spacing cannot meet a requirement in new work, follow the
+[UI guide's upstream investigation and exception process](ui.md#investigate-upstream-first).
 
 ### Spacing Requirements
 

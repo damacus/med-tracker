@@ -11,8 +11,8 @@ light or dark preference.
 
 ## Change the interface
 
-- `assets/views/` holds the Tera templates. Start with the shared view and
-  the closest existing component.
+- Start with the [UI guide](ui.md) for component choices and exceptions.
+  Inspect the shared view and its callers in `assets/views/` before editing.
 - `assets/static/css/app.css` is the application stylesheet entry point.
 - `assets/static/css/themes.css` defines the palettes and maps their tokens
   to DaisyUI. Update matching light and dark variants together.
