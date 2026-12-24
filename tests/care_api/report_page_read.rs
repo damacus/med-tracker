@@ -35,6 +35,44 @@ async fn downloads(fixture: &Fixture) -> Vec<security_audit_events::Model> {
 }
 
 #[tokio::test]
+async fn measurement_report_returns_to_the_originating_history_only_from_health() {
+    let app = Application::new().await;
+    let f = &app.fixture;
+    let cookie = platform::fixture_session(&app, f.account.id).await;
+    let (boot, server) = boot_page_server(&app).await;
+    let reports = base(f);
+    let url = format!(
+        "{reports}/measurements?person_id={}&kind=pulse&locale=en",
+        f.adult.id
+    );
+    let subject = format!("/households/{}/people/{}", f.household.slug, f.adult.id);
+    let selector = scraper::Selector::parse("main nav[aria-label=Breadcrumb] a").unwrap();
+    for (suffix, expected) in [
+        (String::new(), vec![reports]),
+        (
+            format!("&history=true&from={START}&through={END}"),
+            vec![
+                format!("{subject}/health?locale=en"),
+                format!("{subject}/measurements?overview=true&locale=en"),
+                format!(
+                    "{subject}/measurements?catalogue=true&kind=pulse&locale=en&range=custom&from={START}&through={END}"
+                ),
+            ],
+        ),
+    ] {
+        let html =
+            crate::signed_in_page::page_html(&server, &format!("{url}{suffix}"), &cookie).await;
+        let document = scraper::Html::parse_document(&html);
+        let links = document
+            .select(&selector)
+            .map(|item| item.attr("href").unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(links, expected);
+    }
+    close_page_server(boot, server, app).await;
+}
+
+#[tokio::test]
 async fn signed_in_reports_compare_three_and_thirty_three_people() {
     let app = Application::new().await;
     let fixture = &app.fixture;

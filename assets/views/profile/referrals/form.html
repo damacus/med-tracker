@@ -8,9 +8,20 @@
   {% set heading = r.update %}
 {% endif %}
 {% include "profile/referrals/privacy.html" %}
+{% set ancestors = [] %}
+{% if health_url %}
+  {% set ancestors = [{"label": labels.breadcrumb.health, "href": health_url ~ "?locale=" ~ lang}] %}
+{% endif %}
 <template data-referrals-template>
 <section class="mx-auto max-w-2xl space-y-5 wrap-anywhere">
-  {{ <Breadcrumb parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={heading} words={labels.breadcrumb} /> }}
+  {% if referral %}
+  {% set list_link = {"label": r.title, "href": base ~ "?locale=" ~ lang} %}
+  {% set trail = [list_link] %}
+  {% if health_url %}{% set trail = [{"label": labels.breadcrumb.health, "href": health_url ~ "?locale=" ~ lang}, list_link] %}{% endif %}
+  {{ <Breadcrumb earlier={trail} parent={ {"label": r.history, "href": action ~ "?locale=" ~ lang} } current={heading} words={labels.breadcrumb} /> }}
+  {% else %}
+  {{ <Breadcrumb earlier={ancestors} parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={heading} words={labels.breadcrumb} /> }}
+  {% endif %}
   <header>
     <h1 class="text-3xl font-semibold">{{ heading }}</h1>
     <p class="mt-1 text-lg">{{ person_name }}{% if referral %} · {{ referral.title }} · {{ r.statuses[referral.status] }}{% endif %}</p>

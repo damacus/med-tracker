@@ -1,6 +1,20 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <section class="max-w-3xl mx-auto space-y-6">
+  {% if editing %}
+  {{ <Breadcrumb
+    earlier={[{"label": labels.breadcrumb.health, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health?locale=" ~ lang}, {"label": health_labels.overview.all, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health_events?locale=" ~ lang}]}
+    parent={ {"label": health_labels.episode.details, "href": action ~ "?locale=" ~ lang} }
+    current={title} words={labels.breadcrumb}
+  /> }}
+  {% else %}
+  {{ <Breadcrumb
+    earlier={[{"label": labels.breadcrumb.health, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health?locale=" ~ lang}]}
+    parent={ {"label": health_labels.overview.all, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health_events?locale=" ~ lang} }
+    current={title} words={labels.breadcrumb}
+  /> }}
+  {% endif %}
+  <div data-record-content class="space-y-6">
   <h1 class="text-3xl font-semibold">{{ title }}</h1>
   <p>{{ person.name }} · {{ health_labels.form.subtitle }}</p>
   {% if error %}
@@ -60,9 +74,10 @@
       <label class="flex items-center gap-3"><input name="medical_help_sought" type="checkbox" value="1" class="checkbox" {% if draft.medical_help_sought | default(value="") == "1" %}checked{% endif %}>{{ health_labels.form.medical_help_sought }}</label>
       <div class="flex flex-wrap gap-3">
         <button type="submit" class="btn btn-primary">{{ health_labels.actions.save }}</button>
-        <a class="btn btn-ghost" href="/households/{{ slug }}/people/{{ person.id }}/health_events?locale={{ lang }}">{{ health_labels.actions.cancel }}</a>
+        <a class="btn" href="{% if editing %}{{ action }}?locale={{ lang }}{% else %}/households/{{ slug }}/people/{{ person.id }}/health_events?locale={{ lang }}{% endif %}">{{ health_labels.actions.cancel }}</a>
       </div>
     </div>
   </form>
+  </div>
 </section>
 {% endblock content %}

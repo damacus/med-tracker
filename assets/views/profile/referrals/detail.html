@@ -2,9 +2,13 @@
 {% block content %}
 {% set r = labels.referrals %}
 {% include "profile/referrals/privacy.html" %}
+{% set ancestors = [] %}
+{% if health_url %}
+  {% set ancestors = [{"label": labels.breadcrumb.health, "href": health_url ~ "?locale=" ~ lang}] %}
+{% endif %}
 <template data-referrals-template>
 <section class="mx-auto max-w-3xl space-y-6 wrap-anywhere">
-  {{ <Breadcrumb parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={r.history} words={labels.breadcrumb} /> }}
+  {{ <Breadcrumb earlier={ancestors} parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={r.history} words={labels.breadcrumb} /> }}
   <header class="flex flex-wrap items-center justify-between gap-4">
     <div class="min-w-0">
       <p class="font-medium">{{ person_name }}</p>

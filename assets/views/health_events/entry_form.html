@@ -2,7 +2,7 @@
 {% block content %}
 <section class="max-w-3xl mx-auto space-y-6">
   {{ <Breadcrumb
-    earlier={[{"label": health_labels.overview.all, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health_events?locale=" ~ lang}]}
+    earlier={[{"label": labels.breadcrumb.health, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health?locale=" ~ lang}, {"label": health_labels.overview.all, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health_events?locale=" ~ lang}]}
     parent={ {"label": health_labels.episode.details, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health_events/" ~ event.id ~ "?locale=" ~ lang} }
     current={title} words={labels.breadcrumb | default(value={})}
   /> }}
