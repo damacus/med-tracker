@@ -9,7 +9,7 @@ description: >-
 Read root AGENTS.md and ADRs 0013–0016 before applying this skill.
 These are accepted direction, not evidence that pending application work passes.
 
-For signed-in reads, apply [rust-page-performance](../rust-page-performance/SKILL.md).
+For signed-in reads, saves and refreshes, apply [medtracker-performance](../medtracker-performance/SKILL.md).
 Check for duplicate admission, per-row queries, relaxed budgets and missing
 disclosure checks after waits. Compare equivalent fixtures and representations.
 
