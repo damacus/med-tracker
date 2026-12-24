@@ -2,9 +2,9 @@ use super::{Snapshot, load_sources, read_panel, selected_people};
 use crate::models::{
     access::{self, TenantTransaction},
     care::{dose_occurrences::DashboardRead, medications},
-    entities::{person, person_medication, schedule, shared_schedule},
+    entities::{account, person, person_medication, schedule, shared_schedule},
     errors::OperationError,
-    identity::browser::BrowserPage,
+    identity::browser::{BrowserPage, BrowserPrincipal},
     ids::PersonId,
     profile::shell_identity::{self, ShellIdentity},
 };
@@ -27,12 +27,27 @@ pub(crate) struct PageRead {
     pub can_add_medication: bool,
 }
 
+pub(crate) enum Reader<'a> {
+    Page(&'a BrowserPage),
+    DoseUpdate(&'a BrowserPrincipal, &'a TenantTransaction),
+}
+
+#[derive(sea_orm::FromQueryResult)]
+struct Viewer {
+    #[sea_orm(nested)]
+    account: account::Model,
+    current_gravatars: Option<Vec<i64>>,
+}
+
 pub(crate) async fn read_page(
-    page: &BrowserPage,
+    reader: Reader<'_>,
     selection: Selection,
     slug: &str,
 ) -> Result<PageRead, OperationError> {
-    let tenant = &page.tenant;
+    let (principal, tenant, mode) = match reader {
+        Reader::Page(page) => (&page.principal, &page.tenant, DashboardRead::FullPage),
+        Reader::DoseUpdate(principal, tenant) => (principal, tenant, DashboardRead::Standard),
+    };
     let portraits = shell_identity::participant_portraits(tenant).await?;
     let people = &portraits.people;
     let selected = match selection {
@@ -44,11 +59,11 @@ pub(crate) async fn read_page(
         Selection::Person(id) => Some(id.get()),
     };
     let ids = selected_people(people, selected)?;
-    let sources = load_sources(tenant, &ids, DashboardRead::FullPage).await?;
+    let sources = load_sources(tenant, &ids, mode).await?;
     let disclosure = disclosure(tenant, people, &sources.schedules, &sources.assignments)?;
     let mut snapshot = read_panel(
         tenant,
-        page.principal.time_zone(),
+        principal.time_zone(),
         selected,
         slug,
         people,
@@ -58,9 +73,23 @@ pub(crate) async fn read_page(
     .await?;
     let can_manage_household = access::can_manage_household(tenant);
     let can_add_medication = can_manage_household || medications::crud::can_create(tenant).await?;
-    let (account, approved) = page
-        .finish_read(disclosure, portraits.current_gravatars)
-        .await?;
+    let (account, approved) = match reader {
+        Reader::Page(page) => {
+            page.finish_read(disclosure, portraits.current_gravatars)
+                .await?
+        }
+        Reader::DoseUpdate(principal, tenant) => {
+            let viewer = account::Entity::find_by_id(principal.account_id())
+                .expr_as(portraits.current_gravatars, "current_gravatars")
+                .filter(principal.live_household(tenant, slug))
+                .filter(disclosure)
+                .into_model::<Viewer>()
+                .one(tenant.transaction())
+                .await?
+                .ok_or(OperationError::Forbidden)?;
+            (viewer.account, viewer.current_gravatars)
+        }
+    };
     let shell_identity = ShellIdentity::from_options(account, &mut snapshot.people, approved);
     Ok(PageRead {
         snapshot,

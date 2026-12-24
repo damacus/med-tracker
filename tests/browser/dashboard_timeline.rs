@@ -761,11 +761,18 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 let (path, options) = screenshot("record-dialog.png");
                 page.screenshot_to_file(&path, options).await.unwrap();
                 let key = form.locator("[name=record_occurrence_key]").get_attribute("value").await.unwrap().unwrap();
-                page.evaluate::<()>("() => { window.dashboardReads = 0; const originalFetch = window.fetch; window.fetch = (url, options) => { if (new URL(url, location).pathname.endsWith('/dashboard')) window.dashboardReads++; return originalFetch(url, options); }; window.doseShell = document.querySelector('.app-sidebar'); const url = new URL(location.href); url.searchParams.append('tag', 'keep'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None::<()>).await.unwrap();
+                page.evaluate::<()>("() => { window.doseShell = document.querySelector('.app-sidebar'); const url = new URL(location.href); url.searchParams.append('tag', 'keep'); url.hash = 'routine'; history.replaceState({retained: true}, '', url); }", None::<()>).await.unwrap();
                 form.locator("[name=actual_dose_amount]")
                     .fill("3", None)
                     .await
                     .unwrap();
+                let (send, mut requests) = tokio::sync::mpsc::unbounded_channel();
+                page.on_request(move |request| {
+                    if request.is_navigation_request() || matches!(request.resource_type(), "xhr" | "fetch") {
+                        let _ = send.send((request.method(), request.url().ends_with("/dashboard/doses/80004"), request.is_navigation_request()));
+                    }
+                    async { Ok(()) }
+                }).await.unwrap();
                 form.locator("button[type=submit]")
                     .press("Enter", None)
                     .await
@@ -804,9 +811,10 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 assert_eq!(occurrence.schedule_id, Some(scheduled.id));
                 assert_eq!(occurrence.position, 1);
                 assert_eq!(occurrence.outcome, "taken");
-                assert_eq!(page.evaluate::<i32>("() => window.dashboardReads", None::<()>).await.unwrap(),0);
                 expect(recorded_row).to_have_attribute("data-medication-take-id", &takes[0].id.to_string()).await.unwrap();
                 expect(page.locator(".dashboard-stock li:has(a[href$='/80004'])").get_by_text("7 units", true)).to_be_visible().await.unwrap();
+                let observed: Vec<_> = std::iter::from_fn(|| requests.try_recv().ok()).collect();
+                assert_eq!(observed, [("POST".to_owned(), true, false)]);
                 let medication = medications::Entity::find_by_id(80004)
                     .one(&journey.admin)
                     .await
