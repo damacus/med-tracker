@@ -37,6 +37,7 @@ pub fn routes() -> Routes {
         .prefix("/households")
         .add("/{slug}/people", get(index::<false>).post(create))
         .add("/{slug}/health", get(index::<true>))
+        .add("/{slug}/health/choose", get(choose_health))
         .add("/{slug}/people/new", get(form))
         .add("/{slug}/people/{id}", get(show).post(update))
         .add("/{slug}/people/{id}/edit", get(form))
@@ -189,6 +190,18 @@ impl super::shell::ReadQuery for people::Pagination {
     }
 }
 
+async fn choose_health(
+    ctx: State<AppContext>,
+    slug: Path<String>,
+    session: Session<SessionPgPool>,
+    request: (Option<Extension<LocoRequestId>>, HeaderMap, RawQuery),
+    token: CsrfToken,
+    mut shell: ReadShellView<people::Pagination>,
+) -> Response {
+    shell.filters.page.get_or_insert(1);
+    index::<true>(ctx, slug, session, request, token, shell).await
+}
+
 async fn index<const HEALTH: bool>(
     State(ctx): State<AppContext>,
     Path(slug): Path<String>,
@@ -199,17 +212,36 @@ async fn index<const HEALTH: bool>(
         mut view,
         filters: pagination,
         deferred,
-        ..
+        lookup,
     }: ReadShellView<people::Pagination>,
 ) -> Response {
-    let page = match page::Page::new(&ctx, &session, &token, &view, &slug, request).form_language(
-        &headers,
-        query.as_deref(),
-        &[],
-    ) {
+    let page = match page::Page::new(&ctx, &session, &token, &view, &slug, request.clone())
+        .form_language(&headers, query.as_deref(), &[])
+    {
         Ok(page) => page,
         Err(_) => return super::administration::presentation_invalid_link(&view, &headers),
     };
+    if HEALTH
+        && pagination.page.is_none()
+        && pagination.per_page.is_none()
+        && pagination.updated_since.is_none()
+    {
+        let filters = health_events::Filters::home(page.form_language);
+        return health_events::index::<true>(
+            State(ctx),
+            Path(health_events::HealthPath { slug, id: None }),
+            session,
+            (request, headers),
+            token,
+            ReadShellView {
+                view,
+                filters,
+                deferred,
+                lookup,
+            },
+        )
+        .await;
+    }
     let template = if HEALTH {
         "health_events/choose.html"
     } else {

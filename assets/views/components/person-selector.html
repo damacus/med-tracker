@@ -21,10 +21,12 @@
             <span class="whitespace-normal break-words">{{ person.name }}</span>
           </a></li>
         {% endfor %}
+        {% if person_selector_all is defined %}
         <li><a class="min-h-11 {% if not person_selector.selected %}menu-active{% endif %}" href="{{ person_selector_url }}{{ person_selector_all }}{{ person_selector_query }}" {% if not person_selector.selected %}aria-current="true"{% endif %} data-person-id="all">
           {{ <PersonAvatar key="everyone" initials={labels.dashboard.person_selector.all_family_initials} photo="" gravatar="" /> }}
           {{ labels.dashboard.person_selector.all_family }}
         </a></li>
+        {% endif %}
       </ul>
     </details>
     <div class="dashboard-switch-feedback" data-dashboard-switch-feedback data-switching="{{ labels.dashboard.person_selector.switching }}" data-shown="{{ labels.dashboard.person_selector.shown }}" data-failed="{{ labels.dashboard.person_selector.failed }}">

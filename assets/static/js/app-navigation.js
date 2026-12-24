@@ -132,20 +132,6 @@
       finally { submitter?.remove(); }
     })();
   }, true);
-  const personSelector = document.querySelector('[data-dashboard-selector]');
-  const household = document.body?.dataset?.navigationHousehold;
-  if (personSelector && household) {
-    const syncHealth = () => {
-      const id = personSelector.dataset.selectedPerson;
-      const personPath = /^[1-9][0-9]*$/.test(id) ? 'people/' + id + '/' : '';
-      for (const link of document.querySelectorAll('[data-section="health"]')) {
-        link.href = '/households/' + encodeURIComponent(household) + '/' + personPath + 'health';
-      }
-    };
-    new MutationObserver(syncHealth).observe(personSelector, { attributeFilter: ['data-selected-person'] });
-    syncHealth();
-  }
-
   const sidebar = document.querySelector("[data-sidebar-expanded]");
   if (sidebar) {
     sidebar.addEventListener("change", () => {
