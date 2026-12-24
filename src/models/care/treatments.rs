@@ -353,78 +353,6 @@ fn database_error(error: sea_orm::DbErr) -> OperationError {
     OperationError::from(error)
 }
 
-#[cfg(test)]
-mod database_diagnostic_tests {
-    #[test]
-    fn review_named_slots_reject_incompatible_explicit_maximum() {
-        let mut fields = super::ScheduleFields::new();
-        fields.person_id = Some(1);
-        fields.medication_id = Some(2);
-        fields.dose_amount = Some(super::Decimal::ONE);
-        fields.dose_unit = Some("tablet".into());
-        fields.start_date = chrono::NaiveDate::from_ymd_opt(2026, 12, 1);
-        fields.schedule_type = 1;
-        fields.schedule_config = serde_json::json!({"dose_slots":["breakfast","lunch","bedtime"]});
-        fields.max_daily_doses = Some(2);
-        assert!(matches!(
-            fields.validate(),
-            Err(super::InputFailure::InvalidFields(errors))
-                if errors.get("max_daily_doses").is_some()
-        ));
-        fields.max_daily_doses = Some(4);
-        assert!(fields.validate().is_ok());
-        fields.max_daily_doses = None;
-        assert!(fields.validate().is_ok());
-    }
-
-    #[test]
-    fn shared_stock_binding_preserves_schedule_wire_and_etag()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let row: super::schedule::Model = serde_json::from_value(serde_json::json!({
-            "id": 12, "active": true, "created_at": "2026-11-16T00:00:00",
-            "household_id": 2, "medication_id": 3, "person_id": 4,
-            "canonical_origin": false, "portable_id": "schedule-id",
-            "dose_cycle": 99, "min_hours_between_doses": 8, "schedule_config": {},
-            "schedule_type": 99, "updated_at": "2026-11-16T01:00:00"
-        }))?;
-        let (body, etag) = super::stock_binding_response(&row)?;
-        assert_eq!(body.data.id, 12);
-        let encoded = serde_json::to_value(&body)?;
-        assert_eq!(encoded["data"]["dose_cycle"], "daily");
-        assert_eq!(encoded["data"]["schedule_type"], "daily");
-        assert_eq!(encoded["data"]["min_hours_between_doses"], "8.0");
-        assert_eq!(encoded["data"]["updated_at"], "2026-11-16T01:00:00");
-        assert_eq!(
-            etag,
-            "\"7978ec3286af195cf89d3e76b67fd12dbfa4228a6c6c3f5ce9e91024fb54b3c9\""
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn database_failure_keeps_safe_diagnostic() -> Result<(), String> {
-        let sentinel = "synthetic-private-database-detail";
-        let (error, events) = crate::models::errors::tests::capture_operation(|| {
-            super::database_error(sea_orm::DbErr::Query(sea_orm::RuntimeErr::Internal(
-                sentinel.to_owned(),
-            )))
-        })?;
-        assert_eq!(error, super::OperationError::Unavailable);
-        assert!(!error.to_string().contains(sentinel));
-        assert_eq!(events.len(), 1);
-        let fields = &events[0];
-        assert!(
-            fields
-                .iter()
-                .any(|(name, value)| name == "error.type" && value == "query")
-        );
-        assert!(fields.iter().any(|(name, value)| {
-            name == "medtracker.error_reference" && uuid::Uuid::parse_str(value).is_ok()
-        }));
-        assert!(!fields.iter().any(|(_, value)| value.contains(sentinel)));
-        Ok(())
-    }
-}
 fn parse_decimal(value: &Value) -> Option<Decimal> {
     Decimal::from_str(value.as_str()?).ok()
 }
@@ -811,5 +739,78 @@ impl ScheduleFields {
         active.dose_cycle = Set(self.dose_cycle);
         active.schedule_type = Set(self.schedule_type);
         active.schedule_config = Set(self.schedule_config);
+    }
+}
+
+#[cfg(test)]
+mod database_diagnostic_tests {
+    #[test]
+    fn review_named_slots_reject_incompatible_explicit_maximum() {
+        let mut fields = super::ScheduleFields::new();
+        fields.person_id = Some(1);
+        fields.medication_id = Some(2);
+        fields.dose_amount = Some(super::Decimal::ONE);
+        fields.dose_unit = Some("tablet".into());
+        fields.start_date = chrono::NaiveDate::from_ymd_opt(2026, 12, 1);
+        fields.schedule_type = 1;
+        fields.schedule_config = serde_json::json!({"dose_slots":["breakfast","lunch","bedtime"]});
+        fields.max_daily_doses = Some(2);
+        assert!(matches!(
+            fields.validate(),
+            Err(super::InputFailure::InvalidFields(errors))
+                if errors.get("max_daily_doses").is_some()
+        ));
+        fields.max_daily_doses = Some(4);
+        assert!(fields.validate().is_ok());
+        fields.max_daily_doses = None;
+        assert!(fields.validate().is_ok());
+    }
+
+    #[test]
+    fn shared_stock_binding_preserves_schedule_wire_and_etag()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let row: super::schedule::Model = serde_json::from_value(serde_json::json!({
+            "id": 12, "active": true, "created_at": "2026-11-16T00:00:00",
+            "household_id": 2, "medication_id": 3, "person_id": 4,
+            "canonical_origin": false, "portable_id": "schedule-id",
+            "dose_cycle": 99, "min_hours_between_doses": 8, "schedule_config": {},
+            "schedule_type": 99, "updated_at": "2026-11-16T01:00:00"
+        }))?;
+        let (body, etag) = super::stock_binding_response(&row)?;
+        assert_eq!(body.data.id, 12);
+        let encoded = serde_json::to_value(&body)?;
+        assert_eq!(encoded["data"]["dose_cycle"], "daily");
+        assert_eq!(encoded["data"]["schedule_type"], "daily");
+        assert_eq!(encoded["data"]["min_hours_between_doses"], "8.0");
+        assert_eq!(encoded["data"]["updated_at"], "2026-11-16T01:00:00");
+        assert_eq!(
+            etag,
+            "\"7978ec3286af195cf89d3e76b67fd12dbfa4228a6c6c3f5ce9e91024fb54b3c9\""
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn database_failure_keeps_safe_diagnostic() -> Result<(), String> {
+        let sentinel = "synthetic-private-database-detail";
+        let (error, events) = crate::models::errors::tests::capture_operation(|| {
+            super::database_error(sea_orm::DbErr::Query(sea_orm::RuntimeErr::Internal(
+                sentinel.to_owned(),
+            )))
+        })?;
+        assert_eq!(error, super::OperationError::Unavailable);
+        assert!(!error.to_string().contains(sentinel));
+        assert_eq!(events.len(), 1);
+        let fields = &events[0];
+        assert!(
+            fields
+                .iter()
+                .any(|(name, value)| name == "error.type" && value == "query")
+        );
+        assert!(fields.iter().any(|(name, value)| {
+            name == "medtracker.error_reference" && uuid::Uuid::parse_str(value).is_ok()
+        }));
+        assert!(!fields.iter().any(|(_, value)| value.contains(sentinel)));
+        Ok(())
     }
 }
