@@ -2507,7 +2507,7 @@ async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2See
     cancel_condition_delete(page, "Delete Mild persistent asthma").await;
     let condition = main.get_by_role(AriaRole::Link, named("Mild persistent asthma"));
     let detail_href = condition.get_attribute("href").await.unwrap().unwrap();
-    expect(main.locator(&format!("a[href='{detail_href}']")))
+    expect(main.locator(format!("a[href='{detail_href}']")))
         .to_have_count(1)
         .await
         .unwrap();
