@@ -5,53 +5,6 @@ use crate::views::{
 };
 use loco_rs::model::TenantQueryExt;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn typed_people_response_preserves_the_canonical_etag() -> Result<(), OperationError> {
-        use sha2::{Digest, Sha256};
-        let person = PersonResponse {
-            data: Person {
-                id: 12,
-                portable_id: "portable-person".into(),
-                updated_at: "2026-11-23T10:11:12Z".into(),
-                name: "Synthetic person".into(),
-                email: None,
-                date_of_birth: None,
-                person_type: PersonKind::Adult,
-                has_capacity: true,
-                age: None,
-                location_ids: vec![24],
-                location_portable_ids: vec!["portable-location".into()],
-                notification_preference_id: None,
-                notification_preference_portable_id: None,
-            },
-        };
-        let mut legacy = json!({"data": {
-            "id": 12, "portable_id": "portable-person", "updated_at": "2026-11-23T10:11:12Z",
-            "name": "Synthetic person", "email": null, "date_of_birth": null, "person_type": "adult",
-            "has_capacity": true, "age": null, "location_ids": [24],
-            "location_portable_ids": ["portable-location"], "notification_preference_id": null,
-            "notification_preference_portable_id": null
-        }});
-        legacy.sort_all_objects();
-        assert_eq!(
-            serde_json::to_value(&person).map_err(|_| OperationError::Unavailable)?,
-            legacy
-        );
-        assert_eq!(
-            crate::views::canonical_etag(&person)?,
-            format!(
-                "\"{}\"",
-                hex::encode(Sha256::digest(legacy.to_string().as_bytes()))
-            )
-        );
-        Ok(())
-    }
-}
-
 #[derive(Default, serde::Deserialize)]
 pub struct Pagination {
     pub page: Option<i64>,
@@ -210,5 +163,52 @@ pub(super) fn value(
         location_portable_ids: Vec::new(),
         notification_preference_id: preference.map(|row| row.id),
         notification_preference_portable_id: preference.map(|row| row.portable_id.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_people_response_preserves_the_canonical_etag() -> Result<(), OperationError> {
+        use sha2::{Digest, Sha256};
+        let person = PersonResponse {
+            data: Person {
+                id: 12,
+                portable_id: "portable-person".into(),
+                updated_at: "2026-11-23T10:11:12Z".into(),
+                name: "Synthetic person".into(),
+                email: None,
+                date_of_birth: None,
+                person_type: PersonKind::Adult,
+                has_capacity: true,
+                age: None,
+                location_ids: vec![24],
+                location_portable_ids: vec!["portable-location".into()],
+                notification_preference_id: None,
+                notification_preference_portable_id: None,
+            },
+        };
+        let mut legacy = json!({"data": {
+            "id": 12, "portable_id": "portable-person", "updated_at": "2026-11-23T10:11:12Z",
+            "name": "Synthetic person", "email": null, "date_of_birth": null, "person_type": "adult",
+            "has_capacity": true, "age": null, "location_ids": [24],
+            "location_portable_ids": ["portable-location"], "notification_preference_id": null,
+            "notification_preference_portable_id": null
+        }});
+        legacy.sort_all_objects();
+        assert_eq!(
+            serde_json::to_value(&person).map_err(|_| OperationError::Unavailable)?,
+            legacy
+        );
+        assert_eq!(
+            crate::views::canonical_etag(&person)?,
+            format!(
+                "\"{}\"",
+                hex::encode(Sha256::digest(legacy.to_string().as_bytes()))
+            )
+        );
+        Ok(())
     }
 }

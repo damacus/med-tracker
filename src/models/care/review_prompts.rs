@@ -63,56 +63,6 @@ pub(crate) fn value(record: &review_prompt::Model) -> ReviewPrompt {
     }
 }
 
-#[cfg(test)]
-mod response_tests {
-    use super::*;
-
-    #[test]
-    fn review_prompt_projection_keeps_string_ids_dates_and_nulls() -> Result<(), serde_json::Error>
-    {
-        let date = NaiveDate::from_ymd_opt(2026, 11, 16).unwrap();
-        let timestamp = date.and_hms_opt(0, 0, 0).unwrap();
-        let row = review_prompt::Model {
-            household_id: 6,
-            created_at: timestamp,
-            id: 1,
-            person_id: 2,
-            primary_medication_id: 3,
-            interacting_medication_id: 4,
-            evidence_record_id: 5,
-            primary_medication_name: "primary_medication_name".into(),
-            interacting_medication_name: "interacting_medication_name".into(),
-            evidence_source_name: "evidence_source_name".into(),
-            evidence_source_url: "evidence_source_url".into(),
-            evidence_source_version: "evidence_source_version".into(),
-            matched_term: "matched_term".into(),
-            match_type: "match_type".into(),
-            source_instruction: "source_instruction".into(),
-            match_reason: "match_reason".into(),
-            evidence_text: "evidence_text".into(),
-            evidence_source_checked_on: date,
-            evidence_source_effective_on: date,
-            risk_level: "risk_level".into(),
-            match_confidence: "match_confidence".into(),
-            status: "status".into(),
-            practitioner_name: None,
-            practitioner_role: None,
-            review_note: None,
-            reviewed_on: None,
-            reviewed_by_membership_id: Some(42),
-            updated_at: timestamp,
-        };
-        let response = value(&row);
-        assert_eq!(response.id, "1");
-        assert_eq!(response.reviewed_by_membership_id.as_deref(), Some("42"));
-        let body = serde_json::to_value(response)?;
-        assert_eq!(body["evidence_source_checked_on"], "2026-11-16");
-        assert_eq!(body["etag"], sync::review_prompts::tag(&row));
-        assert!(body["reviewed_on"].is_null());
-        Ok(())
-    }
-}
-
 #[derive(serde::Deserialize, Default)]
 pub struct ListQuery {
     pub page: Option<String>,
@@ -739,4 +689,54 @@ async fn reconcile(
     ))
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod response_tests {
+    use super::*;
+
+    #[test]
+    fn review_prompt_projection_keeps_string_ids_dates_and_nulls() -> Result<(), serde_json::Error>
+    {
+        let date = NaiveDate::from_ymd_opt(2026, 11, 16).unwrap();
+        let timestamp = date.and_hms_opt(0, 0, 0).unwrap();
+        let row = review_prompt::Model {
+            household_id: 6,
+            created_at: timestamp,
+            id: 1,
+            person_id: 2,
+            primary_medication_id: 3,
+            interacting_medication_id: 4,
+            evidence_record_id: 5,
+            primary_medication_name: "primary_medication_name".into(),
+            interacting_medication_name: "interacting_medication_name".into(),
+            evidence_source_name: "evidence_source_name".into(),
+            evidence_source_url: "evidence_source_url".into(),
+            evidence_source_version: "evidence_source_version".into(),
+            matched_term: "matched_term".into(),
+            match_type: "match_type".into(),
+            source_instruction: "source_instruction".into(),
+            match_reason: "match_reason".into(),
+            evidence_text: "evidence_text".into(),
+            evidence_source_checked_on: date,
+            evidence_source_effective_on: date,
+            risk_level: "risk_level".into(),
+            match_confidence: "match_confidence".into(),
+            status: "status".into(),
+            practitioner_name: None,
+            practitioner_role: None,
+            review_note: None,
+            reviewed_on: None,
+            reviewed_by_membership_id: Some(42),
+            updated_at: timestamp,
+        };
+        let response = value(&row);
+        assert_eq!(response.id, "1");
+        assert_eq!(response.reviewed_by_membership_id.as_deref(), Some("42"));
+        let body = serde_json::to_value(response)?;
+        assert_eq!(body["evidence_source_checked_on"], "2026-11-16");
+        assert_eq!(body["etag"], sync::review_prompts::tag(&row));
+        assert!(body["reviewed_on"].is_null());
+        Ok(())
+    }
 }
