@@ -249,109 +249,6 @@ impl TakeInput {
     }
 }
 
-#[cfg(test)]
-mod typed_take_tests {
-    use super::*;
-
-    fn input() -> TakeInput {
-        TakeInput {
-            client_uuid: Some("006B49D9-1DA2-42F1-800B-8C80867AEE1C".into()),
-            source_type: "schedule".into(),
-            source_id: "0199a4b5-c6d7-8e9f-a012-3456789abcde".into(),
-            taken_at: "2026-10-05T11:00:00.123456+01:00".into(),
-            dose_amount: Some("2.30".into()),
-            dose_unit: Some("tablet".into()),
-            taken_from_medication_id: Some(80001),
-            expected_effective_amount: None,
-            expected_effective_unit: None,
-        }
-    }
-
-    #[test]
-    fn take_validation_preserves_portable_source_microseconds_and_exact_amount() {
-        let command = input().validate().unwrap();
-        assert_eq!(
-            command.client_uuid.unwrap().hyphenated().to_string(),
-            "006b49d9-1da2-42f1-800b-8c80867aee1c"
-        );
-        assert!(matches!(
-            command.source,
-            DoseSource::Schedule(ScheduleId(SourceId::Portable(_)))
-        ));
-        assert_eq!(command.taken_at.to_string(), "2026-10-05 10:00:00.123456");
-        assert_eq!(
-            command.dose_amount.unwrap(),
-            Decimal::from_str_exact("2.30").unwrap()
-        );
-    }
-
-    #[test]
-    fn take_validation_rejects_invalid_source_time_uuid_and_exact_amount() {
-        let mut malformed = input();
-        malformed.source_id = "../other-household".into();
-        assert!(matches!(
-            malformed.validate(),
-            Err(OperationError::Validation { .. })
-        ));
-        let mut malformed = input();
-        malformed.source_type = "other".into();
-        assert!(matches!(
-            malformed.validate(),
-            Err(OperationError::NotFound)
-        ));
-        let mut malformed = input();
-        malformed.taken_at = "2026-10-05 11:00".into();
-        assert!(matches!(
-            malformed.validate(),
-            Err(OperationError::Validation { .. })
-        ));
-        let mut malformed = input();
-        malformed.client_uuid = Some("invalid".into());
-        assert!(matches!(
-            malformed.validate(),
-            Err(OperationError::Validation { .. })
-        ));
-        for amount in ["-1", "1.234", "100000000", "1e2", "+1"] {
-            let mut malformed = input();
-            malformed.dose_amount = Some(amount.into());
-            assert!(
-                matches!(malformed.validate(), Err(OperationError::Validation { .. })),
-                "accepted {amount}"
-            );
-        }
-        let mut malformed = input();
-        malformed.dose_unit = Some(String::new());
-        assert!(matches!(
-            malformed.validate(),
-            Err(OperationError::Validation { .. })
-        ));
-        let mut malformed = input();
-        malformed.taken_from_medication_id = Some(0);
-        assert!(matches!(
-            malformed.validate(),
-            Err(OperationError::Validation { .. })
-        ));
-    }
-
-    #[test]
-    fn browser_confirmation_amount_can_be_a_malformed_retry_attempt() {
-        let mut confirmed = input();
-        confirmed.dose_amount = Some("not-a-decimal".into());
-        confirmed.expected_effective_amount = confirmed.dose_amount.clone();
-        assert!(matches!(
-            confirmed.attempt(),
-            Ok(TakeAttempt::MalformedReplay(_))
-        ));
-
-        let mut unrelated = input();
-        unrelated.expected_effective_amount = Some("not-a-decimal".into());
-        assert!(matches!(
-            unrelated.attempt(),
-            Err(OperationError::Validation { .. })
-        ));
-    }
-}
-
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct BrowserDosePreview {
     pub available: bool,
@@ -688,5 +585,108 @@ pub(super) fn decimal_string(value: String) -> String {
         }
     } else {
         format!("{value}.0")
+    }
+}
+
+#[cfg(test)]
+mod typed_take_tests {
+    use super::*;
+
+    fn input() -> TakeInput {
+        TakeInput {
+            client_uuid: Some("006B49D9-1DA2-42F1-800B-8C80867AEE1C".into()),
+            source_type: "schedule".into(),
+            source_id: "0199a4b5-c6d7-8e9f-a012-3456789abcde".into(),
+            taken_at: "2026-10-05T11:00:00.123456+01:00".into(),
+            dose_amount: Some("2.30".into()),
+            dose_unit: Some("tablet".into()),
+            taken_from_medication_id: Some(80001),
+            expected_effective_amount: None,
+            expected_effective_unit: None,
+        }
+    }
+
+    #[test]
+    fn take_validation_preserves_portable_source_microseconds_and_exact_amount() {
+        let command = input().validate().unwrap();
+        assert_eq!(
+            command.client_uuid.unwrap().hyphenated().to_string(),
+            "006b49d9-1da2-42f1-800b-8c80867aee1c"
+        );
+        assert!(matches!(
+            command.source,
+            DoseSource::Schedule(ScheduleId(SourceId::Portable(_)))
+        ));
+        assert_eq!(command.taken_at.to_string(), "2026-10-05 10:00:00.123456");
+        assert_eq!(
+            command.dose_amount.unwrap(),
+            Decimal::from_str_exact("2.30").unwrap()
+        );
+    }
+
+    #[test]
+    fn take_validation_rejects_invalid_source_time_uuid_and_exact_amount() {
+        let mut malformed = input();
+        malformed.source_id = "../other-household".into();
+        assert!(matches!(
+            malformed.validate(),
+            Err(OperationError::Validation { .. })
+        ));
+        let mut malformed = input();
+        malformed.source_type = "other".into();
+        assert!(matches!(
+            malformed.validate(),
+            Err(OperationError::NotFound)
+        ));
+        let mut malformed = input();
+        malformed.taken_at = "2026-10-05 11:00".into();
+        assert!(matches!(
+            malformed.validate(),
+            Err(OperationError::Validation { .. })
+        ));
+        let mut malformed = input();
+        malformed.client_uuid = Some("invalid".into());
+        assert!(matches!(
+            malformed.validate(),
+            Err(OperationError::Validation { .. })
+        ));
+        for amount in ["-1", "1.234", "100000000", "1e2", "+1"] {
+            let mut malformed = input();
+            malformed.dose_amount = Some(amount.into());
+            assert!(
+                matches!(malformed.validate(), Err(OperationError::Validation { .. })),
+                "accepted {amount}"
+            );
+        }
+        let mut malformed = input();
+        malformed.dose_unit = Some(String::new());
+        assert!(matches!(
+            malformed.validate(),
+            Err(OperationError::Validation { .. })
+        ));
+        let mut malformed = input();
+        malformed.taken_from_medication_id = Some(0);
+        assert!(matches!(
+            malformed.validate(),
+            Err(OperationError::Validation { .. })
+        ));
+    }
+
+    #[test]
+    fn browser_confirmation_amount_can_be_a_malformed_retry_attempt() {
+        let mut confirmed = input();
+        confirmed.dose_amount = Some("not-a-decimal".into());
+        confirmed.expected_effective_amount = confirmed.dose_amount.clone();
+        assert!(matches!(
+            confirmed.attempt(),
+            Ok(TakeAttempt::MalformedReplay(_))
+        ));
+
+        let mut unrelated = input();
+        unrelated.expected_effective_amount = Some("not-a-decimal".into());
+        assert!(matches!(
+            unrelated.attempt(),
+            Err(OperationError::Validation { .. })
+        ));
     }
 }
