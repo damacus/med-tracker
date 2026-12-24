@@ -163,6 +163,8 @@ async fn management(viewport: Viewport, size: &'static str) {
                 "{}/households/persistence-fixture/medications/80001",
                 journey.origin
             );
+            page.goto(&format!("{path}/edit?medication_panel=1"), None).await.unwrap();
+            expect(page.locator("main #medication-form")).to_be_visible().await.unwrap();
             page.goto(&path, None).await.unwrap();
             capture(page, "medicine", size).await;
             page.get_by_role(AriaRole::Button, named("Update stock"))
@@ -224,6 +226,15 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("7")
                 .await
                 .unwrap();
+            let (panels, mut responses) = tokio::sync::mpsc::unbounded_channel();
+            page.on_response(move |response| {
+                let url = url::Url::parse(response.url()).unwrap();
+                let path = url.path();
+                if response.status() == 200 && (path.ends_with("/edit") || path.ends_with("/move") || path.ends_with("/dosage_options") || path.ends_with("/dosage_options/new") || path.ends_with("/locations/new")) {
+                    let _ = panels.send(response);
+                }
+                async { Ok(()) }
+            }).await.unwrap();
             page.get_by_role(AriaRole::Link, named("Edit Medication"))
                 .click(None)
                 .await
@@ -234,6 +245,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .unwrap();
             assert_eq!(page.url(), path);
             capture(page, "edit", size).await;
+            panel_response(&mut responses, "edit").await;
             page.locator("[data-medication-inline] #friendly_name")
                 .fill("Updated tablets", None)
                 .await
@@ -255,6 +267,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .await
                 .unwrap();
             capture(page, "delete-confirmation", size).await;
+            panel_response(&mut responses, "edit again").await;
             page.get_by_role(AriaRole::Dialog, named("Delete Medication"))
                 .get_by_role(AriaRole::Button, named("Cancel"))
                 .click(None)
@@ -293,6 +306,8 @@ async fn management(viewport: Viewport, size: &'static str) {
             assert!(page.evaluate::<bool>("() => { const card = document.querySelector('[data-dose-options-card]'); return card.querySelectorAll('h2').length === 1 && card.querySelector('[data-dose-options-summary]').hidden && card.querySelector('[data-medication-panel=options]').hidden && !card.querySelector('details'); }", None::<()>).await.unwrap());
             assert!(page.evaluate::<bool>("() => document.querySelector('[data-medication-options] a').tabIndex === 0", None::<()>).await.unwrap());
             capture(page, "dose-options", size).await;
+            panel_response(&mut responses, "move").await;
+            panel_response(&mut responses, "options").await;
             page.locator("[data-medication-options]")
                 .get_by_role(AriaRole::Link, named("Add dose option"))
                 .click(None)
@@ -303,6 +318,15 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .await
                 .unwrap();
             capture(page, "dose-option-edit", size).await;
+            panel_response(&mut responses, "new option").await;
+            let (later, mut more) = tokio::sync::mpsc::unbounded_channel();
+            page.on_response(move |response| {
+                let url = url::Url::parse(response.url()).unwrap();
+                if response.status() == 200 && (url.path().ends_with("/move") || url.path().ends_with("/locations/new") || (url.path().contains("/dosage_options/") && url.path().ends_with("/edit"))) {
+                    let _ = later.send(response);
+                }
+                async { Ok(()) }
+            }).await.unwrap();
             assert_eq!(page.url(), path);
             let panel = page.locator("[data-medication-options]");
             panel
@@ -349,6 +373,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .click(None)
                 .await
                 .unwrap();
+            panel_response(&mut more, "edit option").await;
             expect(panel.get_by_label("Description", true))
                 .to_have_value("Synthetic option")
                 .await
@@ -419,6 +444,9 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .await
                 .unwrap();
             capture(page, "new-location", size).await;
+            panel_response(&mut more, "move again").await;
+            panel_response(&mut more, "new location").await;
+
             moving
                 .get_by_label("Name", true)
                 .fill("Synthetic destination", None)
@@ -429,6 +457,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .click(None)
                 .await
                 .unwrap();
+            panel_response(&mut more, "return to move").await;
             expect(moving.locator("#medication-move-form"))
                 .to_be_visible()
                 .await
@@ -845,4 +874,21 @@ async fn medication_wizard_person_context_is_opt_in_and_follows_the_selected_per
         },
     )
     .await;
+}
+
+async fn panel_response(
+    responses: &mut tokio::sync::mpsc::UnboundedReceiver<playwright_rs::protocol::ResponseObject>,
+    panel: &str,
+) {
+    let response = tokio::time::timeout(std::time::Duration::from_secs(10), responses.recv())
+        .await
+        .expect("panel response timeout")
+        .expect("panel response");
+    let body = String::from_utf8(response.body().await.unwrap()).unwrap();
+    println!("Panel {panel} {} bytes", body.len());
+    assert!(body.contains("data-medication-fragment"));
+    assert!(
+        !body.contains("<html") && !body.contains("<script") && !body.contains("<main"),
+        "{panel}"
+    );
 }
