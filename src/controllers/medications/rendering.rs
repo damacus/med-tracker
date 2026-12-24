@@ -334,7 +334,7 @@ fn detail_with_state(
         Ok(data) => data,
         Err(_) => return super::unavailable(),
     };
-    let labels = data["labels"].clone();
+    let labels = data["labels"].take();
     if let Some(navigation) = navigation {
         if detail.can_adjust {
             data["medication_viewer"] = json!(navigation.viewer);
@@ -621,6 +621,7 @@ fn detail_with_state(
             "taken_at_iso": take.taken_at.map(|value| value.and_utc().to_rfc3339()),
         })
     }).collect::<Vec<_>>());
+    data["labels"] = labels;
     render(
         view,
         token,
@@ -779,7 +780,7 @@ fn render(
     };
     data["authenticity_token"] = json!(authenticity);
     if template == "medications/show.html" {
-        data["dose"] = data.clone();
+        data["dose"] = detail_dialog(&mut data);
     }
     match format::render().view(view, template, data) {
         Ok(response) => (
@@ -798,5 +799,69 @@ pub(super) fn unit_label(unit: &str, amount: &str) -> String {
         format!("{unit}s")
     } else {
         unit.into()
+    }
+}
+
+fn detail_dialog(data: &mut Value) -> Value {
+    let mut dialog = json!({});
+    for key in [
+        "authenticity_token",
+        "slug",
+        "medication_id",
+        "name",
+        "quantity",
+        "unit",
+        "can_record_any",
+        "dose_i18n",
+    ] {
+        dialog[key] = data[key].clone();
+    }
+    for key in [
+        "assignments",
+        "dose_open",
+        "dose_cancel",
+        "dose_lang",
+        "dose_zone",
+        "dose_unmatched_error",
+        "dose_unmatched_error_lang",
+    ] {
+        if let Some(value) = data.get_mut(key) {
+            dialog[key] = value.take();
+        }
+    }
+    dialog
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detail_dialog_keeps_dose_inputs_without_copying_the_page() {
+        let mut page = json!({
+            "labels":{"other":"unrelated"}, "dose_history":[1], "dose_options":[2],
+            "assignments":[{"id":3}], "authenticity_token":"token", "slug":"house",
+            "dose_i18n":{"record":"Record"}, "dose_open":true,
+            "dose_unmatched_error":"Changed", "dose_unmatched_error_lang":"en",
+            "unknown_page_field":true
+        });
+        let dialog = detail_dialog(&mut page);
+        assert_eq!(dialog["assignments"][0]["id"], 3);
+        assert_eq!(dialog["dose_unmatched_error"], "Changed");
+        assert_eq!(dialog["dose_unmatched_error_lang"], "en");
+        assert_eq!(dialog["dose_open"], true);
+        for key in ["slug", "authenticity_token", "dose_i18n"] {
+            assert_eq!(page[key], dialog[key]);
+            assert!(!page[key].is_null());
+        }
+        for key in [
+            "labels",
+            "dose_history",
+            "dose_options",
+            "unknown_page_field",
+        ] {
+            assert!(dialog.get(key).is_none(), "unrelated field {key}");
+            assert!(!page[key].is_null());
+        }
     }
 }

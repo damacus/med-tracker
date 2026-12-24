@@ -428,7 +428,6 @@ pt:
   breadcrumb:
     label: "Caminho de navegação"
     health: "Saúde"
-    earlier: "Mostrar páginas anteriores"
   health_events:
     episode:
       timeline: "Cronologia do episódio"

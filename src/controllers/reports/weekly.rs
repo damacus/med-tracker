@@ -79,6 +79,8 @@ pub(super) async fn show(
     let mut context = appearance_context();
     context["title"] = json!("Weekly recap");
     context["slug"] = json!(slug);
+    context["start_label"] = json!(recap.start.format("%-d %b %Y").to_string());
+    context["end_label"] = json!(recap.end.format("%-d %b %Y").to_string());
     context["recap"] = json!(recap);
     let response = match format::render().view(&view, "reports/weekly-recap.html", context) {
         Ok(response) => (token, [(header::CACHE_CONTROL, "no-store")], response).into_response(),
