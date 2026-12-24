@@ -125,3 +125,23 @@ test('private drafts hide on tab switch and browser history never replays a POST
   listeners.pageshow({ persisted: true });
   assert.deepEqual(visits, ['/add?form=true']);
 });
+
+test('Health trails keep their person and link to the expected parent', () => {
+  const view = path => readFileSync('assets/views/' + path + '.html', 'utf8');
+  for (const name of ['conditions/index', 'conditions/show', 'conditions/form', 'health_events/entry_form',
+    'health_events/form', 'people/weight-entry', 'people/measurements', 'people/measurement-overview']) {
+    assert.match(view(name), /labels\.breadcrumb\.health/, name);
+    assert.match(view(name), /person\.id/, name);
+  }
+  assert.match(view('people/measurements'), /parent=.*trends\.title/);
+  assert.match(view('reports/measurements'), /history_url/);
+});
+
+test('recording links retain real destinations when dialogs are unavailable', () => {
+  for (const [file, path] of [['people/weight-trend', 'entry_url'], ['health_events/record_actions', 'health_events/new']]) {
+    const view = readFileSync('assets/views/' + file + '.html', 'utf8');
+    const links = view.match(/<a [^>]*data-health-record[^>]*>/g) || [];
+    assert.equal(links.length, file.startsWith('people') ? 1 : 2);
+    assert.ok(links.every(link => link.includes('href=') && link.includes(path)));
+  }
+});

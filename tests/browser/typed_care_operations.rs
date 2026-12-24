@@ -1736,10 +1736,17 @@ async fn typed_health_event_browser_reference() {
                     .to_contain_text("No health events recorded yet.")
                     .await
                     .unwrap();
+                let illness = page.get_by_role(AriaRole::Link, named("Record notable illness"));
+                illness.press("Enter", None).await.unwrap();
+                let dialog = page.locator("main dialog[open]");
+                expect(dialog.clone()).to_be_visible().await.unwrap();
+                dialog.press("Escape", None).await.unwrap();
+                expect(illness).to_be_focused().await.unwrap();
                 page.get_by_role(AriaRole::Link, named("Record suspected side effect"))
                     .click(None)
                     .await
                     .unwrap();
+                expect(dialog).to_be_visible().await.unwrap();
                 page.get_by_label("Title", true)
                     .fill("Synthetic reaction", None)
                     .await
@@ -1760,6 +1767,8 @@ async fn typed_health_event_browser_reference() {
                     .to_contain_text("Synthetic reaction")
                     .await
                     .unwrap();
+                expect(page.locator("main dialog[open]")).to_have_count(0).await.unwrap();
+                page.get_by_role(AriaRole::Link, named("All health events")).click(None).await.unwrap();
                 capture_both(page, "health-created").await;
                 page.locator("main article")
                     .get_by_role(

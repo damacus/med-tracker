@@ -1273,8 +1273,14 @@ impl FormPage<'_> {
                     return unavailable();
                 }
                 let language = locale_from_draft(&draft);
+                let destination =
+                    if id.is_none() && forms::field(&draft, "return_to_overview") == "1" {
+                        "health"
+                    } else {
+                        "health_events"
+                    };
                 redirect_see_other(format!(
-                    "/households/{}/people/{person_id}/health_events?locale={language}",
+                    "/households/{}/people/{person_id}/{destination}?locale={language}",
                     self.slug
                 ))
             }
