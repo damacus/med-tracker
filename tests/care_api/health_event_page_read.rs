@@ -58,6 +58,38 @@ async fn add_episode(app: &Application, token: &str, person: i64, number: usize)
 }
 
 #[tokio::test]
+async fn health_navigation_starts_with_viewer_and_preserves_explicit_subject() {
+    let app = Application::new().await;
+    let fixture = &app.fixture;
+    let cookie = platform::fixture_session(&app, fixture.account.id).await;
+    let (boot, server) = boot_page_server(&app).await;
+    let home = format!("/households/{}/health", fixture.household.slug);
+    let child = person_path(&app, fixture.minor.id);
+    let budget = PageQueryBudget::new();
+    for large in [false, true] {
+        if large {
+            super::people_read::add_participants(fixture).await;
+        }
+        for (path, id) in [
+            (home.clone(), fixture.account.person_id),
+            (format!("{child}/health"), fixture.minor.id),
+        ] {
+            let html = budget.read(&server, &path, &cookie).await;
+            assert!(html.contains("Health overview"));
+            assert!(html.contains(&format!(r#"href="{home}""#)));
+            assert!(html.contains(&format!(r#"data-selected-person="{id}""#)));
+            assert!(html.contains(&format!(r#"data-person-id="{}""#, fixture.minor.id)));
+            assert!(!html.contains(r#"data-person-id="all""#));
+            assert!(html.contains(&format!("/people/{id}/conditions?locale=en")));
+        }
+    }
+    let calls = budget.calls(4);
+    assert_eq!(calls[..2], calls[2..]);
+    assert!(calls.iter().all(|count| *count <= 25), "{calls:?}");
+    close_page_server(boot, server, app).await;
+}
+
+#[tokio::test]
 async fn health_event_page_database_calls_for_overview_list_forms_and_detail_control() {
     let app = Application::new().await;
     let person = app.fixture.adult.id;
@@ -82,6 +114,8 @@ async fn health_event_page_database_calls_for_overview_list_forms_and_detail_con
         let recent = budget.read(&server, &overview, &cookie).await;
         assert_eq!(recent.matches("id=\"event-title-").count(), count.min(3));
         assert!(recent.contains(&format!("{TITLE} {count}")));
+        assert!(recent.contains(&format!("{list}/")));
+        assert!(!recent.contains("#event-"));
         let all = budget.read(&server, &list, &cookie).await;
         assert_eq!(all.matches("id=\"event-title-").count(), count);
         assert!(all.contains(&format!("{event}/edit?locale=en")));

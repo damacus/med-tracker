@@ -1650,30 +1650,27 @@ async fn typed_health_event_browser_reference() {
                     .press("Enter", None)
                     .await
                     .unwrap();
-                expect(page.get_by_role(AriaRole::Heading, named("Choose a person")))
-                    .to_be_visible()
-                    .await
-                    .unwrap();
-                page.locator("main a[href*='/people/73001/health?']")
-                    .click(None)
-                    .await
-                    .unwrap();
-                expect(page.get_by_role(AriaRole::Heading, named("Health overview")))
-                    .to_be_visible()
-                    .await
-                    .unwrap();
-                page.get_by_role(AriaRole::Link, named("Change person"))
-                    .click(None)
-                    .await
-                    .unwrap();
-                expect(page.get_by_role(AriaRole::Heading, named("Choose a person")))
-                    .to_be_visible()
-                    .await
-                    .unwrap();
+                let selector = page.locator("[data-health-overview] summary");
+                expect(page.locator("[data-health-overview='73001']")).to_be_visible().await.unwrap();
+                selector.press("ArrowDown", None).await.unwrap();
+                expect(page.locator("[data-person-id='73001']")).to_be_focused().await.unwrap();
+                expect(page.locator("[data-person-id='all']")).to_have_count(0).await.unwrap();
                 for theme in ["light", "dark"] {
                     harness::device_appearance(page, theme).await;
-                    capture_both(page, &format!("health-chooser-{theme}")).await;
+                    capture_both(page, &format!("health-selector-{theme}")).await;
                 }
+                page.evaluate::<bool>("() => { window.sameHealthDocument = true; return true; }", None::<()>).await.unwrap();
+                page.locator("[data-person-id='73002']").press("Enter", None).await.unwrap();
+                expect(page.locator("[data-health-overview='73002']")).to_be_visible().await.unwrap();
+                assert!(page.url().contains("/people/73002/health"));
+                assert!(page.evaluate::<bool>("() => !!window.sameHealthDocument", None::<()>).await.unwrap());
+                page.go_back(None).await.unwrap();
+                expect(page.locator("[data-health-overview='73001']")).to_be_visible().await.unwrap();
+                page.go_forward(None).await.unwrap();
+                expect(page.locator("[data-health-overview='73002']")).to_be_visible().await.unwrap();
+                page.locator("main").get_by_role(AriaRole::Link, named("Conditions")).click(None).await.unwrap();
+                let home = page.get_by_role(AriaRole::Navigation, named("Breadcrumb")).get_by_role(AriaRole::Link, named("Health"));
+                expect(home).to_have_attribute("href", "/households/persistence-fixture/people/73002/health?locale=en").await.unwrap();
                 page.set_viewport_size(Viewport {
                     width: 320,
                     height: 720,
@@ -1684,7 +1681,7 @@ async fn typed_health_event_browser_reference() {
                     "{}/households/persistence-fixture/dashboard",
                     journey.origin
                 );
-                for selection in ["all", "73001"] {
+                for selection in ["all", "73002"] {
                     page.goto(&format!("{today}?dashboard_person_id={selection}"), None)
                         .await
                         .unwrap();
@@ -1693,12 +1690,7 @@ async fn typed_health_event_browser_reference() {
                         .press("Enter", None)
                         .await
                         .unwrap();
-                    let heading = if selection == "all" {
-                        "Choose a person"
-                    } else {
-                        "Health overview"
-                    };
-                    expect(page.get_by_role(AriaRole::Heading, named(heading)))
+                    expect(page.locator("[data-health-overview='73001']"))
                         .to_be_visible()
                         .await
                         .unwrap();
@@ -1837,7 +1829,7 @@ async fn typed_health_event_browser_reference() {
                     .to_contain_text("Synthetic edited reaction")
                     .await
                     .unwrap();
-                expect(page.locator("main a[href*='#event-']"))
+                expect(page.locator("main [aria-labelledby=recent-events] li a"))
                     .to_have_count(3)
                     .await
                     .unwrap();
@@ -1856,7 +1848,7 @@ async fn typed_health_event_browser_reference() {
                 assert!(
                     page.evaluate::<bool>(
                         r#"() => {
-                    const links = [...document.querySelectorAll("main a[href*='#event-']")];
+                    const links = [...document.querySelectorAll("main [aria-labelledby=recent-events] li a")];
                     return links.every(a =>
                         a.offsetWidth >= a.parentElement.clientWidth - 1 && a.offsetHeight >= 44);
                 }"#,
@@ -1878,8 +1870,8 @@ async fn typed_health_event_browser_reference() {
                     .press("Enter", None)
                     .await
                     .unwrap();
-                expect(page.locator("main :target"))
-                    .to_contain_text("Ongoing since 1 October 2026")
+                expect(page.locator("main h1"))
+                    .to_contain_text("Synthetic edited reaction")
                     .await
                     .unwrap();
                 breadcrumb
@@ -1913,8 +1905,8 @@ async fn typed_health_event_browser_reference() {
                         .click(None)
                         .await
                         .unwrap();
-                    expect(page.locator("main :target"))
-                        .to_contain_text(date)
+                    expect(page.locator("main h1"))
+                        .to_contain_text("Synthetic edited reaction")
                         .await
                         .unwrap();
                 }

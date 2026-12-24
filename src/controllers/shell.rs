@@ -1138,15 +1138,6 @@ impl ViewRenderer for ShellView {
                 {
                     link.href.clone_from(&original.href);
                 }
-                if link.id == "health"
-                    && let Some(id) = data["dashboard"]["selected"]
-                        .as_i64()
-                        .or_else(|| data["report"]["selector"]["selected"].as_i64())
-                        .or_else(|| data["person"]["id"].as_i64())
-                {
-                    link.href = format!("/households/{}/people/{id}/health", shell.slug);
-                    continue;
-                }
                 link.href.push_str(language_suffix);
             }
             let sidebar = choices

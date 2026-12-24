@@ -22,7 +22,7 @@ pub(super) struct Page<'a> {
     view: &'a TeraView,
     slug: &'a str,
     request_id: String,
-    form_language: &'static str,
+    pub(super) form_language: &'static str,
     explicit_language: bool,
     avatar_error: bool,
 }

@@ -17,6 +17,7 @@ pub(crate) struct EventList {
     pub journal: Vec<health_event_entry::Model>,
     pub conditions: Vec<conditions::browser::BrowserConditionSummary>,
     pub links: HashMap<i64, Vec<health_event_medication::Model>>,
+    pub selector: Vec<crate::models::care::person_selector::PersonOption>,
     pub presentation: EpisodePresentation,
 }
 
@@ -77,7 +78,18 @@ pub(crate) async fn list<const OVERVIEW: bool>(
             current = current.and(visible_links(tenant, &links)?);
         }
     }
+    let mut selector = Vec::new();
     let presentation = if OVERVIEW {
+        let roster = crate::models::profile::shell_identity::participant_portraits(tenant).await?;
+        current = current.and(all_visible(
+            access::person_queries::household_people(tenant.scope())
+                .filter(person::Column::Id.eq_any(roster.people.iter().map(|row| row.id))),
+            roster.people.len(),
+        )?);
+        selector = roster.options;
+        for option in &mut selector {
+            option.gravatar_url = None;
+        }
         let referrals = if person.id == tenant.membership().person_id {
             Expr::val(true)
         } else {
@@ -107,6 +119,7 @@ pub(crate) async fn list<const OVERVIEW: bool>(
         journal,
         conditions,
         links,
+        selector,
         presentation,
     })
 }

@@ -35,6 +35,15 @@ pub(super) struct Filters {
     condition_id: Option<i64>,
 }
 
+impl Filters {
+    pub(super) fn home(language: &str) -> Self {
+        Self {
+            locale: Some(language.to_owned()),
+            ..Self::default()
+        }
+    }
+}
+
 fn trim_seconds(value: Option<&str>) -> Option<String> {
     value.map(|raw| {
         if raw.len() >= 5 {
@@ -305,9 +314,15 @@ fn entry_draft_from_view(entry: &BrowserEntryView) -> HashMap<String, String> {
     ])
 }
 
+#[derive(Deserialize)]
+pub(super) struct HealthPath {
+    pub slug: String,
+    pub id: Option<String>,
+}
+
 pub(super) async fn index<const OVERVIEW: bool>(
     State(ctx): State<AppContext>,
-    Path((slug, id)): Path<(String, String)>,
+    Path(HealthPath { slug, id }): Path<HealthPath>,
     session: Session<SessionPgPool>,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     token: CsrfToken,
@@ -325,15 +340,17 @@ pub(super) async fn index<const OVERVIEW: bool>(
             Ok(page) => page,
             Err(response) => return *response,
         };
+    let personal = id.is_none();
+    let id = id.unwrap_or_else(|| page.tenant.membership().person_id.to_string());
+    let language = report_pdf::locale(
+        filters
+            .locale
+            .as_deref()
+            .or_else(|| headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok())
+            .unwrap_or("en"),
+    );
     let result =
         async {
-            let language = report_pdf::locale(
-                filters
-                    .locale
-                    .as_deref()
-                    .or_else(|| headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok())
-                    .unwrap_or("en"),
-            );
             let labels = report_pdf::shared_translations(language)
                 .map_err(|_| OperationError::Unavailable)?;
             let query_filter = BrowserEventFilter {
@@ -362,6 +379,7 @@ pub(super) async fn index<const OVERVIEW: bool>(
                 journal,
                 conditions: person_conditions,
                 mut links,
+                selector,
                 presentation,
             } = pages::list::<OVERVIEW>(&page, &id, &query_filter).await?;
             let mut conditions_by_event: HashMap<i64, Vec<_>> = HashMap::new();
@@ -446,11 +464,18 @@ pub(super) async fn index<const OVERVIEW: bool>(
             let mut data = super::super::medications::rendering::appearance_context();
             data["slug"] = json!(slug);
             data["person"] = json!(person);
+            if OVERVIEW {
+                data["person_selector"] = json!({
+                    "people": selector,
+                    "selected": person.id,
+                    "selected_name": person.name,
+                    "selected_initials": rendering::initials(&person.name),
+                    "selected_avatar_key": presentation.avatar_key,
+                    "selected_avatar": presentation.avatar_attached,
+                    "selected_gravatar_url": presentation.gravatar_url,
+                });
+            }
             data["can_manage_referrals"] = json!(presentation.can_manage_referrals);
-            data["avatar_initials"] = json!(rendering::initials(&person.name));
-            data["avatar_key"] = json!(presentation.avatar_key);
-            data["avatar_attached"] = json!(presentation.avatar_attached);
-            data["gravatar_url"] = json!(presentation.gravatar_url);
             let mut events = event_cards;
             data["can_manage"] = json!(presentation.can_manage);
             for event in &mut events {
@@ -487,6 +512,9 @@ pub(super) async fn index<const OVERVIEW: bool>(
         .await;
     let (data, identity) = match result {
         Ok(data) => data,
+        Err(OperationError::NotFound) if personal => {
+            return redirect_see_other(format!("/households/{slug}/health/choose?lang={language}"));
+        }
         Err(error) => return operation_error(error),
     };
     let (tenant, layout) = ShellData::from_page(page, identity);

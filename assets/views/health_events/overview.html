@@ -2,30 +2,28 @@
 {% block content %}
 {% set profile = "/households/" ~ slug ~ "/people/" ~ person.id %}
 {% set history = profile ~ "/health_events?locale=" ~ lang %}
-<section class="max-w-4xl mx-auto space-y-6">
-  <a class="btn btn-ghost btn-sm" href="{{ profile }}?lang={{ lang }}"><span aria-hidden="true">←</span> {{ labels.people.show.browser.profile_details }}</a>
-  <header class="flex flex-wrap items-center gap-4">
-    {% set photo = "" %}{% if avatar_attached %}{% set photo = profile ~ "/avatar" %}{% endif %}
-    <div class="[--avatar-size:4rem]">{{ <PersonAvatar key={avatar_key | default(value="")} initials={avatar_initials} photo={photo} gravatar={gravatar_url | default(value="")} /> }}</div>
-    <div class="min-w-0">
-      <h1 class="text-3xl font-semibold">{{ title }}</h1>
-      <p class="text-lg break-words">{{ person.name }}</p>
-    </div>
-    <a class="btn btn-outline ml-auto" href="/households/{{ slug }}/health?lang={{ lang }}">{{ labels.dashboard.person_selector.change_person }}</a>
+<section class="max-w-4xl mx-auto space-y-6" data-health-overview="{{ person.id }}">
+  <header class="grid gap-4 sm:grid-cols-2 items-center">
+    <h1 class="text-3xl font-semibold">{{ title }}</h1>
+    {% set person_selector_label = labels.dashboard.person_selector.change_person %}
+    {% set person_selector_url = "/households/" ~ slug ~ "/people/" %}
+    {% set person_selector_query = "/health?locale=" ~ lang %}
+    {% include "components/person-selector.html" %}
   </header>
   {% include "health_events/record_actions.html" %}
-  <div class="grid gap-4 {% if can_manage_referrals %}sm:grid-cols-3{% else %}sm:grid-cols-2{% endif %}">
+  <div class="grid gap-4 {% if can_manage_referrals %}sm:grid-cols-2{% else %}sm:grid-cols-3{% endif %}">
   <a class="btn btn-soft btn-primary" href="{{ profile }}/measurements?overview=true&amp;locale={{ lang }}">{{ labels.measurements.title }} <span aria-hidden="true">→</span></a>
-  <a class="btn btn-ghost" href="{{ profile }}/measurements/trend?locale={{ lang }}">{{ labels.weight.trends.link }} <span aria-hidden="true">→</span></a>
+  <a class="btn btn-soft btn-primary" href="{{ profile }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }}</a>
+  <a class="btn btn-soft btn-primary" href="{{ profile }}/measurements/trend?locale={{ lang }}">{{ labels.weight.trends.link }} <span aria-hidden="true">→</span></a>
   {% if can_manage_referrals %}
-  <a class="btn btn-ghost" href="/profile/care-history/{{ person.id }}/referrals?locale={{ lang }}">{{ labels.referrals.title }} <span aria-hidden="true">→</span></a>
+  <a class="btn btn-soft btn-primary" href="/profile/care-history/{{ person.id }}/referrals?locale={{ lang }}">{{ labels.referrals.title }} <span aria-hidden="true">→</span></a>
   {% endif %}
   </div>
   <section class="card shell-panel" aria-labelledby="recent-events">
     <div class="card-body">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="card-title" id="recent-events">{{ health_labels.overview.recent }}</h2>
-        <a class="btn btn-outline btn-sm" href="{{ history }}">{{ health_labels.overview.all }} <span aria-hidden="true">→</span></a>
+        <a class="btn btn-soft btn-primary btn-sm" href="{{ history }}">{{ health_labels.overview.all }} <span aria-hidden="true">→</span></a>
       </div>
       {% if events | length == 0 %}
       <p class="py-4">{{ health_labels.index.empty }}</p>
@@ -33,7 +31,7 @@
       <ol class="divide-y divide-base-300">
         {% for event in events %}
         <li>
-          <a href="{{ history }}#event-{{ event.id }}" aria-labelledby="event-title-{{ event.id }}" aria-describedby="event-date-{{ event.id }}"
+          <a href="{{ profile }}/health_events/{{ event.id }}?locale={{ lang }}" aria-labelledby="event-title-{{ event.id }}" aria-describedby="event-date-{{ event.id }}"
              class="flex w-full items-center justify-between gap-4 rounded-lg px-3 py-4 no-underline hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
             <div class="min-w-0 space-y-1">
               <h3 id="event-title-{{ event.id }}" class="text-lg font-semibold break-words">{{ event.title }}</h3>
@@ -49,4 +47,6 @@
     </div>
   </section>
 </section>
+<script src="/assets/{{ asset_version }}/js/person-selector.js" defer></script>
+<script src="/assets/{{ asset_version }}/js/health-overview.js" defer></script>
 {% endblock content %}

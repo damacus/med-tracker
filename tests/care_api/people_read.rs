@@ -13,6 +13,11 @@ pub(super) mod authority;
 const SECTIONS: [&str; 2] = ["people", "health"];
 
 fn path(fixture: &Fixture, section: &str) -> String {
+    let section = if section == "health" {
+        "health/choose"
+    } else {
+        section
+    };
     format!("/households/{}/{section}", fixture.household.slug)
 }
 
