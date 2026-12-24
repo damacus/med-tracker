@@ -146,7 +146,7 @@ struct Panel<'a> {
     slug: &'a str,
     headers: &'a HeaderMap,
     locale: &'static str,
-    labels: serde_json::Value,
+    labels: &'static serde_json::Value,
     grouping: &'static str,
 }
 
@@ -157,7 +157,7 @@ impl<'a> Panel<'a> {
         group: Option<&str>,
     ) -> std::result::Result<Self, Box<Response>> {
         let locale = dashboard_locale(headers);
-        let labels = report_pdf::translations(locale).map_err(|_| unavailable())?;
+        let labels = report_pdf::shared_translations(locale).map_err(|_| unavailable())?;
         Ok(Self {
             slug,
             headers,
@@ -200,8 +200,11 @@ impl<'a> Panel<'a> {
             headers.contains_key("x-medtracker-dashboard-dose")
                 && headers.contains_key("x-medtracker-dashboard-fragment")
         );
-        data["dashboard"] = snapshot.render_panel(&labels);
-        data["labels"] = labels;
+        data["dashboard"] = snapshot.render_panel(labels);
+        data["labels"] = dashboard_labels(
+            labels,
+            headers.contains_key("x-medtracker-dashboard-fragment"),
+        );
         data["grouping"] = json!(grouping);
         data
     }
@@ -242,7 +245,7 @@ async fn render_dashboard(
     };
     let grouping = grouping(query.dashboard_grouping.as_deref());
     let locale = dashboard_locale(&headers);
-    let labels = match report_pdf::translations(locale) {
+    let labels = match report_pdf::shared_translations(locale) {
         Ok(value) => value,
         Err(_) => return unavailable(),
     };
@@ -562,6 +565,55 @@ async fn take(
                 (query, Some(DoseFailure { draft, error })),
             )
             .await
+        }
+    }
+}
+
+fn dashboard_labels(labels: &serde_json::Value, fragment: bool) -> serde_json::Value {
+    if !fragment {
+        return labels.clone();
+    }
+    json!({
+        "dashboard": labels["dashboard"],
+        "forms": {"medications": {"saving": labels["forms"]["medications"]["saving"]}},
+        "layouts": {
+            "sidebar": {"health": labels["layouts"]["sidebar"]["health"]},
+            "mobile_rail": {"inventory": labels["layouts"]["mobile_rail"]["inventory"]},
+        },
+        "medications": {"show": {"browser": labels["medications"]["show"]["browser"]}},
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dashboard_fragment_keeps_localised_panel_labels_only() {
+        for locale in ["en", "cy", "es", "ga", "pt"] {
+            let labels = report_pdf::shared_translations(locale).unwrap();
+            let fragment = dashboard_labels(labels, true);
+            assert_eq!(dashboard_labels(labels, false), *labels);
+            for path in [
+                "/dashboard/timeline/dose_recorded",
+                "/forms/medications/saving",
+                "/layouts/sidebar/health",
+                "/layouts/mobile_rail/inventory",
+                "/medications/show/browser/stock_in",
+            ] {
+                assert!(
+                    labels
+                        .pointer(path)
+                        .is_some_and(serde_json::Value::is_string),
+                    "{locale} {path}"
+                );
+                assert_eq!(fragment.pointer(path), labels.pointer(path));
+            }
+            assert!(
+                fragment.get("schedules").is_none(),
+                "{locale} fragment copied schedule translations"
+            );
+            assert!(fragment.pointer("/medications/dose_dialog").is_none());
         }
     }
 }
