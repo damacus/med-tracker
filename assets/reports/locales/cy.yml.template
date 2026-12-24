@@ -428,7 +428,6 @@ cy:
   breadcrumb:
     label: "Briwsion bara"
     health: "Iechyd"
-    earlier: "Dangos tudalennau blaenorol"
   health_events:
     episode:
       timeline: "Llinell amser y cyfnod"

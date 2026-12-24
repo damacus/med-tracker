@@ -2201,7 +2201,6 @@ en:
   breadcrumb:
     label: "Breadcrumb"
     health: "Health"
-    earlier: "Show earlier pages"
   health_events:
     episode:
       timeline: "Episode timeline"
