@@ -26,6 +26,8 @@
       path: user-management.md
 - title: "🛠️ For Developers"
   pages:
+    - title: "Web UI decisions"
+      path: ui.md
     - title: "Measuring page performance"
       path: development/page-performance.md
     - title: "Quick Start"
