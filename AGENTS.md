@@ -7,7 +7,7 @@ Read and apply these repository skills before Rust work:
 - [.agents/skills/rust-drift-audit/SKILL.md](.agents/skills/rust-drift-audit/SKILL.md)
 
 For signed-in reads, writes, browser interactions and shared page loaders, apply
-[rust-page-performance](.agents/skills/rust-page-performance/SKILL.md).
+[medtracker-performance](.agents/skills/medtracker-performance/SKILL.md).
 Follow the [page performance guide](docs/development/page-performance.md)
 for full-request budgets, fixture growth and evidence before adoption.
 For new or changed interactions, test through the usable result. Include

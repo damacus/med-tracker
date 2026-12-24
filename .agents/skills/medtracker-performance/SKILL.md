@@ -1,9 +1,9 @@
 ---
-name: rust-page-performance
+name: medtracker-performance
 description: Measure or review MedTracker signed-in interactions, query budgets, shared loaders and database growth as fixtures expand. Use for changes to authenticated GETs, saves, streams, fragments or navigation. Skip purely visual changes and unrelated background jobs.
 ---
 
-# Signed-in page performance
+# MedTracker performance
 
 Read AGENTS.md, docs/adrs/0031-authenticated-page-reads.md and docs/adrs/0032-page-performance-evidence.md. Use docs/development/page-performance.md for diagnostics and the PR evidence template.
 
