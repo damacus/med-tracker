@@ -71,6 +71,30 @@ async fn show(
     render_dashboard(ctx, slug, (principal, tenant), headers, token, view, query).await
 }
 
+async fn read_selection(
+    reader: dashboard::Reader<'_>,
+    slug: &str,
+    person: Option<&str>,
+) -> std::result::Result<dashboard::PageRead, Box<Response>> {
+    let selection = match person {
+        None => dashboard::Selection::Default,
+        Some("all") => dashboard::Selection::Everyone,
+        Some(value) => match value.parse::<i64>() {
+            Ok(id) if id > 0 => dashboard::Selection::Person(PersonId::from_database(id)),
+            _ => return Err(Box::new(operation_error(OperationError::NotFound))),
+        },
+    };
+    dashboard::read_page(reader, selection, slug)
+        .await
+        .map_err(|error| match error {
+            OperationError::Unauthenticated => authentication_error(
+                crate::models::identity::resource::AuthenticationError::Unauthenticated,
+            ),
+            other => operation_error(other),
+        })
+        .map_err(Box::new)
+}
+
 async fn full_page(
     page: crate::models::identity::browser::BrowserPage,
     slug: &str,
@@ -79,33 +103,13 @@ async fn full_page(
     view: &TeraView,
     query: Selection,
 ) -> std::result::Result<Response, Box<Response>> {
-    let selection = match query.dashboard_person_id.as_deref() {
-        None => dashboard::Selection::Default,
-        Some("all") => dashboard::Selection::Everyone,
-        Some(value) => match value.parse::<i64>() {
-            Ok(id) if id > 0 => dashboard::Selection::Person(PersonId::from_database(id)),
-            _ => return Err(Box::new(operation_error(OperationError::NotFound))),
-        },
-    };
-    let locale = dashboard_locale(headers);
-    let labels = report_pdf::translations(locale).map_err(|_| unavailable())?;
-    let read: dashboard::PageRead =
-        dashboard::read_page(&page, selection, slug)
-            .await
-            .map_err(|error| match error {
-                OperationError::Unauthenticated => authentication_error(
-                    crate::models::identity::resource::AuthenticationError::Unauthenticated,
-                ),
-                other => operation_error(other),
-            })?;
-    let mut data = Panel {
+    let read = read_selection(
+        dashboard::Reader::Page(&page),
         slug,
-        headers,
-        locale,
-        labels,
-        grouping: grouping(query.dashboard_grouping.as_deref()),
-    }
-    .data(
+        query.dashboard_person_id.as_deref(),
+    )
+    .await?;
+    let mut data = Panel::new(slug, headers, query.dashboard_grouping.as_deref())?.data(
         &page.tenant,
         read.snapshot,
         read.can_manage_household,
@@ -146,7 +150,23 @@ struct Panel<'a> {
     grouping: &'static str,
 }
 
-impl Panel<'_> {
+impl<'a> Panel<'a> {
+    fn new(
+        slug: &'a str,
+        headers: &'a HeaderMap,
+        group: Option<&str>,
+    ) -> std::result::Result<Self, Box<Response>> {
+        let locale = dashboard_locale(headers);
+        let labels = report_pdf::translations(locale).map_err(|_| unavailable())?;
+        Ok(Self {
+            slug,
+            headers,
+            locale,
+            labels,
+            grouping: grouping(group),
+        })
+    }
+
     fn data(
         self,
         tenant: &access::TenantTransaction,
@@ -353,6 +373,33 @@ fn update_failure(status: StatusCode) -> axum::body::Bytes {
     }
 }
 
+async fn render_dose_update(
+    principal: &crate::models::identity::browser::BrowserPrincipal,
+    tenant: access::TenantTransaction,
+    slug: &str,
+    headers: &HeaderMap,
+    view: &TeraView,
+    query: dose_form::DoseSelection,
+) -> std::result::Result<Response, Box<Response>> {
+    let read = read_selection(
+        dashboard::Reader::DoseUpdate(principal, &tenant),
+        slug,
+        query.dashboard_person_id.as_deref(),
+    )
+    .await?;
+    let data = Panel::new(slug, headers, query.dashboard_grouping.as_deref())?.data(
+        &tenant,
+        read.snapshot,
+        read.can_manage_household,
+        read.can_add_medication,
+    );
+    let response = format::render()
+        .view(view, "dashboard/panel.html", data)
+        .map_err(|_| unavailable())?;
+    tenant.commit().await.map_err(|_| unavailable())?;
+    Ok(response)
+}
+
 async fn take(
     State(ctx): State<AppContext>,
     Path((slug, id)): Path<(String, i64)>,
@@ -425,6 +472,7 @@ async fn take(
     let query = dose_form::DoseSelection::after_submission(id, &draft);
     match result {
         Ok(take_id) => {
+            let scope = tenant.scope().clone();
             if tenant.commit().await.is_err() {
                 return unavailable();
             }
@@ -435,12 +483,7 @@ async fn take(
                 let recorded = take_id.map_or_else(|| "recorded".to_owned(), |id| id.to_string());
                 let body = axum::body::Body::from_stream(futures_util::stream::once(async move {
                     let tenant = principal
-                        .begin_household_slug(
-                            &ctx.db,
-                            &slug,
-                            request_id(request),
-                            ctx.config.settings.as_ref(),
-                        )
+                        .begin_household_read(&ctx.db, &scope, ctx.config.settings.as_ref())
                         .await;
                     let tenant = match tenant {
                         Ok(tenant) => tenant,
@@ -455,23 +498,13 @@ async fn take(
                         "x-medtracker-dashboard-fragment",
                         header::HeaderValue::from_static("1"),
                     );
-                    let selection = Selection {
-                        dashboard_person_id: query.dashboard_person_id,
-                        dashboard_grouping: query.dashboard_grouping,
-                    };
-                    let response = render_dashboard(
-                        ctx,
-                        slug,
-                        (principal, tenant),
-                        headers,
-                        token,
-                        view,
-                        selection,
-                    )
-                    .await;
-                    if !response.status().is_success() {
-                        return Ok(update_failure(response.status()));
-                    }
+                    let response =
+                        match render_dose_update(&principal, tenant, &slug, &headers, &view, query)
+                            .await
+                        {
+                            Ok(response) => response,
+                            Err(error) => return Ok(update_failure(error.status())),
+                        };
                     Ok(axum::body::to_bytes(response.into_body(), usize::MAX)
                         .await
                         .unwrap_or_default())
