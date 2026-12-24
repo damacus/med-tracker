@@ -1502,16 +1502,18 @@ async fn browser_move_medication_between_house_utility_and_kitchen_preserves_sto
     )
     .await;
     assert!(house_inventory_html.contains("Synthetic tablets"));
-    assert!(house_inventory_html.contains(&format!(
-        "<a class=\"btn btn-outline btn-sm\" href=\"/households/{slug}/medications/{medication_id}?filter_location_id={house_id}\">"
-    )));
-    assert!(house_inventory_html.contains(&format!(
-        "/households/{slug}/medications/{medication_id}/move?filter_location_id={house_id}"
-    )));
-
+    let detail_path =
+        format!("/households/{slug}/medications/{medication_id}?filter_location_id={house_id}");
     let move_path = format!(
         "/households/{slug}/medications/{medication_id}/move?filter_location_id={house_id}"
     );
+    let inventory = scraper::Html::parse_document(&house_inventory_html);
+    for path in [&detail_path, &move_path] {
+        let link =
+            scraper::Selector::parse(&format!("#medications article a[href='{path}']")).unwrap();
+        assert!(inventory.select(&link).next().is_some());
+    }
+
     let (cookies, move_html) = platform::form_page(&app, &cookie, &move_path).await;
     assert!(move_html.contains("Move Medication"));
     assert!(move_html.contains("Synthetic tablets"));

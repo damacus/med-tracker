@@ -4,10 +4,88 @@ use crate::{
 };
 use med_tracker::models::entities::membership as household_membership;
 use playwright_rs::{
-    expect,
+    expect, expect_page,
     protocol::{Animations, AriaRole, Page, ScreenshotOptions, Viewport},
 };
 use sea_orm::{ActiveModelTrait, EntityTrait, Set};
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn inventory_card_actions_keep_keyboard_order_and_filtered_destination() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 900,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let inventory = "/households/persistence-fixture/medications";
+                let medication = format!("{inventory}/80001");
+                page.goto(
+                    &format!("{}{inventory}?location_id=79001", journey.origin),
+                    None,
+                )
+                .await
+                .unwrap();
+
+                let card = page.get_by_role(AriaRole::Article, named("Synthetic tablets"));
+                let view = card.get_by_role(AriaRole::Link, named("View Synthetic tablets"));
+                let move_stock = card.get_by_role(AriaRole::Link, named("Move Synthetic tablets"));
+                let edit = card.get_by_role(AriaRole::Link, named("Edit Synthetic tablets"));
+                let refill = card.get_by_role(AriaRole::Link, named("Refill Synthetic tablets"));
+
+                expect(view.clone()).to_be_visible().await.unwrap();
+                expect(move_stock.clone())
+                    .to_have_attribute(
+                        "href",
+                        &format!("{medication}/move?filter_location_id=79001"),
+                    )
+                    .await
+                    .unwrap();
+                expect(edit.clone())
+                    .to_have_attribute("href", &format!("{medication}/edit"))
+                    .await
+                    .unwrap();
+                expect(refill.clone())
+                    .to_have_attribute("href", &format!("{medication}?refill=true"))
+                    .await
+                    .unwrap();
+
+                for (size, width) in [("desktop", 1440), ("mobile", 390)] {
+                    page.set_viewport_size(Viewport { width, height: 900 })
+                        .await
+                        .unwrap();
+                    for theme in ["light", "dark"] {
+                        harness::device_appearance(page, theme).await;
+                        view.press("Tab", None).await.unwrap();
+                        expect(move_stock.clone()).to_be_focused().await.unwrap();
+                        capture(page, "inventory-card-actions", &format!("{size}-{theme}")).await;
+                        move_stock.press("Tab", None).await.unwrap();
+                        expect(edit.clone()).to_be_focused().await.unwrap();
+                        edit.press("Tab", None).await.unwrap();
+                        expect(refill.clone()).to_be_focused().await.unwrap();
+                    }
+                }
+
+                view.press("Enter", None).await.unwrap();
+                expect_page(page)
+                    .to_have_url(&format!(
+                        "{}{medication}?filter_location_id=79001",
+                        journey.origin
+                    ))
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Synthetic tablets")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
+}
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
