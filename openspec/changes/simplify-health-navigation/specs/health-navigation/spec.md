@@ -79,7 +79,8 @@ Health pages SHALL preserve the selected subject and offer a path back to their 
 #### Scenario: Event return
 - **GIVEN** a viewer opens details from a filtered event list
 - **WHEN** they return to that list
-- **THEN** filters and the originating event position are preserved
+- **THEN** the status, kind, condition and originating event position are restored when returning through browser history
+- **AND** private free-text search clears on leaving the list and never enters the URL or stored history
 
 ### Requirement: Record in context
 Weight, illness and suspected side effect creation SHALL support accessible dialogs and full-page fallback.

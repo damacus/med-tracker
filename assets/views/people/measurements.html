@@ -6,13 +6,15 @@
 {% set base = "/households/" ~ slug ~ "/people/" ~ person.id %}
 {% set action = base ~ "/measurements" %}
 <section class="mx-auto max-w-3xl space-y-6">
-  {% if is_weight and not catalogue %}
+  {% if is_weight %}
   {{ <Breadcrumb
-    parent={ {"label": labels.breadcrumb.health, "href": base ~ "/health?locale=" ~ lang} }
+    earlier={[{"label": labels.breadcrumb.health, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health?locale=" ~ lang}]}
+    parent={ {"label": w.trends.title, "href": action ~ "/trend?locale=" ~ lang} }
     current={title} words={labels.breadcrumb | default(value={})}
   /> }}
   {% else %}
   {{ <Breadcrumb
+    earlier={[{"label": labels.breadcrumb.health, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health?locale=" ~ lang}]}
     parent={ {"label": m.title, "href": action ~ "?overview=true&locale=" ~ lang} }
     current={title} words={labels.breadcrumb | default(value={})}
   /> }}
@@ -20,7 +22,6 @@
   <header class="flex flex-wrap items-center justify-between gap-4">
     {% if is_weight and not catalogue %}
     <div class="min-w-0"><h1 class="text-3xl font-semibold">{{ title }}</h1><p class="text-lg break-words">{{ person.name }}</p></div>
-    <a class="btn btn-soft btn-primary rounded-(--radius-field)!" href="{{ action }}/trend?locale={{ lang }}">{{ w.trends.link }}</a>
     {% else %}
     {% include "people/measurement-person.html" %}
     {% if can_record and not editing %}
@@ -30,8 +31,7 @@
   </header>
   {% if catalogue or not is_weight %}
   <nav class="flex flex-wrap gap-2" aria-label="{{ m.history_actions }}">
-    {% if is_weight %}<a class="btn btn-ghost" href="{{ action }}/trend?locale={{ lang }}">{{ w.trends.link }}</a>{% endif %}
-    <a class="btn btn-ghost" href="/households/{{ slug }}/reports/measurements?person_id={{ person.id }}&amp;kind={{ kind }}&amp;locale={{ lang }}">{{ m.measurement_report }}</a>
+    <a class="btn btn-ghost" href="/households/{{ slug }}/reports/measurements?person_id={{ person.id }}&amp;kind={{ kind }}&amp;locale={{ lang }}&amp;history=true{% if interval.range %}&amp;from={{ interval.from }}&amp;through={{ interval.through }}{% endif %}">{{ m.measurement_report }}</a>
   </nav>
   {% include "people/measurement-interval.html" %}
   {% endif %}

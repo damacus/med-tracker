@@ -6,12 +6,19 @@
 {% set cancel_url = base ~ "/trend?locale=" ~ lang %}
 {% set entry_only = true %}
 <section class="mx-auto max-w-3xl space-y-6" data-weight-entry>
+  {{ <Breadcrumb
+    earlier={[{"label": labels.breadcrumb.health, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health?locale=" ~ lang}]}
+    parent={ {"label": w.trends.title, "href": cancel_url} }
+    current={w.record} words={labels.breadcrumb}
+  /> }}
+  <div data-record-content class="space-y-6">
   <header>
     <h1 class="text-3xl font-semibold">{{ w.record }}</h1>
     <p class="text-lg break-words">{{ person.name }}</p>
   </header>
   {% if error %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
   {% include "people/weight-form.html" %}
+  </div>
 </section>
 <script src="/assets/{{ asset_version }}/js/weight-trend.js" defer></script>
 {% endblock %}

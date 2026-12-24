@@ -13,6 +13,7 @@
   /> }}
   {% else %}
   {{ <Breadcrumb
+    earlier={[{"label": labels.breadcrumb.health, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health?locale=" ~ lang}]}
     parent={ {"label": m.title, "href": overview_url} }
     current={m.record} words={labels.breadcrumb | default(value={})}
   /> }}

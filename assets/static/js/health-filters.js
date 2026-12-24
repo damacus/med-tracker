@@ -1,13 +1,36 @@
 (() => {
+  let listeners;
+  document.addEventListener('health-list-saved', initialise);
+  initialise();
+
+  function initialise() {
+    listeners?.abort();
+    listeners = new AbortController();
+    bindHealthFilters(listeners.signal);
+  }
+})();
+
+function bindHealthFilters(signal) {
   const panel = document.querySelector('[data-health-filters]');
   if (!panel) {
+    const link = document.querySelector('main .breadcrumbs a[href*="#event-"]');
+    const navigation = window.navigation;
+    if (link && navigation) {
+      link.addEventListener('click', event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const previous = navigation.entries().find(item => item.index === navigation.currentEntry.index - 1);
+        if (!previous?.url || new URL(previous.url).pathname !== link.pathname) return;
+        event.preventDefault();
+        history.back();
+      }, { signal });
+    }
     const focusUpdate = () => {
       const update = document.querySelector('[data-health-update]:target');
       if (!update) return;
       update.focus({ preventScroll: true });
       update.scrollIntoView();
     };
-    window.addEventListener('hashchange', focusUpdate);
+    window.addEventListener('hashchange', focusUpdate, { signal });
     focusUpdate();
     return;
   }
@@ -108,6 +131,24 @@
     filter();
   }
 
+  const returnTo = history.state?.healthList;
+  if (returnTo) {
+    for (const [key, field] of Object.entries({ status, kind, condition })) {
+      if (!field) continue;
+      const value = returnTo[key];
+      if ([...field.options].some(option => option.value === value)) field.value = value;
+    }
+    const row = document.getElementById(returnTo.row);
+    if (row) requestAnimationFrame(() => { row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'center' }); });
+    history.replaceState({ ...history.state, healthList: null }, '');
+  }
+  document.addEventListener('click', event => {
+    const link = event.target.closest('li[id^="event-"] a[href]');
+    if (!link || !link.pathname.startsWith(location.pathname + '/') ||
+        event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const healthList = { row: link.closest('li[id]').id, status: status.value, kind: kind?.value, condition: condition?.value };
+    history.replaceState({ ...history.state, healthList }, '');
+  }, { signal });
   search.addEventListener('input', filter);
   status.addEventListener('change', filter);
   kind?.addEventListener('change', filter);
@@ -126,15 +167,15 @@
       reset();
       target.scrollIntoView();
     }
-  });
+  }, { signal });
   window.addEventListener('pagehide', () => {
     reset();
     panel.hidden = true;
     for (const { row } of rows) row.hidden = true;
-  });
+  }, { signal });
   window.addEventListener('pageshow', event => {
     if (event.persisted) window.location.reload();
-  });
+  }, { signal });
   filter();
   panel.hidden = false;
-})();
+}

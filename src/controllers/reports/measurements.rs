@@ -14,6 +14,9 @@ use super::*;
 pub(super) struct Selection {
     person_id: Option<i64>,
     kind: Option<Kind>,
+    history: Option<bool>,
+    from: Option<NaiveDate>,
+    through: Option<NaiveDate>,
     locale: Option<String>,
 }
 
@@ -48,6 +51,16 @@ pub(super) async fn index(
     let id = selection
         .person_id
         .or_else(|| people.first().map(|person| person.id));
+    let history = selection
+        .kind
+        .filter(|_| selection.history == Some(true) && selection.person_id.is_some())
+        .map(|kind| HistoryOrigin {
+            kind,
+            dates: selection
+                .from
+                .zip(selection.through)
+                .filter(|(start, end)| start <= end && *end <= today),
+        });
     let kinds: Vec<_> = selection.kind.into_iter().collect();
     let identity = match report_identity(&page, &people, today).await {
         Ok(identity) => identity,
@@ -69,6 +82,7 @@ pub(super) async fn index(
             viewer,
             people,
             person: id,
+            history,
             kinds,
             report: None,
             range: Range {
@@ -87,7 +101,13 @@ enum Output {
     Pdf,
 }
 
+struct HistoryOrigin {
+    kind: Kind,
+    dates: Option<(NaiveDate, NaiveDate)>,
+}
+
 struct Request {
+    history: Option<HistoryOrigin>,
     csrf: String,
     viewer: i64,
     person: i64,
@@ -163,7 +183,20 @@ impl Request {
             _ => return Err(measurement::invalid()),
         };
         let person = number("person_id")?;
+        let history = Kind::ALL
+            .into_iter()
+            .find(|kind| {
+                number("history_person").ok() == Some(person)
+                    && get("history_kind").ok() == Some(kind.as_str())
+            })
+            .map(|kind| HistoryOrigin {
+                kind,
+                dates: required_date("history_from")
+                    .ok()
+                    .zip(required_date("history_through").ok()),
+            });
         Ok(Self {
+            history,
             csrf: get("authenticity_token")?.into(),
             viewer: number("viewer_id")?,
             person,
@@ -334,6 +367,7 @@ pub(super) async fn submit(
                     viewer: input.viewer,
                     people,
                     person: Some(input.person),
+                    history: input.history,
                     kinds: input.kinds,
                     range: input.range,
                     report: Some(report),
@@ -493,6 +527,7 @@ fn language(preference: Option<&str>, headers: &HeaderMap) -> &'static str {
 }
 
 struct Page<'a> {
+    history: Option<HistoryOrigin>,
     slug: &'a str,
     language: &'static str,
     viewer: i64,
@@ -516,6 +551,25 @@ fn render_page(view: &TeraView, token: &CsrfToken, mut page: Page<'_>) -> Respon
     context["lang"] = json!(page.language);
     if let Some(report) = &mut page.report {
         report.localize_groups(&labels);
+    }
+    if let (Some(history), Some(id)) = (page.history, page.person) {
+        let kind = history.kind.as_str();
+        let mut url = format!(
+            "/households/{}/people/{id}/measurements?catalogue=true&kind={kind}&locale={}",
+            page.slug, page.language
+        );
+        if let Some((from, through)) = history.dates {
+            url = format!("{url}&range=custom&from={from}&through={through}");
+            context["history_from"] = json!(from);
+            context["history_through"] = json!(through);
+        }
+        context["history_url"] = json!(url);
+        context["history_kind"] = json!(kind);
+        context["history_label"] = if history.kind == Kind::BodyWeight {
+            labels["weight"]["history"].clone()
+        } else {
+            labels["measurements"][format!("{kind}_history")].clone()
+        };
     }
     context["labels"] = labels;
     context["authenticity_token"] = json!(authenticity_token);

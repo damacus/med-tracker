@@ -166,13 +166,9 @@ impl Destination {
             }
         };
         let actor = HistoryActor::browser(&principal);
-        let health_url =
-            if !options.check && self.id.is_none() && !options.form && !write && !options.past {
-                page.household
-                    .map(|slug| format!("/households/{slug}/people/{}/health", subject.get()))
-            } else {
-                None
-            };
+        let health_url = page
+            .household
+            .map(|slug| format!("/households/{slug}/people/{}/health", subject.get()));
         let result = async {
             let access = store::Access::begin(&db, &actor, Some(subject)).await?;
             let viewer = hex::encode(Sha256::digest(format!(
@@ -246,6 +242,7 @@ impl Destination {
                             .map_or_else(Uuid::new_v4, |draft| draft.revision)
                     );
                 }
+                data["health_url"] = json!(health_url);
                 let template = if options.form || form.is_some() {
                     data["authenticity_token"] = json!(
                         page.token
@@ -268,7 +265,6 @@ impl Destination {
                         after: options.after,
                     };
                     data["results"] = json!(store::list(&db, &access, query).await?);
-                    data["health_url"] = json!(health_url);
                     "profile/referrals/list.html"
                 };
                 let mut response = format::render()

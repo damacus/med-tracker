@@ -108,12 +108,16 @@ pub(super) async fn load(
         .await
         .ok()
         .and_then(|params| params.get("person_id")?.parse::<i64>().ok());
+    let parent = parts.uri.path().rsplit('/').nth(1);
+    let referral_detail = parent == Some("referrals");
     let health = if let Some(person) = subject
         && (parts.uri.path().ends_with("/referrals")
-            || parts.uri.path().rsplit('/').nth(1) == Some("care-history"))
-        && access::can_access_person(&page.tenant, person, PersonAccess::View)
-            .await
-            .map_err(operation_error)?
+            || referral_detail
+            || parent == Some("care-history"))
+        && ((referral_detail && person == page.tenant.membership().person_id)
+            || access::can_access_person(&page.tenant, person, PersonAccess::View)
+                .await
+                .map_err(operation_error)?)
     {
         Some(slug.clone())
     } else {

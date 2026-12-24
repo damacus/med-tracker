@@ -185,6 +185,12 @@ async fn referral_list_detail_and_viewer_are_private_after_departure() {
         let viewer = attribute(&list, "data-viewer");
         let detail = history.html(&format!("{base}/{id}")).await;
         assert!(detail.contains("Synthetic confidential question"));
+        let health = format!(
+            "/households/{}/people/{}/health?locale=",
+            f.household.slug, f.adult.id
+        );
+        assert_eq!(detail.contains(&health), sample == 0);
+        assert_eq!(list.contains(&health), sample == 0);
         let check = format!("{base}?check=true");
         history
             .get(
