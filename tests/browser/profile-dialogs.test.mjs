@@ -4,7 +4,9 @@ import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { FlowEvent, flowHarness, settle } from './profile-flow-harness.mjs';
 
-test('a delayed non-avatar profile response cannot replace the confirmed avatar', async () => {
+function profileSaveHarness(slug) {
+  const refreshes = [];
+  const shortcuts = [];
   const listeners = new Map();
   const regions = new Map();
   const pending = new Map();
@@ -17,6 +19,8 @@ test('a delayed non-avatar profile response cannot replace the confirmed avatar'
   const avatar = { replaceChildren(...nodes) { displayedAvatars.push(...nodes); } };
   const origin = 'https://medtracker.example.test';
   const document = {
+    body: { dataset: slug ? { navigationHousehold: slug } : {} },
+    documentElement: { lang: 'en' },
     addEventListener(name, listener) { listeners.set(name, [...(listeners.get(name) || []), listener]); },
     querySelector(selector) {
       if (selector === '[data-avatar-save-status]') return avatarStatus;
@@ -25,7 +29,7 @@ test('a delayed non-avatar profile response cannot replace the confirmed avatar'
     },
     querySelectorAll(selector) { return selector.includes('[data-sidebar-avatar]') ? [avatar] : []; },
     getElementById(id) { return regions.get(id); },
-    dispatchEvent() {},
+    dispatchEvent(event) { shortcuts.push(event.detail.label); },
     createElement(tag) {
       if (tag === 'p') return { dataset: {}, setAttribute() {}, focus() {} };
       return {
@@ -39,7 +43,8 @@ test('a delayed non-avatar profile response cannot replace the confirmed avatar'
               } : null;
             },
             querySelector(selector) {
-              if (selector === '[data-avatar-profile-session]') return { dataset: { avatarProfileSession: session } };
+              if (selector === '[data-avatar-profile-session]') return { dataset: { avatarProfileSession: session, profileHousehold: slug || '', profileLanguage: 'en' } };
+              if (selector === '[data-mobile-shortcuts]') return { getAttribute: () => displayedAvatar, children: [] };
               if (selector === '[data-avatar-save-status]') return { textContent: displayedAvatar === 'rocket' ? 'Avatar saved' : '' };
               return selector === 'main [data-profile-avatar]' ? { cloneNode: () => ({ childNodes: [displayedAvatar] }) } : null;
             },
@@ -69,22 +74,54 @@ test('a delayed non-avatar profile response cannot replace the confirmed avatar'
     };
     return Promise.all(listeners.get('submit').map(listener => listener({ target: { closest: () => form }, preventDefault() {} })));
   }
+  const success = body => ({
+    status: 200, url: `${origin}/profile`, ok: true, text: async () => body,
+    headers: new Headers({ 'cache-control': 'no-store', 'content-type': 'text/html' }),
+  });
   function respond(path, id, displayedAvatar, session = 'first-session') {
-    pending.get(`${origin}${path}`)({ url: `${origin}/profile`, ok: true, text: async () => `${id},${displayedAvatar},${session}` });
+    pending.get(`${origin}${path}`)(success(`${id},${displayedAvatar},${session}`));
   }
   const scripts = ['avatar-picker', 'profile'].map(file => readFileSync(`assets/static/js/${file}.js`, 'utf8')).join('\n');
   runInNewContext(scripts, {
-    document, location: { origin, reload() { reloads += 1; } }, URL, URLSearchParams, Event, CSS: { escape: value => value },
+    document, location: { origin, reload() { reloads += 1; } }, URL, URLSearchParams, Event, CustomEvent, CSS: { escape: value => value },
     FormData: class extends Map { constructor() { super(); } },
-    fetch: url => new Promise(resolve => pending.set(url, resolve)),
+    fetch: (url, options) => {
+      if (options.method === 'POST') return new Promise(resolve => pending.set(url, resolve));
+      refreshes.push(url);
+      return Promise.resolve(success('refresh,current,first-session'));
+    },
   });
+  return { submit, respond, displayedAvatars, avatarStatus, avatarInlineStatus, profileStatus,
+    listeners, pending, origin, refreshes, shortcuts, get reloads() { return reloads; }, get errorNotice() { return errorNotice; } };
+}
 
+test('overlapping saves finishing in reverse order refresh the dock once after both settle', async () => {
+  const state = profileSaveHarness('home');
+  const first = state.submit('profile-timezone-controls', '/profile');
+  const last = state.submit('profile-avatar-controls', '/profile/avatar/choice');
+  state.respond('/profile/avatar/choice', 'profile-avatar-controls', 'rocket');
+  await last;
+  assert.deepEqual(state.shortcuts, []);
+  assert.deepEqual(state.refreshes, []);
+  state.respond('/profile', 'profile-timezone-controls', 'stale');
+  await first;
+  await settle();
+  assert.deepEqual(state.refreshes, ['/profile?household=home']);
+  assert.deepEqual(state.shortcuts, ['current']);
+  assert.equal(state.reloads, 0);
+});
+
+test('account-only saves stay on the page and a delayed response cannot replace the confirmed avatar', async () => {
+  const state = profileSaveHarness();
+  const { submit, respond, displayedAvatars, avatarStatus, avatarInlineStatus, profileStatus, listeners, pending, origin } = state;
   const earlier = submit('profile-timezone-controls', '/profile');
   const chosen = submit('profile-avatar-controls', '/profile/avatar/choice');
   respond('/profile/avatar/choice', 'profile-avatar-controls', 'rocket');
   await chosen;
   respond('/profile', 'profile-timezone-controls', 'old uploaded photo');
   await earlier;
+  assert.equal(state.reloads, 0);
+  assert.deepEqual(state.refreshes, []);
   assert.deepEqual(displayedAvatars, ['rocket']);
   assert.equal(avatarStatus.textContent, 'Avatar saved', 'the existing live region announces the avatar save');
   assert.equal(avatarInlineStatus.textContent, 'Avatar saved', 'the confirmation is displayed by the Save avatar button');
@@ -105,14 +142,14 @@ test('a delayed non-avatar profile response cannot replace the confirmed avatar'
   });
   await failed;
   assert.equal(profileStatus.textContent, '', 'the previous success is cleared before retry feedback');
-  assert.equal(errorNotice.textContent, 'The avatar could not be saved. Try again.');
+  assert.equal(state.errorNotice.textContent, 'The avatar could not be saved. Try again.');
   assert.deepEqual(displayedAvatars, ['rocket']);
 
   const switched = submit('profile-avatar-controls', '/profile/avatar/choice');
   respond('/profile/avatar/choice', 'profile-avatar-controls', 'second account image', 'second-session');
   await switched;
   assert.deepEqual(displayedAvatars, ['rocket']);
-  assert.equal(reloads, 1);
+  assert.equal(state.reloads, 1);
 });
 
 test('profile enhancement uses the existing server-rendered dialog without constructing another', async () => {
@@ -733,3 +770,56 @@ for (const enhancement of ['unavailable', 'runtime-open-failure']) {
     });
   });
 }
+
+test('profile shortcut replies must be private, current and scoped to this profile', async () => {
+  const origin = 'https://medtracker.example.test';
+  const dataset = { avatarProfileSession: 'current', profileHousehold: 'home', profileLanguage: 'en' };
+  const result = (fields = {}, href = '/households/home/dashboard') => {
+    const anchor = {
+      getAttribute: name => name === 'href' ? href : 'Home',
+      querySelector: () => ({ getAttribute: () => '/static/profile-icons.svg#dashboard' }),
+    };
+    return {
+      querySelector: selector => selector === '[data-mobile-shortcuts]'
+        ? { getAttribute: () => 'Shortcuts', children: [anchor] }
+        : { dataset: { ...dataset, ...fields } },
+    };
+  };
+  const events = [];
+  const document = {
+    body: { dataset: { navigationHousehold: 'home' } },
+    documentElement: { lang: 'en' },
+    querySelector: selector => selector === '[data-avatar-profile-session]' ? { dataset } : null,
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    addEventListener() {},
+    createElement: () => ({ content: result() }),
+    dispatchEvent: event => events.push(event),
+  };
+  const response = {
+    url: origin + '/profile', status: 200,
+    headers: new Headers({ 'cache-control': 'private, no-store', 'content-type': 'text/html' }),
+    text: async () => '',
+  };
+  const context = { document, location: { origin }, URL, CustomEvent, fetch: async () => response };
+  for (const file of ['mobile-shortcuts', 'profile']) {
+    runInNewContext(readFileSync(`assets/static/js/${file}.js`, 'utf8'), context);
+  }
+  const parse = (page, res = response) => context.profileShortcuts(res, page, 'home');
+  assert.equal(parse(result()).links[0].href, '/households/home/dashboard');
+  for (const fields of [{ avatarProfileSession: 'other' }, { profileHousehold: 'other' }, { profileLanguage: 'fr' }]) {
+    assert.equal(parse(result(fields)), null);
+  }
+  for (const href of ['/households/other/dashboard', '//elsewhere.test', 'https://elsewhere.test', '/households/home/../../login']) {
+    assert.equal(parse(result({}, href)), null);
+  }
+  assert.equal(parse(result(), { ...response, headers: new Headers({ 'content-type': 'text/html' }) }), null);
+  assert.equal(parse(result(), { ...response, url: origin + '/login' }), null);
+  const stale = context.refreshProfileDock('home', 0);
+  runInNewContext('profileRevision++', context);
+  await stale;
+  assert.equal(events.length, 0);
+  await context.refreshProfileDock('home', 1);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].detail.links[0].id, 'dashboard');
+});

@@ -13,43 +13,49 @@ function navigationSection(pathname, choices) {
   }) ? "inventory" : undefined;
 }
 
-async function refreshMobileShortcuts() {
+function shortcutTarget({ id, href, label }, slug) {
+  if (!id || !/^[a-z_]+$/.test(id) || !label || !/^\/(?![\/\\])/.test(href)) return null;
+  const url = new URL(href, location.origin);
+  if (url.origin !== location.origin) return null;
+  const accountLink = (id === 'profile' && url.pathname === '/profile')
+    || (id === 'administration' && url.pathname === '/administration');
+  return accountLink || url.pathname.startsWith(`/households/${slug}/`) ? url.pathname + url.search : null;
+}
+
+let shortcutRefresh = 0;
+async function refreshMobileShortcuts(event) {
+  const revision = ++shortcutRefresh;
   const match = location.pathname.match(/^\/households\/([^/]+)\//);
   const slug = match?.[1] || document.body?.dataset.navigationHousehold;
   if (!slug) return;
   try {
-    const headers = { Accept: "application/json" };
-    if (document.documentElement.lang) headers["Accept-Language"] = document.documentElement.lang;
-    const response = await fetch(`/profile/households/${encodeURIComponent(slug)}/navigation`, { headers, cache: 'no-store' });
-    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
-      document.body?.setAttribute('data-navigation-failed', 'true');
-      return;
+    let data = event?.detail;
+    if (!data) {
+      const headers = { Accept: "application/json" };
+      if (document.documentElement.lang) headers["Accept-Language"] = document.documentElement.lang;
+      const response = await fetch(`/profile/households/${encodeURIComponent(slug)}/navigation`, { headers, cache: 'no-store' });
+      if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error();
+      data = await response.json();
+      if (revision !== shortcutRefresh) return;
+      if (!data.shell?.labels || data.shell.slug !== slug) throw new Error();
     }
-    const data = await response.json();
-    if (!Array.isArray(data.links) || data.links.length > 3 || !data.shell?.labels) {
-      document.body?.setAttribute('data-navigation-failed', 'true');
-      return;
-    }
-    const selectedSection = navigationSection(location.pathname, data.shell?.choices || []);
+    if (!Array.isArray(data.links) || data.links.length > 3) throw new Error();
+    const selectedSection = event?.detail ? 'profile' : navigationSection(location.pathname, data.shell.choices || []);
     const navigation = document.querySelector('[data-mobile-shortcuts]') || document.createElement('nav');
     navigation.dataset.mobileShortcuts = '';
     navigation.className = 'dock lg:hidden';
     navigation.setAttribute('aria-label', data.label);
     navigation.replaceChildren(...data.links.flatMap(link => {
-      const url = new URL(link.href, location.origin);
-      if (url.origin !== location.origin) return [];
-      const accountLink = (link.id === 'profile' && url.pathname === '/profile')
-        || (link.id === 'administration' && url.pathname === '/administration');
-      if (!accountLink && !url.pathname.startsWith(`/households/${slug}/`)) return [];
+      const href = shortcutTarget(link, slug);
+      if (!href) return [];
       const anchor = document.createElement('a');
-      anchor.href = url.pathname + url.search;
+      anchor.href = href;
       anchor.setAttribute('aria-label', link.label);
       const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       icon.setAttribute('width', '24');
       icon.setAttribute('height', '24');
       icon.setAttribute('aria-hidden', 'true');
       const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-      if (!/^[a-z_]+$/.test(link.id)) return [];
       use.setAttribute('href', `/static/profile-icons.svg#${link.id}`);
       icon.append(use);
       const label = document.createElement('span');
