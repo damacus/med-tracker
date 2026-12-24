@@ -9,7 +9,7 @@ description: >-
 Read root AGENTS.md and ADRs 0013–0016 before applying this skill.
 These are accepted direction, not evidence that pending application work passes.
 
-For authenticated pages follow [rust-page-performance](../rust-page-performance/SKILL.md).
+For authenticated pages, saves and post-commit refreshes follow [rust-page-performance](../rust-page-performance/SKILL.md).
 Keep shared page data request-local. The owning model must verify the displayed
 records before disclosure, including when layout and handler share admission.
 

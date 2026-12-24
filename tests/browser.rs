@@ -4,6 +4,8 @@ mod db;
 pub mod fixtures;
 #[path = "support/harness.rs"]
 pub mod harness;
+#[path = "support/interaction.rs"]
+mod interaction;
 #[path = "browser/journeys.rs"]
 mod journeys;
 #[path = "browser/malformed_auth_entry.rs"]

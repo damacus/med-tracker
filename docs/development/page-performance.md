@@ -39,6 +39,37 @@ Elsewhere use the project's normal Task entry points for the same targets.
 
 For the December sweep, [the rollout checklist](../../openspec/changes/coordinate-authenticated-page-reads/tasks.md) defers the release comparison until the remaining routes are covered and the host is quiet.
 
+## Guard a complete interaction
+
+Use the existing Playwright journeys and nextest CI job. No extra runner or tracing service is required. Start with a named disposable fixture, role, viewport and visible result. Record the baseline through the final usable state. Count document navigation separately from fetch and XHR. Include redirects and any follow-up request needed to make the result current.
+
+For a non-streaming enhanced save with one POST and one subsequent GET, use [Interaction](../../tests/support/interaction.rs). Register the observer once per page. Call `begin()` immediately before submission, verify the current visible result and then check the budget. For example, the [medication journey](../../tests/browser/medication_management.rs) uses this sequence.
+
+```rust
+let mut budget = crate::interaction::Interaction::observe(journey).await;
+budget.begin();
+// Submit and wait for the saved option and refreshed controls.
+budget.assert_save(journey, "create option", false, 77).await;
+```
+
+The boolean indicates whether the GET navigates the document. The helper checks the observed request sequence, correlates response trace IDs with the isolated server's structured request records and sums database callbacks. Missing, duplicate or failed evidence fails the test. The helper reports the action and counts. The existing browser harness also prints a test server log tail on panic, which can contain trace IDs. Use disposable fixtures and keep raw logs out of PRs. Static assets and unrelated server records do not contribute to the sum.
+
+| Fixture action | Maximum callbacks | Document navigations |
+| --- | ---: | ---: |
+| Medicine edit / move | 81 / 82 | 1 |
+| Dose option create / update / delete | 77 / 87 / 88 | 0 |
+| Built-in avatar / time zone / shortcuts | 173 / 149 / 149 | 0 |
+
+For inline panels assert the decoded HTML byte ceiling alongside fragment content and standalone document behaviour. Allow modest space for varying tokens, generated IDs and copy. Trace the access-denied and stale-viewer fallback separately. Keep required security reloads.
+
+For streamed results the request log ends too early. Follow the [dashboard dose test](../../tests/care_api/dose_write_budget.rs) to measure the writer and consume the response body under a separate database scope. Keep the 53-call writer and 18-call refresh ceilings, replay limits and clinical assertions. Use a separate browser check for the one POST and zero document navigations.
+
+## Review changes weekly
+
+Review the last seven days of authenticated changes on main. Compare redirects, automatic reloads, duplicated session or household work, growing fragments and serialization against the covered actions. Check for missing or increased limits and inspect failed CI runs. For each candidate name the source, measured evidence or uncertainty, and a regression test that would expose it. Never infer capacity from a callback count.
+
+For a budget increase, include the old and new limit, fixture, measured reason and reviewer in the PR. Preserve necessary authority checks. Seek independent security review of changes to access, refresh, clinical writes or replay. Reproduce over-budget failures before accepting any exception.
+
 ## Record enough for another reviewer
 
 Copy this into the PR and fill in only the claims the evidence supports.

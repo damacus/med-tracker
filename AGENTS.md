@@ -6,10 +6,13 @@ Read and apply these repository skills before Rust work:
 - [.agents/skills/rust-tooling/SKILL.md](.agents/skills/rust-tooling/SKILL.md)
 - [.agents/skills/rust-drift-audit/SKILL.md](.agents/skills/rust-drift-audit/SKILL.md)
 
-For signed-in read paths and shared page loaders, also apply
+For signed-in reads, writes, browser interactions and shared page loaders, apply
 [rust-page-performance](.agents/skills/rust-page-performance/SKILL.md).
 Follow the [page performance guide](docs/development/page-performance.md)
 for full-request budgets, fixture growth and evidence before adoption.
+For new or changed interactions, test through the usable result. Include
+redirects, document navigations, fragment bytes and streamed database work
+where relevant. Explain and independently review any increase in a limit.
 
 Read the global `start` skill before new work. Discover and call Serena initial
 instructions before broad exploration; if unavailable, state that and use direct

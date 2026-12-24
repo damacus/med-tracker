@@ -154,16 +154,6 @@ async fn capture(page: &Page, name: &str, size: &str) {
     assert_no_violations(&[audit(page, &format!("{name}-{size}")).await]);
 }
 
-fn requests(
-    events: &mut tokio::sync::mpsc::UnboundedReceiver<(String, bool)>,
-) -> Vec<(String, bool)> {
-    let mut observed = Vec::new();
-    while let Ok(event) = events.try_recv() {
-        observed.push(event);
-    }
-    observed
-}
-
 async fn management(viewport: Viewport, size: &'static str) {
     harness::journey(viewport, |journey| {
         Box::pin(async move {
@@ -177,14 +167,7 @@ async fn management(viewport: Viewport, size: &'static str) {
             expect(page.locator("main #medication-form")).to_be_visible().await.unwrap();
             page.goto(&path, None).await.unwrap();
             capture(page, "medicine", size).await;
-            let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
-            let medicine = path.clone();
-            page.on_request(move |request| {
-                if request.url().starts_with(&medicine) {
-                    let _ = send.send((request.method().to_owned(), request.is_navigation_request()));
-                }
-                async { Ok(()) }
-            }).await.unwrap();
+            let mut budget = crate::interaction::Interaction::observe(journey).await;
             page.get_by_role(AriaRole::Button, named("Update stock"))
                 .click(None)
                 .await
@@ -263,12 +246,12 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .unwrap();
             assert_eq!(page.url(), path);
             capture(page, "edit", size).await;
-            panel_response(&mut responses, "edit").await;
+            panel_response(&mut responses, "edit", 4500).await;
             page.locator("[data-medication-inline] #friendly_name")
                 .fill("Updated tablets", None)
                 .await
                 .unwrap();
-            requests(&mut events);
+            budget.begin();
             page.get_by_role(AriaRole::Button, named("Save Medication"))
                 .click(None)
                 .await
@@ -277,7 +260,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("Updated tablets")
                 .await
                 .unwrap();
-            let edit = requests(&mut events);
+            budget.assert_save(journey, "edit medicine", true, 81).await;
             page.get_by_role(AriaRole::Link, named("Edit Medication"))
                 .click(None)
                 .await
@@ -287,7 +270,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .await
                 .unwrap();
             capture(page, "delete-confirmation", size).await;
-            panel_response(&mut responses, "edit again").await;
+            panel_response(&mut responses, "edit again", 4500).await;
             page.get_by_role(AriaRole::Dialog, named("Delete Medication"))
                 .get_by_role(AriaRole::Button, named("Cancel"))
                 .click(None)
@@ -326,8 +309,8 @@ async fn management(viewport: Viewport, size: &'static str) {
             assert!(page.evaluate::<bool>("() => { const card = document.querySelector('[data-dose-options-card]'); return card.querySelectorAll('h2').length === 1 && card.querySelector('[data-dose-options-summary]').hidden && card.querySelector('[data-medication-panel=options]').hidden && !card.querySelector('details'); }", None::<()>).await.unwrap());
             assert!(page.evaluate::<bool>("() => document.querySelector('[data-medication-options] a').tabIndex === 0", None::<()>).await.unwrap());
             capture(page, "dose-options", size).await;
-            panel_response(&mut responses, "move").await;
-            panel_response(&mut responses, "options").await;
+            panel_response(&mut responses, "move", 2600).await;
+            panel_response(&mut responses, "options", 900).await;
             page.locator("[data-medication-options]")
                 .get_by_role(AriaRole::Link, named("Add dose option"))
                 .click(None)
@@ -338,7 +321,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .await
                 .unwrap();
             capture(page, "dose-option-edit", size).await;
-            panel_response(&mut responses, "new option").await;
+            panel_response(&mut responses, "new option", 5500).await;
             let (later, mut more) = tokio::sync::mpsc::unbounded_channel();
             page.on_response(move |response| {
                 let url = url::Url::parse(response.url()).unwrap();
@@ -349,22 +332,6 @@ async fn management(viewport: Viewport, size: &'static str) {
             }).await.unwrap();
             assert_eq!(page.url(), path);
             let panel = page.locator("[data-medication-options]");
-            let (send, mut saves) = tokio::sync::mpsc::unbounded_channel();
-            let medicine_url = path.clone();
-            page.on_request(move |request| {
-                if request.url().starts_with(&medicine_url) {
-                    let _ = send.send((request.method().to_owned(), request.is_navigation_request()));
-                }
-                async { Ok(()) }
-            }).await.unwrap();
-            let mut option_actions = Vec::new();
-            let mut drain = || {
-                let mut action = Vec::new();
-                while let Ok(event) = saves.try_recv() {
-                    action.push(event);
-                }
-                action
-            };
             panel
                 .get_by_label("Amount", true)
                 .fill("1", None)
@@ -392,6 +359,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                     window.openedDuringSave = document.querySelector('[data-stock-dialog]').open;
                 }, { once: true });
             }"#, None::<()>).await.unwrap();
+            budget.begin();
             panel
                 .get_by_role(AriaRole::Button, named("Save Dose Option"))
                 .click(None)
@@ -401,7 +369,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("Synthetic option")
                 .await
                 .unwrap();
-            option_actions.push(drain());
+            budget.assert_save(journey, "create option", false, 77).await;
             assert!(!page.evaluate::<bool>("() => window.openedDuringSave", None::<()>).await.unwrap());
             assert!(page.evaluate::<bool>(r#"() => new URL(document.querySelector('[data-medication-panel="move"]').href).searchParams.get('filter_category') === 'tablets'"#, None::<()>).await.unwrap());
             page.evaluate::<()>("() => history.replaceState(null, '', location.pathname)", None::<()>).await.unwrap();
@@ -420,12 +388,11 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .click(None)
                 .await
                 .unwrap();
-            panel_response(&mut more, "edit option").await;
+            panel_response(&mut more, "edit option", 5500).await;
             expect(panel.get_by_label("Description", true))
                 .to_have_value("Synthetic option")
                 .await
                 .unwrap();
-            drain();
             panel
                 .get_by_label("Current Supply", true)
                 .fill("11", None)
@@ -436,6 +403,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .fill("Updated option", None)
                 .await
                 .unwrap();
+            budget.begin();
             panel
                 .get_by_role(AriaRole::Button, named("Save Dose Option"))
                 .click(None)
@@ -445,16 +413,17 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("Updated option")
                 .await
                 .unwrap();
-            option_actions.push(drain());
             expect(page.locator("[data-testid='current-supply']"))
                 .to_contain_text("11")
                 .await
                 .unwrap();
+            budget.assert_save(journey, "update option", false, 87).await;
             panel
                 .get_by_role(AriaRole::Button, named("Delete dose option"))
                 .click(None)
                 .await
                 .unwrap();
+            budget.begin();
             panel
                 .get_by_role(AriaRole::Dialog, named("Delete Dose Option"))
                 .get_by_role(AriaRole::Button, named("Delete"))
@@ -465,11 +434,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("No dose options yet.")
                 .await
                 .unwrap();
-            option_actions.push(drain());
-            println!("Option create, update and delete {option_actions:?}");
-            for action in option_actions {
-                assert_eq!(action, [("POST".to_owned(), false), ("GET".to_owned(), false)]);
-            }
+            budget.assert_save(journey, "delete option", false, 88).await;
             panel
                 .locator("[data-medication-cancel]")
                 .click(None)
@@ -498,8 +463,8 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .await
                 .unwrap();
             capture(page, "new-location", size).await;
-            panel_response(&mut more, "move again").await;
-            panel_response(&mut more, "new location").await;
+            panel_response(&mut more, "move again", 2600).await;
+            panel_response(&mut more, "new location", 1600).await;
 
             moving
                 .get_by_label("Name", true)
@@ -511,12 +476,12 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .click(None)
                 .await
                 .unwrap();
-            panel_response(&mut more, "return to move").await;
+            panel_response(&mut more, "return to move", 2600).await;
             expect(moving.locator("#medication-move-form"))
                 .to_be_visible()
                 .await
                 .unwrap();
-            requests(&mut events);
+            budget.begin();
             moving
                 .get_by_role(AriaRole::Button, named("Move Medication"))
                 .click(None)
@@ -526,15 +491,11 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("Moved Updated tablets")
                 .await
                 .unwrap();
-            let moved = requests(&mut events);
-            println!("Medication edit {edit:?}, move {moved:?}");
-            for observed in [edit, moved] {
-                assert_eq!(observed, [("POST".to_owned(),false),("GET".to_owned(),true)]);
-            }
             expect(page.locator("[data-testid='current-supply']"))
                 .to_contain_text("Untracked")
                 .await
                 .unwrap();
+            budget.assert_save(journey, "move medicine", true, 82).await;
         })
     })
     .await;
@@ -971,13 +932,18 @@ async fn medication_wizard_person_context_is_opt_in_and_follows_the_selected_per
 async fn panel_response(
     responses: &mut tokio::sync::mpsc::UnboundedReceiver<playwright_rs::protocol::ResponseObject>,
     panel: &str,
+    max_bytes: usize,
 ) {
     let response = tokio::time::timeout(std::time::Duration::from_secs(10), responses.recv())
         .await
         .expect("panel response timeout")
         .expect("panel response");
     let body = String::from_utf8(response.body().await.unwrap()).unwrap();
-    println!("Panel {panel} {} bytes", body.len());
+    assert!(
+        body.len() <= max_bytes,
+        "{panel}: {} bytes exceed {max_bytes}",
+        body.len()
+    );
     assert!(body.contains("data-medication-fragment"));
     assert!(
         !body.contains("<html") && !body.contains("<script") && !body.contains("<main"),
