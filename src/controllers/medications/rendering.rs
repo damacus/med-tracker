@@ -151,6 +151,8 @@ pub struct IndexPage<'a> {
 
 #[derive(Default)]
 pub struct ShowNavigation {
+    pub viewer: String,
+    pub manage_options: bool,
     pub moved: Option<crate::models::care::browser_query::MovedLocations>,
     pub filter_location_id: Option<i64>,
     pub filter_location_name: Option<String>,
@@ -334,6 +336,35 @@ fn detail_with_state(
     };
     let labels = data["labels"].clone();
     if let Some(navigation) = navigation {
+        if detail.can_adjust {
+            data["medication_viewer"] = json!(navigation.viewer);
+            if navigation.manage_options {
+                let parent = &detail.stock.medication;
+                let options = detail
+                    .dose_options
+                    .iter()
+                    .map(|option| crate::models::care::dosages::value(option, &parent.portable_id))
+                    .collect::<std::result::Result<Vec<_>, _>>();
+                let Ok(options) = options else {
+                    return super::unavailable();
+                };
+                data["inline_options"] = json!(true);
+                data["base"] = json!(format!(
+                    "/households/{slug}/medications/{}/dosage_options",
+                    parent.id
+                ));
+                data["options"] = json!(options);
+                data["medication_name"] = json!(
+                    parent
+                        .friendly_name
+                        .as_ref()
+                        .filter(|n| !n.is_empty())
+                        .or(parent.name.as_ref())
+                );
+                data["medication_url"] =
+                    json!(format!("/households/{slug}/medications/{}", parent.id));
+            }
+        }
         let filter_query = query_string(&[
             (
                 "filter_location_id",

@@ -349,6 +349,22 @@ async fn management(viewport: Viewport, size: &'static str) {
             }).await.unwrap();
             assert_eq!(page.url(), path);
             let panel = page.locator("[data-medication-options]");
+            let (send, mut saves) = tokio::sync::mpsc::unbounded_channel();
+            let medicine_url = path.clone();
+            page.on_request(move |request| {
+                if request.url().starts_with(&medicine_url) {
+                    let _ = send.send((request.method().to_owned(), request.is_navigation_request()));
+                }
+                async { Ok(()) }
+            }).await.unwrap();
+            let mut option_actions = Vec::new();
+            let mut drain = || {
+                let mut action = Vec::new();
+                while let Ok(event) = saves.try_recv() {
+                    action.push(event);
+                }
+                action
+            };
             panel
                 .get_by_label("Amount", true)
                 .fill("1", None)
@@ -369,6 +385,13 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .fill("12", None)
                 .await
                 .unwrap();
+            page.evaluate::<()>(r#"() => {
+                history.replaceState(null, '', '?filter_category=tablets');
+                document.addEventListener('submit', () => {
+                    document.querySelector('[data-dialog-open="refill-inventory-dialog"]').click();
+                    window.openedDuringSave = document.querySelector('[data-stock-dialog]').open;
+                }, { once: true });
+            }"#, None::<()>).await.unwrap();
             panel
                 .get_by_role(AriaRole::Button, named("Save Dose Option"))
                 .click(None)
@@ -378,6 +401,10 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("Synthetic option")
                 .await
                 .unwrap();
+            option_actions.push(drain());
+            assert!(!page.evaluate::<bool>("() => window.openedDuringSave", None::<()>).await.unwrap());
+            assert!(page.evaluate::<bool>(r#"() => new URL(document.querySelector('[data-medication-panel="move"]').href).searchParams.get('filter_category') === 'tablets'"#, None::<()>).await.unwrap());
+            page.evaluate::<()>("() => history.replaceState(null, '', location.pathname)", None::<()>).await.unwrap();
             page.get_by_role(AriaRole::Button, named("Update stock"))
                 .click(None)
                 .await
@@ -398,6 +425,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_have_value("Synthetic option")
                 .await
                 .unwrap();
+            drain();
             panel
                 .get_by_label("Current Supply", true)
                 .fill("11", None)
@@ -417,6 +445,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("Updated option")
                 .await
                 .unwrap();
+            option_actions.push(drain());
             expect(page.locator("[data-testid='current-supply']"))
                 .to_contain_text("11")
                 .await
@@ -436,6 +465,11 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("No dose options yet.")
                 .await
                 .unwrap();
+            option_actions.push(drain());
+            println!("Option create, update and delete {option_actions:?}");
+            for action in option_actions {
+                assert_eq!(action, [("POST".to_owned(), false), ("GET".to_owned(), false)]);
+            }
             panel
                 .locator("[data-medication-cancel]")
                 .click(None)
@@ -534,6 +568,38 @@ async fn medication_management_mobile() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task host:test:browser"]
+async fn medication_management_stale_viewer_recovers_without_reposting() {
+    harness::journey(Viewport { width: 390, height: 844 }, |journey| Box::pin(async move {
+        harness::sign_in(journey).await;
+        let page = &journey.page;
+        let path = format!("{}/households/persistence-fixture/medications/80001", journey.origin);
+        page.goto(&format!("{path}?manage_options=true"), None).await.unwrap();
+        let panel = page.locator("[data-medication-options]");
+        panel.get_by_role(AriaRole::Link, named("Add dose option")).click(None).await.unwrap();
+        panel.get_by_label("Amount", true).fill("1", None).await.unwrap();
+        panel.get_by_label("Unit", true).select_option("tablet", None).await.unwrap();
+        panel.get_by_label("Description", true).fill("Viewer recovery", None).await.unwrap();
+        panel.get_by_label("Current Supply", true).fill("12", None).await.unwrap();
+        page.evaluate::<()>("() => { document.querySelector('[data-medication-management]').dataset.medicationViewer = 'stale'; }", None::<()>).await.unwrap();
+        let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
+        page.on_request(move |request| {
+            if request.url().starts_with(&path) {
+                let _ = send.send((request.method().to_owned(), request.is_navigation_request()));
+            }
+            async { Ok(()) }
+        }).await.unwrap();
+        panel.get_by_role(AriaRole::Button, named("Save Dose Option")).click(None).await.unwrap();
+        expect(panel).to_contain_text("Viewer recovery").await.unwrap();
+        let mut actions = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            actions.push(event);
+        }
+        assert_eq!(actions, [("POST".to_owned(), false), ("GET".to_owned(), false), ("GET".to_owned(), true)]);
+    })).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task host:test:browser"]
 async fn medication_management_member_sections() {
     harness::journey(Viewport { width: 390, height: 844 }, |journey| Box::pin(async move {
         harness::sign_in(journey).await;
@@ -541,7 +607,7 @@ async fn medication_management_member_sections() {
         membership.role = Set("member".into());
         membership.update(&journey.admin).await.unwrap();
         let page = &journey.page;
-        page.goto(&format!("{}/households/persistence-fixture/medications/80001", journey.origin), None).await.unwrap();
+        page.goto(&format!("{}/households/persistence-fixture/medications/80001?manage_options=true", journey.origin), None).await.unwrap();
         assert!(page.evaluate::<bool>("() => !document.querySelector('[data-medication-inline], [data-medication-options], [data-stock-dialog], #delete-medication-dialog, [data-medication-move-dialog]')", None::<()>).await.unwrap());
         expect(page.locator("[data-testid='current-supply']")).to_be_visible().await.unwrap();
         capture(page, "member", "mobile").await;

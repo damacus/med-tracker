@@ -44,6 +44,7 @@ struct PreviewRequest {
 
 #[derive(Default, serde::Deserialize)]
 struct ShowRequest {
+    manage_options: Option<String>,
     record_source_type: Option<String>,
     record_source_id: Option<i64>,
     record_person_id: Option<i64>,
@@ -509,7 +510,13 @@ async fn show(
         .as_ref()
         .cloned()
         .unwrap_or_else(|| forms::dose(&detail, zone));
+    let membership = tenant.membership();
     let navigation = rendering::ShowNavigation {
+        viewer: format!(
+            "{}:{}:{}:{}",
+            membership.id, membership.person_id, membership.permissions_version, membership.role
+        ),
+        manage_options: input.manage_options.as_deref() == Some("true"),
         moved,
         filter_location_id: input.filter_location_id,
         filter_location_name,
