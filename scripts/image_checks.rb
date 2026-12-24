@@ -128,7 +128,11 @@ class ImageChecksTest < Minitest::Test
   end
 
   def test_docker_toolchains_match_ci
-    rust = Gem::Version.new(DOCKER[/^FROM rust:([\d.]+)/, 1])
+    rust_version = DOCKER[/^FROM rust:([\d.]+)/, 1]
+    assert_equal "version=#{rust_version}", step("rust_version", {})
+    setup = WORKFLOW.dig("jobs", "tooling", "steps").find { |s| s["uses"].to_s.start_with?("dtolnay/rust-toolchain@") }
+    assert_equal "${{ steps.rust_version.outputs.version }}", setup.dig("with", "toolchain")
+    rust = Gem::Version.new(rust_version)
     assert_equal rust.segments.first(2), %x(rustc --version).split[1].split(".").first(2).map(&:to_i)
     assert_operator rust, :>=, Gem::Version.new(CARGO[/^rust-version = "([^"]+)"/, 1])
     node = DOCKER[/^FROM node:(\d+)/, 1]
