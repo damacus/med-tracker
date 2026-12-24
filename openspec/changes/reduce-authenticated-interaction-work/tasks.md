@@ -1,31 +1,33 @@
 # Tasks
 
+See [measurements and verification](measurements.md) for the results and pull requests.
+
 ## 1. Medication edits and moves
 
-- [ ] 1.1 Capture the complete baseline and observe a failing regression.
-- [ ] 1.2 Reduce avoidable work and verify normal and failure behaviour.
-- [ ] 1.3 Record matched measurements, independent security review, full CI and PR.
+- [x] 1.1 Capture the complete baseline and observe a failing regression.
+- [x] 1.2 Reduce avoidable work and verify normal and failure behaviour.
+- [x] 1.3 Record matched measurements, independent security review, full CI and PR.
 
 ## 2. Dosage option saves
 
-- [ ] 2.1 Capture the complete baseline and observe a failing regression.
-- [ ] 2.2 Reduce avoidable work and verify normal and failure behaviour.
-- [ ] 2.3 Record matched measurements, independent security review, full CI and PR.
+- [x] 2.1 Capture the complete baseline and observe a failing regression.
+- [x] 2.2 Reduce avoidable work and verify normal and failure behaviour.
+- [x] 2.3 Record matched measurements, independent security review, full CI and PR.
 
 ## 3. Inline medication forms
 
-- [ ] 3.1 Capture the complete baseline and observe a failing regression.
-- [ ] 3.2 Reduce avoidable work and verify normal and failure behaviour.
-- [ ] 3.3 Record matched measurements, independent security review, full CI and PR.
+- [x] 3.1 Capture the complete baseline and observe a failing regression.
+- [x] 3.2 Reduce avoidable work and verify normal and failure behaviour.
+- [x] 3.3 Record matched measurements, independent security review, full CI and PR.
 
 ## 4. Profile navigation
 
-- [ ] 4.1 Capture the complete baseline and observe a failing regression.
-- [ ] 4.2 Reduce avoidable work and verify normal and failure behaviour.
-- [ ] 4.3 Record matched measurements, independent security review, full CI and PR.
+- [x] 4.1 Capture the complete baseline and observe a failing regression.
+- [x] 4.2 Reduce avoidable work and verify normal and failure behaviour.
+- [x] 4.3 Record matched measurements, independent security review, full CI and PR.
 
 ## 5. Dashboard dose refresh
 
-- [ ] 5.1 Capture the complete baseline and observe a failing regression.
-- [ ] 5.2 Reduce avoidable work and verify normal and failure behaviour.
-- [ ] 5.3 Record matched measurements, independent security review, full CI and PR.
+- [x] 5.1 Capture the complete baseline and observe a failing regression.
+- [x] 5.2 Reduce avoidable work and verify normal and failure behaviour.
+- [x] 5.3 Record matched measurements, independent security review, full CI and PR.
