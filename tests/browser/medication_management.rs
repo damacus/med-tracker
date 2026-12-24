@@ -154,6 +154,16 @@ async fn capture(page: &Page, name: &str, size: &str) {
     assert_no_violations(&[audit(page, &format!("{name}-{size}")).await]);
 }
 
+fn requests(
+    events: &mut tokio::sync::mpsc::UnboundedReceiver<(String, bool)>,
+) -> Vec<(String, bool)> {
+    let mut observed = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        observed.push(event);
+    }
+    observed
+}
+
 async fn management(viewport: Viewport, size: &'static str) {
     harness::journey(viewport, |journey| {
         Box::pin(async move {
@@ -167,6 +177,14 @@ async fn management(viewport: Viewport, size: &'static str) {
             expect(page.locator("main #medication-form")).to_be_visible().await.unwrap();
             page.goto(&path, None).await.unwrap();
             capture(page, "medicine", size).await;
+            let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
+            let medicine = path.clone();
+            page.on_request(move |request| {
+                if request.url().starts_with(&medicine) {
+                    let _ = send.send((request.method().to_owned(), request.is_navigation_request()));
+                }
+                async { Ok(()) }
+            }).await.unwrap();
             page.get_by_role(AriaRole::Button, named("Update stock"))
                 .click(None)
                 .await
@@ -250,6 +268,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .fill("Updated tablets", None)
                 .await
                 .unwrap();
+            requests(&mut events);
             page.get_by_role(AriaRole::Button, named("Save Medication"))
                 .click(None)
                 .await
@@ -258,6 +277,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("Updated tablets")
                 .await
                 .unwrap();
+            let edit = requests(&mut events);
             page.get_by_role(AriaRole::Link, named("Edit Medication"))
                 .click(None)
                 .await
@@ -462,6 +482,7 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_be_visible()
                 .await
                 .unwrap();
+            requests(&mut events);
             moving
                 .get_by_role(AriaRole::Button, named("Move Medication"))
                 .click(None)
@@ -471,6 +492,11 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_contain_text("Moved Updated tablets")
                 .await
                 .unwrap();
+            let moved = requests(&mut events);
+            println!("Medication edit {edit:?}, move {moved:?}");
+            for observed in [edit, moved] {
+                assert_eq!(observed, [("POST".to_owned(),false),("GET".to_owned(),true)]);
+            }
             expect(page.locator("[data-testid='current-supply']"))
                 .to_contain_text("Untracked")
                 .await

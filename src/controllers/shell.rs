@@ -557,7 +557,20 @@ impl FromRequestParts<AppContext> for PostShellView {
     }
 }
 
+impl From<ShellView> for PostShellView {
+    fn from(view: ShellView) -> Self {
+        Self {
+            view,
+            deferred: None,
+        }
+    }
+}
+
 impl PostShellView {
+    pub(super) fn view(&self) -> &ShellView {
+        &self.view
+    }
+
     pub(super) async fn for_error(
         mut self,
         ctx: &AppContext,

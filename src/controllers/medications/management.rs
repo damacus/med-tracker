@@ -1,4 +1,4 @@
-use crate::controllers::shell::{ReadQuery, ReadShellView, ShellData, start_page};
+use crate::controllers::shell::{PostShellView, ReadQuery, ReadShellView, ShellData, start_page};
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 mod form;
 
@@ -13,7 +13,7 @@ struct Page<'a> {
     ctx: &'a AppContext,
     session: &'a Session<SessionPgPool>,
     token: &'a CsrfToken,
-    view: &'a TeraView,
+    layout: PostShellView,
     slug: &'a str,
     request_id: String,
     language: String,
@@ -24,7 +24,7 @@ impl<'a> Page<'a> {
         ctx: &'a AppContext,
         session: &'a Session<SessionPgPool>,
         token: &'a CsrfToken,
-        view: &'a TeraView,
+        view: PostShellView,
         slug: &'a str,
         request: Option<Extension<LocoRequestId>>,
         language: &str,
@@ -33,11 +33,30 @@ impl<'a> Page<'a> {
             ctx,
             session,
             token,
-            view,
+            layout: view,
             slug,
             request_id: super::request_id(request),
             language: language.to_owned(),
         }
+    }
+
+    async fn with_error_view(
+        mut self,
+        headers: &HeaderMap,
+    ) -> std::result::Result<Self, Box<Response>> {
+        self.layout = self
+            .layout
+            .for_error(
+                self.ctx,
+                self.session,
+                self.slug,
+                &self.request_id,
+                headers,
+                self.token,
+            )
+            .await?
+            .into();
+        Ok(self)
     }
 
     async fn save(
@@ -45,6 +64,7 @@ impl<'a> Page<'a> {
         id: Option<&str>,
         draft: HashMap<String, String>,
         deleting: bool,
+        headers: &HeaderMap,
     ) -> Response {
         if self
             .token
@@ -73,7 +93,10 @@ impl<'a> Page<'a> {
                     return unavailable();
                 }
                 match saved {
-                    Some(id) => redirect(self.slug, &id.to_string()),
+                    Some(id) => saved_response(
+                        headers,
+                        format!("/households/{}/medications/{id}", self.slug),
+                    ),
                     None => (
                         StatusCode::SEE_OTHER,
                         [
@@ -91,7 +114,10 @@ impl<'a> Page<'a> {
                 if tenant.rollback().await.is_err() {
                     return unavailable();
                 }
-                self.failed(&principal, id, &draft, deleting, &error).await
+                match self.with_error_view(headers).await {
+                    Ok(page) => page.failed(&principal, id, &draft, deleting, &error).await,
+                    Err(response) => *response,
+                }
             }
         }
     }
@@ -164,7 +190,7 @@ impl<'a> Page<'a> {
                 Err(error) => return operation_error(error),
             };
             rendering::management_failure(
-                self.view,
+                self.layout.view(),
                 self.token,
                 self.slug,
                 detail,
@@ -185,7 +211,12 @@ impl<'a> Page<'a> {
         response
     }
 
-    async fn apply_move(self, id: &str, draft: HashMap<String, String>) -> Response {
+    async fn apply_move(
+        self,
+        id: &str,
+        draft: HashMap<String, String>,
+        headers: &HeaderMap,
+    ) -> Response {
         if self
             .token
             .verify(forms::field(&draft, "authenticity_token"))
@@ -233,23 +264,19 @@ impl<'a> Page<'a> {
                         forms::optional(&draft, "filter_category"),
                     ),
                 ]);
-                (
-                    StatusCode::SEE_OTHER,
-                    [
-                        (
-                            header::LOCATION,
-                            format!("/households/{}/medications/{saved_id}{query}", self.slug),
-                        ),
-                        (header::CACHE_CONTROL, "no-store".into()),
-                    ],
+                saved_response(
+                    headers,
+                    format!("/households/{}/medications/{saved_id}{query}", self.slug),
                 )
-                    .into_response()
             }
             Err(error) => {
                 if tenant.rollback().await.is_err() {
                     return unavailable();
                 }
-                self.failed_move(&principal, id, &draft, &error).await
+                match self.with_error_view(headers).await {
+                    Ok(page) => page.failed_move(&principal, id, &draft, &error).await,
+                    Err(response) => *response,
+                }
             }
         }
     }
@@ -353,7 +380,7 @@ impl<'a> Page<'a> {
         data: serde_json::Value,
         error: Option<&OperationError>,
     ) -> Response {
-        match format::render().view(self.view, template, data) {
+        match format::render().view(self.layout.view(), template, data) {
             Ok(response) => (
                 error.map(forms::status).unwrap_or(StatusCode::OK),
                 self.token.clone(),
@@ -429,7 +456,7 @@ async fn read_form<F>(
         (tenant, context)
     };
     let language = movement.as_ref().map_or("en", |(_, language)| *language);
-    let render = Page::new(ctx, session, token, &view, &slug, request, language);
+    let render = Page::new(ctx, session, token, view.into(), &slug, request, language);
     let response = if let Some((query, _)) = movement {
         let draft = form::move_draft(
             &context,
@@ -446,6 +473,25 @@ async fn read_form<F>(
         return unavailable();
     }
     response
+}
+
+fn saved_response(headers: &HeaderMap, location: String) -> Response {
+    let status = if headers
+        .get("x-medtracker-medication-save")
+        .is_some_and(|value| value == "1")
+    {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::SEE_OTHER
+    };
+    (
+        status,
+        [
+            (header::LOCATION, location),
+            (header::CACHE_CONTROL, "no-store".into()),
+        ],
+    )
+        .into_response()
 }
 
 fn accept_language(headers: &HeaderMap) -> &str {
@@ -507,21 +553,21 @@ pub(super) async fn create(
     ViewEngine(view): ViewEngine<TeraView>,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
-    Page::new(&ctx, &session, &token, &view, &slug, request, "en")
-        .save(None, draft, false)
+    Page::new(&ctx, &session, &token, view.into(), &slug, request, "en")
+        .save(None, draft, false, &HeaderMap::new())
         .await
 }
 pub(super) async fn update(
     State(ctx): State<AppContext>,
     Path((slug, id)): Path<(String, String)>,
     session: Session<SessionPgPool>,
-    request: Option<Extension<LocoRequestId>>,
+    (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    view: PostShellView,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
-    Page::new(&ctx, &session, &token, &view, &slug, request, "en")
-        .save(Some(&id), draft, false)
+    Page::new(&ctx, &session, &token, view, &slug, request, "en")
+        .save(Some(&id), draft, false, &headers)
         .await
 }
 pub(super) async fn open_move(
@@ -550,19 +596,19 @@ pub(super) async fn apply_move(
     session: Session<SessionPgPool>,
     (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    view: PostShellView,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
     Page::new(
         &ctx,
         &session,
         &token,
-        &view,
+        view,
         &slug,
         request,
         accept_language(&headers),
     )
-    .apply_move(&id, draft)
+    .apply_move(&id, draft, &headers)
     .await
 }
 pub(super) async fn destroy(
@@ -578,11 +624,11 @@ pub(super) async fn destroy(
         &ctx,
         &session,
         &token,
-        &view,
+        view.into(),
         &slug,
         request,
         accept_language(&headers),
     )
-    .save(Some(&id), draft, true)
+    .save(Some(&id), draft, true, &headers)
     .await
 }

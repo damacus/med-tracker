@@ -24,7 +24,7 @@ test('a failed medicine edit keeps the draft and allows one explicit retry', asy
   const submit = { disabled: false };
   const cancel = { disabled: false };
   const unavailable = { disabled: true };
-  const form = { method: 'post', action: url.href + '/edit', draft: 'Edited medicine' };
+  const form = { method: 'post', action: url.href, draft: 'Edited medicine' };
   const target = {
     contains: element => element === form,
     querySelector: () => ({}),
@@ -45,6 +45,8 @@ test('a failed medicine edit keeps the draft and allows one explicit retry', asy
     })[selector],
   };
   const redirects = [];
+  let receipt = url.pathname;
+  const modes = [];
   const response = (status, href) => ({
     status,
     url: href,
@@ -69,7 +71,10 @@ test('a failed medicine edit keeps the draft and allows one explicit retry', asy
     fetch: async (href, options) => {
       if (options.method !== 'POST') return response(200, href.href);
       submissions.push(options.body.get('medicine[name]'));
-      return submissions.length === 1 ? response(503, href.href) : response(200, url.href);
+      modes.push([options.redirect, options.headers['X-MedTracker-Medication-Save']]);
+      if (submissions.length === 1) return response(503, href.href);
+      if (typeof receipt === 'number') return response(receipt, href.href);
+      return { status: 204, url: href.href, headers: new Headers(receipt === null ? {} : { Location: receipt }) };
     },
   });
   const link = {
@@ -100,5 +105,14 @@ test('a failed medicine edit keeps the draft and allows one explicit retry', asy
   save();
   await settle();
   assert.deepEqual(submissions, ['Edited medicine', 'Edited medicine']);
+  assert.deepEqual(modes, [['manual', '1'], ['manual', '1']]);
   assert.deepEqual(redirects, [url.href]);
+  for (receipt of [0, 200, null, '', '/login', url.pathname + '/edit', 'https://other.test' + url.pathname, '/households/elsewhere/medications/12']) {
+    const before = alerts.length;
+    save();
+    await settle();
+    assert.equal(alerts.length, before + 1);
+    assert.deepEqual(redirects, [url.href]);
+    assert.equal(alerts.at(-1).textContent, host.dataset.uncertain);
+  }
 });

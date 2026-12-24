@@ -70,6 +70,7 @@ export function mountMedicationManagement(document) {
       }
     }
     const mutation = init.method === 'POST';
+    const save = mutation && (url.pathname === medicine.pathname || url.pathname === medicine.pathname + '/move');
     busy = mutation;
     status.hidden = true;
     target.setAttribute('aria-busy', 'true');
@@ -78,8 +79,19 @@ export function mountMedicationManagement(document) {
       : [];
     disabledForSave.forEach(button => { button.disabled = true; });
     try {
-      const response = await fetch(url, { ...init, signal: current.signal, credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html', 'Accept-Language': document.documentElement.lang } });
+      const headers = { Accept: 'text/html', 'Accept-Language': document.documentElement.lang };
+      if (save) headers['X-MedTracker-Medication-Save'] = '1';
+      const response = await fetch(url, { ...init, signal: current.signal, credentials: 'same-origin',
+        cache: 'no-store', headers, redirect: save ? 'manual' : 'follow' });
       if (request !== current || current.signal.aborted) return;
+      if (save && response.status === 204) {
+        const destination = response.headers.get('location')?.trim();
+        const saved = destination && medicationUrl(destination, medicine);
+        if (!saved || saved.pathname !== medicine.pathname) throw Error('Unexpected save destination');
+        location.replace(saved.href);
+        return;
+      }
+      if (save && ![409, 422].includes(response.status)) throw Error('Save not confirmed');
       const final = medicationUrl(response.url, medicine);
       if (!final || !response.headers.get('content-type')?.includes('text/html')) throw Error('Unexpected medicine response');
       if (mutation && response.ok && final.pathname === medicine.pathname) { location.replace(final.href); return; }
