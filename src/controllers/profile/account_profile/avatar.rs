@@ -108,7 +108,7 @@ pub(super) async fn show(
         Ok(value) => value,
         Err(error) => return private(operation_error(error)),
     };
-    let image = match avatar::decode(&bytes, &attachment.content_type) {
+    let png = match avatar::for_display(bytes, &attachment.content_type).await {
         Ok(value) => value,
         Err(error) => return private(operation_error(error)),
     };
@@ -124,7 +124,7 @@ pub(super) async fn show(
     if let Err(error) = transaction.commit().await {
         return private(operation_error(error.into()));
     }
-    private(([(header::CONTENT_TYPE, image.content_type)], image.bytes).into_response())
+    private(([(header::CONTENT_TYPE, avatar::PNG_TYPE)], png).into_response())
 }
 
 async fn displayed_attachment(

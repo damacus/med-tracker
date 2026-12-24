@@ -51,7 +51,7 @@ pub(crate) async fn uploaded(
     {
         return Err(profile::validation("avatar", "is invalid"));
     }
-    avatar::decode(&bytes, &content_type)
+    avatar::for_upload(bytes, content_type).await
 }
 
 pub(super) async fn show(
@@ -107,7 +107,7 @@ pub(super) async fn show(
         Ok(value) => value,
         Err(_) => return storage_error(&request_id),
     };
-    let image = match avatar::decode(&bytes, &attached.content_type) {
+    let png = match avatar::for_display(bytes, &attached.content_type).await {
         Ok(value) => value,
         Err(_) => return storage_error(&request_id),
     };
@@ -170,8 +170,8 @@ pub(super) async fn show(
     }
     let mut reply = (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, image.content_type)],
-        Body::from(image.bytes),
+        [(header::CONTENT_TYPE, avatar::PNG_TYPE)],
+        Body::from(png),
     )
         .into_response();
     reply.headers_mut().insert(

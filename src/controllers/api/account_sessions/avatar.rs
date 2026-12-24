@@ -61,7 +61,7 @@ pub(super) async fn show(
         Ok(value) => value,
         Err(_) => return unavailable(&request_id),
     };
-    let image = match avatar::decode(&bytes, &attached.content_type) {
+    let png = match avatar::for_display(bytes, &attached.content_type).await {
         Ok(value) => value,
         Err(_) => return unavailable(&request_id),
     };
@@ -82,8 +82,8 @@ pub(super) async fn show(
     }
     let mut response = (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, image.content_type)],
-        Body::from(image.bytes),
+        [(header::CONTENT_TYPE, avatar::PNG_TYPE)],
+        Body::from(png),
     )
         .into_response();
     if let Ok(value) = HeaderValue::from_str(&request_id) {
@@ -121,14 +121,7 @@ pub(super) async fn upload(
     };
     let image = match image {
         Ok(value) => value,
-        Err(_) => {
-            return private(failure(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "unprocessable_content",
-                "Avatar contains an invalid image",
-                &request_id,
-            ));
-        }
+        Err(error) => return upload_failure(error, &request_id),
     };
     let storage = match avatar::Storage::configured(&ctx) {
         Ok(value) => value,
@@ -224,5 +217,35 @@ pub(super) async fn remove(
             let _ = transaction.rollback().await;
             unavailable(&request_id)
         }
+    }
+}
+
+fn upload_failure(error: OperationError, request_id: &str) -> Response {
+    if !matches!(error, OperationError::Validation { .. }) {
+        return unavailable(request_id);
+    }
+    private(failure(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "unprocessable_content",
+        "Avatar contains an invalid image",
+        request_id,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn avatar_processing_failure_is_distinct_from_invalid_image() {
+        let failed = upload_failure(OperationError::Unavailable, "test");
+        assert_eq!(failed.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(failed.headers()[header::CACHE_CONTROL], "no-store");
+        let invalid = upload_failure(
+            crate::models::profile::validation("avatar", "is invalid"),
+            "test",
+        );
+        assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(invalid.headers()[header::CACHE_CONTROL], "no-store");
     }
 }

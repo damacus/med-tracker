@@ -76,7 +76,7 @@ async fn show_image(
         Ok(value) => value,
         Err(_) => return private(unavailable()),
     };
-    let image = match avatar::decode(&bytes, &photo.attachment().content_type) {
+    let png = match avatar::for_display(bytes, &photo.attachment().content_type).await {
         Ok(value) => value,
         Err(_) => return private(unavailable()),
     };
@@ -96,8 +96,8 @@ async fn show_image(
     private(
         (
             StatusCode::OK,
-            [(header::CONTENT_TYPE, image.content_type)],
-            image.bytes,
+            [(header::CONTENT_TYPE, avatar::PNG_TYPE)],
+            png,
         )
             .into_response(),
     )
@@ -141,5 +141,5 @@ pub(super) async fn uploaded(
         return Err(OperationError::Forbidden);
     }
     let (bytes, content_type) = image.ok_or_else(invalid)?;
-    avatar::decode(&bytes, &content_type)
+    avatar::for_upload(bytes, content_type).await
 }

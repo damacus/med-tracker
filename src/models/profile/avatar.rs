@@ -254,7 +254,62 @@ pub async fn enqueue_retirement(
     Ok(())
 }
 
-pub fn decode(bytes: &[u8], claimed_type: &str) -> Result<Image, OperationError> {
+struct ImageWorkers {
+    admitted: tokio::sync::Semaphore,
+    running: tokio::sync::Semaphore,
+}
+
+impl ImageWorkers {
+    const fn new(active: usize, waiting: usize) -> Self {
+        Self {
+            admitted: tokio::sync::Semaphore::const_new(active + waiting),
+            running: tokio::sync::Semaphore::const_new(active),
+        }
+    }
+
+    async fn run<T: Send + 'static>(
+        &'static self,
+        work: impl FnOnce() -> Result<T, OperationError> + Send + 'static,
+    ) -> Result<T, OperationError> {
+        let admission = self
+            .admitted
+            .try_acquire()
+            .map_err(|_| OperationError::Unavailable)?;
+        let slot = tokio::time::timeout(OPERATION_TIMEOUT, self.running.acquire())
+            .await?
+            .map_err(|_| OperationError::Unavailable)?;
+        tokio::task::spawn_blocking(move || {
+            let _permits = (admission, slot);
+            work()
+        })
+        .await
+        .map_err(|_| OperationError::Unavailable)?
+    }
+}
+
+static IMAGE_WORKERS: ImageWorkers = ImageWorkers::new(2, 8);
+pub(crate) const PNG_TYPE: &str = "image/png";
+
+pub(crate) async fn for_display(
+    bytes: Vec<u8>,
+    claimed_type: &str,
+) -> Result<Vec<u8>, OperationError> {
+    let claimed_type = claimed_type.to_owned();
+    IMAGE_WORKERS
+        .run(move || normalized_png(&bytes, &claimed_type))
+        .await
+}
+
+pub(crate) async fn for_upload(
+    bytes: bytes::Bytes,
+    claimed_type: String,
+) -> Result<Image, OperationError> {
+    IMAGE_WORKERS
+        .run(move || decode(&bytes, &claimed_type))
+        .await
+}
+
+fn normalized_png(bytes: &[u8], claimed_type: &str) -> Result<Vec<u8>, OperationError> {
     if bytes.is_empty() || bytes.len() > MAX_UPLOAD {
         return Err(validation(
             "avatar",
@@ -290,11 +345,15 @@ pub fn decode(bytes: &[u8], claimed_type: &str) -> Result<Image, OperationError>
     decoded
         .write_to(&mut output, ImageFormat::Png)
         .map_err(|_| validation("avatar", "is invalid"))?;
-    let bytes = output.into_inner();
+    Ok(output.into_inner())
+}
+
+pub fn decode(bytes: &[u8], claimed_type: &str) -> Result<Image, OperationError> {
+    let bytes = normalized_png(bytes, claimed_type)?;
     let checksum = STANDARD.encode(Md5::digest(&bytes));
     Ok(Image {
         bytes,
-        content_type: "image/png",
+        content_type: PNG_TYPE,
         checksum,
     })
 }
@@ -756,5 +815,47 @@ mod bounded_read_tests {
             "Oversized avatar response was consumed in full"
         );
         server.abort();
+    }
+}
+
+#[cfg(test)]
+mod processing_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn image_work_leaves_the_request_worker() {
+        let request = std::thread::current().id();
+        let worker = IMAGE_WORKERS
+            .run(|| Ok(std::thread::current().id()))
+            .await
+            .unwrap();
+        assert_ne!(request, worker);
+    }
+
+    #[tokio::test]
+    async fn cancelled_request_holds_capacity_until_the_image_worker_exits() {
+        static WORKERS: ImageWorkers = ImageWorkers::new(1, 0);
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (release, finish) = std::sync::mpsc::channel();
+        let job = tokio::spawn(WORKERS.run(move || {
+            started.send(()).unwrap();
+            finish.recv_timeout(Duration::from_secs(5)).unwrap();
+            Ok(())
+        }));
+        ready.await.unwrap();
+        job.abort();
+        assert!(job.await.unwrap_err().is_cancelled());
+        assert_eq!(
+            WORKERS.run(|| Ok(1)).await,
+            Err(OperationError::Unavailable)
+        );
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let permit = WORKERS.admitted.acquire().await.unwrap();
+            drop(permit);
+        })
+        .await
+        .unwrap();
+        assert_eq!(WORKERS.run(|| Ok(2)).await, Ok(2));
     }
 }
