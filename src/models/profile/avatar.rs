@@ -54,65 +54,6 @@ pub(crate) async fn account_avatar_people(
 pub(crate) const MAX_UPLOAD: usize = 5 * 1024 * 1024;
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(10);
 
-#[cfg(test)]
-mod bounded_read_tests {
-    use super::*;
-    use std::sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    };
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    #[tokio::test]
-    async fn avatar_read_stops_an_oversized_stream_before_consuming_it() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let sent = Arc::new(AtomicUsize::new(0));
-        let observed = sent.clone();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                request.push(socket.read_u8().await.unwrap());
-            }
-            socket.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n").await.unwrap();
-            let chunk = vec![0_u8; 65536];
-            for _ in 0..1024 {
-                if socket.write_all(b"10000\r\n").await.is_err()
-                    || socket.write_all(&chunk).await.is_err()
-                    || socket.write_all(b"\r\n").await.is_err()
-                {
-                    return;
-                }
-                sent.fetch_add(1, Ordering::SeqCst);
-            }
-            let _ = socket.write_all(b"0\r\n\r\n").await;
-        });
-        opendal::install_default();
-        let operator = opendal::Operator::new(
-            opendal::services::S3::default()
-                .bucket("synthetic")
-                .endpoint(&format!("http://{address}"))
-                .region("us-east-1")
-                .access_key_id("synthetic")
-                .secret_access_key("synthetic"),
-        )
-        .unwrap();
-        let storage = Storage {
-            operator,
-            bucket: "synthetic".into(),
-        };
-        assert!(storage.get("oversized").await.is_err());
-        let consumed = observed.load(Ordering::SeqCst);
-        assert!(consumed > 0, "Avatar read never reached the stream");
-        assert!(
-            consumed < 512,
-            "Oversized avatar response was consumed in full"
-        );
-        server.abort();
-    }
-}
-
 pub struct Image {
     pub bytes: Vec<u8>,
     pub content_type: &'static str,
@@ -757,4 +698,63 @@ async fn remove_account_guarded(
         enqueue_retirement(transaction, bucket, &old.key).await?;
     }
     Ok(previous.map(|old| old.key))
+}
+
+#[cfg(test)]
+mod bounded_read_tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn avatar_read_stops_an_oversized_stream_before_consuming_it() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let sent = Arc::new(AtomicUsize::new(0));
+        let observed = sent.clone();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            socket.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n").await.unwrap();
+            let chunk = vec![0_u8; 65536];
+            for _ in 0..1024 {
+                if socket.write_all(b"10000\r\n").await.is_err()
+                    || socket.write_all(&chunk).await.is_err()
+                    || socket.write_all(b"\r\n").await.is_err()
+                {
+                    return;
+                }
+                sent.fetch_add(1, Ordering::SeqCst);
+            }
+            let _ = socket.write_all(b"0\r\n\r\n").await;
+        });
+        opendal::install_default();
+        let operator = opendal::Operator::new(
+            opendal::services::S3::default()
+                .bucket("synthetic")
+                .endpoint(&format!("http://{address}"))
+                .region("us-east-1")
+                .access_key_id("synthetic")
+                .secret_access_key("synthetic"),
+        )
+        .unwrap();
+        let storage = Storage {
+            operator,
+            bucket: "synthetic".into(),
+        };
+        assert!(storage.get("oversized").await.is_err());
+        let consumed = observed.load(Ordering::SeqCst);
+        assert!(consumed > 0, "Avatar read never reached the stream");
+        assert!(
+            consumed < 512,
+            "Oversized avatar response was consumed in full"
+        );
+        server.abort();
+    }
 }
