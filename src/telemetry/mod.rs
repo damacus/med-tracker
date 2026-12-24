@@ -8,6 +8,7 @@ pub mod ids;
 pub mod json;
 pub mod keys;
 pub mod metrics;
+mod output;
 pub mod queue_metrics;
 pub mod units;
 
@@ -23,6 +24,19 @@ use tracing_subscriber::{layer::SubscriberExt, registry, util::SubscriberInitExt
 
 use config::TelemetrySettings;
 use opentelemetry_otlp::{WithExportConfig, WithHttpConfig};
+
+static LOG_OUTPUT: OnceLock<output::Output> = OnceLock::new();
+
+pub async fn with_server_logging<T>(run: impl Future<Output = T>) -> T {
+    if let Ok(output) = output::Output::start(std::io::stdout()) {
+        let _ = LOG_OUTPUT.set(output);
+    }
+    let result = run.await;
+    if let Some(output) = LOG_OUTPUT.get() {
+        output.drain().await;
+    }
+    result
+}
 
 static TRACER_PROVIDER: OnceLock<SdkTracerProvider> = OnceLock::new();
 static METER_PROVIDER: OnceLock<opentelemetry_sdk::metrics::SdkMeterProvider> = OnceLock::new();
@@ -49,7 +63,8 @@ pub fn init<H: Hooks>(ctx: &loco_rs::app::AppContext) -> bool {
             .expect("static filter directive is valid"),
     );
     let diagnostics = export::Diagnostics::new();
-    let json = json::layer(std::io::stdout, resource.clone(), diagnostics.clone());
+    let json = json::layer(std::io::stdout, resource.clone(), diagnostics.clone())
+        .with_output(LOG_OUTPUT.get().cloned());
     if let Some(provider) = metrics::build_provider(&settings, &resource) {
         metrics::install(&provider);
         let _ = METER_PROVIDER.set(provider);

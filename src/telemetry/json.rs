@@ -88,6 +88,7 @@ struct SpanFields {
 
 /// OTel log-data-model JSON layer.
 pub struct JsonLayer<W> {
+    output: Option<super::output::Output>,
     writer: W,
     writer_lock: std::sync::Mutex<()>,
     resource: Resource,
@@ -105,10 +106,18 @@ where
     W: for<'writer> tracing_subscriber::fmt::MakeWriter<'writer> + Send + Sync + 'static,
 {
     JsonLayer {
+        output: None,
         writer,
         writer_lock: std::sync::Mutex::new(()),
         resource,
         diagnostics,
+    }
+}
+
+impl<W> JsonLayer<W> {
+    pub(super) fn with_output(mut self, output: Option<super::output::Output>) -> Self {
+        self.output = output;
+        self
     }
 }
 
@@ -294,10 +303,22 @@ where
             Value::String(event.metadata().target().to_owned()),
         );
         record.insert("scope".to_owned(), Value::Object(scope));
+        if let Some(failures) = self
+            .output
+            .as_ref()
+            .map(super::output::Output::failures)
+            .filter(|count| *count > 0)
+        {
+            map.insert("medtracker.telemetry.log_failures".into(), json!(failures));
+        }
         record.insert("attributes".to_owned(), Value::Object(map));
 
         let mut line = Value::Object(record).to_string();
         line.push('\n');
+        if let Some(output) = &self.output {
+            output.submit(line);
+            return;
+        }
         let Ok(_lock) = self.writer_lock.lock() else {
             return;
         };
@@ -585,5 +606,150 @@ mod tests {
             }
         });
         drop(provider);
+    }
+    #[derive(Clone)]
+    struct Sink {
+        buffer: Buffer,
+        writer: std::sync::mpsc::Sender<std::thread::ThreadId>,
+    }
+
+    impl Write for Sink {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let _ = self.writer.send(std::thread::current().id());
+            BufferWriter(self.buffer.0.clone()).write(bytes)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn request_log_writer_runs_off_the_emitting_thread() {
+        let (writer, written) = std::sync::mpsc::channel();
+        let buffer = Buffer::default();
+        let sink = Sink {
+            buffer: buffer.clone(),
+            writer,
+        };
+        let output = super::super::output::Output::start(sink).unwrap();
+        let subscriber = registry().with(
+            layer(
+                std::io::sink,
+                resource(),
+                super::super::export::Diagnostics::new(),
+            )
+            .with_output(Some(output.clone())),
+        );
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!(
+                http.route = "/dashboard",
+                secret_key = "Sentinel",
+                "request"
+            );
+        });
+        output.drain().await;
+        assert_ne!(
+            written
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap(),
+            std::thread::current().id()
+        );
+        assert_eq!(buffer.lines().len(), 1);
+        assert!(!buffer.raw().contains("Sentinel"));
+    }
+    struct InterruptedWriter(Buffer, u8);
+
+    impl Write for InterruptedWriter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.1 += 1;
+            match self.1 {
+                1 => BufferWriter(self.0.0.clone()).write(&bytes[..2]),
+                2 => Err(std::io::Error::other("unavailable")),
+                _ => BufferWriter(self.0.0.clone()).write(bytes),
+            }
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn request_log_recovery_separates_a_partial_line() {
+        let buffer = Buffer::default();
+        let output =
+            super::super::output::Output::start(InterruptedWriter(buffer.clone(), 0)).unwrap();
+        output.submit("{\"id\":1}\n".into());
+        output.submit("{\"id\":2}\n".into());
+        output.drain().await;
+        assert_eq!(output.failures(), 1);
+        assert_eq!(buffer.raw(), "{\"\n{\"id\":2}\n");
+    }
+
+    struct Blocked {
+        started: Option<tokio::sync::oneshot::Sender<()>>,
+        release: std::sync::mpsc::Receiver<()>,
+        buffer: Buffer,
+    }
+
+    impl Write for Blocked {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if let Some(started) = self.started.take() {
+                let _ = started.send(());
+                self.release
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .expect("writer release");
+            }
+            BufferWriter(self.buffer.0.clone()).write(bytes)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn request_log_pressure_drops_whole_lines_and_drain_can_time_out() {
+        let buffer = Buffer::default();
+        let (started, writing) = tokio::sync::oneshot::channel();
+        let (release, gate) = std::sync::mpsc::channel();
+        let output = super::super::output::Output::start(Blocked {
+            started: Some(started),
+            release: gate,
+            buffer: buffer.clone(),
+        })
+        .unwrap();
+        output.submit("{}\n".into());
+        writing.await.unwrap();
+        output.submit(String::with_capacity(8 * 1024 * 1024));
+        assert_eq!(output.failures(), 1);
+        for _ in 0..1024 {
+            output.submit("{}\n".into());
+        }
+        output.submit("{\"excess\":true}\n".into());
+        assert_eq!(output.failures(), 2);
+        tokio::time::timeout(std::time::Duration::from_secs(4), output.drain())
+            .await
+            .expect("drain must return even while full");
+        assert!(buffer.raw().is_empty());
+        release.send(()).unwrap();
+        output.drain().await;
+        let subscriber = registry().with(
+            layer(
+                std::io::sink,
+                resource(),
+                super::super::export::Diagnostics::new(),
+            )
+            .with_output(Some(output.clone())),
+        );
+        tracing::subscriber::with_default(subscriber, || tracing::info!("recovered"));
+        output.drain().await;
+        let lines = buffer.lines();
+        assert_eq!(lines.len(), 1026);
+        assert_eq!(
+            lines.last().unwrap()["attributes"]["medtracker.telemetry.log_failures"],
+            2
+        );
+        assert!(!buffer.raw().contains("excess"));
     }
 }

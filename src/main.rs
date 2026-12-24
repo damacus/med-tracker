@@ -155,33 +155,36 @@ async fn main() -> loco_rs::Result<()> {
             .map_err(loco_rs::Error::Message)?;
     }
     let initial_context = create_context::<App>(&environment, config).await?;
-    if !App::init_logger(&initial_context)? {
-        loco_rs::logger::init::<App>(&initial_context.config.logger)?;
-    }
-    let config = initial_context.config.clone();
-    if let Some(queue) = &initial_context.queue_provider {
-        queue.shutdown()?;
-    }
-    drop(initial_context);
-    let mode = if all || (server_and_worker && scheduler) {
-        StartMode::All
-    } else if server_and_worker {
-        StartMode::ServerAndWorker
-    } else if let Some(tags) = worker {
-        if scheduler {
-            StartMode::WorkerAndScheduler { tags }
-        } else {
-            StartMode::WorkerOnly { tags }
+    med_tracker::telemetry::with_server_logging(async move {
+        if !App::init_logger(&initial_context)? {
+            loco_rs::logger::init::<App>(&initial_context.config.logger)?;
         }
-    } else if scheduler {
-        StartMode::ServerAndScheduler
-    } else {
-        StartMode::ServerOnly
-    };
-    let boot = App::boot(mode, &environment, config).await?;
-    let server = ServeParams {
-        port: port.unwrap_or(boot.app_context.config.server.port),
-        binding: binding.unwrap_or_else(|| boot.app_context.config.server.binding.clone()),
-    };
-    start::<App>(boot, server, no_banner).await
+        let config = initial_context.config.clone();
+        if let Some(queue) = &initial_context.queue_provider {
+            queue.shutdown()?;
+        }
+        drop(initial_context);
+        let mode = if all || (server_and_worker && scheduler) {
+            StartMode::All
+        } else if server_and_worker {
+            StartMode::ServerAndWorker
+        } else if let Some(tags) = worker {
+            if scheduler {
+                StartMode::WorkerAndScheduler { tags }
+            } else {
+                StartMode::WorkerOnly { tags }
+            }
+        } else if scheduler {
+            StartMode::ServerAndScheduler
+        } else {
+            StartMode::ServerOnly
+        };
+        let boot = App::boot(mode, &environment, config).await?;
+        let server = ServeParams {
+            port: port.unwrap_or(boot.app_context.config.server.port),
+            binding: binding.unwrap_or_else(|| boot.app_context.config.server.binding.clone()),
+        };
+        start::<App>(boot, server, no_banner).await
+    })
+    .await
 }
