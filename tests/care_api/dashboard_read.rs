@@ -269,6 +269,19 @@ async fn dashboard_head_and_fragment_keep_their_response_and_access_contracts() 
     assert!(html.contains("data-dashboard-viewer"));
     assert!(html.contains("Synthetic tablets"));
     assert!(!html.contains("data-navigation-ready"));
+    for (locale, title) in [
+        ("en", "Today"),
+        ("cy", "Heddiw"),
+        ("ga", "Inniu"),
+        ("pt", "Hoje"),
+        ("es", "Hoy"),
+    ] {
+        let response = fragment().add_header(header::ACCEPT_LANGUAGE, locale).await;
+        assert_eq!(response.status_code(), StatusCode::OK);
+        let panel = response.text();
+        assert!(panel.contains(&format!(">{title}</h1>")), "{locale}");
+        assert!(panel.contains("Synthetic tablets"));
+    }
     app.fixture.revoke().await;
     let denied = fragment().await;
     assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
