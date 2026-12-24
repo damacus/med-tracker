@@ -404,6 +404,7 @@ async fn health_timeline_browser_restores_keyboard_position_without_cached_notes
                 page.locator("input[name=local]").fill(&format!("{today}T09:00"), None).await.unwrap();
                 page.get_by_label("Weight", true).fill("77.63", None).await.unwrap();
                 page.get_by_role(AriaRole::Button, named("Save reading")).press("Enter", None).await.unwrap();
+                expect(page.locator("main dialog[open]")).to_have_count(0).await.unwrap();
                 expect(page.get_by_role(AriaRole::Link, named("Reading history"))).to_be_visible().await.unwrap();
 
                 let weights = format!("{history}/timeline?kind=measurements");

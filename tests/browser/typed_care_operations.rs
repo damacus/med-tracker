@@ -81,7 +81,7 @@ async fn open_weight_entry(page: &Page) {
         .press("Enter", None)
         .await
         .unwrap();
-    expect(page.get_by_role(AriaRole::Heading, named("Record weight")))
+    expect(page.get_by_role(AriaRole::Dialog, named("Record weight")))
         .to_be_visible()
         .await
         .unwrap();
@@ -904,7 +904,11 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                     .to_be_visible()
                     .await
                     .unwrap();
-                page.go_back(None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Record weight")))
+                    .to_be_focused()
+                    .await
+                    .unwrap();
+                open_weight_entry(page).await;
                 expect(page.get_by_label("Weight", true))
                     .to_have_value("")
                     .await
@@ -951,6 +955,10 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                         .unwrap();
                     page.get_by_role(AriaRole::Button, named("Save reading"))
                         .press("Enter", None)
+                        .await
+                        .unwrap();
+                    expect(page.locator("main dialog[open]"))
+                        .to_have_count(0)
                         .await
                         .unwrap();
                     expect(page.get_by_role(AriaRole::Link, named("Reading history")))
@@ -1258,6 +1266,7 @@ async fn measurements_show_figures_only_in_detail_views() {
                         .press("Enter", None)
                         .await
                         .unwrap();
+                    expect(page.locator("main dialog[open]")).to_have_count(0).await.unwrap();
                     expect(page.get_by_role(AriaRole::Link, named("Record weight")))
                         .to_be_visible()
                         .await

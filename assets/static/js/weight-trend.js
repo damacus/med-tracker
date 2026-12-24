@@ -156,10 +156,20 @@
     event.preventDefault();
   });
 
+  root.addEventListener('weight-recorded', () => {
+    clearChart();
+    notifyChange();
+    void refreshChart();
+  });
+
   if (root.hasAttribute('data-notify')) {
     const url = new URL(location.href);
     url.searchParams.delete('updated');
     history.replaceState(history.state, '', url);
+    notifyChange();
+  }
+
+  function notifyChange() {
     const change = crypto.getRandomValues(new Uint32Array(4)).join('-');
     try {
       localStorage.setItem(changeKey, change);
