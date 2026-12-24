@@ -1,12 +1,12 @@
 {% extends "layouts/base.html" %}
 {% block content %}
-<section class="max-w-4xl mx-auto space-y-6">
+<section data-health-list="{{ person.id }}" class="max-w-4xl mx-auto space-y-6">
   {{ <Breadcrumb
     parent={ {"label": labels.breadcrumb.health, "href": "/households/" ~ slug ~ "/people/" ~ person.id ~ "/health?locale=" ~ lang} }
     current={health_labels.overview.all} words={labels.breadcrumb | default(value={})}
   /> }}
   <div class="flex flex-wrap gap-4">
-    <a class="btn btn-outline btn-sm" href="/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }}</a>
+    <a class="btn btn-soft btn-primary btn-sm" href="/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }}</a>
   </div>
   <header class="space-y-2">
     <h1 class="text-3xl font-semibold">{{ title }}</h1>
@@ -58,7 +58,6 @@
       <p class="mt-4 rounded-box border border-base-300 bg-base-100 p-6" data-health-empty hidden>{{ filters.empty }}</p>
     </div>
   </div>
-  <script src="/assets/{{ asset_version }}/js/health-filters.js" defer></script>
   <ol class="space-y-4">
     {% for event in events %}
     <li id="event-{{ event.id }}" tabindex="-1" class="scroll-mt-24 rounded-box target:ring-2 target:ring-primary target:ring-offset-2 target:ring-offset-base-100"><article class="card bg-base-100 border border-base-300" data-health-kind="{{ event.event_kind }}" data-health-conditions="{{ event.condition_ids | join(sep=',') }}" data-health-state="{% if event.ongoing %}ongoing{% else %}ended{% endif %}"><div class="card-body">
@@ -122,4 +121,6 @@
   </ol>
   {% endif %}
 </section>
+<script src="/assets/{{ asset_version }}/js/health-filters.js" defer></script>
+<script src="/assets/{{ asset_version }}/js/health-record.js" defer></script>
 {% endblock content %}
