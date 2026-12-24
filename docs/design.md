@@ -34,6 +34,7 @@ Access](user-management.md#household-roles).
 - [Coordinate the signed-in episode read](adrs/0030-episode-read-pilot.md).
 - [Share signed-in page reads within one request](adrs/0031-authenticated-page-reads.md).
 - [Set performance budgets per request and fixture](adrs/0032-page-performance-evidence.md).
+- [Use DaisyUI defaults for web components](adrs/0033-daisyui-component-decisions.md).
 
 An active minor who has no effective guardian in any household may have an
 eligible open local guardian link restored, or a household owner or administrator
@@ -231,5 +232,6 @@ decisions. See [Audit Trail](audit-trail.md).
 
 UI behavior and styling are guided by:
 
+- [Web UI decisions](ui.md)
 - [Accessibility](accessibility.md)
 - [Theming](theming.md)

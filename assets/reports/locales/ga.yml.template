@@ -428,7 +428,6 @@ ga:
   breadcrumb:
     label: "Conair nascleanúna"
     health: "Sláinte"
-    earlier: "Taispeáin leathanaigh roimhe seo"
   health_events:
     episode:
       timeline: "Amlíne na heipeasóide"

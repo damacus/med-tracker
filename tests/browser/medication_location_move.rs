@@ -37,7 +37,7 @@ async fn save_screenshot(page: &Page, name: &str) {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
-async fn location_breadcrumb_discloses_earlier_ancestors_on_mobile() {
+async fn location_breadcrumb_keeps_ancestors_in_keyboard_order_on_mobile() {
     harness::journey(
         Viewport {
             width: 320,
@@ -52,7 +52,6 @@ async fn location_breadcrumb_discloses_earlier_ancestors_on_mobile() {
                     .await
                     .unwrap();
                 let breadcrumb = page.get_by_role(AriaRole::Navigation, named("Breadcrumb"));
-                let disclosure = breadcrumb.locator("summary");
                 let inventory = breadcrumb.get_by_role(AriaRole::Link, named("Inventory"));
                 let locations = breadcrumb.get_by_role(AriaRole::Link, named("Locations"));
                 expect(locations.clone())
@@ -63,24 +62,20 @@ async fn location_breadcrumb_discloses_earlier_ancestors_on_mobile() {
                     .to_be_visible()
                     .await
                     .unwrap();
-                expect(inventory.clone()).to_have_count(0).await.unwrap();
-                disclosure.press("Enter", None).await.unwrap();
-                disclosure.press("Tab", None).await.unwrap();
-                expect(inventory.clone()).to_be_focused().await.unwrap();
+                expect(inventory.clone()).to_be_visible().await.unwrap();
                 expect(inventory.clone())
                     .to_have_attribute("href", "/households/persistence-fixture/medications")
                     .await
                     .unwrap();
-                disclosure.press("Space", None).await.unwrap();
-                expect(inventory).to_have_count(0).await.unwrap();
 
-                for (size, width) in [("mobile", 320), ("desktop", 1440)] {
+                for (size, width) in [("mobile", 390), ("desktop", 1440)] {
                     page.set_viewport_size(Viewport { width, height: 900 })
                         .await
                         .unwrap();
                     for theme in ["light", "dark"] {
                         harness::device_appearance(page, theme).await;
-                        locations.focus().await.unwrap();
+                        inventory.press("Tab", None).await.unwrap();
+                        expect(locations.clone()).to_be_focused().await.unwrap();
                         save_screenshot(page, &format!("breadcrumb-{size}-{theme}.png")).await;
                     }
                 }
@@ -97,13 +92,30 @@ async fn location_breadcrumb_discloses_earlier_ancestors_on_mobile() {
                 .await
                 .unwrap();
                 assert_no_horizontal_overflow(page).await;
-                disclosure.press("Enter", None).await.unwrap();
-                assert!(
-                    breadcrumb
-                        .evaluate::<bool>("nav => nav.scrollWidth <= nav.clientWidth", None::<()>,)
-                        .await
-                        .unwrap()
-                );
+                inventory.press("Tab", None).await.unwrap();
+                expect(locations.clone()).to_be_focused().await.unwrap();
+                let reachable = breadcrumb
+                    .evaluate::<bool>(
+                        r#"nav => {
+                            const bounds = nav.getBoundingClientRect();
+                            const visible = item => {
+                                const box = item.getBoundingClientRect();
+                                return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 && box.height > 0;
+                            };
+                            document.activeElement.scrollIntoView({inline: 'center', block: 'nearest'});
+                            if (!visible(document.activeElement)) return false;
+                            nav.scrollLeft = 0;
+                            if (!visible(nav.querySelector('a'))) return false;
+                            const current = nav.querySelector('[aria-current]');
+                            const start = current.getBoundingClientRect().left;
+                            nav.scrollLeft = nav.scrollWidth;
+                            return start >= bounds.left && current.getBoundingClientRect().right <= bounds.right + 1;
+                        }"#,
+                        None::<()>,
+                    )
+                    .await
+                    .unwrap();
+                assert!(reachable);
                 assert_no_horizontal_overflow(page).await;
             })
         },

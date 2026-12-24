@@ -370,3 +370,44 @@ async fn reparented_dosage_is_withheld_from_medication_detail() {
     drop(server);
     app.close().await;
 }
+
+#[tokio::test]
+async fn option_refresh_keeps_localised_record_dialog_and_token() {
+    let app = Application::new().await;
+    let f = &app.fixture;
+    seed(f, 3).await;
+    let cookie = platform::fixture_session(&app, f.account.id).await;
+    let (boot, server) = boot_page_server(&app).await;
+    let url = format!("{}?manage_options=true", path(f, f.medication.id));
+    let title = Selector::parse("#record-dose-dialog-title").unwrap();
+    for (locale, text) in [
+        ("en", "Record dose"),
+        ("cy", "Cofnodi dos"),
+        ("ga", "Taifead dáileog"),
+        ("pt", "Registar dose"),
+        ("es", "Registrar dosis"),
+    ] {
+        let response = server
+            .get(&url)
+            .add_header(header::COOKIE, &cookie)
+            .add_header(header::ACCEPT_LANGUAGE, locale)
+            .await;
+        assert_eq!(response.status_code(), StatusCode::OK);
+        let body = response.text();
+        assert_detail(&body, f, true, false, 0);
+        let document = Html::parse_document(&body);
+        let options =
+            Selector::parse("[data-medication-options] [data-dose-options-list]").unwrap();
+        assert!(
+            document
+                .select(&options)
+                .next()
+                .unwrap()
+                .text()
+                .any(|value| value == "Measured option 3")
+        );
+        let heading = document.select(&title).next().unwrap();
+        assert_eq!(heading.text().collect::<String>(), text);
+    }
+    close_page_server(boot, server, app).await;
+}
