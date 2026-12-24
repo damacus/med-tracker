@@ -1,4 +1,4 @@
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::shell::{PostShellView, ShellView as TeraView};
 mod form;
 
 use super::medications::{
@@ -13,7 +13,7 @@ use crate::models::{
 use axum::{
     Extension,
     extract::Form as AxumForm,
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::IntoResponse,
 };
 use axum_csrf::CsrfToken;
@@ -33,11 +33,11 @@ pub fn routes() -> Routes {
         .add("/{id}/destroy", post(destroy))
 }
 
-struct Page<'a> {
+struct Page<'a, View = TeraView> {
     ctx: &'a AppContext,
     session: &'a Session<SessionPgPool>,
     token: &'a CsrfToken,
-    view: TeraView,
+    view: View,
     slug: &'a str,
     medication: &'a str,
     request_id: String,
@@ -190,9 +190,12 @@ impl Page<'_> {
             Err(_) => unavailable(),
         }
     }
+}
 
+impl Page<'_, PostShellView> {
     async fn save(
-        &self,
+        self,
+        headers: &HeaderMap,
         id: Option<&str>,
         draft: HashMap<String, String>,
         deleting: bool,
@@ -259,6 +262,19 @@ impl Page<'_> {
                 if tenant.commit().await.is_err() {
                     return unavailable();
                 }
+                if forms::field(&draft, "presentation") == "inline_options" {
+                    return (
+                        StatusCode::NO_CONTENT,
+                        [
+                            (header::CACHE_CONTROL, "no-store"),
+                            (
+                                header::HeaderName::from_static("x-medtracker-options-saved"),
+                                "1",
+                            ),
+                        ],
+                    )
+                        .into_response();
+                }
                 (
                     StatusCode::SEE_OTHER,
                     [
@@ -278,6 +294,21 @@ impl Page<'_> {
                 if tenant.rollback().await.is_err() {
                     return unavailable();
                 }
+                let view = match self
+                    .view
+                    .for_error(
+                        self.ctx,
+                        self.session,
+                        self.slug,
+                        &self.request_id,
+                        headers,
+                        self.token,
+                    )
+                    .await
+                {
+                    Ok(view) => view,
+                    Err(response) => return *response,
+                };
                 let tenant = match principal
                     .begin_household_slug(
                         &self.ctx.db,
@@ -290,7 +321,16 @@ impl Page<'_> {
                     Ok(value) => value,
                     Err(error) => return authentication_error(error),
                 };
-                let (mut data, _) = match self.data(&tenant, id, deleting).await {
+                let page = Page {
+                    ctx: self.ctx,
+                    session: self.session,
+                    token: self.token,
+                    view,
+                    slug: self.slug,
+                    medication: self.medication,
+                    request_id: self.request_id,
+                };
+                let (mut data, _) = match page.data(&tenant, id, deleting).await {
                     Ok(value) => value,
                     Err(error) => return operation_error(error),
                 };
@@ -302,7 +342,7 @@ impl Page<'_> {
                     data["errors"] = details["errors"].clone();
                 }
                 data["changed"] = json!(matches!(error, OperationError::Conflict { .. }));
-                let response = self.render(data, deleting, forms::status(&error));
+                let response = page.render(data, deleting, forms::status(&error));
                 if tenant.commit().await.is_err() {
                     return unavailable();
                 }
@@ -384,7 +424,7 @@ async fn create(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    (view, headers): (PostShellView, HeaderMap),
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
     Page {
@@ -396,7 +436,7 @@ async fn create(
         medication: &medication,
         request_id: request_id(request),
     }
-    .save(None, draft, false)
+    .save(&headers, None, draft, false)
     .await
 }
 async fn update(
@@ -405,7 +445,7 @@ async fn update(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    (view, headers): (PostShellView, HeaderMap),
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
     Page {
@@ -417,7 +457,7 @@ async fn update(
         medication: &medication,
         request_id: request_id(request),
     }
-    .save(Some(&id), draft, false)
+    .save(&headers, Some(&id), draft, false)
     .await
 }
 async fn destroy(
@@ -426,7 +466,7 @@ async fn destroy(
     session: Session<SessionPgPool>,
     request: Option<Extension<LocoRequestId>>,
     token: CsrfToken,
-    ViewEngine(view): ViewEngine<TeraView>,
+    (view, headers): (PostShellView, HeaderMap),
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
     Page {
@@ -438,6 +478,6 @@ async fn destroy(
         medication: &medication,
         request_id: request_id(request),
     }
-    .save(Some(&id), draft, true)
+    .save(&headers, Some(&id), draft, true)
     .await
 }

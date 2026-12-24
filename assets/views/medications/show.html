@@ -1,6 +1,6 @@
 {% extends "layouts/base.html" %}
 {% block content %}
-<section class="max-w-6xl mx-auto" data-medication-management="/households/{{ slug }}/medications/{{ medication_id }}" data-cancel="{{ labels.medications.show.browser.cancel }}" data-failed="{{ labels.medications.show.browser.panel_failed }}" data-uncertain="{{ labels.medications.show.browser.panel_uncertain }}">
+<section class="max-w-6xl mx-auto" {% if medication_viewer %}data-medication-viewer="{{ medication_viewer }}"{% endif %} data-medication-management="/households/{{ slug }}/medications/{{ medication_id }}" data-cancel="{{ labels.medications.show.browser.cancel }}" data-failed="{{ labels.medications.show.browser.panel_failed }}" data-uncertain="{{ labels.medications.show.browser.panel_uncertain }}">
   {{ <Breadcrumb
     parent={ {"label": labels.layouts.sidebar.inventory, "href": "/households/" ~ slug ~ "/medications"} }
     current={labels.medications.show.profile} words={labels.breadcrumb | default(value={})}
@@ -56,7 +56,7 @@
     {% endfor %}</div>
       {% else %}<p>{{ labels.medications.show.browser.no_dose_options }}</p>{% endif %}
     </div>
-    {% if can_adjust %}<div id="medication-options" data-medication-options hidden></div>{% endif %}
+    {% if can_adjust %}<div id="medication-options" data-medication-options hidden>{% if inline_options %}{% include "dosage_options/list.html" %}{% endif %}</div>{% endif %}
   </div></section>
   {% if dose_history | length > 0 %}<section class="card bg-base-100 border border-base-300 min-w-0 lg:col-start-1 {% if description and warnings %}lg:row-start-5{% elif description or warnings %}lg:row-start-4{% else %}lg:row-start-3{% endif %}" role="region" aria-labelledby="dose-history-heading"><div class="card-body">
     <h2 class="card-title" id="dose-history-heading">{{ labels.medications.show.browser.dose_history }}</h2>
@@ -124,6 +124,6 @@
   </div>
 </dialog>
 {% endif %}
-{% if can_adjust %}<script type="module" src="/assets/{{ asset_version }}/js/medication-management.js"></script>{% endif %}
 </section>
+{% if can_adjust %}<script type="module" src="/assets/{{ asset_version }}/js/medication-management.js"></script>{% endif %}
 {% endblock content %}

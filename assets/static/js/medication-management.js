@@ -22,6 +22,19 @@ export function mountMedicationManagement(document) {
   let opener;
   let request;
   let busy = false;
+  const abort = () => request?.abort();
+  const showOptions = list => {
+    list.querySelector('[data-dose-options-list-heading]')?.remove();
+    list.querySelector('[data-dose-options-list-context]')?.remove();
+    list.querySelectorAll('[data-medication-cancel]').forEach(link => { link.textContent = host.dataset.cancel; });
+    target = options;
+    opener = optionsEntry;
+    optionsEntry.setAttribute('aria-expanded', 'true');
+    optionsEntry.hidden = true;
+    optionsSummary.hidden = true;
+    options.hidden = false;
+    focus(list);
+  };
 
   const focus = root => {
     const element = root.querySelector('[role="alert"]') || root.querySelector('h1, h2, input:not([type="hidden"]), select, a[href], button');
@@ -73,15 +86,51 @@ export function mountMedicationManagement(document) {
       const response = await fetch(url, { ...init, signal: current.signal, credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html', 'Accept-Language': document.documentElement.lang } });
       if (request !== current || current.signal.aborted) return;
       const final = medicationUrl(response.url, medicine);
-      if (!final || !response.headers.get('content-type')?.includes('text/html')) throw Error('Unexpected medicine response');
-      if (mutation && response.ok && final.pathname === medicine.pathname) { location.replace(final.href); return; }
-      if (mutation && response.ok && response.redirected && target === options) {
-        const refreshed = new URL(location.href);
-        refreshed.searchParams.delete('refill');
-        refreshed.searchParams.set('manage_options', 'true');
-        location.replace(refreshed.href);
+      if (mutation && target === options && (response.redirected || ![409, 422].includes(response.status))) {
+        if (response.redirected || response.status !== 204 || response.headers.get('x-medtracker-options-saved') !== '1') {
+          if (response.redirected || [401, 403, 404].includes(response.status)) location.replace(medicine.href);
+          else fail(true);
+          return;
+        }
+        const refresh = new URL(medicine);
+        const params = new URL(location.href).searchParams;
+        for (const key of ['moved_from', 'moved_to', 'filter_location_id', 'filter_category']) {
+          if (params.has(key)) refresh.searchParams.set(key, params.get(key));
+        }
+        refresh.searchParams.set('manage_options', 'true');
+        const template = document.createElement('template');
+        try {
+          const page = await fetch(refresh, {
+            signal: current.signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+            headers: { Accept: 'text/html', 'Accept-Language': document.documentElement.lang },
+          });
+          if (request !== current || current.signal.aborted || !host.isConnected) return;
+          if (page.status !== 200 || page.url !== refresh.href || !page.headers.get('content-type')?.includes('text/html')
+              || !page.headers.get('cache-control')?.includes('no-store')) {
+            location.replace(refresh.href);
+            return;
+          }
+          template.innerHTML = await page.text();
+        } catch {
+          if (request === current && !current.signal.aborted && host.isConnected) location.replace(refresh.href);
+          return;
+        }
+        if (request !== current || current.signal.aborted || !host.isConnected) return;
+        const roots = template.content.querySelectorAll('[data-medication-management]');
+        const fresh = roots[0];
+        if (roots.length !== 1 || !host.dataset.medicationViewer || fresh.dataset.medicationViewer !== host.dataset.medicationViewer
+            || fresh.dataset.medicationManagement !== host.dataset.medicationManagement
+            || !fresh.querySelector('[data-medication-options] [data-dose-options-list]') || fresh.querySelector('script')) {
+          location.replace(refresh.href);
+          return;
+        }
+        window.removeEventListener('pagehide', abort);
+        host.replaceWith(fresh);
+        mountMedicationManagement(document);
         return;
       }
+      if (!final || !response.headers.get('content-type')?.includes('text/html')) throw Error('Unexpected medicine response');
+      if (mutation && response.ok && final.pathname === medicine.pathname) { location.replace(final.href); return; }
       const parsed = new DOMParser().parseFromString(await response.text(), 'text/html');
       const root = parsed.querySelector('[data-medication-fragment]');
       if (!root || root.querySelector('script') || ![200, 409, 422].includes(response.status)) throw Error('Medicine form unavailable');
@@ -108,6 +157,11 @@ export function mountMedicationManagement(document) {
   };
   move?.addEventListener('cancel', event => { event.preventDefault(); close(); });
   host.addEventListener('click', event => {
+    if (busy && target === options && !event.target.closest('[data-dialog-close]')) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (event.target.closest('[data-medication-close]')) { event.preventDefault(); close(); return; }
     const link = event.target.closest('a[href]');
@@ -140,6 +194,7 @@ export function mountMedicationManagement(document) {
     event.preventDefault();
     if (busy) return;
     const body = new FormData(form);
+    if (target === options) body.set('presentation', 'inline_options');
     if (event.submitter?.name) body.append(event.submitter.name, event.submitter.value);
     void send(url, { method: 'POST', body: new URLSearchParams(body) });
   });
@@ -157,12 +212,14 @@ export function mountMedicationManagement(document) {
     mode.addEventListener('change', choose);
     choose();
   }
-  window.addEventListener('pagehide', () => { request?.abort(); });
+  window.addEventListener('pagehide', abort);
+  const list = options?.querySelector?.('[data-dose-options-list]');
+  if (list) showOptions(list);
   const current = new URL(location.href);
   if (current.searchParams.get('manage_options') === 'true') {
     current.searchParams.delete('manage_options');
     history.replaceState(history.state, '', current);
-    host.querySelector('[data-medication-panel="options"]')?.click();
+    if (!list) host.querySelector('[data-medication-panel="options"]')?.click();
   }
 }
 
