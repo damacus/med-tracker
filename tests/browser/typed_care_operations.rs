@@ -2377,6 +2377,24 @@ async fn seed_med2_fixtures(db: &DatabaseConnection) -> Med2Seed {
     }
 }
 
+async fn cancel_condition_delete(page: &Page, action_name: &str) {
+    let main = page.locator("main");
+    let delete = main.get_by_role(AriaRole::Button, named(action_name));
+    delete.press("Enter", None).await.unwrap();
+    let dialog = main.get_by_role(AriaRole::Dialog, None);
+    expect(dialog.clone())
+        .to_contain_text("Mild persistent asthma")
+        .await
+        .unwrap();
+    expect(dialog.get_by_role(AriaRole::Button, named("Cancel")))
+        .to_be_focused()
+        .await
+        .unwrap();
+    page.keyboard().press("Escape", None).await.unwrap();
+    expect(dialog).to_be_hidden().await.unwrap();
+    expect(delete).to_be_focused().await.unwrap();
+}
+
 async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2Seed) -> String {
     let history = format!("{origin}/households/persistence-fixture/people/73001/health_events");
     page.goto(&format!("{history}?locale=en"), None)
@@ -2414,7 +2432,7 @@ async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2See
         .await
         .unwrap();
     page.get_by_role(AriaRole::Link, named("Record condition"))
-        .click(None)
+        .press("Enter", None)
         .await
         .unwrap();
     expect(page.locator("#condition-provenance"))
@@ -2485,6 +2503,26 @@ async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2See
         .unwrap();
     assert_no_violations(&[audit(page, "med2-conditions-index").await]);
     capture_med2_matrix(page, "conditions-index").await;
+    let main = page.locator("main");
+    cancel_condition_delete(page, "Delete Mild persistent asthma").await;
+    let condition = main.get_by_role(AriaRole::Link, named("Mild persistent asthma"));
+    let detail_href = condition.get_attribute("href").await.unwrap().unwrap();
+    expect(main.locator(format!("a[href='{detail_href}']")))
+        .to_have_count(1)
+        .await
+        .unwrap();
+    condition.press("Enter", None).await.unwrap();
+    expect(main.get_by_role(AriaRole::Heading, named("Mild persistent asthma")))
+        .to_be_visible()
+        .await
+        .unwrap();
+    capture_med2_matrix(page, "condition-detail").await;
+    cancel_condition_delete(page, "Delete").await;
+    page.get_by_role(AriaRole::Navigation, named("Breadcrumb"))
+        .get_by_role(AriaRole::Link, named("Conditions"))
+        .press("Enter", None)
+        .await
+        .unwrap();
     page.get_by_role(AriaRole::Link, named("Record condition"))
         .click(None)
         .await
