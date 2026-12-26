@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 function readReport(path) {
   const findings = JSON.parse(readFileSync(path, 'utf8'));
@@ -30,14 +32,48 @@ function groupByFinding(findings) {
   return groups;
 }
 
-function compare(current, base) {
+function readHunks(snapshot, file) {
+  const diff = spawnSync('git', [
+    'diff', '--no-index', '--no-ext-diff', '--no-textconv', '--no-color', '--text',
+    '--unified=0', '--inter-hunk-context=0', '--', resolve(snapshot, file), file,
+  ], { encoding: 'utf8' });
+  if (diff.error) throw diff.error;
+  if (diff.status !== 0 && diff.status !== 1) {
+    throw new Error(`Could not compare ${file}: ${diff.stderr.trim()}`);
+  }
+  return [...diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gmu)]
+    .map(([, oldStart, oldCount = '1', newStart, newCount = '1']) => ({
+      before: Number(oldStart) + Number(oldCount === '0'),
+      oldEnd: Number(oldStart) + Math.max(1, Number(oldCount)),
+      newEnd: Number(newStart) + Math.max(1, Number(newCount)),
+    }));
+}
+
+function unchangedLine(line, hunks) {
+  let offset = 0;
+  for (const { before, oldEnd, newEnd } of hunks) {
+    if (line < before) break;
+    if (line < oldEnd) return undefined;
+    offset = newEnd - oldEnd;
+  }
+  return line + offset;
+}
+
+function compare(current, base, snapshot) {
   const existing = [];
   const introduced = [];
+  const hunksByFile = new Map();
   const baseGroups = groupByFinding(base);
   for (const [key, findings] of groupByFinding(current)) {
     const previous = baseGroups.get(key) ?? [];
+    let hunks = [];
+    if (snapshot && previous.length && findings.length > previous.length) {
+      const { file } = findings[0];
+      if (!hunksByFile.has(file)) hunksByFile.set(file, readHunks(snapshot, file));
+      hunks = hunksByFile.get(file);
+    }
     const remaining = findings.filter((finding) => {
-      const sameLine = previous.findIndex(({ line }) => line === finding.line);
+      const sameLine = previous.findIndex(({ line }) => unchangedLine(line, hunks) === finding.line);
       if (sameLine === -1) return true;
       previous.splice(sameLine, 1);
       existing.push(finding);
@@ -79,13 +115,13 @@ function escapeProperty(value) {
   return escapeData(value).replaceAll(':', '%3A').replaceAll(',', '%2C');
 }
 
-function run([currentPath, basePath, ...extra]) {
+function run([currentPath, basePath, snapshot, ...extra]) {
   if (!currentPath || extra.length) {
-    throw new Error('Usage: node scripts/ui-report.mjs CURRENT.json [BASE.json]');
+    throw new Error('Usage: node scripts/ui-report.mjs CURRENT.json [BASE.json [BASE_SNAPSHOT]]');
   }
 
   const current = readReport(currentPath);
-  const comparison = basePath ? compare(current, readReport(basePath)) : undefined;
+  const comparison = basePath ? compare(current, readReport(basePath), snapshot) : undefined;
   const summary = comparison ? summarise({
     Existing: comparison.existing,
     New: comparison.introduced,

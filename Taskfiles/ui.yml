@@ -20,7 +20,7 @@ tasks:
         tar -xf "$snapshot/assets.tar" -C "$snapshot"
         UI_LINT_ROOT="$snapshot" UI_LINT_REPORT="$snapshot/base.json" node scripts/ui-lint/lint.mjs all > /dev/null
         UI_LINT_REPORT="$snapshot/current.json" node scripts/ui-lint/lint.mjs all
-        node scripts/ui-report.mjs "$snapshot/current.json" "$snapshot/base.json"
+        node scripts/ui-report.mjs "$snapshot/current.json" "$snapshot/base.json" "$snapshot"
         mkdir -p .task/ui-lint
         mv "$snapshot/current.json" .task/ui-lint/report.json
   lint:
