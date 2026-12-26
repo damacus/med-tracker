@@ -36,7 +36,7 @@
             <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
             <input type="hidden" name="passkey_action" value="remove_passkey">
             <input type="hidden" name="target" value="{{ passkey.id }}">
-            <button class="btn btn-soft btn-error" type="submit" aria-label="{{ labels.profiles.security.remove_passkey }}: {{ key_name }} ({{ loop.index }})">{{ labels.profiles.security.remove_passkey }}</button>
+            <button class="btn btn-error" type="submit" aria-label="{{ labels.profiles.security.remove_passkey }}: {{ key_name }} ({{ loop.index }})">{{ labels.profiles.security.remove_passkey }}</button>
           </form>
         </div>
       </div>
