@@ -1,0 +1,7 @@
+{% set dashboard_skip = true %}
+{% for row in rows %}
+  {% if source.can_record and row.expected and row.due and (row.outcome == "open" or error) %}
+    {% set dialog_index = loop.index %}
+    {% include "dose_occurrences/not-taken-dialog.html" %}
+  {% endif %}
+{% endfor %}

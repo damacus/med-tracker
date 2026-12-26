@@ -152,7 +152,14 @@
 .dashboard-next-action, .dashboard-next-action-backdrop, .dashboard-next-dose-jump { display:none; }
 @media (max-width:1023px) {
   .dashboard-next-dose-jump { display:block; }
-  .dashboard-row-actions.dashboard-tray-duplicate { display:none; }
+  .dashboard-page[data-dashboard-has-tray="true"] .dashboard-tray-duplicate { display:none; }
+  .dashboard-page[data-dashboard-has-tray="false"] .dashboard-next-action { visibility:hidden; }
+  .dashboard-page[data-dashboard-has-tray="false"] .dashboard-next-action-backdrop { display:none; }
+  .dashboard-timeline-card { container-type:inline-size; }
+  @container (max-width:10rem) {
+    .dashboard-timeline-card > .card-body { grid-template-columns:minmax(0, 1fr); }
+    .dashboard-timeline-card .dashboard-identity { grid-column:1; }
+  }
   .dashboard-timeline-card .dashboard-row-actions [data-dashboard-action] { min-width:min(100%, 3.75rem); }
   .dashboard-content-grid { grid-template-columns:minmax(0, 1fr); gap:1.25rem; }
   .dashboard-sidebar { gap:.75rem; }

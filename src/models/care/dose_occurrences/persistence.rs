@@ -49,8 +49,18 @@ pub(super) async fn find_row(
     source: &Source,
     key_value: &str,
     settings: Option<&serde_json::Value>,
+    history_range: Option<(NaiveDate, NaiveDate)>,
 ) -> Result<Option<Occurrence>, ApiError> {
-    let Some((date, position)) = decode_key(secret, source, key_value) else {
+    let target = decode_key(secret, source, key_value);
+    if let Some((start, end)) = history_range
+        && target.is_none_or(|(date, _)| {
+            projection::scan_bounds(source, start, end)
+                != projection::scan_bounds(source, date, date)
+        })
+    {
+        projection::projected_execution(db, source, start, end, settings).await?;
+    }
+    let Some((date, position)) = target else {
         return Ok(None);
     };
     Ok(

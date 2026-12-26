@@ -1,4 +1,4 @@
-use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
+use crate::controllers::shell::ManagementView;
 mod forms;
 mod page;
 mod rendering;
@@ -6,7 +6,7 @@ mod rendering;
 use super::medications::{self as browser, forms as browser_forms};
 use crate::models::{
     access::TenantTransaction,
-    care::{assignments, browser_query, dose_occurrences, people, report_pdf, treatments},
+    care::{browser_query, dose_occurrences, report_pdf},
     errors::OperationError,
 };
 use crate::views::{dose_occurrences::BrowserDoseOccurrence, treatments::TreatmentSource};
@@ -40,16 +40,6 @@ impl Kind {
         match self {
             Self::Schedule => "schedule",
             Self::Assignment => "person_medication",
-        }
-    }
-    async fn read(
-        self,
-        tenant: &TenantTransaction,
-        id: &str,
-    ) -> Result<TreatmentSource, OperationError> {
-        match self {
-            Self::Schedule => Ok(treatments::lifecycle::read(tenant, id).await?.0.data.source),
-            Self::Assignment => Ok(assignments::read(tenant, id).await?.0.data.source),
         }
     }
 }
@@ -92,14 +82,9 @@ async fn index(
         &mut view,
         &path,
         browser::request_id(request),
-        report_pdf::locale(
-            headers
-                .get(header::ACCEPT_LANGUAGE)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("en"),
-        ),
+        &headers,
     )
-    .index(query, deferred)
+    .index(query, deferred, None)
     .await
 }
 
@@ -109,7 +94,7 @@ async fn change(
     session: Session<SessionPgPool>,
     (headers, request): (HeaderMap, Option<Extension<LocoRequestId>>),
     token: CsrfToken,
-    ViewEngine(mut view): ViewEngine<TeraView>,
+    ManagementView(mut view, deferred): ManagementView,
     AxumForm(draft): AxumForm<HashMap<String, String>>,
 ) -> Response {
     let path = (slug, person, kind, id);
@@ -120,13 +105,8 @@ async fn change(
         &mut view,
         &path,
         browser::request_id(request),
-        report_pdf::locale(
-            headers
-                .get(header::ACCEPT_LANGUAGE)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("en"),
-        ),
+        &headers,
     )
-    .change(&action, draft)
+    .change(&action, draft, deferred)
     .await
 }

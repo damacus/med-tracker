@@ -29,7 +29,7 @@ function doseNotice(message, refresh, refreshLabel, error = false) {
 function dashboardScrollOffset(element, dashboard, header, dock) {
   const bounds = element.getBoundingClientRect();
   const overlay = dashboard.querySelector('.dashboard-next-action-backdrop');
-  const tray = dashboard.querySelector('[data-dashboard-next-action]');
+  const tray = dashboard.querySelector('[data-dashboard-has-tray="true"] [data-dashboard-next-action]');
   const bottom = [overlay, tray, dock].reduce((bottom, region) => {
     const rect = region?.getBoundingClientRect();
     return rect?.height ? Math.min(bottom, rect.top) : bottom;
@@ -48,8 +48,15 @@ function dashboardAccessChanged(response) {
   return [401, 403, 404].includes(response.status) || response.type === 'opaqueredirect';
 }
 
-function affectedDoseAction(action, medicine, stock, base) {
+function doseActionUrl(action) {
+  return action.dataset.doseFormUrl || action.href;
+}
+
+function affectedDoseAction(action, medicine, stock, base, skippedKey) {
   const target = action.dataset.doseFormUrl;
+  if (skippedKey) return target
+    ? new URL(target, base).searchParams.get('record_occurrence_key') === skippedKey
+    : action.closest('[data-occurrence-key]')?.dataset.occurrenceKey === skippedKey;
   return !target || new URL(target, base).searchParams.get('record_medication_id') === medicine ||
     !!action.dataset.doseStock?.split(',').includes(stock);
 }
@@ -81,6 +88,13 @@ function dashboardView(page, doseUpdate = false) {
   };
 }
 
+async function streamedDoseUpdate(response) {
+  const html = await response.text().catch(() => '');
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  if (page.querySelector('[data-dashboard-access-changed]')) return { navigate: true };
+  return { view: dashboardView(page, true) };
+}
+
 async function updatedDashboard(url, signal = AbortSignal.timeout(15000)) {
   const response = await fetch(url, {
     redirect: 'manual',
@@ -98,12 +112,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const dashboard = document.querySelector('#dashboard');
   if (!dashboard) return;
   const jump = dashboard.querySelector('[data-dashboard-next-dose-jump]');
+  let inlineDose = false;
+  const nextRow = () => dashboard.querySelector('.dashboard-tray-duplicate')?.closest('[data-dashboard-task]');
   jump?.addEventListener('click', event => {
     if (!ordinaryClick(event)) return;
-    const dose = dashboard.querySelector('#dashboard-next-dose');
+    const dose = inlineDose ? nextRow()?.querySelector('h3 a') : dashboard.querySelector('#dashboard-next-dose');
     if (!dose?.getClientRects().length) return;
     event.preventDefault();
     dose.focus({ preventScroll: true });
+    if (inlineDose) dose.scrollIntoView({ block: 'start', behavior: 'instant' });
   });
   const desktop = window.matchMedia('(min-width: 1024px)');
   const arrangePanels = () => dashboard.querySelectorAll('[data-dashboard-responsive-panel]').forEach(panel => {
@@ -117,9 +134,23 @@ document.addEventListener('DOMContentLoaded', () => {
   const dock = document.querySelector('[data-mobile-shortcuts]');
   let tray;
   const measure = () => {
-    dashboard.style.setProperty('--dashboard-tray-height', Math.ceil(tray?.getBoundingClientRect().height ?? 0) + 'px');
     dashboard.style.setProperty('--dashboard-dock-height', Math.ceil(dock?.getBoundingClientRect().height ?? 0) + 'px');
     if (header) dashboard.style.setProperty('--dashboard-header-height', Math.ceil(header.getBoundingClientRect().height) + 'px');
+    const content = dashboard.querySelector('[data-dashboard-next-action] .dashboard-row-content');
+    const overflow = !!content && content.scrollHeight > content.clientHeight;
+    const height = overflow ? 0 : Math.ceil(tray?.getBoundingClientRect().height ?? 0);
+    dashboard.style.setProperty('--dashboard-tray-height', height + 'px');
+    const active = document.activeElement;
+    if (tray) dashboard.dataset.dashboardHasTray = String(!overflow);
+    else delete dashboard.dataset.dashboardHasTray;
+    if (inlineDose === overflow) return;
+    inlineDose = overflow;
+    const row = nextRow();
+    const source = inlineDose ? tray : row?.querySelector('.dashboard-tray-duplicate');
+    if (!source?.contains(active)) return;
+    const selector = active.matches('[data-dashboard-action]') ? '[data-dashboard-action]'
+      : active.matches('[data-dashboard-skip]') ? '[data-dashboard-skip]' : 'h3 a';
+    (inlineDose ? row : tray)?.querySelector(selector)?.focus();
   };
   const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
   function watchTray() {
@@ -177,6 +208,13 @@ document.addEventListener('DOMContentLoaded', () => {
   let unconfirmedDose;
   let openingDose;
 
+  function skipHeaders(key) {
+    return {
+      'X-MedTracker-Dashboard-Skip': key,
+      'X-MedTracker-Dashboard-Viewer': dashboard.dataset.dashboardViewer,
+    };
+  }
+
   function cancelDoseFormRequest() {
     if (!openingDose) return;
     openingDose.controller.abort();
@@ -185,7 +223,13 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   dashboard.addEventListener('click', async event => {
-    const opener = event.target.closest('button[data-dashboard-action]');
+    const opener = event.target.closest(dashboardDoseActions);
+    const skip = opener?.matches('a[data-dashboard-skip]');
+    const key = skip && opener.closest('[data-occurrence-key]')?.dataset.occurrenceKey;
+    if (skip) {
+      if (!key || !ordinaryClick(event) || typeof AbortSignal.any !== 'function') return;
+      event.preventDefault();
+    }
     if (!opener || opener.disabled || opener.inert || saving || retired || latestSwitch || historyMove || unconfirmedDose) return;
     if (openingDose?.opener === opener) return;
     cancelDoseFormRequest();
@@ -194,10 +238,10 @@ document.addEventListener('DOMContentLoaded', () => {
     opener.setAttribute('aria-busy', 'true');
     fallback.replaceChildren();
     try {
-      const response = await fetch(opener.dataset.doseFormUrl, {
+      const response = await fetch(doseActionUrl(opener), {
         redirect: 'manual',
         cache: 'no-store',
-        headers: { Accept: 'text/html' },
+        headers: { Accept: 'text/html', ...(skip && skipHeaders(key)) },
         signal: AbortSignal.any([request.controller.signal, AbortSignal.timeout(15000)]),
       });
       if (openingDose !== request || retired) return;
@@ -209,7 +253,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
       const dialog = page.querySelector('dialog#record-dose-dialog');
       if (openingDose !== request || !request.opener.isConnected) return;
-      if (!dialog?.querySelector('form[data-dose-form]')) throw new Error();
+      if (skip) {
+        if (dialog?.querySelector('form[data-outcome-action=not_taken] input[name=key]')?.value !== key) throw new Error();
+      } else if (!dialog?.querySelector('form[data-dose-form]')) throw new Error();
       dashboard.append(dialog);
       dialog.addEventListener('close', () => {
         if (dialog.returnValue !== 'recorded' && dialog.isConnected && !retired) {
@@ -217,10 +263,11 @@ document.addEventListener('DOMContentLoaded', () => {
             showUnconfirmedDose();
             fallback.firstElementChild?.focus({ preventScroll: true });
           } else if (document.activeElement === document.body || dialog.contains(document.activeElement)) {
-            const visibleOpener = opener.getClientRects().length ? opener
-              : [...dashboard.querySelectorAll('button[data-dashboard-action]')].find(button =>
-                button.dataset.doseFormUrl === opener.dataset.doseFormUrl && button.getClientRects().length);
-            visibleOpener?.focus({ preventScroll: true });
+            const visible = action => action.getClientRects().length && getComputedStyle(action).visibility === 'visible';
+            const visibleOpener = visible(opener) ? opener
+              : [...dashboard.querySelectorAll(dashboardDoseActions)].find(action =>
+                doseActionUrl(action) === doseActionUrl(opener) && visible(action));
+            visibleOpener?.focus({ preventScroll: visibleOpener === opener });
           }
         }
         dialog.remove();
@@ -228,6 +275,10 @@ document.addEventListener('DOMContentLoaded', () => {
       dialog.showModal();
     } catch {
       if (openingDose !== request) return;
+      if (skip) {
+        location.assign(opener.href);
+        return;
+      }
       const notice = doseNotice(dashboard.dataset.doseOpenFailed, null, null, true);
       fallback.classList.remove('dashboard-dose-fallback-inline');
       fallback.replaceChildren(notice);
@@ -240,10 +291,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   function showUnconfirmedDose(previousView = false) {
-    const message = previousView ? dashboard.dataset.previousDoseUnconfirmed : dashboard.dataset.doseUnconfirmed;
+    const message = previousView ? unconfirmedDose.previous : unconfirmedDose.message;
     const label = previousView ? dashboard.dataset.refreshPrevious : dashboard.dataset.refreshToday;
     fallback.classList.add('dashboard-dose-fallback-inline');
-    fallback.replaceChildren(doseNotice(message, unconfirmedDose, label, true));
+    fallback.replaceChildren(doseNotice(message, unconfirmedDose.url, label, true));
   }
 
   function reportSwitch(message = '', visible = false, failed = false) {
@@ -262,7 +313,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!paused && staleAfterSave) {
       blockStaleDoseActions();
       fallback.classList.add('dashboard-dose-fallback-inline');
-      fallback.replaceChildren(doseNotice(dashboard.dataset.doseRefreshRequired, confirmedUrl, dashboard.dataset.refreshToday));
+      fallback.replaceChildren(doseNotice(staleAfterSave, confirmedUrl, dashboard.dataset.refreshToday));
     }
     if (!paused) content.hidden = false;
     if (paused) content.setAttribute('aria-busy', 'true');
@@ -305,16 +356,14 @@ document.addEventListener('DOMContentLoaded', () => {
     dashboard.querySelector('[data-dashboard-date]').textContent = view.date.textContent;
     current.replaceWith(view.content);
     if (openingDose) {
-      const replacement = [...view.content.querySelectorAll('button[data-dashboard-action]')]
-        .find(action => action.dataset.doseFormUrl === openingDose.opener.dataset.doseFormUrl);
+      const replacement = [...view.content.querySelectorAll(dashboardDoseActions)]
+        .find(action => doseActionUrl(action) === doseActionUrl(openingDose.opener));
       if (replacement) {
         openingDose.opener = replacement;
         replacement.setAttribute('aria-busy', 'true');
       } else cancelDoseFormRequest();
     }
     jump?.replaceChildren(...view.jump.childNodes);
-    if (view.content.querySelector('[data-dashboard-next-action]')) dashboard.dataset.dashboardHasTray = 'true';
-    else delete dashboard.dataset.dashboardHasTray;
     if (unconfirmedDose) blockStaleDoseActions();
     watchTray();
     if (restoreFocus) summary.focus({ preventScroll: true });
@@ -384,9 +433,9 @@ document.addEventListener('DOMContentLoaded', () => {
     staleAfterSave = false;
     dashboard.querySelector('[data-dashboard-dose-announcement]').textContent = '';
     fallback.replaceChildren();
-    if (unconfirmedDose) showUnconfirmedDose(unconfirmedDose.search !== confirmedUrl.search);
+    if (unconfirmedDose) showUnconfirmedDose(unconfirmedDose.url.search !== confirmedUrl.search);
     else if (rejectedPerson) {
-      const message = rejectedPerson === result.view.selected ? dashboard.dataset.doseRejected : dashboard.dataset.previousDoseRejected;
+      const message = rejectedPerson.id === result.view.selected ? rejectedPerson.message : rejectedPerson.previous;
       fallback.append(doseNotice(message, null, null, true));
       rejectedPerson = undefined;
     }
@@ -472,7 +521,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   document.addEventListener('submit', async event => {
-    const form = event.target.closest('#record-dose-dialog form[data-dose-form]');
+    const form = event.target.closest('#record-dose-dialog form:is([data-dose-form], [data-outcome-action=not_taken])');
     if (!form || !dashboard.contains(form) || event.defaultPrevented) return;
     event.preventDefault();
     const button = form.querySelector('button[type=submit]');
@@ -493,6 +542,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const preventDismissal = event => event.preventDefault();
     dialog.addEventListener('cancel', preventDismissal);
     const announcement = dashboard.querySelector('[data-dashboard-dose-announcement]');
+    const skip = form.dataset.outcomeAction === 'not_taken';
+    const refreshRequired = skip ? dashboard.dataset.skipRefreshRequired : dashboard.dataset.doseRefreshRequired;
     fallback.classList.remove('dashboard-dose-fallback-inline');
     fallback.replaceChildren();
     announcement.textContent = '';
@@ -505,16 +556,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       const body = new URLSearchParams(new FormData(form));
+      const skippedKey = skip && body.get('key');
       const response = await fetch(form.action, {
         method: 'POST',
         body,
         redirect: 'manual',
         signal: AbortSignal.timeout(15000),
-        headers: { Accept: 'text/html', 'X-MedTracker-Dashboard-Dose': '1' },
+        headers: { Accept: 'text/html', ...(skippedKey
+          ? skipHeaders(skippedKey)
+          : { 'X-MedTracker-Dashboard-Dose': '1' }) },
       });
 
       if (retired) return;
-      const receipt = response.headers.get('x-medtracker-dose-recorded');
+      const receipt = skippedKey ? response.status === 204 && skippedKey : response.headers.get('x-medtracker-dose-recorded');
       if (!response.ok || !receipt) {
         if (!response.ok && response.headers.get('content-type')?.includes('text/html')) {
           const page = new DOMParser().parseFromString(await response.text(), 'text/html');
@@ -522,9 +576,13 @@ document.addEventListener('DOMContentLoaded', () => {
           const rejected = page.querySelector('dialog#record-dose-dialog[data-dashboard-dose-rejected]');
           if (rejected) {
             if (latestSwitch) {
-              rejectedPerson = selector.dataset.selectedPerson;
+              rejectedPerson = {
+                id: selector.dataset.selectedPerson,
+                message: skip ? dashboard.dataset.skipRejected : dashboard.dataset.doseRejected,
+                previous: skip ? dashboard.dataset.previousSkipRejected : dashboard.dataset.previousDoseRejected,
+              };
               fallback.classList.add('dashboard-dose-fallback-inline');
-              fallback.append(doseNotice(dashboard.dataset.doseRejected, null, null, true));
+              fallback.append(doseNotice(rejectedPerson.message, null, null, true));
               return;
             }
             dialog.replaceChildren(...rejected.childNodes);
@@ -550,34 +608,35 @@ document.addEventListener('DOMContentLoaded', () => {
       const focusNotice = !latestSwitch && dialog.open;
       retireDoseDialog(dialog);
       if (latestSwitch) {
-        staleAfterSave = true;
+        staleAfterSave = refreshRequired;
         return;
       }
       if (focusNotice) receiptFocus = document.activeElement;
       receiptScrollY = window.scrollY;
-      announcement.textContent = dashboard.dataset.doseRecorded;
+      announcement.textContent = skippedKey ? dashboard.dataset.doseSkipped : dashboard.dataset.doseRecorded;
       const stock = body.get('taken_from_medication_id');
       const medicine = new URL(form.action).pathname.split('/').pop();
       for (const action of dashboard.querySelectorAll(dashboardDoseActions)) {
-        if (affectedDoseAction(action, medicine, stock, location.href)) {
+        if (affectedDoseAction(action, medicine, stock, location.href, skippedKey)) {
           action.inert = true;
           action.dataset.pendingDose = '';
         }
       }
       saving = undefined;
 
-      const html = await response.text().catch(() => '');
+      const result = skippedKey
+        ? await updatedDashboard(url, AbortSignal.timeout(15000)).catch(() => ({}))
+        : await streamedDoseUpdate(response);
       if (retired || version !== updateVersion || unconfirmedDose) return;
-      const page = new DOMParser().parseFromString(html, 'text/html');
-      if (page.querySelector('[data-dashboard-access-changed]')) {
+      if (result.navigate) {
         navigateDashboard(latestSwitch?.url || url, true);
         return;
       }
       if (latestSwitch) {
-        staleAfterSave = true;
+        staleAfterSave = refreshRequired;
         return;
       }
-      const update = dashboardView(page, true);
+      const update = result.view;
       if (accessChanged(update)) {
         navigateDashboard(url);
         return;
@@ -585,16 +644,16 @@ document.addEventListener('DOMContentLoaded', () => {
       const view = sameView(update, url, selector.dataset.selectedPerson) && !update.dialog
         ? update : null;
       if (view) {
-        const occurrence = body.get('record_occurrence_key');
+        const occurrence = skippedKey || body.get('record_occurrence_key');
         const wasNext = occurrence && tray?.dataset.occurrenceKey === occurrence;
         const next = view.content.querySelector('[data-dashboard-next-action]');
-        const departure = fadeOutgoingNextDose(tray, next, occurrence);
+        const departure = inlineDose ? undefined : fadeOutgoingNextDose(tray, next, occurrence);
         if (departure) {
           await departure.finished.catch(() => {});
           departure.cancel();
           if (retired || version !== updateVersion || unconfirmedDose) return;
           if (latestSwitch) {
-            staleAfterSave = true;
+            staleAfterSave = refreshRequired;
             return;
           }
         }
@@ -602,12 +661,12 @@ document.addEventListener('DOMContentLoaded', () => {
         replaceDashboard(view);
         staleAfterSave = false;
         if (restoreFocus) {
-          const context = wasNext ? next?.querySelector('#dashboard-next-dose') : undefined;
+          const context = wasNext && !inlineDose ? next?.querySelector('#dashboard-next-dose') : undefined;
           if (context?.getClientRects().length) {
             context.focus({ preventScroll: true });
           } else {
-            const row = [...view.content.querySelectorAll('[data-medication-take-id]')]
-              .find(element => element.dataset.medicationTakeId === committed);
+            const row = [...view.content.querySelectorAll('[data-dashboard-task]')]
+              .find(element => (skippedKey ? element.dataset.occurrenceKey : element.dataset.medicationTakeId) === committed);
             const candidates = [summary, row?.querySelector('h3 a[href]'),
               ...view.content.querySelectorAll('h3 a[href], summary')];
             const destination = candidates.find(element =>
@@ -618,11 +677,11 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         const restoreFocus = restoreReceiptFocus();
         blockStaleDoseActions();
-        const notice = doseNotice(dashboard.dataset.doseRefreshRequired, url, dashboard.dataset.refreshToday);
+        const notice = doseNotice(refreshRequired, url, dashboard.dataset.refreshToday);
         fallback.classList.add('dashboard-dose-fallback-inline');
         fallback.append(notice);
         if (restoreFocus) focusDoseNotice(notice, dashboard, header, dock);
-        else announcement.textContent = dashboard.dataset.doseRefreshRequired;
+        else announcement.textContent = refreshRequired;
       }
     } catch {
       if (retired) return;
@@ -630,16 +689,20 @@ document.addEventListener('DOMContentLoaded', () => {
       if (committed) {
         const restoreFocus = !latestSwitch && restoreReceiptFocus();
         retireDoseDialog(dialog);
-        const notice = doseNotice(dashboard.dataset.doseRefreshRequired, url, dashboard.dataset.refreshToday);
+        const notice = doseNotice(refreshRequired, url, dashboard.dataset.refreshToday);
         fallback.classList.add('dashboard-dose-fallback-inline');
         fallback.replaceChildren(notice);
         if (restoreFocus) focusDoseNotice(notice, dashboard, header, dock);
-        else announcement.textContent = dashboard.dataset.doseRefreshRequired;
+        else announcement.textContent = refreshRequired;
         return;
       }
-      unconfirmedDose = url;
+      unconfirmedDose = {
+        url,
+        message: skip ? dashboard.dataset.skipUnconfirmed : dashboard.dataset.doseUnconfirmed,
+        previous: skip ? dashboard.dataset.previousSkipUnconfirmed : dashboard.dataset.previousDoseUnconfirmed,
+      };
       button.setAttribute('hidden', '');
-      const notice = doseNotice(dashboard.dataset.doseUnconfirmed, url, dashboard.dataset.refreshToday, true);
+      const notice = doseNotice(unconfirmedDose.message, url, dashboard.dataset.refreshToday, true);
       if (dialog.open && !latestSwitch) {
         dialog.querySelector('.modal-box').prepend(notice);
         notice.focus();

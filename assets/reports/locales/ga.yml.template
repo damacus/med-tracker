@@ -3596,6 +3596,11 @@ ga:
       actions: "Gníomhartha"
       skip: "Scipeáil"
       skipped: "Scipeáilte"
+      skip_rejected: "Níorbh fhéidir an dáileog a mharcáil mar scipeáilte."
+      previous_skip_rejected: "Níorbh fhéidir an dáileog ón amharc roimhe seo a mharcáil mar scipeáilte."
+      skip_refresh_required: "Marcáladh an dáileog mar scipeáilte. Athlódáil Inniu chun an amlíne a nuashonrú."
+      skip_unconfirmed: "Níorbh fhéidir a dheimhniú ar marcáladh an dáileog mar scipeáilte. Athlódáil Inniu agus seiceáil sula mbainfidh tú triail eile as."
+      previous_skip_unconfirmed: "Níorbh fhéidir a dheimhniú ar marcáladh an dáileog ón amharc roimhe seo mar scipeáilte. Seiceáil í sula dtaifeadann tú dáileog eile."
     person_selector:
       label: Duine an dashboard
       all_family: "Gach duine"

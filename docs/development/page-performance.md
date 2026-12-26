@@ -59,6 +59,16 @@ The boolean indicates whether the GET navigates the document. The helper checks 
 | Medicine edit / move | 81 / 82 | 1 |
 | Dose option create / update / delete | 77 / 87 / 88 | 0 |
 | Built-in avatar / time zone / shortcuts | 173 / 149 / 149 | 0 |
+| Dashboard Skip dialog / confirm and refresh | 35 / 94 | 0 |
+
+The [scheduled dose fixture](../../tests/browser/dashboard_timeline.rs) uses
+two doses for one person. Opening Skip takes 35 callbacks with either flow.
+Both submit through the same writer, which went from 218 to 61 callbacks.
+The dashboard fragment adds 33 callbacks. The standalone history page after
+the native redirect adds 35. The successful POST uses one locked source
+authorisation and skips building the page shell. A history range uses its
+own capacity check when it scans a different window from the target dose.
+Validation and conflict responses reload the history with a fresh access check.
 
 For inline panels assert the decoded HTML byte ceiling alongside fragment content and standalone document behaviour. Allow modest space for varying tokens, generated IDs and copy. Trace the access-denied and stale-viewer fallback separately. Keep required security reloads.
 

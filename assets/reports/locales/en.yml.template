@@ -3655,6 +3655,11 @@ en:
       actions: "Actions"
       skip: "Skip"
       skipped: "Skipped"
+      skip_rejected: "Couldn’t mark the dose as skipped."
+      previous_skip_rejected: "Couldn’t mark the dose from the previous view as skipped."
+      skip_refresh_required: "Dose marked as skipped. Refresh Today to update the timeline."
+      skip_unconfirmed: "We couldn’t confirm whether the dose was marked as skipped. Refresh Today and check before trying again."
+      previous_skip_unconfirmed: "We couldn’t confirm whether the dose from the previous view was marked as skipped. Check it before recording another dose."
     person_selector:
       label: Dashboard person
       all_family: "Everyone"

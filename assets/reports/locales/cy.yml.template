@@ -3286,6 +3286,11 @@ cy:
       actions: "Camau gweithredu"
       skip: "Hepgor"
       skipped: "Hepgorwyd"
+      skip_rejected: "Doedd dim modd cofnodi bod y dos wedi’i hepgor."
+      previous_skip_rejected: "Doedd dim modd cofnodi bod y dos o’r olwg flaenorol wedi’i hepgor."
+      skip_refresh_required: "Cofnodwyd bod y dos wedi’i hepgor. Adnewyddwch Heddiw i ddiweddaru’r llinell amser."
+      skip_unconfirmed: "Ni allem gadarnhau a gofnodwyd bod y dos wedi’i hepgor. Adnewyddwch Heddiw a gwiriwch cyn rhoi cynnig arall arni."
+      previous_skip_unconfirmed: "Ni allem gadarnhau a gofnodwyd bod y dos o’r olwg flaenorol wedi’i hepgor. Gwiriwch ef cyn cofnodi dos arall."
     person_selector:
       label: Person y dangosfwrdd
       all_family: "Pawb"

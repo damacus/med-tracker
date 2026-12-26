@@ -142,6 +142,14 @@ async fn full_page(
     Ok((token, [(header::CACHE_CONTROL, "no-store")], response).into_response())
 }
 
+pub(super) fn viewer_membership(tenant: &access::TenantTransaction) -> String {
+    let membership = tenant.membership();
+    format!(
+        "{}:{}:{}:{}",
+        membership.id, membership.person_id, membership.permissions_version, membership.role
+    )
+}
+
 struct Panel<'a> {
     slug: &'a str,
     headers: &'a HeaderMap,
@@ -185,15 +193,9 @@ impl<'a> Panel<'a> {
         data["title"] = labels["dashboard"]["title"].clone();
         data["lang"] = json!(locale);
         data["slug"] = json!(slug);
-        let membership = tenant.membership();
         data["dashboard_viewer"] = json!(format!(
-            "{}:{}:{}:{}:{}:{}",
-            membership.id,
-            membership.person_id,
-            membership.permissions_version,
-            membership.role,
-            can_manage,
-            can_add_medication
+            "{}:{can_manage}:{can_add_medication}",
+            viewer_membership(tenant)
         ));
         data["can_add_medication"] = json!(can_add_medication);
         data["dose_update"] = json!(

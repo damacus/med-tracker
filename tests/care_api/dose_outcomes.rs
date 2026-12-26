@@ -139,6 +139,8 @@ async fn occurrence(app: &Application, token: &str, endpoint: &str) -> (u16, Val
 
 #[tokio::test]
 async fn dose_occurrence_api_preserves_browser_interval_keys_and_expected_state() {
+    use med_tracker::models::entities::{api_change_event, dose_occurrence};
+
     let app = Application::new().await;
     let mut source = outcome_sources(&app).await.into_active_model();
     source.max_daily_doses = Set(None);
@@ -154,10 +156,11 @@ async fn dose_occurrence_api_preserves_browser_interval_keys_and_expected_state(
     .unwrap();
     let token = app.token().await;
     let cookie = platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
-    let day = chrono::Utc::now().date_naive().to_string();
+    let date = chrono::Utc::now().date_naive().pred_opt().unwrap();
+    let day = date.to_string();
     let path = format!(
         "/households/{}/people/{}/treatments/schedules/{}/doses",
-        app.fixture.household.slug, app.fixture.account.person_id, source.id
+        app.fixture.household.slug, app.fixture.adult.portable_id, source.portable_id
     );
     let (cookie, html) = platform::form_page(
         &app,
@@ -182,29 +185,83 @@ async fn dose_occurrence_api_preserves_browser_interval_keys_and_expected_state(
         .collect();
     assert_eq!(keys.len(), 4);
     let csrf = platform::hidden_field(&html, "authenticity_token");
-    let response = platform::post_form(
-        &app,
-        &cookie,
-        &format!("{path}/not_taken"),
-        &[
-            ("authenticity_token", &csrf),
-            ("key", &keys[1]),
+    let change_path = format!("{path}/not_taken");
+    let wrong_person = format!(
+        "/households/{}/people/{}/treatments/schedules/{}/doses/not_taken",
+        app.fixture.household.slug, app.fixture.minor.portable_id, source.portable_id
+    );
+    let form = |start| {
+        [
+            ("authenticity_token", csrf.as_str()),
+            ("key", keys[1].as_str()),
             ("etag", ""),
-            ("start_date", &day),
-            ("end_date", &day),
+            ("start_date", start),
+            ("end_date", day.as_str()),
             ("intent", "not_taken"),
             ("reason", "refused"),
-        ],
-    )
-    .await;
-    assert_eq!(response.status(), reqwest::StatusCode::OK);
-    assert_eq!(response.url().path(), path);
+        ]
+    };
+    let too_long = (date - chrono::Duration::days(31)).to_string();
+    for (path, start, expected) in [
+        (
+            wrong_person.as_str(),
+            day.as_str(),
+            reqwest::StatusCode::NOT_FOUND,
+        ),
+        (
+            &change_path,
+            &too_long,
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    ] {
+        let response = platform::post_form(&app, &cookie, path, &form(start)).await;
+        assert_eq!(response.status(), expected);
+    }
+    let decisions = dose_occurrence::Entity::find()
+        .filter(dose_occurrence::Column::HouseholdId.eq(app.fixture.household.id))
+        .filter(dose_occurrence::Column::ScheduleId.eq(source.id));
+    assert_eq!(
+        decisions.clone().count(&app.fixture.admin).await.unwrap(),
+        0
+    );
+
+    let longer = (date - chrono::Duration::days(30)).to_string();
+    for start in [&day, &longer] {
+        let response = platform::post_form(&app, &cookie, &change_path, &form(start)).await;
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert_eq!(response.url().path(), path);
+    }
+    assert_eq!(decisions.count(&app.fixture.admin).await.unwrap(), 1);
+    assert_eq!(app.fixture.effect().await, (0, "10.00".into(), 0, 0));
+    let versions = app.fixture.versions().await;
+    assert_eq!(
+        versions
+            .iter()
+            .filter(|version| version.item_type == "MedicationDoseOccurrence")
+            .count(),
+        1
+    );
+    assert_eq!(
+        api_change_event::Entity::find()
+            .filter(api_change_event::Column::HouseholdId.eq(app.fixture.household.id))
+            .filter(api_change_event::Column::RecordType.eq("MedicationDoseOccurrence"))
+            .count(&app.fixture.admin)
+            .await
+            .unwrap(),
+        1
+    );
     let endpoint = format!(
         "{}/api/v1/households/{}/schedules/{}/dose_occurrences",
         app.origin, app.fixture.household.id, source.id
     );
-    let (status, body) = occurrence(&app, &token, &endpoint).await;
-    assert_eq!(status, 200);
+    let response = app
+        .client
+        .get(format!("{endpoint}?start_date={day}&end_date={day}"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    let body = Application::assert_status(response, 200).await;
     let rows = body["data"].as_array().unwrap();
     let recorded = rows.iter().find(|row| row["key"] == keys[1]).unwrap();
     assert_eq!(recorded["outcome"], "not_taken");

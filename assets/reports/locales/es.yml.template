@@ -3260,6 +3260,11 @@ es:
       actions: "Acciones"
       skip: "Omitir"
       skipped: "Omitida"
+      skip_rejected: "No se pudo marcar la dosis como omitida."
+      previous_skip_rejected: "No se pudo marcar la dosis de la vista anterior como omitida."
+      skip_refresh_required: "Dosis marcada como omitida. Actualiza Hoy para ver los cambios en la cronología."
+      skip_unconfirmed: "No pudimos confirmar si la dosis se marcó como omitida. Actualiza Hoy y compruébalo antes de volver a intentarlo."
+      previous_skip_unconfirmed: "No pudimos confirmar si la dosis de la vista anterior se marcó como omitida. Compruébala antes de registrar otra dosis."
     person_selector:
       label: Persona del panel
       all_family: "Todos"
