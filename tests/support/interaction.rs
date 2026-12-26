@@ -55,24 +55,46 @@ impl Interaction {
         navigate: bool,
         limit: u64,
     ) {
+        self.assert_requests(
+            journey,
+            action,
+            &[("POST", false), ("GET", navigate)],
+            limit,
+        )
+        .await;
+    }
+
+    pub async fn assert_requests(
+        &mut self,
+        journey: &Journey,
+        action: &str,
+        expected: &[(&str, bool)],
+        limit: u64,
+    ) {
         tokio::time::timeout(
             Duration::from_secs(3),
-            self.verify(journey, action, navigate, limit),
+            self.verify(journey, action, expected, limit),
         )
         .await
         .unwrap_or_else(|_| panic!("{action}: incomplete browser or database evidence"));
     }
 
-    async fn verify(&mut self, journey: &Journey, action: &str, navigate: bool, limit: u64) {
-        let events = [
-            self.requests.recv().await.expect("request observer closed"),
-            self.requests.recv().await.expect("request observer closed"),
-        ];
+    async fn verify(
+        &mut self,
+        journey: &Journey,
+        action: &str,
+        expected: &[(&str, bool)],
+        limit: u64,
+    ) {
+        let mut events = Vec::with_capacity(expected.len());
+        for _ in expected {
+            events.push(self.requests.recv().await.expect("request observer closed"));
+        }
         let observed: Vec<_> = events
             .iter()
             .map(|(method, nav, _)| (method.as_str(), *nav))
             .collect();
-        assert_eq!(observed, [("POST", false), ("GET", navigate)], "{action}");
+        assert_eq!(observed, expected, "{action}");
         let mut ids = Vec::new();
         for (method, _, url) in &events {
             assert!(

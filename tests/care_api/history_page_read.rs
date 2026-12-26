@@ -315,14 +315,23 @@ async fn explicit_schedule_shell_neither_switches_the_session_nor_redirects_care
         "/households/{}/people/{}/health",
         f.household.slug, f.adult.id
     );
-    let wrong = format!(
+    let alternate = format!(
         "/households/{}/people/{}/health",
         other.household.slug, f.adult.id
     );
+    let explicit_referrals = format!("{care}/referrals?household={}", other.household.slug);
+    for suffix in ["", "&past=true", "&form=true"] {
+        let html =
+            signed_in_page::page_html(&server, &format!("{explicit_referrals}{suffix}"), &cookie)
+                .await;
+        assert!(html.contains(&alternate));
+        assert!(!html.contains(&current));
+        assert!(html.contains(&format!("locale=en&amp;household={}", other.household.slug)));
+    }
     for path in [care.clone(), format!("{care}/referrals")] {
         let page = signed_in_page::page_html(&server, &path, &cookie).await;
         assert!(page.contains(&current));
-        assert!(!page.contains(&wrong));
+        assert!(!page.contains(&alternate));
     }
     assert_eq!(
         signed_in_page::fixture_browser_session(&app)

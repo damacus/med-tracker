@@ -8,14 +8,14 @@
 {% endif %}
 <template data-referrals-template>
 <section class="mx-auto max-w-3xl space-y-6 wrap-anywhere">
-  {{ <Breadcrumb earlier={ancestors} parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={r.history} words={labels.breadcrumb} /> }}
+  {{ <Breadcrumb earlier={ancestors} parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang ~ household_query} } current={r.history} words={labels.breadcrumb} /> }}
   <header class="flex flex-wrap items-center justify-between gap-4">
     <div class="min-w-0">
       <p class="font-medium">{{ person_name }}</p>
       <h1 class="my-1 text-3xl font-semibold">{{ referral.title }}</h1>
       <p>{{ r.status }} · <strong data-current-status>{{ r.statuses[referral.status] }}</strong></p>
     </div>
-    <a class="btn btn-primary" href="{{ base }}/{{ referral.id }}?form=true&amp;locale={{ lang }}">{{ r.update }}</a>
+    <a class="btn btn-primary" href="{{ base }}/{{ referral.id }}?form=true&amp;locale={{ lang }}{{ household_query }}">{{ r.update }}</a>
   </header>
   <section class="card shell-panel">
     <div class="card-body">

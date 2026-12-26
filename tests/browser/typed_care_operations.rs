@@ -286,8 +286,53 @@ async fn typed_health_event_browser_reference_search() {
                 expect(search).to_have_value("").await.unwrap();
                 expect(status).to_have_value("all").await.unwrap();
                 expect(empty).to_be_hidden().await.unwrap();
-                expect(visible).to_have_count(2).await.unwrap();
+                expect(visible.clone()).to_have_count(2).await.unwrap();
                 assert_eq!(page.url(), url);
+                let mut budget = crate::interaction::Interaction::observe(journey).await;
+                page.locator("[data-health-search]")
+                    .fill("Skin reaction", None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Record notable illness"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                let dialog = page.locator("main dialog[open]");
+                dialog
+                    .locator("input[name=title]")
+                    .fill("Autumn cold", None)
+                    .await
+                    .unwrap();
+                page.get_by_label("Start date", true)
+                    .fill("2026-09-01", None)
+                    .await
+                    .unwrap();
+                budget.begin();
+                dialog
+                    .get_by_role(AriaRole::Button, named("Save"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.locator("[data-record-success]"))
+                    .to_have_text("Health event recorded.")
+                    .await
+                    .unwrap();
+                expect(visible.clone()).to_have_count(1).await.unwrap();
+                expect(visible)
+                    .to_contain_text("Skin reaction")
+                    .await
+                    .unwrap();
+                budget
+                    .assert_save(journey, "record filtered illness", false, 171)
+                    .await;
+                page.locator("[data-health-clear]")
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Autumn cold")
+                    .await
+                    .unwrap();
             })
         },
     )
@@ -886,6 +931,8 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                     .press("Enter", None)
                     .await
                     .unwrap();
+                assert_eq!(trend_requests(page).await, ["state"]);
+                let mut budget = crate::interaction::Interaction::observe(journey).await;
                 open_weight_entry(page).await;
                 capture_trend(page, "entry").await;
                 page.get_by_label("Weight", true)
@@ -953,6 +1000,7 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                         .fill("Private fictional observation", None)
                         .await
                         .unwrap();
+                    budget.begin();
                     page.get_by_role(AriaRole::Button, named("Save reading"))
                         .press("Enter", None)
                         .await
@@ -965,6 +1013,18 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                         .to_be_visible()
                         .await
                         .unwrap();
+                    expect(page.locator("[data-weight-trend-content] > :first-child"))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                    budget
+                        .assert_requests(
+                            journey,
+                            "record weight",
+                            &[("POST", false), ("GET", false), ("GET", false)],
+                            166,
+                        )
+                        .await;
                     let trend = page.content().await.unwrap();
                     assert!(
                         !trend.contains(value) && !trend.contains("Private fictional observation")
@@ -982,7 +1042,6 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                     }
                 };
                 assert_hidden().await;
-                assert_eq!(trend_requests(page).await, ["state"]);
                 page.get_by_role(AriaRole::Button, named("Readings + average"))
                     .press("Enter", None)
                     .await
@@ -1659,6 +1718,7 @@ async fn typed_health_event_browser_reference() {
                     .press("Enter", None)
                     .await
                     .unwrap();
+                let mut budget = crate::interaction::Interaction::observe(journey).await;
                 let selector = page.locator("[data-health-overview] summary");
                 expect(page.locator("[data-health-overview='73001']")).to_be_visible().await.unwrap();
                 selector.press("ArrowDown", None).await.unwrap();
@@ -1668,11 +1728,13 @@ async fn typed_health_event_browser_reference() {
                     harness::device_appearance(page, theme).await;
                     capture_both(page, &format!("health-selector-{theme}")).await;
                 }
+                budget.begin();
                 page.evaluate::<bool>("() => { window.sameHealthDocument = true; return true; }", None::<()>).await.unwrap();
                 page.locator("[data-person-id='73002']").press("Enter", None).await.unwrap();
                 expect(page.locator("[data-health-overview='73002']")).to_be_visible().await.unwrap();
                 assert!(page.url().contains("/people/73002/health"));
                 assert!(page.evaluate::<bool>("() => !!window.sameHealthDocument", None::<()>).await.unwrap());
+                budget.assert_requests(journey, "switch person", &[("GET", false)], 25).await;
                 page.go_back(None).await.unwrap();
                 expect(page.locator("[data-health-overview='73001']")).to_be_visible().await.unwrap();
                 page.go_forward(None).await.unwrap();
@@ -1747,6 +1809,10 @@ async fn typed_health_event_browser_reference() {
                     .await
                     .unwrap();
                 expect(dialog).to_be_visible().await.unwrap();
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_both(page, &format!("health-side-effect-{theme}")).await;
+                }
                 page.get_by_label("Title", true)
                     .fill("Synthetic reaction", None)
                     .await
@@ -1759,6 +1825,7 @@ async fn typed_health_event_browser_reference() {
                     .check(None)
                     .await
                     .unwrap();
+                budget.begin();
                 page.get_by_role(AriaRole::Button, named("Save"))
                     .click(None)
                     .await
@@ -1768,6 +1835,8 @@ async fn typed_health_event_browser_reference() {
                     .await
                     .unwrap();
                 expect(page.locator("main dialog[open]")).to_have_count(0).await.unwrap();
+                expect(page.locator("[data-record-success]")).to_have_text("Health event recorded.").await.unwrap();
+                budget.assert_save(journey, "record suspected side effect", false, 171).await;
                 page.get_by_role(AriaRole::Link, named("All health events")).click(None).await.unwrap();
                 capture_both(page, "health-created").await;
                 page.locator("main article")

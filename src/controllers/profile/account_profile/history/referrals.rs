@@ -20,6 +20,7 @@ pub(in crate::controllers::profile::account_profile) struct Destination {
 #[serde(default, deny_unknown_fields)]
 pub(in crate::controllers::profile::account_profile) struct Options {
     locale: Option<String>,
+    household: Option<String>,
     past: bool,
     check: bool,
     form: bool,
@@ -197,6 +198,18 @@ impl Destination {
                         .unwrap_or("en"),
                 );
                 let base = format!("/profile/care-history/{}/referrals", subject.get());
+                let household_query = options
+                    .household
+                    .as_deref()
+                    .filter(|slug| write || page.household == Some(*slug))
+                    .map(|slug| {
+                        format!(
+                            "&household={}",
+                            url::form_urlencoded::byte_serialize(slug.as_bytes())
+                                .collect::<String>()
+                        )
+                    })
+                    .unwrap_or_default();
                 let mut error = None;
                 if let Some(draft) = &form {
                     if draft.viewer != viewer {
@@ -207,8 +220,10 @@ impl Destination {
                     }
                     match draft.save(&db, &access, self.id).await {
                         Ok(id) => {
-                            return Ok(Redirect::to(&format!("{base}/{id}?locale={locale}"))
-                                .into_response());
+                            return Ok(Redirect::to(&format!(
+                                "{base}/{id}?locale={locale}{household_query}"
+                            ))
+                            .into_response());
                         }
                         Err(OperationError::Validation { details }) => {
                             error = Some(if details.get("event_date").is_some() {
@@ -227,6 +242,7 @@ impl Destination {
                 let mut data = crate::controllers::medications::rendering::appearance_context();
                 data["person_name"] = json!(access.name(&db).await?);
                 data["viewer"] = json!(viewer);
+                data["household_query"] = json!(household_query);
                 data["base"] = json!(base);
                 data["past"] = json!(options.past);
                 data["lang"] = json!(locale);

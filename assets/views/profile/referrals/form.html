@@ -15,19 +15,19 @@
 <template data-referrals-template>
 <section class="mx-auto max-w-2xl space-y-5 wrap-anywhere">
   {% if referral %}
-  {% set list_link = {"label": r.title, "href": base ~ "?locale=" ~ lang} %}
+  {% set list_link = {"label": r.title, "href": base ~ "?locale=" ~ lang ~ household_query} %}
   {% set trail = [list_link] %}
   {% if health_url %}{% set trail = [{"label": labels.breadcrumb.health, "href": health_url ~ "?locale=" ~ lang}, list_link] %}{% endif %}
-  {{ <Breadcrumb earlier={trail} parent={ {"label": r.history, "href": action ~ "?locale=" ~ lang} } current={heading} words={labels.breadcrumb} /> }}
+  {{ <Breadcrumb earlier={trail} parent={ {"label": r.history, "href": action ~ "?locale=" ~ lang ~ household_query} } current={heading} words={labels.breadcrumb} /> }}
   {% else %}
-  {{ <Breadcrumb earlier={ancestors} parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={heading} words={labels.breadcrumb} /> }}
+  {{ <Breadcrumb earlier={ancestors} parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang ~ household_query} } current={heading} words={labels.breadcrumb} /> }}
   {% endif %}
   <header>
     <h1 class="text-3xl font-semibold">{{ heading }}</h1>
     <p class="mt-1 text-lg">{{ person_name }}{% if referral %} · {{ referral.title }} · {{ r.statuses[referral.status] }}{% endif %}</p>
   </header>
   {% if error %}<p role="alert" class="alert alert-error" tabindex="-1" autofocus>{{ r[error] }}</p>{% endif %}
-  <form class="card shell-panel" method="post" action="{{ action }}?locale={{ lang }}" autocomplete="off" data-referral-form>
+  <form class="card shell-panel" method="post" action="{{ action }}?locale={{ lang }}{{ household_query }}" autocomplete="off" data-referral-form>
     <div class="card-body gap-4">
       <input type="hidden" name="viewer" value="{{ viewer }}">
       <input type="hidden" name="revision" value="{{ revision }}">
@@ -94,7 +94,7 @@
       </fieldset>
       <div class="flex flex-wrap items-center gap-3">
         <button class="btn btn-primary" type="submit">{{ r.save }}</button>
-        <a class="btn btn-ghost" href="{{ action }}?locale={{ lang }}">{{ r.cancel }}</a>
+        <a class="btn btn-ghost" href="{{ action }}?locale={{ lang }}{{ household_query }}">{{ r.cancel }}</a>
       </div>
     </div>
   </form>

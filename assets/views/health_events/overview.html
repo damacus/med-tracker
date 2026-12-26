@@ -13,10 +13,10 @@
   {% include "health_events/record_actions.html" %}
   <div class="grid gap-4 {% if can_manage_referrals %}sm:grid-cols-2{% else %}sm:grid-cols-3{% endif %}">
   <a class="btn btn-soft btn-primary" href="{{ profile }}/measurements?overview=true&amp;locale={{ lang }}">{{ labels.measurements.title }} <span aria-hidden="true">→</span></a>
-  <a class="btn btn-soft btn-primary" href="{{ profile }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }}</a>
+  <a class="btn btn-soft btn-primary" href="{{ profile }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }} <span aria-hidden="true">→</span></a>
   <a class="btn btn-soft btn-primary" href="{{ profile }}/measurements/trend?locale={{ lang }}">{{ labels.weight.trends.link }} <span aria-hidden="true">→</span></a>
   {% if can_manage_referrals %}
-  <a class="btn btn-soft btn-primary" href="/profile/care-history/{{ person.id }}/referrals?locale={{ lang }}">{{ labels.referrals.title }} <span aria-hidden="true">→</span></a>
+  <a class="btn btn-soft btn-primary" href="/profile/care-history/{{ person.id }}/referrals?locale={{ lang }}&amp;household={{ slug }}">{{ labels.referrals.title }} <span aria-hidden="true">→</span></a>
   {% endif %}
   </div>
   <section class="card shell-panel" aria-labelledby="recent-events">
