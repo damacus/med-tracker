@@ -1,5 +1,73 @@
 # Changelog
 
+## [0.6.21](https://github.com/damacus/med-tracker/compare/v0.6.20...v0.6.21) (2026-12-26)
+
+
+### Features
+
+* **health:** open personal overview and switch people in place ([dce27aa](https://github.com/damacus/med-tracker/commit/dce27aad531e7b9627f72db88efec64161393ddf))
+* **health:** record illnesses and suspected side effects in context ([510c120](https://github.com/damacus/med-tracker/commit/510c1209ab8f5d90348c7a8fa1666568b7f44c72))
+* **health:** record weight in a dialog and refresh the chart ([5840f62](https://github.com/damacus/med-tracker/commit/5840f621e53d95dc088c764f1979cdbea0aca896))
+* **reports:** distinguish current refills from weekly activity ([#3528](https://github.com/damacus/med-tracker/issues/3528)) ([a3c3604](https://github.com/damacus/med-tracker/commit/a3c3604b45a94b2f2fd9ae162964dec314cff900))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate zip to v9.10.1 ([#3483](https://github.com/damacus/med-tracker/issues/3483)) ([550f306](https://github.com/damacus/med-tracker/commit/550f3066d5410ea12eb16638c099c5a83346ad8b))
+* **health:** preserve breadcrumb ancestry and return context ([a4d9389](https://github.com/damacus/med-tracker/commit/a4d938997aad3b83ec6f1856711ebdf3664ffbde))
+* **health:** preserve context and verify saves ([c28a8fc](https://github.com/damacus/med-tracker/commit/c28a8fc807879c4867872e5d0ef700bb2e867aaf))
+* **health:** retain referral and event context ([#3543](https://github.com/damacus/med-tracker/issues/3543)) ([4b5a332](https://github.com/damacus/med-tracker/commit/4b5a332f4b4643a8d27f8dd891f45b74659bbb94))
+* rank exact medication matches first ([#3484](https://github.com/damacus/med-tracker/issues/3484)) ([b07b0e3](https://github.com/damacus/med-tracker/commit/b07b0e3fe4d614b1e3d8986cf67431d3c3c545fb))
+* **ui:** align medication, review and report controls with DaisyUI ([#3550](https://github.com/damacus/med-tracker/issues/3550)) ([28a299d](https://github.com/damacus/med-tracker/commit/28a299d773456d6156a1f485c8bad25f757c2ada))
+* **ui:** clarify location actions and name the location before deletion ([#3533](https://github.com/damacus/med-tracker/issues/3533)) ([4cd79c0](https://github.com/damacus/med-tracker/commit/4cd79c075bb506499e17c89e11a6be6be0ded487))
+* **ui:** distinguish inventory links by medicine and standardise card actions ([#3532](https://github.com/damacus/med-tracker/issues/3532)) ([dde387a](https://github.com/damacus/med-tracker/commit/dde387aa72be3e7594e2becfe771671f6c604511))
+* **ui:** identify dose options in actions and delete confirmations ([#3541](https://github.com/damacus/med-tracker/issues/3541)) ([1042094](https://github.com/damacus/med-tracker/commit/10420945900241f4354bc4e5c2ef748210d0aa06))
+* **ui:** prioritise completion on follow-up task cards ([#3540](https://github.com/damacus/med-tracker/issues/3540)) ([f2687a9](https://github.com/damacus/med-tracker/commit/f2687a9114ceca3bd518f7c2b8ae6c7e1fdf11c9))
+* **ui:** restore native buttons and navigation across administration and shared views ([#3549](https://github.com/damacus/med-tracker/issues/3549)) ([842a577](https://github.com/damacus/med-tracker/commit/842a57746925f95ba9c5e48d2cc141c2510d1838))
+* **ui:** restore native DaisyUI button geometry across shared layouts ([#3544](https://github.com/damacus/med-tracker/issues/3544)) ([b3f229c](https://github.com/damacus/med-tracker/commit/b3f229c3fe6942b44645ac7618015beb82e7ba99))
+* **ui:** simplify condition actions and remove duplicate navigation ([#3534](https://github.com/damacus/med-tracker/issues/3534)) ([2bbf45f](https://github.com/damacus/med-tracker/commit/2bbf45fecbbcac657139d435e28faea5b576b493))
+* **ui:** standardise episode actions and simplify delete confirmations ([#3537](https://github.com/damacus/med-tracker/issues/3537)) ([ec0e1b1](https://github.com/damacus/med-tracker/commit/ec0e1b1df4784639a77759381c7aa8f2478be471))
+* **ui:** use native DaisyUI actions for profile passkeys and authenticator setup ([#3546](https://github.com/damacus/med-tracker/issues/3546)) ([cd7039f](https://github.com/damacus/med-tracker/commit/cd7039f1dd9f583482cce9f3ca5c82440f790215))
+* **ui:** use native DaisyUI breadcrumbs throughout MedTracker ([#3529](https://github.com/damacus/med-tracker/issues/3529)) ([da28418](https://github.com/damacus/med-tracker/commit/da28418bbd036b1574bd36ee4f5929b334c25599))
+* **ui:** use native DaisyUI fields and actions for sign-in and profile ([#3551](https://github.com/damacus/med-tracker/issues/3551)) ([087b860](https://github.com/damacus/med-tracker/commit/087b860f61e97a7f1f8f8f0f134c85c647d28987))
+* **ui:** use native DaisyUI inputs for password and support confirmation ([#3548](https://github.com/damacus/med-tracker/issues/3548)) ([640ee90](https://github.com/damacus/med-tracker/commit/640ee90bbc4d3c2489444eb456f80a18e0f08f8d))
+* **ui:** use primary save actions in condition and health event forms ([#3545](https://github.com/damacus/med-tracker/issues/3545)) ([cfa384d](https://github.com/damacus/med-tracker/commit/cfa384dc51f7e951318da4003fcddb78c09b3873))
+
+
+### Performance Improvements
+
+* avoid duplicate medication save redirects ([#3518](https://github.com/damacus/med-tracker/issues/3518)) ([8e74eba](https://github.com/damacus/med-tracker/commit/8e74ebafc1a3e80915448248280595d27ffc7861))
+* combine medication write admission reads ([#3515](https://github.com/damacus/med-tracker/issues/3515)) ([a7ceda6](https://github.com/damacus/med-tracker/commit/a7ceda6fc2659d4701c57502ff35ebf82931d0d5))
+* coordinate GP appointment and follow-up reads ([#3497](https://github.com/damacus/med-tracker/issues/3497)) ([c49d873](https://github.com/damacus/med-tracker/commit/c49d87342eba36e6faf906c74fa2936a14204937))
+* coordinate guardian, sharing and carer recovery reads ([#3502](https://github.com/damacus/med-tracker/issues/3502)) ([5a3a02c](https://github.com/damacus/med-tracker/commit/5a3a02c3611fae19225b142967faf833b1ba4390))
+* coordinate measurement and carer page reads ([#3492](https://github.com/damacus/med-tracker/issues/3492)) ([f986a21](https://github.com/damacus/med-tracker/commit/f986a21173d7793e761e32d5fc0586d2e27f52f8))
+* coordinate medication detail reads ([#3489](https://github.com/damacus/med-tracker/issues/3489)) ([a2cef27](https://github.com/damacus/med-tracker/commit/a2cef279a57f487de041665337b5ed8f0ba3c475))
+* coordinate medication management reads ([#3490](https://github.com/damacus/med-tracker/issues/3490)) ([a09ebda](https://github.com/damacus/med-tracker/commit/a09ebda4b576e1a422a03ffcb36be741df93b2e4))
+* coordinate medicine review pages and report reads ([#3494](https://github.com/damacus/med-tracker/issues/3494)) ([4d23c6b](https://github.com/damacus/med-tracker/commit/4d23c6b8b4f10b8e5bc9c3eb114e8385994bc0b0))
+* coordinate personal and care history reads ([#3500](https://github.com/damacus/med-tracker/issues/3500)) ([50711aa](https://github.com/damacus/med-tracker/commit/50711aad27eb0b86ab4dcd272b8f10ac59cb3116))
+* coordinate platform administration and support reads ([#3501](https://github.com/damacus/med-tracker/issues/3501)) ([6229190](https://github.com/damacus/med-tracker/commit/6229190bbd3371f8293a3f3cb987d34e62d9580c))
+* coordinate report and weekly recap reads ([#3496](https://github.com/damacus/med-tracker/issues/3496)) ([0b6fa5c](https://github.com/damacus/med-tracker/commit/0b6fa5c0e479e092d714c8a17b3134ed10784144))
+* coordinate treatment and dose history reads ([#3495](https://github.com/damacus/med-tracker/issues/3495)) ([ed1133d](https://github.com/damacus/med-tracker/commit/ed1133d964391406adb5c846ede776660a531ae8))
+* defer page reads on medication writes ([f92fc9b](https://github.com/damacus/med-tracker/commit/f92fc9bab881ca88586c8db1b4c7ba8199be5a30))
+* defer push checks until notifications open ([#3510](https://github.com/damacus/med-tracker/issues/3510)) ([6a5603e](https://github.com/damacus/med-tracker/commit/6a5603e907b435d8b37bc35c3076b5f751f0ed36))
+* isolate avatar image processing ([#3526](https://github.com/damacus/med-tracker/issues/3526)) ([00c1e6d](https://github.com/damacus/med-tracker/commit/00c1e6dcbe935432a45cc7514ceaed37227a9955))
+* narrow dashboard fragment translations ([#3525](https://github.com/damacus/med-tracker/issues/3525)) ([35c87ab](https://github.com/damacus/med-tracker/commit/35c87ab7afd1a824dfc2096bd2650b7e00fee1cc))
+* reduce medication detail rendering copies ([#3524](https://github.com/damacus/med-tracker/issues/3524)) ([e40ff44](https://github.com/damacus/med-tracker/commit/e40ff4489e217acd2011d300d4cb9dfe8524bc18))
+* reduce private portrait queries and recheck the viewer ([#3508](https://github.com/damacus/med-tracker/issues/3508)) ([9812c45](https://github.com/damacus/med-tracker/commit/9812c45d6cf8ad5cb6de3fcc4f30bbd39e90135d))
+* reduce request logging overhead ([#3527](https://github.com/damacus/med-tracker/issues/3527)) ([8029289](https://github.com/damacus/med-tracker/commit/8029289ac2e18c9cdb10aade0cbab9672e39fdf4))
+* refresh dose options in place ([#3522](https://github.com/damacus/med-tracker/issues/3522)) ([bf15760](https://github.com/damacus/med-tracker/commit/bf157607ab6133c7e3d148da873e46f850876b80))
+* return inline medication form fragments ([#3521](https://github.com/damacus/med-tracker/issues/3521)) ([d45dcb1](https://github.com/damacus/med-tracker/commit/d45dcb100d25fe25d89d0b435846d063e131eb69))
+* reuse navigation after profile saves ([#3520](https://github.com/damacus/med-tracker/issues/3520)) ([9920f3d](https://github.com/damacus/med-tracker/commit/9920f3db4c4016efbdd0e2db5fc6ca6a437b902a))
+* reuse profile reads and verify household access before rendering ([#3499](https://github.com/damacus/med-tracker/issues/3499)) ([acb549a](https://github.com/damacus/med-tracker/commit/acb549a77e7545159d8fefb2116846cc4f406450))
+* share health overview, episode and condition reads ([#3491](https://github.com/damacus/med-tracker/issues/3491)) ([5eeb3e0](https://github.com/damacus/med-tracker/commit/5eeb3e045c4093cf9bac4a462561a04012e935dc))
+* share household administration reads and recheck displayed cards ([#3503](https://github.com/damacus/med-tracker/issues/3503)) ([7ac492f](https://github.com/damacus/med-tracker/commit/7ac492ffe99303f56f5ff4f781a907b4f0f9ca9f))
+* share person form and dashboard fragment reads ([#3504](https://github.com/damacus/med-tracker/issues/3504)) ([398ebe9](https://github.com/damacus/med-tracker/commit/398ebe993722c2debcb58e3e2075601592d5aa12))
+* share stock and dosage page reads ([#3488](https://github.com/damacus/med-tracker/issues/3488)) ([29ea433](https://github.com/damacus/med-tracker/commit/29ea4333fac9cccfa86883c2b56fb79d196d59b6))
+* skip retired dashboard schedules with ended executions ([#3539](https://github.com/damacus/med-tracker/issues/3539)) ([7b51d71](https://github.com/damacus/med-tracker/commit/7b51d71e2883e3e9f1138ddabed650e5702a92a3))
+* streamline dashboard dose refresh ([#3519](https://github.com/damacus/med-tracker/issues/3519)) ([9ff3672](https://github.com/damacus/med-tracker/commit/9ff3672d479fe05f03ce2790cba3cf4862bf8096))
+* trim stock adjustment queries ([6c51f14](https://github.com/damacus/med-tracker/commit/6c51f14aeacb2db73095b847c803b1a4d95f9de9))
+* verify the initial weight direction chart before reuse ([#3509](https://github.com/damacus/med-tracker/issues/3509)) ([273231c](https://github.com/damacus/med-tracker/commit/273231c27b092ca30b23b8f99288211c6681a818))
+
 ## [0.6.20](https://github.com/damacus/med-tracker/compare/v0.6.19...v0.6.20) (2026-12-22)
 
 
