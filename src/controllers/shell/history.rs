@@ -35,13 +35,16 @@ impl FromRequestParts<AppContext> for HistoryView {
         let path = parts.uri.path();
         let presentation = super::super::profile::dialogs::Presentation::from_request(parts)
             .map_err(|response| *response)?;
-        if parts.method != Method::GET || presentation.is_some() {
+        let referral_submission = parts.method == Method::POST
+            && (path.ends_with("/referrals") || path.rsplit('/').nth(1) == Some("referrals"));
+        if (parts.method != Method::GET && !referral_submission) || presentation.is_some() {
             let ShellViewEngine(view) =
                 ShellViewEngine::<ShellView>::from_request_parts(parts, state).await?;
             return Ok(Self(view, None));
         }
         let query = parts.uri.query().unwrap_or_default();
-        let check = path.ends_with("/referrals")
+        let check = !referral_submission
+            && path.ends_with("/referrals")
             && url::form_urlencoded::parse(query.as_bytes())
                 .any(|(key, value)| key == "check" && value == "true");
         let json = path.ends_with("/measurements")

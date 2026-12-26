@@ -54,11 +54,8 @@ pub(in crate::controllers::profile::account_profile) async fn save(
     path: Result<Path<Destination>, PathRejection>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
-    (ViewEngine(view), request, headers): (
-        ViewEngine<TeraView>,
-        Option<Extension<LocoRequestId>>,
-        HeaderMap,
-    ),
+    HistoryView(view, health): HistoryView,
+    (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
     options: Result<Query<Options>, QueryRejection>,
     form: Result<Form<Submission>, FormRejection>,
 ) -> Response {
@@ -69,7 +66,7 @@ pub(in crate::controllers::profile::account_profile) async fn save(
         token: &token,
         view: &view,
         request_id: request_id(request),
-        household: None,
+        household: health.as_deref(),
     };
     let response = Destination::run(&page, path, options, Some(form)).await;
     (token, response).into_response()
@@ -304,7 +301,7 @@ impl Destination {
             principal
                 .revalidate_account_person(&db, access.recorder_person())
                 .await?;
-            if !write {
+            if !write || response.status() == StatusCode::UNPROCESSABLE_ENTITY {
                 page.view.check_history(&principal, &db).await?;
             }
             access.recheck(&db).await?;

@@ -131,34 +131,47 @@ function bindHealthFilters(signal) {
     filter();
   }
 
-  const returnTo = history.state?.healthList;
-  if (returnTo) {
+  function restore() {
+    const returnTo = history.state?.healthList;
+    if (!returnTo) return;
     for (const [key, field] of Object.entries({ status, kind, condition })) {
       if (!field) continue;
       const value = returnTo[key];
       if ([...field.options].some(option => option.value === value)) field.value = value;
     }
-    const row = document.getElementById(returnTo.row);
-    if (row) requestAnimationFrame(() => { row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'center' }); });
-    history.replaceState({ ...history.state, healthList: null }, '');
+    filter();
+    const row = returnTo.row && document.getElementById(returnTo.row);
+    if (row) requestAnimationFrame(() => {
+      if (row.hidden) return;
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: 'center' });
+    });
+  }
+  function remember(row) {
+    const healthList = { row, status: status.value, kind: kind?.value, condition: condition?.value };
+    history.replaceState({ ...history.state, healthList }, '');
+  }
+  function changeFilter() {
+    filter();
+    if (history.state?.healthList) remember(null);
   }
   document.addEventListener('click', event => {
     const link = event.target.closest('li[id^="event-"] a[href]');
     if (!link || !link.pathname.startsWith(location.pathname + '/') ||
         event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const healthList = { row: link.closest('li[id]').id, status: status.value, kind: kind?.value, condition: condition?.value };
-    history.replaceState({ ...history.state, healthList }, '');
+    remember(link.closest('li[id]').id);
   }, { signal });
   search.addEventListener('input', filter);
-  status.addEventListener('change', filter);
-  kind?.addEventListener('change', filter);
-  condition?.addEventListener('change', filter);
+  status.addEventListener('change', changeFilter);
+  kind?.addEventListener('change', changeFilter);
+  condition?.addEventListener('change', changeFilter);
   clear.addEventListener('click', () => {
     if (panel.dataset.healthServerFiltered === "true") {
       window.location.assign(panel.dataset.healthResetUrl);
       return;
     }
     reset();
+    history.replaceState({ ...history.state, healthList: null }, '');
     search.focus();
   });
   window.addEventListener('hashchange', () => {
@@ -169,12 +182,14 @@ function bindHealthFilters(signal) {
     }
   }, { signal });
   window.addEventListener('pagehide', () => {
-    reset();
+    search.value = '';
+    filter();
     panel.hidden = true;
     for (const { row } of rows) row.hidden = true;
   }, { signal });
   window.addEventListener('pageshow', event => {
     if (event.persisted) window.location.reload();
+    else requestAnimationFrame(restore);
   }, { signal });
   filter();
   panel.hidden = false;
