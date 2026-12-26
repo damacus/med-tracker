@@ -54,8 +54,11 @@ pub(in crate::controllers::profile::account_profile) async fn save(
     path: Result<Path<Destination>, PathRejection>,
     session: Session<SessionPgPool>,
     token: CsrfToken,
-    HistoryView(view, health): HistoryView,
-    (request, headers): (Option<Extension<LocoRequestId>>, HeaderMap),
+    (HistoryView(view, health), request, headers): (
+        HistoryView,
+        Option<Extension<LocoRequestId>>,
+        HeaderMap,
+    ),
     options: Result<Query<Options>, QueryRejection>,
     form: Result<Form<Submission>, FormRejection>,
 ) -> Response {
