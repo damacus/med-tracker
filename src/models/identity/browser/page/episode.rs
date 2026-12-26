@@ -117,7 +117,12 @@ pub(crate) async fn finish_overview_page(
     referrals: Expr,
 ) -> Result<EpisodePresentation, OperationError> {
     finish(
-        subject_guardian(page, subject_id, records).await?,
+        EpisodeGuardian {
+            page,
+            subject_id,
+            records,
+            locked: None,
+        },
         referrals,
     )
     .await

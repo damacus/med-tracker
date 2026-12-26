@@ -399,7 +399,8 @@ async fn health_timeline_browser_restores_keyboard_position_without_cached_notes
                     journey.origin, account.person_id
                 );
                 page.goto(&health, None).await.unwrap();
-                page.get_by_role(AriaRole::Link, named("Weight trends")).press("Enter", None).await.unwrap();
+                page.get_by_role(AriaRole::Link, named("Measurements")).press("Enter", None).await.unwrap();
+                page.get_by_role(AriaRole::Link, named("Weight")).press("Enter", None).await.unwrap();
                 page.get_by_role(AriaRole::Link, named("Record weight")).press("Enter", None).await.unwrap();
                 page.locator("input[name=local]").fill(&format!("{today}T09:00"), None).await.unwrap();
                 page.get_by_label("Weight", true).fill("77.63", None).await.unwrap();

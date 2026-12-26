@@ -175,6 +175,65 @@ async fn referral_list_detail_and_viewer_are_private_after_departure() {
     let id = created["data"]["id"].as_str().unwrap();
     let base = format!("/profile/care-history/{}/referrals", f.adult.id);
     let (boot, server) = boot_page_server(&app).await;
+    let cookie = platform::fixture_session(&app, f.account.id).await;
+    let overview = format!(
+        "/households/{}/people/{}/health",
+        f.household.slug, f.adult.id
+    );
+    let budget = PageQueryBudget::new();
+    for (flags, expected) in [("", 1), ("care", 2), ("no-referrals", 0)] {
+        let scoped = format!(
+            "{cookie}; medtracker.tiles.{}.{}.{}={flags}",
+            f.account.id, f.household.id, f.adult.id
+        );
+        let reply = budget
+            .measure(async {
+                server
+                    .get(&overview)
+                    .add_header("cookie", scoped.as_str())
+                    .await
+            })
+            .await;
+        assert_eq!(reply.status_code(), StatusCode::OK);
+        let html = reply.text();
+        assert_eq!(
+            html.contains("Fictional MRI") && html.contains("1 waiting"),
+            expected > 0
+        );
+        assert!(!html.contains("Synthetic confidential question"));
+        let request = reply.header("x-request-id");
+        let rows = versions::Entity::find()
+            .filter(versions::Column::RequestId.eq(request.to_str().unwrap()))
+            .filter(versions::Column::ItemType.eq("AccountClinicalAccess"))
+            .all(&f.admin)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), expected);
+        let policies = rows
+            .iter()
+            .map(|row| row.audit_context["policy_query"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(policies.contains(&"read_self_referrals"), expected > 0);
+        assert_eq!(policies.contains(&"read_care_history"), expected == 2);
+        for row in rows {
+            assert_eq!(row.item_id, f.account.id);
+            let entry = audit_ledger_entries::Entity::find()
+                .filter(audit_ledger_entries::Column::SourceTable.eq("versions"))
+                .filter(audit_ledger_entries::Column::SourceId.eq(row.id))
+                .one(&f.admin)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(entry.household_id.is_none());
+            assert_eq!(entry.envelope["agent"]["account_id"], f.account.id);
+        }
+    }
+    let calls = budget.calls(3);
+    println!("Health with referrals, both personal tiles and neither {calls:?}");
+    assert!(
+        calls[0] <= 25 && calls[1] <= 26 && calls[2] <= 25,
+        "{calls:?}"
+    );
     let history = History::new(&app, &server).await;
     for sample in 0..2 {
         if sample == 1 {

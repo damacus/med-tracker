@@ -208,6 +208,75 @@ pub(super) struct Chart {
 }
 
 #[derive(Serialize)]
+pub(in crate::controllers::people) struct HealthTile<'a> {
+    key: &'static str,
+    title: &'a Value,
+    latest: Option<(String, &'static str)>,
+    charts: Vec<Chart>,
+}
+
+#[derive(Serialize)]
+pub(in crate::controllers::people) struct DashboardReadings<'a> {
+    tiles: Vec<HealthTile<'a>>,
+    summary: Vec<(&'a Value, String, &'static str)>,
+}
+
+pub(in crate::controllers::people) fn health_tiles(
+    readings: Vec<Reading>,
+    zone: Tz,
+    labels: &Value,
+) -> DomainResult<DashboardReadings<'_>, OperationError> {
+    let mut summary = Vec::new();
+    let mut by_kind = HashMap::<_, Vec<Reading>>::new();
+    for mut reading in readings {
+        if summary.len() < 5 && !by_kind.contains_key(reading.kind.as_str()) {
+            let (value, unit, _) = display(&reading)?;
+            summary.push((label(reading.kind, false, labels), value, unit));
+        }
+        reading.local_date = reading.observed_at.with_timezone(&zone).date_naive();
+        by_kind
+            .entry(reading.kind.as_str())
+            .or_default()
+            .push(reading);
+    }
+    let mut tiles = Vec::new();
+    for kind in Kind::ALL {
+        let mut group = by_kind.remove(kind.as_str()).unwrap_or_default();
+        let latest = group
+            .first()
+            .map(display)
+            .transpose()?
+            .map(|(value, unit, _)| (value, unit));
+        if let Some(latest) = group.first() {
+            let context = latest.context.clone();
+            group.retain(|reading| reading.context == context);
+        }
+        let mut plots: Vec<_> = charts(&group, None, None, labels)
+            .into_iter()
+            .filter(|chart| kind != Kind::BloodPressure || chart.unit == "mmHg")
+            .filter(|chart| chart.points.len() > 1 && chart.from != chart.through)
+            .collect();
+        if kind == Kind::BloodPressure {
+            let systolic = labels["measurements"]["systolic"]
+                .as_str()
+                .unwrap_or_default();
+            plots.sort_by_key(|chart| !chart.key.ends_with(systolic));
+        }
+        tiles.push(HealthTile {
+            key: if kind == Kind::BodyWeight {
+                "weight"
+            } else {
+                kind.as_str()
+            },
+            title: label(kind, false, labels),
+            latest,
+            charts: plots,
+        });
+    }
+    Ok(DashboardReadings { tiles, summary })
+}
+
+#[derive(Serialize)]
 struct Point {
     x: i64,
     y: u32,

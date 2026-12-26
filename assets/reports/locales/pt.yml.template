@@ -447,6 +447,18 @@ pt:
     overview:
       title: "Visão geral da saúde"
       recent: "Eventos de saúde recentes"
+      compact: "Uma coluna"
+      wide: "Duas colunas"
+      record: "Registar evento"
+      active: "em atividade"
+      waiting: "em espera"
+      edit: "Editar painel"
+      help: "Escolha e ordene os cartões desta pessoa neste dispositivo. Mantenha pelo menos um."
+      up: "Mover para cima"
+      down: "Mover para baixo"
+      reset: "Restaurar predefinições"
+      save: "Guardar disposição"
+      warning: "O navegador não conseguiu guardar a disposição. As alterações serão perdidas ao sair desta página."
       all: "Todos os eventos de saúde"
     browser:
       form_error: "Verifique os dados do evento de saúde."

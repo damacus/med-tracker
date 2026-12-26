@@ -20,7 +20,8 @@
     dialog.close();
     box.replaceChildren();
     opener?.removeAttribute('aria-busy');
-    opener?.focus({ preventScroll: true });
+    const trigger = opener?.closest('[data-event-menu]')?.querySelector('summary') || opener;
+    trigger?.focus({ preventScroll: true });
     opener = null;
   }
 
@@ -113,12 +114,24 @@
 
   document.addEventListener('click', event => {
     const link = event.target.closest('a[data-health-record]');
+    const menu = document.querySelector('[data-event-menu][open]');
+    if (menu && (!menu.contains(event.target) || link)) menu.open = false;
     if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
         event.shiftKey || event.altKey || link.target) return;
     event.preventDefault();
     opener?.removeAttribute('aria-busy');
     opener = link;
     void load();
+  });
+  document.addEventListener('focusin', event => {
+    const menu = document.querySelector('[data-event-menu][open]');
+    if (menu && !menu.contains(event.target)) menu.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    const menu = event.target.closest('[data-event-menu][open]');
+    if (event.key !== 'Escape' || !menu) return;
+    menu.open = false;
+    menu.querySelector('summary').focus();
   });
   dialog.addEventListener('submit', event => {
     event.preventDefault();

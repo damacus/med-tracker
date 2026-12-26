@@ -60,6 +60,16 @@ The boolean indicates whether the GET navigates the document. The helper checks 
 | Dose option create / update / delete | 77 / 87 / 88 | 0 |
 | Built-in avatar / time zone / shortcuts | 173 / 149 / 149 | 0 |
 | Dashboard Skip dialog / confirm and refresh | 35 / 94 | 0 |
+| Record event from history / Health with Care history and Referrals | 171 / 177 | 0 |
+
+The [Health browser journey](../../tests/browser/typed_care_operations.rs)
+saves a suspected side effect and follows the redirect in the same document.
+The combined dashboard refresh adds measurement, active condition, referral
+and care history reads, two personal access checks and a batched audit write.
+Reusing the selected person from the roster saves one lookup. The combined
+save took 181 callbacks before consolidating the audits and final access check.
+The default Health read retains its 25-call ceiling. The self view with both
+personal tiles has a separate 26-call ceiling.
 
 The [scheduled dose fixture](../../tests/browser/dashboard_timeline.rs) uses
 two doses for one person. Opening Skip takes 35 callbacks with either flow.

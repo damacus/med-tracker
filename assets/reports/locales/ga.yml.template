@@ -447,6 +447,18 @@ ga:
     overview:
       title: "Forbhreathnú sláinte"
       recent: "Imeachtaí sláinte le déanaí"
+      compact: "Colún amháin"
+      wide: "Dhá cholún"
+      record: "Taifead teagmhas"
+      active: "gníomhach"
+      waiting: "ag fanacht"
+      edit: "Cuir an painéal in eagar"
+      help: "Roghnaigh agus eagraigh tíleanna don duine seo ar an ngléas seo. Coinnigh ceann amháin ar a laghad."
+      up: "Bog suas"
+      down: "Bog síos"
+      reset: "Athchóirigh na réamhshocruithe"
+      save: "Sábháil an leagan amach"
+      warning: "Níorbh fhéidir leis an mbrabhsálaí an leagan amach a shábháil. Caillfear na hathruithe nuair a fhágfaidh tú an leathanach."
       all: "Gach imeacht sláinte"
     browser:
       form_error: "Seiceáil sonraí an imeachta sláinte."

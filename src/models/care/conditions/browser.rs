@@ -6,6 +6,64 @@ use sea_orm::{
 use serde::Serialize;
 use std::collections::HashMap;
 
+#[derive(Serialize)]
+pub(crate) struct TileCondition {
+    title: String,
+    status: &'static str,
+    certainty: &'static str,
+}
+
+pub(in crate::models::care) async fn tile(
+    tenant: &TenantTransaction,
+    person_id: i64,
+) -> Result<(Vec<TileCondition>, i64, Expr), OperationError> {
+    use condition::Column;
+    let subject = || {
+        scope(tenant)
+            .filter(Column::PersonId.eq(person_id))
+            .filter(Column::ActivityStatus.eq(ConditionActivityStatus::Active.to_db()))
+    };
+    let count = subject()
+        .select_only()
+        .expr(Column::Id.count())
+        .into_query();
+    let rows = subject()
+        .select_only()
+        .columns([
+            Column::Id,
+            Column::Title,
+            Column::ActivityStatus,
+            Column::Certainty,
+            Column::UpdatedAt,
+        ])
+        .expr_as(Expr::SubQuery(None, Box::new(count.into())), "active_count")
+        .order_by_asc(Column::Title)
+        .order_by_asc(Column::Id)
+        .limit(3)
+        .into_tuple::<(i64, String, i32, i32, chrono::NaiveDateTime, i64)>()
+        .all(tenant.transaction())
+        .await?;
+    let mut current = Expr::val(true);
+    let mut items = Vec::new();
+    let total = rows.first().map_or(0, |row| row.5);
+    for (id, title, status, certainty, updated, _) in rows {
+        current = current.and(Expr::exists(
+            subject()
+                .filter(Column::Id.eq(id))
+                .filter(Column::UpdatedAt.eq(updated))
+                .select_only()
+                .column(Column::Id)
+                .into_query(),
+        ));
+        items.push(TileCondition {
+            title,
+            status: ConditionActivityStatus::from_db(status).as_str(),
+            certainty: ConditionCertainty::from_db(certainty).as_str(),
+        });
+    }
+    Ok((items, total, current))
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct BrowserLinkedEpisodeSummary {
     #[serde(skip)]

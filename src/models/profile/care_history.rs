@@ -203,6 +203,24 @@ pub(crate) async fn subject_name(
         .ok_or(OperationError::Forbidden)
 }
 
+pub(crate) async fn tile(
+    db: &DatabaseTransaction,
+    subject: PersonId,
+) -> Result<Vec<(record::Kind, Option<String>)>, OperationError> {
+    use record::Column;
+    Ok(record::Entity::find()
+        .filter(Column::PersonId.eq(subject.get()))
+        .select_only()
+        .columns([Column::Kind, Column::Title])
+        .order_by_desc(Column::OccurredAt)
+        .order_by_desc(Column::Kind)
+        .order_by_desc(Column::Id)
+        .limit(3)
+        .into_tuple::<(record::Kind, Option<String>)>()
+        .all(db)
+        .await?)
+}
+
 pub(crate) async fn page(
     transaction: &DatabaseTransaction,
     actor: &HistoryActor,

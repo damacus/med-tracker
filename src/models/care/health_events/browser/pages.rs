@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     models::{
-        care::{people, valid_identifier},
+        care::{measurements, people, valid_identifier},
         identity::browser::{BrowserPage, EpisodePresentation, finish_subject_page},
     },
     views::people::Person,
@@ -11,7 +11,81 @@ use sea_orm::{
     sea_query::{Asterisk, Query},
 };
 
+#[derive(Default)]
+pub(crate) struct TileSelection {
+    pub weight: bool,
+    pub care: bool,
+    pub referrals: bool,
+}
+
+#[derive(Default, Serialize)]
+pub(crate) struct HistoryTiles {
+    waiting: i64,
+    referrals: Vec<String>,
+    care: Vec<(
+        crate::models::profile::care_history::record::Kind,
+        Option<String>,
+    )>,
+}
+
+async fn history_tiles(
+    page: &BrowserPage,
+    person: i64,
+    selected: &TileSelection,
+) -> Result<HistoryTiles, OperationError> {
+    use crate::models::{
+        care::referrals,
+        identity::resource::HistoryActor,
+        ids::PersonId,
+        profile::{
+            care_history,
+            personal_history::{ReadScope, record_tile_reads},
+        },
+    };
+    let mut tiles = HistoryTiles::default();
+    let actor = HistoryActor::browser(&page.principal);
+    let subject = PersonId::from_database(person);
+    let db = page.tenant.transaction();
+    if !actor.permits_history() {
+        return Ok(tiles);
+    }
+    let own = person == page.tenant.membership().person_id;
+    if !own || selected.care {
+        let access = if !own && selected.referrals {
+            referrals::Access::begin(db, &actor, Some(subject))
+                .await
+                .map(|_| ())
+        } else {
+            care_history::authorize_subject(db, &actor, subject).await
+        };
+        match access {
+            Ok(()) => {}
+            Err(OperationError::NotFound | OperationError::Forbidden) => return Ok(tiles),
+            Err(error) => return Err(error),
+        }
+    }
+    let mut scopes = Vec::new();
+    if selected.referrals {
+        (tiles.waiting, tiles.referrals) = referrals::waiting_tile(db, subject).await?;
+        scopes.push(ReadScope::Referrals {
+            subject: Some(subject),
+            write: false,
+        });
+    }
+    if selected.care {
+        tiles.care = care_history::tile(db, subject).await?;
+        scopes.push(ReadScope::CareHistory(Some(subject)));
+    }
+    record_tile_reads(page, scopes).await?;
+    Ok(tiles)
+}
+
 pub(crate) struct EventList {
+    pub readings: Vec<measurements::Reading>,
+    pub selection: TileSelection,
+    pub history: HistoryTiles,
+    pub active_count: i64,
+    pub tile_conditions: Vec<conditions::browser::TileCondition>,
     pub person: Person,
     pub rows: Vec<health_event::Model>,
     pub journal: Vec<health_event_entry::Model>,
@@ -36,9 +110,38 @@ pub(crate) async fn list<const OVERVIEW: bool>(
     page: &BrowserPage,
     id: &str,
     filter: &BrowserEventFilter,
+    selected: impl FnOnce(i64) -> TileSelection,
 ) -> Result<EventList, OperationError> {
     let tenant = &page.tenant;
-    let person = people::browser::page_subject(page, id).await?;
+    let (person, mut selector, roster_current) = if OVERVIEW {
+        let roster = crate::models::profile::shell_identity::participant_portraits(tenant).await?;
+        let numeric = id.parse::<i64>().ok();
+        let subject = roster
+            .people
+            .iter()
+            .find(|row| match numeric {
+                Some(number) => row.id == number,
+                None => row.portable_id == id,
+            })
+            .ok_or(OperationError::NotFound)?;
+        let visible = all_visible(
+            access::person_queries::household_people(tenant.scope())
+                .filter(person::Column::Id.eq_any(roster.people.iter().map(|row| row.id))),
+            roster.people.len(),
+        )?
+        .and(people::browser::personal::current(tenant, subject)?);
+        (
+            people::browser::personal::person(page, subject),
+            roster.options,
+            visible,
+        )
+    } else {
+        (
+            people::browser::page_subject(page, id).await?,
+            Vec::new(),
+            Expr::val(true),
+        )
+    };
     let household = tenant.scope().household_id;
     let rows = filtered_rows(tenant, person.id, filter, OVERVIEW.then_some(3)).await?;
     let ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
@@ -78,15 +181,25 @@ pub(crate) async fn list<const OVERVIEW: bool>(
             current = current.and(visible_links(tenant, &links)?);
         }
     }
-    let mut selector = Vec::new();
+    let mut readings = Vec::new();
+    let selection = if OVERVIEW {
+        selected(person.id)
+    } else {
+        TileSelection::default()
+    };
+    let mut tile_conditions = Vec::new();
+    let mut active_count = 0;
+    let mut history = HistoryTiles::default();
     let presentation = if OVERVIEW {
-        let roster = crate::models::profile::shell_identity::participant_portraits(tenant).await?;
-        current = current.and(all_visible(
-            access::person_queries::household_people(tenant.scope())
-                .filter(person::Column::Id.eq_any(roster.people.iter().map(|row| row.id))),
-            roster.people.len(),
-        )?);
-        selector = roster.options;
+        let (recent, visible) =
+            measurements::browser::health_tiles(page, &person, selection.weight).await?;
+        current = current.and(visible);
+        readings = recent;
+        let (items, count, visible) = conditions::browser::tile(tenant, person.id).await?;
+        current = current.and(visible);
+        active_count = count;
+        tile_conditions = items;
+        current = current.and(roster_current);
         for option in &mut selector {
             option.gravatar_url = None;
         }
@@ -108,12 +221,23 @@ pub(crate) async fn list<const OVERVIEW: bool>(
                 .into_query();
             Expr::exists(minor)
         };
+        if (selection.care || selection.referrals)
+            && (person.id == tenant.membership().person_id
+                || matches!(person.person_type, people::PersonKind::Minor))
+        {
+            history = history_tiles(page, person.id, &selection).await?;
+        }
         crate::models::identity::browser::finish_overview_page(page, person.id, current, referrals)
             .await?
     } else {
         finish_subject_page(page, person.id, current).await?
     };
     Ok(EventList {
+        readings,
+        selection,
+        active_count,
+        history,
+        tile_conditions,
         person,
         rows,
         journal,
