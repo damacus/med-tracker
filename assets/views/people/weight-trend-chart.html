@@ -21,10 +21,10 @@
       <title id="weight-trend-plot">{{ chart.title }}</title>
       {% for tick in chart.ticks %}
       <path d="M67 {{ tick.y }}H594" class="stroke-base-300" aria-hidden="true"/>
-      {% if tick.label %}<text x="61" y="{{ tick.y }}" dy=".35em" text-anchor="end" class="fill-base-content/75 text-[26px] sm:text-[16px]" aria-hidden="true">{{ tick.label }}</text>{% endif %}
+      {% if tick.label %}<text x="61" y="{{ tick.y }}" dy=".35em" text-anchor="end" class="fill-base-content/75 text-2xl sm:text-base" aria-hidden="true">{{ tick.label }}</text>{% endif %}
       {% endfor %}
       {% for tick in chart.labels %}
-      <text x="{{ tick.x }}" y="237" text-anchor="{{ tick.align }}" class="fill-base-content/75 text-[26px] sm:text-[16px]" aria-hidden="true">{{ tick.label }}</text>
+      <text x="{{ tick.x }}" y="237" text-anchor="{{ tick.align }}" class="fill-base-content/75 text-2xl sm:text-base" aria-hidden="true">{{ tick.label }}</text>
       {% endfor %}
       {% for mark in chart.points %}
       {% if mark.selected %}<path d="M{{ mark.x }} 12V208" class="stroke-primary" stroke-width="2" stroke-dasharray="5 5" aria-hidden="true"/>{% endif %}

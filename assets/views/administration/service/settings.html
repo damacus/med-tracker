@@ -12,13 +12,13 @@
       <label class="label" for="invite-only">Registration</label>
       {% if invite_only_locked %}
       <input type="hidden" name="invite_only" value="{{ invite_only }}">
-      <select id="invite-only" class="select select-bordered" disabled>
+      <select id="invite-only" class="select" disabled>
         <option value="false"{% if not invite_only %} selected{% endif %}>Open registration</option>
         <option value="true"{% if invite_only %} selected{% endif %}>Registration closed</option>
       </select>
       <p class="platform-notice">Managed by system configuration</p>
       {% else %}
-      <select id="invite-only" name="invite_only" class="select select-bordered">
+      <select id="invite-only" name="invite_only" class="select">
         <option value="false"{% if not invite_only %} selected{% endif %}>Open registration</option>
         <option value="true"{% if invite_only %} selected{% endif %}>Invite only</option>
       </select>
@@ -32,14 +32,14 @@
     <ol class="lookup-priority-list" data-lookup-priority aria-label="Medicine lookup priority" aria-describedby="lookup-priority-help">
       {% for source in lookup_priority_items %}
       <li class="lookup-priority-item bg-base-200 rounded-box border border-base-300" data-source="{{ source.id }}" data-name="{{ source.name }}">
-        <button type="button" class="btn btn-ghost lookup-drag-handle" aria-label="Reorder {{ source.name }}" title="Drag to reorder; use arrow keys to move" disabled>
+        <button type="button" class="btn btn-ghost btn-square btn-sm lookup-drag-handle" aria-label="Reorder {{ source.name }}" title="Drag to reorder; use arrow keys to move" disabled>
           <svg width="20" height="24" viewBox="0 0 20 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="5" r="1.5"/><circle cx="14" cy="5" r="1.5"/><circle cx="6" cy="12" r="1.5"/><circle cx="14" cy="12" r="1.5"/><circle cx="6" cy="19" r="1.5"/><circle cx="14" cy="19" r="1.5"/></svg>
         </button>
         <span class="badge badge-neutral lookup-rank" aria-label="Priority {{ loop.index }}" data-rank>{{ loop.index }}</span>
         <div class="lookup-source-copy"><strong>{{ source.name }}</strong><p>{{ source.description }}</p><span class="lookup-priority-label" data-priority-label>{% if loop.first %}First choice{% else %}Fallback {{ loop.index0 }}{% endif %}</span></div>
         <div class="lookup-move-buttons">
-          <button class="btn btn-ghost" type="button" data-move="up" aria-label="Move {{ source.name }} up" disabled>↑</button>
-          <button class="btn btn-ghost" type="button" data-move="down" aria-label="Move {{ source.name }} down" disabled>↓</button>
+          <button class="btn btn-ghost btn-square" type="button" data-move="up" aria-label="Move {{ source.name }} up" disabled>↑</button>
+          <button class="btn btn-ghost btn-square" type="button" data-move="down" aria-label="Move {{ source.name }} down" disabled>↓</button>
         </div>
       </li>
       {% endfor %}

@@ -1,7 +1,7 @@
 <div class="flex flex-wrap items-start gap-2">
   <a class="btn btn-ghost btn-sm" href="/households/{{ slug }}/admin/memberships/{{ member.id }}/edit{{ member_query_suffix }}" aria-label="{{ member_labels.edit_role }} {{ member.name }}">{{ detail_labels.edit_role }}</a>
   {% if member.status == "active" %}{% set actions = ["suspend", "revoke"] %}{% elif member.status == "suspended" %}{% set actions = ["restore", "revoke"] %}{% else %}{% set actions = ["restore"] %}{% endif %}
-  {% for action in actions %}<details class="member-action"><summary class="btn btn-outline{% if action == 'revoke' or action == 'suspend' %} btn-error{% endif %} btn-sm cursor-pointer" aria-label="{{ member_labels[action] }} {{ member.name }}">{{ member_labels[action] }}</summary>
+  {% for action in actions %}<details class="member-action"><summary class="btn btn-sm btn-soft {% if action == 'revoke' or action == 'suspend' %}btn-error {% else %}btn-primary {% endif %} cursor-pointer" aria-label="{{ member_labels[action] }} {{ member.name }}">{{ member_labels[action] }}</summary>
     <form method="post" action="/households/{{ slug }}/admin/users/{{ member.id }}/{{ action }}" class="shell-panel p-3 mt-2" aria-label="{{ member_labels.confirm }} {{ member_labels[action] }} {{ member_labels.membership }} {{ member.name }}">
       <p>{{ member_labels.confirm }} {{ member_labels[action] }} {{ member_labels.membership }} {{ member.name }}?</p>
       <p class="mt-2">{{ detail_labels[action ~ "_help"] }}</p>

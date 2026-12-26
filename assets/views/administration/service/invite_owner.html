@@ -14,11 +14,11 @@
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
     <div>
       <label class="label" for="new-household-name">Household name</label>
-      <input class="input input-bordered w-full" id="new-household-name" name="name" value="{{ name }}" maxlength="100" required>
+      <input class="input w-full" id="new-household-name" name="name" value="{{ name }}" maxlength="100" required>
     </div>
     <div>
       <label class="label" for="new-owner-email">Owner email</label>
-      <input class="input input-bordered w-full" id="new-owner-email" name="email" value="{{ email }}" type="email" maxlength="254" required>
+      <input class="input w-full" id="new-owner-email" name="email" value="{{ email }}" type="email" maxlength="254" required>
     </div>
     <button class="btn btn-primary" type="submit">Continue to confirmation</button>
   </form>

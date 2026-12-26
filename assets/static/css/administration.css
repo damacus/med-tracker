@@ -88,7 +88,6 @@
 .admin-page > .card > .card-body { padding:1.75rem; }
 .admin-page form :is(label,.label) { font-size:.75rem; font-weight:700; white-space:normal; }
 .admin-page :is(.input,.select) { background:var(--surface-container-lowest); border:1px solid var(--border-color); border-radius:.75rem; min-width:0; }
-.admin-page .btn { border-radius:1.25rem; }
 .admin-page > .card:has(#administration-form) { max-width:44rem; margin-inline:auto; background:var(--card); }
 .admin-page #administration-form { width:100%; max-width:38rem; margin-inline:auto; }
 .admin-relationship-action { align-self:flex-start; width:fit-content; min-height:2.75rem; height:auto; white-space:normal; }

@@ -1,6 +1,6 @@
 <nav aria-label="{{ person_selector_label }}" class="dashboard-person-nav">
     <details class="dashboard-selector" data-testid="dashboard-person-selector-disclosure" data-dashboard-selector data-selected-person="{% if person_selector.selected %}{{ person_selector.selected }}{% else %}all{% endif %}">
-      <summary class="btn rounded-full btn-outline min-h-11 h-auto w-full justify-between py-2" data-testid="dashboard-person-selector-summary">
+      <summary class="btn btn-soft btn-primary min-h-11 h-auto w-full justify-between py-2" data-testid="dashboard-person-selector-summary">
         <div class="flex min-w-0 items-center gap-2" data-dashboard-selected-identity>
           {% if person_selector.selected %}
             {% set photo = "" %}{% if person_selector.selected_avatar %}{% set photo = "/households/" ~ slug ~ "/people/" ~ person_selector.selected ~ "/avatar" %}{% endif %}

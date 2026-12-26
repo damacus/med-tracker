@@ -17,9 +17,9 @@
     <li>{{ labels.people.index.empty }}</li>
   {% endfor %}
   </ul>
-  {% if previous_page or next_page %}<nav aria-label="{{ labels.people.index.pages }}" class="flex flex-wrap justify-between gap-4 mt-6">
-    {% if previous_page %}<a class="btn btn-outline" href="?page={{ previous_page }}&amp;per_page={{ per_page }}{% if language_explicit | default(value=false) %}&amp;lang={{ lang }}{% endif %}">{{ labels.people.index.previous }}</a>{% endif %}
-    {% if next_page %}<a class="btn btn-outline ml-auto" href="?page={{ next_page }}&amp;per_page={{ per_page }}{% if language_explicit | default(value=false) %}&amp;lang={{ lang }}{% endif %}">{{ labels.people.index.next }}</a>{% endif %}
+  {% if previous_page or next_page %}<nav aria-label="{{ labels.people.index.pages }}" class="join mt-6">
+    {% if previous_page %}<a class="btn join-item" href="?page={{ previous_page }}&amp;per_page={{ per_page }}{% if language_explicit | default(value=false) %}&amp;lang={{ lang }}{% endif %}">{{ labels.people.index.previous }}</a>{% endif %}
+    {% if next_page %}<a class="btn join-item" href="?page={{ next_page }}&amp;per_page={{ per_page }}{% if language_explicit | default(value=false) %}&amp;lang={{ lang }}{% endif %}">{{ labels.people.index.next }}</a>{% endif %}
   </nav>{% endif %}
 </section>
 {% endblock content %}

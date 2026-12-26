@@ -35,7 +35,7 @@
         <a class="link inline-block mt-3" href="/households/{{ slug }}/admin/audit_logs/{{ event.summary.id }}{{ language_suffix }}">{{ admin_labels.overview.view_event }}</a>
       </li>{% else %}<li class="shell-panel">{{ detail_labels.empty_history }}</li>{% endfor %}
     </ol>
-    {% if history_older_url %}<a class="btn btn-outline mt-4" data-member-older href="{{ history_older_url }}">{{ detail_labels.older }}</a>{% endif %}
+    {% if history_older_url %}<a class="btn btn-soft btn-primary mt-4" data-member-older href="{{ history_older_url }}">{{ detail_labels.older }}</a>{% endif %}
   </section>
 </section>
 {% endblock content %}

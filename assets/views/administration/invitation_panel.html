@@ -30,7 +30,7 @@
     <div><label for="invitation-search" class="label">{{ invite.filters.search }}</label><input id="invitation-search" name="q" type="search" class="input w-full" maxlength="254" value="{{ filters.q }}"></div>
     <div><label for="invitation-role" class="label">{{ invite.form.role }}</label><select id="invitation-role" name="role" class="select w-full"><option value="">{{ invite.filters.all_roles }}</option>{% for role in invitation_roles %}<option value="{{ role }}" {% if filters.role == role %}selected{% endif %}>{{ role_labels[role] }}</option>{% endfor %}</select></div>
     <div><label for="invitation-status" class="label">{{ invite.filters.status }}</label><select id="invitation-status" name="status" class="select w-full"><option value="">{{ invite.filters.all_statuses }}</option>{% for status in ["pending","accepted","revoked","expired"] %}<option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ invite.status[status] }}</option>{% endfor %}</select></div>
-    <div class="flex flex-wrap items-end gap-3"><button class="btn btn-outline" type="submit">{{ invite.filters.apply }}</button><a class="link" href="/households/{{ slug }}/admin/users/invitations{{ language_suffix }}">{{ invite.filters.clear }}</a></div>
+    <div class="flex flex-wrap items-end gap-3"><button class="btn btn-primary" type="submit">{{ invite.filters.apply }}</button><a class="link" href="/households/{{ slug }}/admin/users/invitations{{ language_suffix }}">{{ invite.filters.clear }}</a></div>
   </form>
   <p class="mt-4 text-sm opacity-75">{{ invite.delivery.explanation }}</p>
   <ul class="admin-invitations">
@@ -50,9 +50,9 @@
         <form action="/households/{{ slug }}/admin/users/invitations/{{ invitation.id }}/resend" method="post">
           {% include "invitations/context.html" %}
           <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
-          <button class="btn btn-outline" type="submit" aria-label="{{ invite.resend }} {{ invitation.email }}">{{ invite.resend }}</button>
+          <button class="btn btn-soft btn-primary" type="submit" aria-label="{{ invite.resend }} {{ invitation.email }}">{{ invite.resend }}</button>
         </form>
-        <button class="btn btn-outline btn-error" type="button" aria-label="{{ invite.cancel }} {{ invitation.email }}" data-dialog-open="cancel-invitation-{{ invitation.id }}">{{ invite.cancel }}</button>
+        <button class="btn btn-soft btn-error" type="button" aria-label="{{ invite.cancel }} {{ invitation.email }}" data-dialog-open="cancel-invitation-{{ invitation.id }}">{{ invite.cancel }}</button>
         <dialog id="cancel-invitation-{{ invitation.id }}" class="modal" lang="{{ lang }}" aria-labelledby="cancel-invitation-title-{{ invitation.id }}" aria-describedby="cancel-invitation-email-{{ invitation.id }}">
           <div class="modal-box">
             <h4 id="cancel-invitation-title-{{ invitation.id }}" class="text-xl font-semibold">{{ invite.confirm_cancel.title }}</h4>
@@ -70,4 +70,4 @@
     </div></li>
     {% else %}<li>{{ invite.empty }}</li>{% endfor %}
   </ul>
-  {% if next_url %}<a class="btn btn-outline mt-6" rel="next" href="{{ next_url }}">{{ invite.next }}</a>{% endif %}
+  {% if next_url %}<a class="btn btn-soft btn-primary mt-6" rel="next" href="{{ next_url }}">{{ invite.next }}</a>{% endif %}
