@@ -62,7 +62,7 @@
   {% else %}<div class="card bg-base-100 border border-base-300"><div class="card-body">{% if reviews.meta.review_counts.all > 0 %}<h2 class="card-title">{{ labels.medication_reviews.filter_empty_title }}</h2><p>{{ labels.medication_reviews.filter_empty_description }}</p><a class="btn btn-soft btn-primary mt-4 self-start" href="?review_status=all&priority=all&show_hidden={% if reviews.meta.show_hidden %}1{% else %}0{% endif %}">{{ labels.medication_reviews.filters.clear }}</a>{% else %}<h2 class="card-title">{{ labels.medication_reviews.empty_title }}</h2><p>{{ labels.medication_reviews.empty_description }}</p>{% endif %}</div></div>{% endfor %}
   {% if page > 1 or has_next %}
   <nav class="mt-8" aria-label="{{ labels.medication_reviews.browser.pages }}">
-    <div class="join">
+    <div class="join join-vertical sm:join-horizontal">
       {% if page > 1 %}<a class="btn join-item" href="?page={{ previous_page }}&review_status={{ reviews.meta.active_status }}&priority={{ reviews.meta.active_priority }}&show_hidden={% if reviews.meta.show_hidden %}1{% else %}0{% endif %}">{{ labels.medication_reviews.browser.previous }}</a>{% endif %}
       {% if has_next %}<a class="btn join-item" href="?page={{ next_page }}&review_status={{ reviews.meta.active_status }}&priority={{ reviews.meta.active_priority }}&show_hidden={% if reviews.meta.show_hidden %}1{% else %}0{% endif %}">{{ labels.medication_reviews.browser.next }}</a>{% endif %}
     </div>
