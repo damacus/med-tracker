@@ -37,7 +37,7 @@
           <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
           <input type="hidden" name="revision" value="{{ share.revision }}">
           <input type="hidden" name="recipient" value="{{ carer.id }}">
-          <button class="btn btn-outline" name="intent" value="stop" aria-label="Stop sharing with {{ carer.name }}">Stop sharing</button>
+          <button class="btn btn-error" name="intent" value="stop" aria-label="Stop sharing with {{ carer.name }}">Stop sharing</button>
         </form>
       </li>
       {% endfor %}

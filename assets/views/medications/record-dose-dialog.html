@@ -1,5 +1,5 @@
 <dialog id="record-dose-dialog" class="modal" aria-labelledby="record-dose-dialog-title" lang="{{ dose.dose_lang }}" {% if dose.dose_open %}data-dialog-auto-open{% endif %}{% if dose.dashboard_save_rejected | default(value=false) %} data-dashboard-dose-rejected{% endif %}>
-  <div class="modal-box max-w-2xl max-h-[85vh] overflow-y-auto">
+  <div class="modal-box max-w-2xl">
     <h2 id="record-dose-dialog-title" class="text-xl font-semibold">{{ dose.dose_i18n.record }}</h2>
     <p class="mt-2 text-base-content/70">{{ dose.dose_i18n.confirm }}</p>
     {% if dose.dashboard_return %}<p role="status" data-dashboard-dose-saving></p>{% endif %}
@@ -50,12 +50,12 @@
         </div>
         <label class="flex items-start gap-3"><input type="checkbox" class="checkbox" name="record_mode" value="historical" {% if source.draft.record_mode is defined and source.draft.record_mode == "historical" %}checked{% endif %}>{{ dose.dose_i18n.historical_entry }}</label>
         <div class="flex flex-wrap gap-2 justify-end">
-          <button type="button" class="btn btn-ghost min-h-11 w-fit" data-dialog-close>{{ dose.dose_cancel }}</button>
+          <button type="button" class="btn min-h-11 w-fit" data-dialog-close>{{ dose.dose_cancel }}</button>
           <button type="submit" class="btn btn-primary min-h-11 w-fit" {% if not source.available or source.dose_changed %}disabled{% endif %}>{{ dose.dose_i18n.record }}</button>
         </div>
       </form>
       {% elif not source.can_record %}<p>{{ source.person_name }} · {{ dose.dose_i18n.view_only }}</p>{% endif %}
     {% endfor %}
-    {% if not dose.can_record_any %}<div class="flex justify-end mt-4"><button type="button" class="btn btn-ghost min-h-11 w-fit" data-dialog-close>{{ dose.dose_cancel }}</button></div>{% endif %}
+    {% if not dose.can_record_any %}<div class="flex justify-end mt-4"><button type="button" class="btn min-h-11 w-fit" data-dialog-close>{{ dose.dose_cancel }}</button></div>{% endif %}
   </div>
 </dialog>

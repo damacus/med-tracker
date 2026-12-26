@@ -19,7 +19,7 @@
         {% for location in locations %}<option value="{{ location.id }}" {% if current_location_id == location.id %}selected{% endif %}>{{ location.name }}</option>{% endfor %}
       </select>
     </label>
-    <button class="btn btn-outline mt-3" type="submit">{{ labels.medications.index.view }}</button>
+    <button class="btn btn-primary mt-3" type="submit">{{ labels.medications.index.view }}</button>
   </form>
   <div class="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(18rem,0.85fr)_minmax(0,1.4fr)]">
     <section class="card border border-base-300 bg-base-100"><div class="card-body">
