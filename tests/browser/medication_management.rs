@@ -398,7 +398,11 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .to_be_visible()
                 .await
                 .unwrap();
-            capture(page, "dose-option-edit", size).await;
+            for theme in ["light", "dark"] {
+                harness::device_appearance(page, theme).await;
+                capture(page, "dose-option-add", &format!("{size}-{theme}")).await;
+            }
+            harness::device_appearance(page, "light").await;
             panel_response(&mut responses, "new option", 5500).await;
             let (later, mut more) = tokio::sync::mpsc::unbounded_channel();
             page.on_response(move |response| {
@@ -496,14 +500,44 @@ async fn management(viewport: Viewport, size: &'static str) {
                 .await
                 .unwrap();
             budget.assert_save(journey, "update option", false, 87).await;
-            panel
-                .get_by_role(AriaRole::Button, named("Delete dose option"))
-                .click(None)
+            for theme in ["light", "dark"] {
+                harness::device_appearance(page, theme).await;
+                capture(page, "dose-option-list", &format!("{size}-{theme}")).await;
+            }
+            let edit_option = panel.get_by_role(
+                AriaRole::Link,
+                named("Edit dose option 1 for 1.0 tablet, daily (Updated option)"),
+            );
+            let delete_option = panel.get_by_role(
+                AriaRole::Button,
+                named("Delete dose option 1 for 1.0 tablet, daily (Updated option)"),
+            );
+            edit_option.press("Tab", None).await.unwrap();
+            expect(delete_option.clone()).to_be_focused().await.unwrap();
+            delete_option.press("Enter", None).await.unwrap();
+            let confirmation = panel.get_by_role(AriaRole::Dialog, named("Delete Dose Option"));
+            expect(confirmation.clone()).to_be_visible().await.unwrap();
+            for theme in ["light", "dark"] {
+                harness::device_appearance(page, theme).await;
+                capture(page, "dose-option-delete", &format!("{size}-{theme}")).await;
+            }
+            harness::device_appearance(page, "light").await;
+            expect(confirmation.clone())
+                .to_contain_text("1.0 tablet, daily (Updated option)")
                 .await
                 .unwrap();
+            let cancel = confirmation.get_by_role(AriaRole::Button, named("Cancel"));
+            expect(cancel).to_be_focused().await.unwrap();
+            page.keyboard().press("Escape", None).await.unwrap();
+            expect(confirmation.clone()).to_be_hidden().await.unwrap();
+            expect(delete_option.clone()).to_be_focused().await.unwrap();
+            expect(panel.clone())
+                .to_contain_text("Updated option")
+                .await
+                .unwrap();
+            delete_option.press("Enter", None).await.unwrap();
             budget.begin();
-            panel
-                .get_by_role(AriaRole::Dialog, named("Delete Dose Option"))
+            confirmation
                 .get_by_role(AriaRole::Button, named("Delete"))
                 .click(None)
                 .await
@@ -601,6 +635,102 @@ async fn medication_management_mobile() {
             height: 844,
         },
         "mobile",
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task host:test:browser"]
+async fn medication_management_distinguishes_matching_dose_options() {
+    use med_tracker::models::entities::dosage;
+    use sea_orm::prelude::Decimal;
+
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                let now = chrono::Utc::now().naive_utc();
+                for id in [89001, 89002] {
+                    dosage::ActiveModel {
+                        id: Set(id),
+                        portable_id: Set(format!("matching-dose-option-{id}")),
+                        medication_id: Set(80001),
+                        household_id: Set(72001),
+                        amount: Set(Decimal::ONE),
+                        unit: Set("tablet".into()),
+                        frequency: Set("daily".into()),
+                        description: Set(Some("Matching option".into())),
+                        default_dose_cycle: Set(0),
+                        default_max_daily_doses: Set(1),
+                        default_min_hours_between_doses: Set(Decimal::ZERO),
+                        created_at: Set(now),
+                        updated_at: Set(now),
+                        ..Default::default()
+                    }
+                    .insert(&journey.admin)
+                    .await
+                    .unwrap();
+                }
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let medication = "/households/persistence-fixture/medications/80001";
+                page.goto(&format!("{}{medication}", journey.origin), None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Manage Dose Options"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                let first = "dose option 1 for 1.0 tablet, daily (Matching option)";
+                let second = "dose option 2 for 1.0 tablet, daily (Matching option)";
+                for heading in ["Dose option 1 · 1.0 tablet", "Dose option 2 · 1.0 tablet"] {
+                    expect(page.get_by_role(AriaRole::Heading, named(heading)))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                }
+                let edit = page.get_by_role(AriaRole::Link, named(&format!("Edit {second}")));
+                expect(edit)
+                    .to_have_attribute("href", &format!("{medication}/dosage_options/89002/edit"))
+                    .await
+                    .unwrap();
+                let delete_first =
+                    page.get_by_role(AriaRole::Button, named(&format!("Delete {first}")));
+                expect(delete_first.clone()).to_be_visible().await.unwrap();
+                let delete_second =
+                    page.get_by_role(AriaRole::Button, named(&format!("Delete {second}")));
+                delete_second.press("Enter", None).await.unwrap();
+                let confirmation = page.get_by_role(AriaRole::Dialog, named("Delete Dose Option"));
+                expect(confirmation.clone())
+                    .to_contain_text(&format!("Delete {second}?"))
+                    .await
+                    .unwrap();
+                confirmation
+                    .get_by_role(AriaRole::Button, named("Delete"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(delete_second).to_be_hidden().await.unwrap();
+                expect(delete_first).to_be_visible().await.unwrap();
+                assert!(
+                    dosage::Entity::find_by_id(89001)
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .is_some()
+                );
+                assert!(
+                    dosage::Entity::find_by_id(89002)
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
+            })
+        },
     )
     .await;
 }
