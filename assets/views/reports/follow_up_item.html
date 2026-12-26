@@ -1,5 +1,10 @@
-<div class="mt-2 break-inside-avoid">
+<div class="mt-2 {% if preview %}break-inside-avoid{% else %}card card-sm card-border bg-base-100{% endif %}">
+  {% if preview %}
   <p class="whitespace-pre-wrap break-words">{{ item.wording }}</p>
+  {% else %}
+  <div class="card-body">
+  <h3 class="card-title whitespace-pre-wrap [overflow-wrap:anywhere]">{{ item.wording }}</h3>
+  {% endif %}
   {% if item.timing %}<p>{{ item.timing }}</p>{% endif %}
   {% if item.known_date %}<p>{{ item.known_date }}</p>{% endif %}
   {% if item.visit_on or item.practice %}<p class="text-sm">{% if item.visit_on %}{{ item.visit_on }} {% endif %}{{ item.practice }}</p>{% endif %}
@@ -26,18 +31,18 @@
   </p>
   {% if not preview %}
     {% include "reports/follow_up_source.html" %}
-    <div class="my-2 flex flex-wrap items-center gap-3">
+    <div class="card-actions items-center">
       {% if not item.completed %}<a class="link" href="{{ base }}/shares/{{ item.id }}" aria-label="Ask for help with: {{ item.wording }}">Ask for help</a>{% endif %}
       <form class="flex flex-wrap gap-3" method="post" action="{{ base }}/tasks/{{ item.id }}">
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
         <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
         <input type="hidden" name="revision" value="{{ plan.revision }}">
-        <button class="btn btn-sm btn-ghost" name="intent" value="edit" aria-label="Edit task: {{ item.wording }}">Edit</button>
+        <button class="btn btn-sm btn-soft btn-primary" name="intent" value="edit" aria-label="Edit task: {{ item.wording }}">Edit</button>
         {% if item.personal %}
           {% if item.completed %}
-            <button class="btn btn-sm btn-outline" name="intent" value="reopen" aria-label="Reopen task: {{ item.wording }}">Reopen</button>
+            <button class="btn btn-sm" name="intent" value="reopen" aria-label="Reopen task: {{ item.wording }}">Reopen</button>
           {% else %}
-            <button class="btn btn-sm btn-outline" name="intent" value="complete" aria-label="Mark done: {{ item.wording }}">Mark done</button>
+            <button class="btn btn-sm btn-primary" name="intent" value="complete" aria-label="Mark done: {{ item.wording }}">Mark done</button>
           {% endif %}
         {% endif %}
       </form>
@@ -53,7 +58,7 @@
         <label class="grid gap-1">Remind me at
           <input class="input" type="datetime-local" name="reminder_time">
         </label>
-        <button class="btn btn-sm btn-outline" name="intent" value="set_reminder">Set reminder</button>
+        <button class="btn btn-sm" name="intent" value="set_reminder">Set reminder</button>
         {% if item.reminder %}<button class="btn btn-sm btn-ghost" name="intent" value="cancel_reminder">Cancel reminder</button>{% endif %}
       </form>
       <p class="mt-2 text-sm">Due reminders appear in Reports. Browser delivery uses your notification settings.</p>
@@ -64,8 +69,9 @@
         <input type="hidden" name="revision" value="{{ plan.revision }}">
         <label for="follow-up-note-{{ item.id }}">Private note</label>
         <textarea class="textarea w-full" id="follow-up-note-{{ item.id }}" name="note" maxlength="2000">{{ item.private_note }}</textarea>
-        <button class="btn btn-sm btn-outline" name="intent" value="save_note">Save note</button>
+        <button class="btn btn-sm" name="intent" value="save_note">Save note</button>
       </form>
     </details>
+  </div>
   {% endif %}
 </div>
