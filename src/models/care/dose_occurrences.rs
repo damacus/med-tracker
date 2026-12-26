@@ -48,11 +48,10 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, str::FromStr, sync::Arc};
 use uuid::Uuid;
-pub(crate) use writing::browser_list;
 pub(super) use writing::browser_list_for_source;
 pub(crate) use writing::key_for_row;
 pub(crate) use writing::list;
-pub(crate) use writing::{BrowserTake, browser_take};
+pub(crate) use writing::{BrowserChange, BrowserTake, browser_change, browser_take};
 pub use writing::{RangeQuery, authorize, change};
 
 pub(crate) const MISSED_DOSE_GRACE: Duration = Duration::minutes(30);

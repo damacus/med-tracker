@@ -1,6 +1,10 @@
     <dialog {% if dashboard_skip | default(value=false) %}id="record-dose-dialog"{% if error %} data-dashboard-dose-rejected{% endif %}{% else %}id="dose-not_taken-{{ dialog_index }}"{% endif %} class="modal" lang="{{ lang }}" aria-labelledby="dose-not_taken-title-{{ dialog_index }}" {% if row.open_action == "not_taken" %}data-dialog-auto-open{% endif %}><div class="modal-box max-w-xl space-y-4 wrap-anywhere">
-    <h2 id="dose-not_taken-title-{{ dialog_index }}" class="text-xl font-semibold">{{ ui.not_taken_action }}</h2><p>{{ outcomes.description }}</p>
+    <h2 id="dose-not_taken-title-{{ dialog_index }}" class="text-xl font-semibold">{{ ui.not_taken_action }}</h2>
+    {% if row.outcome == "open" %}<p>{{ outcomes.description }}</p>{% else %}<p role="alert" tabindex="-1" data-dialog-error-focus>{{ ui.conflict }}</p>{% endif %}
     {% include "dose_occurrences/context.html" %}
+    {% if row.outcome != "open" %}
+    <a class="link" href="{{ path }}?start_date={{ start_date }}&amp;end_date={{ end_date }}#dose-occurrence-{{ row.key }}">{{ ui.review }}</a>
+    {% else %}
     <form method="post" action="{{ path }}/not_taken" data-outcome-action="not_taken" class="grid gap-4">
       {% include "dose_occurrences/hidden.html" %}<input type="hidden" name="intent" value="not_taken">{% if row.error and row.open_action == "not_taken" %}<p role="alert" tabindex="-1" data-dialog-error-focus>{{ row.error }}</p>{% endif %}
       <div><label for="reason-{{ dialog_index }}">{{ ui.reason }}</label><select class="select w-full" id="reason-{{ dialog_index }}" name="reason" {% if row.errors.reason is defined %}aria-invalid="true" aria-describedby="reason-error-{{ dialog_index }}"{% endif %}><option value="">{{ ui.unspecified }}</option>{% for reason in ["refused","unwell","asleep","medicine_unavailable","clinician_advice","other"] %}<option value="{{ reason }}" {% if row.draft.reason == reason %}selected{% endif %}>{{ reasons[reason] }}</option>{% endfor %}</select>{% if row.errors.reason is defined %}<p id="reason-error-{{ dialog_index }}">{{ row.errors.reason | join(sep=" ") }}</p>{% endif %}</div>
@@ -8,5 +12,6 @@
       <button class="btn btn-primary justify-self-start" type="submit">{{ ui.confirm_not_taken }}</button>
     </form>
     {% if dashboard_skip | default(value=false) %}<p role="status" data-dashboard-dose-saving></p>{% endif %}
+    {% endif %}
     <button type="button" class="btn" data-dialog-close>{{ ui.cancel }}</button>
     </div></dialog>

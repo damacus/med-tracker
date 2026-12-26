@@ -9,6 +9,17 @@ pub struct RangeQuery {
     pub start_date: Option<String>,
     pub end_date: Option<String>,
 }
+
+impl RangeQuery {
+    fn dates(&self) -> Result<(NaiveDate, NaiveDate), OperationError> {
+        self.start_date
+            .as_deref()
+            .and_then(date)
+            .zip(self.end_date.as_deref().and_then(date))
+            .filter(|(start, end)| end >= start && (*end - *start).num_days() <= 30)
+            .ok_or_else(|| invalid("date_range", "must contain at most 31 inclusive days"))
+    }
+}
 async fn source(
     tenant: &TenantTransaction,
     kind: &str,
@@ -170,13 +181,16 @@ pub(crate) async fn browser_take(
         .ok_or_else(|| invalid("key", "Choose the scheduled dose from today's timeline."))?;
     let input = ChangeInput::browser_take(key, attempt)?;
     Ok(change_authorized(
-        tenant,
+        AuthContext {
+            tenant,
+            provenance: Some(provenance),
+        },
         source,
         "take",
         input,
         etag,
         secret,
-        Some(provenance),
+        None,
     )
     .await?
     .row
@@ -217,18 +231,6 @@ pub(crate) async fn key_for_row(
     };
     let source = source(tenant, kind, &id.to_string(), false).await?;
     Ok(key(secret, &source, row.window_starts_on, row.position))
-}
-
-pub(crate) async fn browser_list(
-    tenant: &TenantTransaction,
-    kind: &str,
-    id: &str,
-    query: RangeQuery,
-    secret: &Arc<[u8]>,
-) -> Result<DataResponse<Vec<BrowserDoseOccurrence>>, OperationError> {
-    access::recheck(tenant).await?;
-    let source = source(tenant, kind, id, false).await?;
-    browser_list_for_source(tenant, &source, query, secret).await
 }
 
 pub(in crate::models::care) async fn browser_list_for_source(
@@ -289,13 +291,7 @@ async fn project_list<T>(
     execution: bool,
     project: impl Fn(&Arc<[u8]>, &Source, &Occurrence) -> T,
 ) -> Result<DataResponse<Vec<T>>, OperationError> {
-    let (start, end) = query
-        .start_date
-        .as_deref()
-        .and_then(date)
-        .zip(query.end_date.as_deref().and_then(date))
-        .filter(|(start, end)| end >= start && (*end - *start).num_days() <= 30)
-        .ok_or_else(|| invalid("date_range", "must contain at most 31 inclusive days"))?;
+    let (start, end) = query.dates()?;
     let rows = if execution {
         projection::projected_execution(tenant.transaction(), source, start, end, tenant.settings())
             .await?
@@ -308,6 +304,48 @@ async fn project_list<T>(
         .collect();
     Ok(DataResponse { data })
 }
+
+pub(crate) struct BrowserChange<'a> {
+    pub source: (&'a str, &'a str),
+    pub person: &'a str,
+    pub action: &'a str,
+    pub range: &'a RangeQuery,
+    pub input: Result<ChangeInput, OperationError>,
+    pub etag: Option<&'a str>,
+}
+
+pub(crate) async fn browser_change(
+    tenant: &TenantTransaction,
+    request: BrowserChange<'_>,
+    secret: &Arc<[u8]>,
+    provenance: &CredentialProvenance,
+) -> Result<OccurrenceWritten, OperationError> {
+    let (kind, id) = request.source;
+    let source = authorized_source(tenant, kind, id, request.action).await?;
+    let subject_matches = super::super::people::selected_query(tenant, request.person)
+        .filter(crate::models::entities::person::Column::Id.eq(source.person_id()))
+        .one(tenant.transaction())
+        .await?
+        .is_some();
+    if !subject_matches {
+        return Err(OperationError::NotFound);
+    }
+    let history_range = request.range.dates()?;
+    change_authorized(
+        AuthContext {
+            tenant,
+            provenance: Some(provenance),
+        },
+        source,
+        request.action,
+        request.input?,
+        request.etag,
+        secret,
+        Some(history_range),
+    )
+    .await
+}
+
 pub async fn change(
     tenant: &TenantTransaction,
     source_path: (&str, &str),
@@ -319,25 +357,41 @@ pub async fn change(
 ) -> Result<OccurrenceWritten, OperationError> {
     let (kind, id) = source_path;
     let source = authorized_source(tenant, kind, id, action).await?;
-    change_authorized(tenant, source, action, input, etag, secret, provenance).await
+    change_authorized(
+        AuthContext { tenant, provenance },
+        source,
+        action,
+        input,
+        etag,
+        secret,
+        None,
+    )
+    .await
 }
 
 async fn change_authorized(
-    tenant: &TenantTransaction,
+    context: AuthContext<'_>,
     source: Source,
     action: &str,
     input: ChangeInput,
     etag: Option<&str>,
     secret: &Arc<[u8]>,
-    provenance: Option<&CredentialProvenance>,
+    history_range: Option<(NaiveDate, NaiveDate)>,
 ) -> Result<OccurrenceWritten, OperationError> {
+    let AuthContext { tenant, provenance } = context;
     let source_settings = source.calendar_settings(tenant.settings());
     let settings = source_settings.as_ref();
     let fields = input.fields()?;
-    let mut row = find_row(tenant.transaction(), secret, &source, &fields.key, settings)
-        .await?
-        .ok_or_else(invalid_occurrence)?;
-    let context = AuthContext { tenant, provenance };
+    let mut row = find_row(
+        tenant.transaction(),
+        secret,
+        &source,
+        &fields.key,
+        settings,
+        history_range,
+    )
+    .await?
+    .ok_or_else(invalid_occurrence)?;
     match fields.action {
         ActionInput::NotTaken(values) if action == "not_taken" => {
             let (reason, note) = values.map_err(OperationError::from)?;

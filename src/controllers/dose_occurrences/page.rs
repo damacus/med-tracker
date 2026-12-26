@@ -1,6 +1,5 @@
 use super::*;
-use crate::controllers::shell::ShellView as TeraView;
-use crate::models::identity::browser::BrowserPrincipal;
+use crate::controllers::shell::{DeferredShell, ShellView as TeraView};
 use sea_orm::TransactionTrait;
 
 pub(super) struct Page<'a> {
@@ -62,21 +61,6 @@ impl<'a> Page<'a> {
             query.end_date.as_deref().unwrap_or_default()
         )
     }
-    async fn context(
-        &self,
-        tenant: &TenantTransaction,
-        principal: &BrowserPrincipal,
-        kind: Kind,
-    ) -> Result<rendering::Context, OperationError> {
-        let (person, _) = people::read(tenant, &self.path.1, principal.time_zone()).await?;
-        let source = kind.read(tenant, &self.path.3).await?;
-        if person.data.id != source.person_id {
-            return Err(OperationError::NotFound);
-        }
-        self.context_for_source(tenant, person.data.name, source)
-            .await
-    }
-
     async fn context_for_source(
         &self,
         tenant: &TenantTransaction,
@@ -104,21 +88,6 @@ impl<'a> Page<'a> {
             locale: self.locale,
             labels,
         })
-    }
-    async fn list(
-        &self,
-        tenant: &TenantTransaction,
-        principal: &BrowserPrincipal,
-        kind: Kind,
-        query: dose_occurrences::RangeQuery,
-    ) -> Result<Vec<BrowserDoseOccurrence>, OperationError> {
-        let secret = dose_occurrences::configured_signing_key(self.ctx.config.settings.as_ref())?;
-        dose_occurrences::with_dashboard_timezone(
-            principal.time_zone(),
-            dose_occurrences::browser_list(tenant, kind.model(), &self.path.3, query, &secret),
-        )
-        .await
-        .map(|body| body.data)
     }
     fn render(
         &self,
@@ -167,7 +136,8 @@ impl<'a> Page<'a> {
     pub(super) async fn index(
         &mut self,
         query: dose_occurrences::RangeQuery,
-        deferred: Option<crate::controllers::shell::DeferredShell>,
+        deferred: Option<DeferredShell>,
+        feedback: Option<(&HashMap<String, String>, &OperationError)>,
     ) -> Response {
         use crate::controllers::treatments::read;
         use crate::views::treatments::Treatment;
@@ -230,7 +200,20 @@ impl<'a> Page<'a> {
             Err(response) => return *response,
         };
         let response = match rows {
-            Ok(rows) => self.render(context, rows, &query, zone, (None, None, StatusCode::OK)),
+            Ok(rows) => {
+                let feedback = feedback.map_or(
+                    (None, None, StatusCode::OK),
+                    |(draft, error)| {
+                        let status = if matches!(error, OperationError::Conflict { code, .. } if code == "precondition_required") {
+                            StatusCode::PRECONDITION_REQUIRED
+                        } else {
+                            browser_forms::status(error)
+                        };
+                        (Some(draft), Some(error), status)
+                    },
+                );
+                self.render(context, rows, &query, zone, feedback)
+            }
             Err(error) => {
                 return self.render(
                     context,
@@ -244,7 +227,12 @@ impl<'a> Page<'a> {
         read::commit(tenant, response).await
     }
 
-    pub(super) async fn change(&self, action: &str, draft: HashMap<String, String>) -> Response {
+    pub(super) async fn change(
+        &mut self,
+        action: &str,
+        draft: HashMap<String, String>,
+        deferred: DeferredShell,
+    ) -> Response {
         if self
             .skip_key
             .is_some_and(|key| action != "not_taken" || key != browser_forms::field(&draft, "key"))
@@ -270,37 +258,14 @@ impl<'a> Page<'a> {
         if self.viewer_changed(&tenant) {
             return browser::operation_error(OperationError::Forbidden);
         }
-        let context = match self.context(&tenant, &principal, kind).await {
-            Ok(value) => value,
-            Err(error) => return browser::operation_error(error),
-        };
+        let zone = principal.time_zone();
         let query = forms::range(
             dose_occurrences::RangeQuery {
                 start_date: browser_forms::optional(&draft, "start_date"),
                 end_date: browser_forms::optional(&draft, "end_date"),
             },
-            principal.time_zone(),
+            zone,
         );
-        if let Err(error) = self
-            .list(
-                &tenant,
-                &principal,
-                kind,
-                dose_occurrences::RangeQuery {
-                    start_date: query.start_date.clone(),
-                    end_date: query.end_date.clone(),
-                },
-            )
-            .await
-        {
-            return self.render(
-                context,
-                Vec::new(),
-                &query,
-                principal.time_zone(),
-                (None, Some(&error), browser_forms::status(&error)),
-            );
-        }
         let secret =
             match dose_occurrences::configured_signing_key(self.ctx.config.settings.as_ref()) {
                 Ok(value) => value,
@@ -310,28 +275,24 @@ impl<'a> Page<'a> {
             Ok(value) => value,
             Err(_) => return browser::unavailable(),
         };
-        let result = async {
-            dose_occurrences::authorize(&tenant, kind.model(), &self.path.3, action).await?;
-            let input = forms::payload(
-                (kind.model(), &self.path.3),
-                action,
-                &draft,
-                principal.time_zone(),
-            )?;
-            dose_occurrences::with_dashboard_timezone(
-                principal.time_zone(),
-                dose_occurrences::change(
-                    &tenant,
-                    (kind.model(), &self.path.3),
+        let source = (kind.model(), self.path.3.as_str());
+        let etag = browser_forms::optional(&draft, "etag");
+        let result = dose_occurrences::with_dashboard_timezone(
+            zone,
+            dose_occurrences::browser_change(
+                &tenant,
+                dose_occurrences::BrowserChange {
+                    source,
+                    person: &self.path.1,
                     action,
-                    input,
-                    browser_forms::optional(&draft, "etag").as_deref(),
-                    &secret,
-                    Some(principal.provenance()),
-                ),
-            )
-            .await
-        }
+                    range: &query,
+                    input: forms::payload(source, action, &draft, zone),
+                    etag: etag.as_deref(),
+                },
+                &secret,
+                principal.provenance(),
+            ),
+        )
         .await;
         match result {
             Ok(_) => {
@@ -355,7 +316,7 @@ impl<'a> Page<'a> {
                     .into_response()
             }
             Err(error) => {
-                if savepoint.rollback().await.is_err() {
+                if savepoint.rollback().await.is_err() || tenant.rollback().await.is_err() {
                     return browser::unavailable();
                 }
                 if !matches!(
@@ -364,34 +325,12 @@ impl<'a> Page<'a> {
                 ) {
                     return browser::operation_error(error);
                 }
-                let rows = match self
-                    .list(
-                        &tenant,
-                        &principal,
-                        kind,
-                        dose_occurrences::RangeQuery {
-                            start_date: query.start_date.clone(),
-                            end_date: query.end_date.clone(),
-                        },
-                    )
-                    .await
-                {
-                    Ok(value) => value,
-                    Err(error) => return browser::operation_error(error),
-                };
-                let status = if matches!(&error,OperationError::Conflict {code,..} if code == "precondition_required")
-                {
-                    StatusCode::PRECONDITION_REQUIRED
-                } else {
-                    browser_forms::status(&error)
-                };
-                self.render(
-                    context,
-                    rows,
-                    &query,
-                    principal.time_zone(),
-                    (Some(&draft), Some(&error), status),
+                self.index(
+                    query,
+                    self.skip_key.is_none().then_some(deferred),
+                    Some((&draft, &error)),
                 )
+                .await
             }
         }
     }

@@ -1126,7 +1126,7 @@ async fn dashboard_timeline_not_taken_targets_its_exact_occurrence() {
                 let skipped = page.locator(".dashboard-timeline-row[data-status=not_taken]");
                 expect(skipped.locator("[data-marker=timeline_skipped]")).to_be_visible().await.unwrap();
                 expect(skipped.get_by_text("Skipped", true)).to_be_visible().await.unwrap();
-                budget.assert_save(journey, "skip scheduled occurrence", false, 251).await;
+                budget.assert_save(journey, "skip scheduled occurrence", false, 94).await;
                 let bytes: u64 = page.evaluate("() => performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.endsWith('/dashboard')).at(-1).decodedBodySize", None::<()>).await.unwrap();
                 assert!((1..=20_000).contains(&bytes), "Skip refresh used {bytes} bytes");
                 assert!(page.evaluate::<bool>("() => window.skipDeparture && location.href === window.skipUrl", None::<()>).await.unwrap());
@@ -1306,6 +1306,95 @@ async fn dashboard_timeline_as_needed_dialog_selects_source_and_stock_without_an
                     .unwrap();
                 assert_eq!(takes.len(), 1);
                 assert_eq!(takes[0].taken_from_medication_id, Some(80005));
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_skip_rejects_a_resolved_dose_without_blocking_other_actions() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                let source = seed_skip_dashboard(journey).await;
+                seed_medication(journey, 80007, "Synthetic second medicine").await;
+                let other = seed_schedule(journey, 80007, 73001, &["00:00".into()]).await;
+                let page = &journey.page;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/dashboard?dashboard_person_id=73001",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                let action = |id: i64| {
+                    page.locator(format!(
+                        "a[data-dashboard-skip][href*='/schedules/{id}/doses?']:visible"
+                    ))
+                    .first()
+                };
+                let skip = action(source.id);
+                skip.clone().press("Enter", None).await.unwrap();
+                let dialog = page.locator("#record-dose-dialog[open]");
+                let form = dialog.locator("form[data-outcome-action=not_taken]");
+                expect(form.clone()).to_be_visible().await.unwrap();
+                let saved: bool = form
+                    .evaluate(
+                        r"async form => {
+                            const body = new URLSearchParams(new FormData(form));
+                            body.set('reason', 'asleep');
+                            const result = await fetch(form.action, { method: 'POST', body });
+                            return result.ok && result.redirected;
+                        }",
+                        None::<&()>,
+                    )
+                    .await
+                    .unwrap();
+                assert!(saved);
+                form.locator("select[name=reason]")
+                    .select_option("refused", None)
+                    .await
+                    .unwrap();
+                form.locator("button[type=submit]")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                let rejection = dialog.locator("[data-dialog-error-focus]");
+                expect(rejection.clone()).to_be_focused().await.unwrap();
+                expect(rejection)
+                    .to_contain_text("Dose record changed")
+                    .await
+                    .unwrap();
+                expect(dialog.locator("button[type=submit]"))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+                page.keyboard().press("Escape", None).await.unwrap();
+                expect(skip).to_be_focused().await.unwrap();
+                expect(page.locator("[data-dashboard-dose-notice]"))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+                action(other.id).press("Enter", None).await.unwrap();
+                expect(dialog)
+                    .to_contain_text("Synthetic second medicine")
+                    .await
+                    .unwrap();
+                let decisions = dose_occurrence::Entity::find()
+                    .filter(dose_occurrence::Column::ScheduleId.eq(source.id))
+                    .all(&journey.admin)
+                    .await
+                    .unwrap();
+                assert_eq!(decisions.len(), 1);
+                assert_eq!(decisions[0].reason.as_deref(), Some("asleep"));
             })
         },
     )
