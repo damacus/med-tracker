@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 
 enum class HouseholdRole(val key: String, val label: String) {
     MEMBER("member", "Member / Carer"),
@@ -35,7 +36,7 @@ fun InvitationDialog(
     var email by remember { mutableStateOf("") }
     var selectedRole by remember { mutableStateOf(HouseholdRole.MEMBER) }
 
-    AlertDialog(
+    if (!LocalAppPrivacyShielded.current) AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = "Invite Household Member") },
         text = {

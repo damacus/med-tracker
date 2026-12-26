@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 import io.damacus.medtracker.data.model.CreateMedicationPayload
 import io.damacus.medtracker.data.model.LocationDto
 import io.damacus.medtracker.ui.theme.MedTrackerPrimary
@@ -174,7 +175,7 @@ fun MedicationFormScreen(
                         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                     shape = RoundedCornerShape(12.dp)
                 )
-                ExposedDropdownMenu(
+                if (!LocalAppPrivacyShielded.current) ExposedDropdownMenu(
                     expanded = locationExpanded,
                     onDismissRequest = { locationExpanded = false }
                 ) {
@@ -218,7 +219,7 @@ fun MedicationFormScreen(
                         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                     shape = RoundedCornerShape(12.dp)
                 )
-                ExposedDropdownMenu(
+                if (!LocalAppPrivacyShielded.current) ExposedDropdownMenu(
                     expanded = categoryExpanded,
                     onDismissRequest = { categoryExpanded = false }
                 ) {
@@ -271,7 +272,7 @@ fun MedicationFormScreen(
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                         shape = RoundedCornerShape(12.dp)
                     )
-                    ExposedDropdownMenu(
+                    if (!LocalAppPrivacyShielded.current) ExposedDropdownMenu(
                         expanded = doseUnitExpanded,
                         onDismissRequest = { doseUnitExpanded = false }
                     ) {

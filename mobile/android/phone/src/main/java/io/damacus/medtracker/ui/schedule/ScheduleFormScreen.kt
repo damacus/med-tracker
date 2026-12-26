@@ -42,6 +42,7 @@ import io.damacus.medtracker.data.model.PersonDto
 import io.damacus.medtracker.ui.theme.MedTrackerPrimary
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 
 fun isValidScheduleStartDate(value: String): Boolean =
     try {
@@ -117,7 +118,7 @@ fun ScheduleFormScreen(
                         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                     shape = RoundedCornerShape(12.dp)
                 )
-                ExposedDropdownMenu(
+                if (!LocalAppPrivacyShielded.current) ExposedDropdownMenu(
                     expanded = personExpanded,
                     onDismissRequest = { personExpanded = false }
                 ) {
@@ -154,7 +155,7 @@ fun ScheduleFormScreen(
                         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                     shape = RoundedCornerShape(12.dp)
                 )
-                ExposedDropdownMenu(
+                if (!LocalAppPrivacyShielded.current) ExposedDropdownMenu(
                     expanded = medicationExpanded,
                     onDismissRequest = { medicationExpanded = false }
                 ) {

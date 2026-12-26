@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.util.UUID
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 
 enum class StockRemovalReason(val label: String) {
     DAMAGED("Damaged"),
@@ -47,7 +48,7 @@ fun StockRemovalDialog(
     var isError by remember { mutableStateOf(false) }
     val submissionId = remember { UUID.randomUUID().toString() }
 
-    AlertDialog(
+    if (!LocalAppPrivacyShielded.current) AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = "Record Stock Loss: $medicationName") },
         text = {

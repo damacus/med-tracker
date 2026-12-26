@@ -26,6 +26,7 @@ import io.medtracker.client.models.PersonalReferral
 import io.medtracker.client.models.PersonalReferralEvidenceUpdate.Kind
 import io.medtracker.client.models.ReferralClosureReason
 import io.medtracker.client.models.ReferralStatus
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 
 @Composable
 internal fun ReferralForm(record: PersonalReferral?, busy: Boolean, error: String?, save: (ReferralDraft) -> Unit) {
@@ -93,7 +94,7 @@ private fun <T : Enum<T>> Choice(
         OutlinedButton(onClick = { expanded = true }, enabled = !busy) {
             Text("$label: ${selected?.name?.label() ?: "Choose"}")
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+        if (!LocalAppPrivacyShielded.current) DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             if (clear != null) {
                 DropdownMenuItem(text = { Text("None") }, onClick = { clear(); expanded = false })
             }

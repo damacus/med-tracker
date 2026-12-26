@@ -74,6 +74,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 
 @Composable
 internal fun WeightScreen(
@@ -85,7 +86,8 @@ internal fun WeightScreen(
     onHistory: () -> Unit,
     onRecord: () -> Unit,
     onBack: () -> Unit = {},
-    onSave: (String, WeightEntryUnit, String, String, String) -> Unit = { _, _, _, _, _ -> }
+    onSave: (String, WeightEntryUnit, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    entry: WeightEntryInput = remember(state.personId, state.panel) { WeightEntryInput() }
 ) {
     val person = people.firstOrNull { it.portableId == state.personId }
     val safeState = if (person == null) WeightState() else state
@@ -189,7 +191,7 @@ internal fun WeightScreen(
                 }
                 MeasurementSync.Access.WRITABLE -> if (safeState.panel == WeightPanel.RECORD) item {
                     CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
-                        WeightEntryForm(safeState, onSave)
+                        WeightEntryForm(safeState, entry, onSave)
                     }
                 }
             }
@@ -223,7 +225,7 @@ internal fun WeightScreen(
         }
     }
 
-    if (reveal) AlertDialog(
+    if (reveal && !LocalAppPrivacyShielded.current) AlertDialog(
         onDismissRequest = { reveal = false },
         title = { Text("Show individual weight readings?") },
         text = { Text("Reading history shows recorded weights and notes for ${person?.name.orEmpty()}.") },
@@ -254,7 +256,7 @@ private fun <T> ChoiceMenu(
             Text(current, modifier = Modifier.weight(1f).clearAndSetSemantics {})
             Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        if (!LocalAppPrivacyShielded.current) DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (option, name) ->
                 DropdownMenuItem(
                     text = { Text(name) },
@@ -290,37 +292,43 @@ private fun WeightTextButton(label: String, onClick: () -> Unit) {
     ) { Text(label) }
 }
 
+internal class WeightEntryInput(now: LocalDateTime = LocalDateTime.now(ZoneId.systemDefault())) {
+    var amount by mutableStateOf("")
+    var unit by mutableStateOf(WeightEntryUnit.KG)
+    var day by mutableStateOf(now.toLocalDate())
+    var time by mutableStateOf(now.toLocalTime().withSecond(0).withNano(0))
+    var note by mutableStateOf("")
+}
+
 @Composable
-private fun WeightEntryForm(state: WeightState, onSave: (String, WeightEntryUnit, String, String, String) -> Unit) {
-    val now = remember { LocalDateTime.now(ZoneId.systemDefault()) }
-    var amount by remember { mutableStateOf("") }
-    var unit by remember { mutableStateOf(WeightEntryUnit.KG) }
-    var day by remember { mutableStateOf(now.toLocalDate()) }
-    var time by remember { mutableStateOf(now.toLocalTime().withSecond(0).withNano(0)) }
-    var note by remember { mutableStateOf("") }
+private fun WeightEntryForm(
+    state: WeightState,
+    entry: WeightEntryInput,
+    onSave: (String, WeightEntryUnit, String, String, String) -> Unit
+) {
     var picker by remember { mutableStateOf<EntryPicker?>(null) }
     val editable = !state.saving
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
-            value = amount, onValueChange = { amount = it }, label = { Text("Weight") },
+            value = entry.amount, onValueChange = { entry.amount = it }, label = { Text("Weight") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true, enabled = editable, modifier = Modifier.fillMaxWidth()
         )
-        ChoiceMenu("Unit", unit, WeightEntryUnit.entries.map { it to it.symbol }) { unit = it }
-        ObservationField("Date", day.label(), "Change date", editable) { picker = EntryPicker.DATE }
-        ObservationField("Time", time.format(localTimeFormatter()), "Change time", editable) { picker = EntryPicker.TIME }
+        ChoiceMenu("Unit", entry.unit, WeightEntryUnit.entries.map { it to it.symbol }) { entry.unit = it }
+        ObservationField("Date", entry.day.label(), "Change date", editable) { picker = EntryPicker.DATE }
+        ObservationField("Time", entry.time.format(localTimeFormatter()), "Change time", editable) { picker = EntryPicker.TIME }
         OutlinedTextField(
-            value = note, onValueChange = { note = it }, label = { Text("Note (optional)") },
+            value = entry.note, onValueChange = { entry.note = it }, label = { Text("Note (optional)") },
             enabled = editable, modifier = Modifier.fillMaxWidth()
         )
         state.recordError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button(onClick = { onSave(amount, unit, day.toString(), time.toString(), note) }, enabled = editable) {
+        Button(onClick = { onSave(entry.amount, entry.unit, entry.day.toString(), entry.time.toString(), entry.note) }, enabled = editable) {
             Text(if (editable) "Save weight" else "Queuing weight")
         }
     }
     when (picker) {
-        EntryPicker.DATE -> ObservationDatePicker(day, { picker = null }) { day = it; picker = null }
-        EntryPicker.TIME -> ObservationTimePicker(time, { picker = null }) { time = it; picker = null }
+        EntryPicker.DATE -> ObservationDatePicker(entry.day, { picker = null }) { entry.day = it; picker = null }
+        EntryPicker.TIME -> ObservationTimePicker(entry.time, { picker = null }) { entry.time = it; picker = null }
         null -> Unit
     }
 }
@@ -349,7 +357,7 @@ private fun ObservationDatePicker(day: LocalDate, onDismiss: () -> Unit, onChoic
     val selection = remember(day, locale) {
         DatePickerState(locale, initialSelectedDateMillis = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
     }
-    DatePickerDialog(
+    if (!LocalAppPrivacyShielded.current) DatePickerDialog(
         onDismissRequest = onDismiss,
         dismissButton = { WeightTextButton("Cancel", onDismiss) },
         confirmButton = {
@@ -367,7 +375,7 @@ private fun ObservationTimePicker(time: LocalTime, onDismiss: () -> Unit, onChoi
     val clock24Hour = uses24HourTime()
     val selection = remember(time, clock24Hour) { TimePickerState(time.hour, time.minute, clock24Hour) }
     var keyboard by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onDismiss) {
+    if (!LocalAppPrivacyShielded.current) Dialog(onDismissRequest = onDismiss) {
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Select time", style = MaterialTheme.typography.titleLarge)
@@ -488,7 +496,7 @@ private fun RawReadingList(readings: List<WeightRawPoint>) {
     var expanded by remember(readings) { mutableStateOf(false) }
     WeightTextButton("Show individual readings") { expanded = true }
     if (expanded) {
-        AlertDialog(
+        if (!LocalAppPrivacyShielded.current) AlertDialog(
             onDismissRequest = { expanded = false },
             title = { Text("Individual readings") },
             text = {
