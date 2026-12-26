@@ -275,6 +275,34 @@ async fn typed_health_event_browser_reference_search() {
                     .to_contain_text("Skin reaction")
                     .await
                     .unwrap();
+                title.press("Enter", None).await.unwrap();
+                for visit in 0..2 {
+                    if visit == 1 {
+                        page.go_forward(None).await.unwrap();
+                    }
+                    expect(page.get_by_role(AriaRole::Heading, named("Skin reaction")))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                    page.go_back(None).await.unwrap();
+                    assert_eq!(
+                        page.evaluate::<String>(
+                            "() => JSON.stringify(history.state?.healthList?.status ?? null)",
+                            None::<()>
+                        )
+                        .await
+                        .unwrap(),
+                        "\"ongoing\""
+                    );
+                    expect(status.clone())
+                        .to_have_value("ongoing")
+                        .await
+                        .unwrap();
+                    expect(page.locator("li[id^=event-]:focus"))
+                        .to_contain_text("Skin reaction")
+                        .await
+                        .unwrap();
+                }
                 search.fill("delete this health event", None).await.unwrap();
                 expect(visible.clone()).to_have_count(0).await.unwrap();
                 expect(empty.clone()).to_be_visible().await.unwrap();
@@ -4666,6 +4694,16 @@ async fn private_referrals_preserve_evidence_and_quiet_waiting() {
                     .to_be_focused()
                     .await
                     .unwrap();
+                expect(
+                    page.get_by_role(AriaRole::Navigation, named("Breadcrumb"))
+                        .get_by_role(AriaRole::Link, named("Health")),
+                )
+                .to_have_attribute(
+                    "href",
+                    "/households/persistence-fixture/people/73001/health?locale=en",
+                )
+                .await
+                .unwrap();
                 page.get_by_label("Event date", true)
                     .fill("", None)
                     .await
