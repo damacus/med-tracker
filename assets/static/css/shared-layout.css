@@ -17,7 +17,7 @@
 .app-sidebar-account .app-avatar { position:relative; flex-shrink:0; }
 .app-sidebar-top { display:flex; align-items:center; gap:.25rem; }
 .app-sidebar-brand { min-width:0; flex:1; padding-inline-end:0; }
-.app-sidebar-toggle { flex-shrink:0; min-height:2.5rem; padding:.5rem; }
+.app-sidebar-toggle { flex-shrink:0; }
 [data-sidebar-expanded]:focus-visible + .app-sidebar .app-sidebar-toggle { outline:3px solid var(--ring); outline-offset:3px; }
 .app-sidebar-rail-label { display:none; }
 .app-sidebar-household, .app-sidebar-person { display:flex; align-items:center; gap:.75rem; min-height:3rem; padding:.5rem .75rem; border-radius:.5rem; }
@@ -86,7 +86,6 @@
 .shell-main > section { padding-block:0; }
 .shell-main > section > header { padding-bottom:1.5rem; gap:1rem; }
 .shell-main > section > header h1, .shell-main > section > h1 { font-size:1.5rem; line-height:1.3; font-weight:750; }
-.shell-main > section > header .btn { min-height:2.5rem; border-radius:1.5rem; font-size:.8125rem; }
 .shell-main > section > .card { border-radius:1.5rem; }
 .shell-panel { border-radius:1.5rem; border:1px solid var(--border-color); background:var(--card); }
 .shell-page-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem; margin-bottom:1.5rem; }
@@ -110,14 +109,15 @@
   .app-household .shell-main { margin:0; padding:1.5rem .75rem; padding-left:max(.75rem, env(safe-area-inset-left)); padding-right:max(.75rem, env(safe-area-inset-right)); }
   .app-household .shell-footer { margin-left:0; }
   .app-household .shell-header .app-brand { display:block; font-size:1rem; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  @container (max-width: 18rem) {
+    .app-household .app-header .app-search-shortcut { display:none; }
+  }
   @container (max-width: 16rem) {
-    .app-household .shell-header .app-brand, .app-household .app-header .app-search-shortcut { display:none; }
-    .app-household .shell-header .app-header .btn { padding-inline:6px; }
+    .app-household .shell-header .app-brand { display:none; }
     .app-household .app-header details:first-child { margin-right:auto; }
   }
   .app-household .shell-main > section { padding-inline:0; }
   .app-household .shell-header-inner.app-header { flex-wrap:nowrap; }
-  .app-household .app-header .btn { padding-inline:.5rem; }
 }
 
 .people-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1.5rem; list-style:none; padding:0; }
@@ -130,7 +130,6 @@
 .person-facts dt { font-size:.625rem; font-weight:750; letter-spacing:.08em; text-transform:uppercase; }
 .person-facts dd { min-width:0; overflow-wrap:anywhere; }
 .person-card-actions { display:grid; gap:.625rem; margin-top:auto; }
-.person-card-actions .btn { width:100%; border-radius:1.5rem; min-height:2.5rem; font-size:.8125rem; }
 .people-empty { grid-column:1/-1; display:grid; justify-items:center; text-align:center; gap:1rem; padding:3rem 1.5rem; }
 .people-empty h2 { font-size:1.125rem; font-weight:700; }
 .people-editor .card-body { padding:2rem; }

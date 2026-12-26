@@ -20,8 +20,8 @@
         <div><dt>{{ labels.people.card.medications }}</dt><dd data-active-medications>{{ person.active_medication_label }}</dd></div>
       </dl>
       <div class="person-card-actions">
-        {% if person.can_manage %}<a class="btn btn-primary" href="/households/{{ slug }}/add-medication?person_id={{ person.id }}">{{ labels.people.card.add_medication }}</a>{% endif %}
-        <a class="btn btn-outline" href="/households/{{ slug }}/people/{{ person.id }}{{ language_suffix | default(value="") }}">{{ labels.people.card.view_medications }}</a>
+        {% if person.can_manage %}<a class="btn btn-primary btn-block" href="/households/{{ slug }}/add-medication?person_id={{ person.id }}">{{ labels.people.card.add_medication }}</a>{% endif %}
+        <a class="btn btn-soft btn-primary btn-block" href="/households/{{ slug }}/people/{{ person.id }}{{ language_suffix | default(value="") }}">{{ labels.people.card.view_medications }}</a>
       </div>
     </li>
   {% else %}

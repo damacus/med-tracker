@@ -16,7 +16,7 @@
     {% if not confirm_history %}
     <div class="flex flex-wrap gap-2">
       {% if can_record %}<a data-health-record aria-haspopup="dialog" class="btn btn-primary" href="{{ entry_url }}">{{ labels.weight.record }}</a>{% endif %}
-      <a class="btn btn-soft btn-primary rounded-(--radius-field)!" href="{{ confirm_url }}"{% if needs_confirmation %} data-dialog-open="weight-trend-history"{% endif %}>{{ t.history }}</a>
+      <a class="btn btn-soft btn-primary" href="{{ confirm_url }}"{% if needs_confirmation %} data-dialog-open="weight-trend-history"{% endif %}>{{ t.history }}</a>
     </div>
     {% endif %}
   </header>
