@@ -254,3 +254,141 @@ async fn dashboard_rolls_back_pause_closure_when_the_viewer_loses_access() {
     drop(server);
     app.close().await;
 }
+
+async fn history_tenant(
+    app: &Application,
+    connection: &sea_orm::DatabaseConnection,
+) -> med_tracker::models::access::TenantTransaction {
+    use med_tracker::models::access::{Actor, HouseholdScope};
+    med_tracker::models::access::begin(
+        connection,
+        &HouseholdScope {
+            actor: Actor {
+                account_id: app.fixture.account.id,
+            },
+            household_id: app.fixture.household.id,
+            request_id: uuid::Uuid::new_v4().to_string(),
+        },
+        app.context.config.settings.as_ref(),
+    )
+    .await
+    .unwrap()
+}
+
+async fn add_retired(app: &Application, count: usize) {
+    let tenant = history_tenant(app, &app.fixture.runtime).await;
+    let db = tenant.transaction();
+    for _ in 0..count {
+        let origin = linked_origin(app, db, app.fixture.adult.id, None).await;
+        let now = chrono::Utc::now().naive_utc();
+        let mut retired = origin.source.into_active_model();
+        retired.retired_at = Set(Some(now));
+        retired.active = Set(false);
+        let mut ended = retired.update(db).await.unwrap().into_active_model();
+        ended.execution_ended_at = Set(Some(now));
+        let row = ended.update(db).await.unwrap();
+        assert!(
+            row.retired_at.is_some()
+                && row.execution_ended_at.is_some()
+                && row.person_schedule_id.is_some()
+        );
+    }
+    tenant.commit().await.unwrap();
+}
+
+async fn verify_schedule_read(app: &Application, total: u64) {
+    use med_tracker::models::care::dashboard;
+    use std::sync::{Arc, Mutex};
+    let mut connection = app.context.db.clone();
+    let queries = Arc::new(Mutex::new(Vec::new()));
+    let observed = queries.clone();
+    connection.set_metric_callback(move |info| {
+        if info.statement.sql.starts_with("SELECT ")
+            && info.statement.sql.contains("FROM \"schedules\"")
+            && info.statement.sql.contains("\"person_id\" IN")
+        {
+            observed.lock().unwrap().push(info.statement.clone());
+        }
+    });
+    let tenant = history_tenant(app, &connection).await;
+    let db = tenant.transaction();
+    let count = schedules::Entity::find()
+        .filter(schedules::Column::HouseholdId.eq(app.fixture.household.id))
+        .filter(schedules::Column::PersonId.eq(app.fixture.adult.id))
+        .filter(schedules::Column::RetiredAt.is_not_null())
+        .filter(schedules::Column::ExecutionEndedAt.is_not_null())
+        .filter(schedules::Column::PersonScheduleId.is_not_null())
+        .count(db)
+        .await
+        .unwrap();
+    assert_eq!(count, total);
+    dashboard::read(
+        &tenant,
+        chrono_tz::UTC,
+        Some(app.fixture.adult.id),
+        &app.fixture.household.slug,
+    )
+    .await
+    .unwrap();
+    let mut statements = std::mem::take(&mut *queries.lock().unwrap());
+    assert_eq!(statements.len(), 1);
+    let rows = db.query_all_raw(statements.pop().unwrap()).await.unwrap();
+    assert!(
+        rows.is_empty(),
+        "{} ended schedules fetched with {total} retired",
+        rows.len()
+    );
+    tenant.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn dashboard_schedule_history_excludes_retired_ended_executions() {
+    use crate::signed_in_page::{PageQueryBudget, boot_page_server, close_page_server};
+    let app = Application::new().await;
+    let path = format!("/households/{}/dashboard", app.fixture.household.slug);
+    let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
+    let (boot, server) = boot_page_server(&app).await;
+    let mut samples = Vec::new();
+    for (total, extra) in [(0, 0), (10, 10), (100, 90)] {
+        add_retired(&app, extra).await;
+        let budget = PageQueryBudget::new();
+        let html = budget.read(&server, &path, &cookie).await;
+        let calls = budget.calls(1)[0];
+        verify_schedule_read(&app, total).await;
+        let document = scraper::Html::parse_document(&html);
+        let selected = scraper::Selector::parse("#dashboard [data-dashboard-selector]").unwrap();
+        assert_eq!(
+            document
+                .select(&selected)
+                .next()
+                .unwrap()
+                .attr("data-selected-person"),
+            Some(app.fixture.adult.id.to_string().as_str())
+        );
+        let task = scraper::Selector::parse("#dashboard [data-dashboard-task]").unwrap();
+        let cards = document
+            .select(&task)
+            .map(|card| card.text().collect::<String>())
+            .collect::<Vec<_>>();
+        assert!(
+            cards
+                .iter()
+                .any(|card| card.contains(app.fixture.medication.name.as_deref().unwrap()))
+        );
+        let selector = scraper::Selector::parse("#dashboard [data-dashboard-action]").unwrap();
+        let actions = document
+            .select(&selector)
+            .map(|a| a.attr("data-dose-form-url").unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert!(
+            actions.iter().any(
+                |url| url.contains(&format!("record_source_id={}&", app.fixture.assignment.id))
+            )
+        );
+        assert!(calls <= 25, "{total}: {calls}");
+        samples.push((cards, calls, actions));
+    }
+    close_page_server(boot, server, app).await;
+    assert_eq!(samples[0], samples[1]);
+    assert_eq!(samples[0], samples[2]);
+}

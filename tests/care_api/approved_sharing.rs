@@ -2611,7 +2611,7 @@ struct SeededOrigin {
 }
 
 async fn seed_origin(app: &Application, notes: Option<&str>) -> SeededOrigin {
-    use med_tracker::models::_entities::{carer_relationships, shared_schedule_executions};
+    use med_tracker::models::_entities::carer_relationships;
     use med_tracker::models::access::{Actor, HouseholdScope};
 
     let now = chrono::Utc::now().naive_utc();
@@ -2672,10 +2672,23 @@ async fn seed_origin(app: &Application, notes: Option<&str>) -> SeededOrigin {
     .insert(db)
     .await
     .unwrap();
+    let origin = linked_origin(app, db, child.id, notes).await;
+    tenant.commit().await.unwrap();
+    origin
+}
+
+async fn linked_origin(
+    app: &Application,
+    db: &sea_orm::DatabaseTransaction,
+    person_id: i64,
+    notes: Option<&str>,
+) -> SeededOrigin {
+    use med_tracker::models::_entities::shared_schedule_executions;
+    let now = chrono::Utc::now().naive_utc();
     let stock = &app.fixture.medication;
     let source = schedules::ActiveModel {
         household_id: Set(app.fixture.household.id),
-        person_id: Set(child.id),
+        person_id: Set(person_id),
         medication_id: Set(stock.id),
         active: Set(true),
         start_date: Set(Some("2026-01-01".parse().unwrap())),
@@ -2704,7 +2717,7 @@ async fn seed_origin(app: &Application, notes: Option<&str>) -> SeededOrigin {
         .unwrap_or("UTC");
     let plan = person_schedules::ActiveModel {
         id: Set(id.clone()),
-        person_id: Set(child.id),
+        person_id: Set(person_id),
         origin_household_id: Set(source.household_id),
         origin_schedule_id: Set(source.id),
         origin_stock_id: Set(stock.id),
@@ -2743,7 +2756,7 @@ async fn seed_origin(app: &Application, notes: Option<&str>) -> SeededOrigin {
     .unwrap();
     let safe = shared_schedule_states::ActiveModel {
         id: Set(id.clone()),
-        person_id: Set(child.id),
+        person_id: Set(person_id),
         medicine_name: Set(plan.medicine_name.clone()),
         dmd_system: Set(plan.dmd_system.clone()),
         dmd_concept_class: Set(plan.dmd_concept_class.clone()),
@@ -2782,16 +2795,15 @@ async fn seed_origin(app: &Application, notes: Option<&str>) -> SeededOrigin {
         schedule_id: Set(source.id),
         portable_id: Set(source.portable_id.clone()),
         household_id: Set(source.household_id),
-        person_id: Set(child.id),
+        person_id: Set(person_id),
         person_schedule_id: Set(id),
         approval_id: Set(None),
     }
     .insert(db)
     .await
     .unwrap();
-    tenant.commit().await.unwrap();
     SeededOrigin {
-        child: child.id,
+        child: person_id,
         source,
         plan,
         safe,
