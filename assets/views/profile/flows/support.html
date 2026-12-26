@@ -31,7 +31,7 @@
         <form method="post" action="/account/support/end{{ profile_flow_query | default(value='') }}">
           <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
           <input type="hidden" name="support_id" value="{{ session.id }}">
-          <button class="btn btn-sm btn-outline btn-error" type="submit">End access</button>
+          <button class="btn btn-sm btn-error" type="submit">End access</button>
         </form>
         {% endif %}
       </div>

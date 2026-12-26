@@ -12,5 +12,5 @@
     </li>
   {% else %}<li>{{ labels.profiles.personal.history_empty }}</li>{% endfor %}
   </ul>
-  {% if next_page %}<a class="btn btn-outline justify-self-start" href="{{ next_page }}{% if profile_flow %}&amp;{{ profile_flow_tail }}{% endif %}">{{ labels.profiles.personal.history_next }}</a>{% endif %}
+  {% if next_page %}<a class="btn btn-soft btn-primary justify-self-start" href="{{ next_page }}{% if profile_flow %}&amp;{{ profile_flow_tail }}{% endif %}">{{ labels.profiles.personal.history_next }}</a>{% endif %}
 </div>

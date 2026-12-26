@@ -8,10 +8,10 @@
   {% else %}
   <p>Add a local password or passkey. Your device can use a fingerprint, face recognition or screen lock for a passkey.</p>
   <form data-passkey-enrolment class="flex flex-col gap-4">
-    <div><label for="passkey-name">Passkey name</label><input class="input input-bordered w-full" id="passkey-name" name="name" required maxlength="100" autocomplete="off" placeholder="For example, my phone"></div>
+    <div><label for="passkey-name">Passkey name</label><input class="input w-full" id="passkey-name" name="name" required maxlength="100" autocomplete="off" placeholder="For example, my phone"></div>
     <button class="btn btn-primary" type="submit">Register passkey</button>
   </form>
-  <a class="btn btn-outline" href="/reset-password">Set a password by email</a>
+  <a class="btn btn-soft btn-primary" href="/reset-password">Set a password by email</a>
   <p>Use the password reset email to choose a password, then sign in again to finish setup.</p>
   {% endif %}
   <p role="status" data-onboarding-status></p>

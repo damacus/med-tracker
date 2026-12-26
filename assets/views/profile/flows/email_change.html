@@ -4,8 +4,9 @@
   {% if mode == "start" %}
   <form method="post" action="/account/security/email{{ profile_flow_query | default(value='') }}" class="space-y-4">
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
-    <label class="form-control" for="new_email">{{ flow.new_email }}</label>
-    <input class="input input-bordered w-full" id="new_email" name="new_email" type="email" autocomplete="email" required>
+    <label class="grid gap-2" for="new_email">{{ flow.new_email }}
+      <input class="input w-full" id="new_email" name="new_email" type="email" autocomplete="email" required>
+    </label>
     <button class="btn btn-primary" type="submit">{{ flow.continue }}</button>
   </form>
   {% else %}

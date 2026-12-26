@@ -21,7 +21,7 @@
     </form>
     {% else %}
     <form method="get" action="/profile/care-sharing">
-      <button class="btn btn-outline" type="submit" name="review" value="{{ share.id }}" aria-label="{{ sharing.withdraw_for }} {{ share.dependent }} {{ sharing.with }} {{ share.destination }}">{{ sharing.withdraw }}</button>
+      <button class="btn btn-soft btn-error" type="submit" name="review" value="{{ share.id }}" aria-label="{{ sharing.withdraw_for }} {{ share.dependent }} {{ sharing.with }} {{ share.destination }}">{{ sharing.withdraw }}</button>
     </form>
     {% endif %}
   </div></article>
