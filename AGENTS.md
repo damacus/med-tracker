@@ -125,6 +125,10 @@ new reusable convention. Investigate upstream first and obtain explicit
 approval before implementing a new departure. Block clear new violations
 in review. Address existing deviations in focused stages.
 
+Run `task ui:lint` before and after UI changes. Review new warnings and
+verify the affected journey. Follow the [warning policy](docs/ui.md#warning-mode)
+when a tool misreads Tera or a recorded exception applies.
+
 - Inspect the signed-in view before proposing changes. Check what is already
   visible on desktop and mobile before adding labels or controls.
 - Read [the glossary](docs/glossary.md) before introducing domain terms.

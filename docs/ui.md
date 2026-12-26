@@ -126,6 +126,42 @@ where a semantic token exists or testing incidental presentation. For
 example, a test of a link destination should survive a change of button
 variant. Keep checks for accessible names, focus, contrast and behaviour.
 
-Flag ambiguous cases for review. Remove existing violations in stages.
-The agreed CI policy is to fail clear new violations and respect recorded
-exceptions. Automated enforcement is pending.
+### Warning mode
+
+Run `task ui:lint` before a change. It writes the latest findings to
+`.task/ui-lint/report.json`. Use `task ui:report` for totals by rule.
+After editing, run `task ui:lint:changed` to compare the working tree with
+your local `origin/main`, or pass `BASE=<revision>` to compare with another
+commit. This also refreshes the report. Use `task ui:test` to exercise the
+tooling. These tasks do not need the application server or a database.
+
+The first run downloads [daisyui-lint 0.2.1](https://github.com/calionauta/daisyui-lint/releases/tag/v0.2.1)
+and verifies the archive checksum before caching the binary. The pinned
+builds support macOS and Linux on x64 and ARM64. Its bundled class list
+targets DaisyUI 5.7.x and the app uses 5.8.3. It can skip single-quoted
+class attributes. Check the installed version before acting on a warning.
+
+The automated check is advisory. Findings leave the check green. A tool
+that fails to run or produces an unreadable report fails the check.
+On a pull request, CI checks the base and candidate with the same rules,
+summarises the differences and annotates new findings. This keeps the
+existing backlog visible without repeating every warning inline.
+The comparison matches by file, rule and message, allowing line numbers
+to shift. Replacing one violation with an identical one elsewhere in the
+same file can leave the count unchanged.
+
+| Tool | What to check |
+| --- | --- |
+| Stylelint | Inspect changes to component geometry, colours and important declarations. Look for the native component or semantic token. |
+| HTML ESLint | Check whether an outline action has a documented purpose. The Nunjucks preset recognises common Tera delimiters but can miss conditional classes or assigned variables. |
+| daisyui-lint | Check retired classes, unknown modifiers and missing containers against the installed DaisyUI version. A conditional class or a parent in another template can confuse the scanner. |
+
+Treat findings as leads. One token may trigger more than one rule. Check
+the rendered result before removing a class. Resolve clear new violations.
+For a false positive, explain what the scanner misread in the PR. For an
+approved exception, cite the decision and its scope. Do not weaken the
+configuration to silence a finding. The [remediation inventory](development/ui-remediation.md)
+groups existing work by journey.
+
+Manual review still blocks clear new violations. Switching automated checks
+to blocking mode requires an explicit decision after reviewing the warnings.

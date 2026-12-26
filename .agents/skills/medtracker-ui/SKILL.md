@@ -10,6 +10,9 @@ Read [the UI guide](../../../docs/ui.md) before choosing components. Follow
 
 ## Establish what exists
 
+- Run `task ui:lint` and keep the initial report outside the checkout for
+  comparison. Check each candidate against the source, recorded decisions
+  and the rendered page. Several tools can flag the same class.
 - Inspect the signed-in journey on desktop and mobile. Use synthetic data.
   For an audit, distinguish current rendered evidence from older captures
   and source-only findings. State which states remain unseen.
@@ -33,6 +36,10 @@ Read [the UI guide](../../../docs/ui.md) before choosing components. Follow
   exception process. Stop before implementing an unapproved override.
 
 ## Verify or review
+
+Run `task ui:lint` again. Report the warnings resolved, any new findings
+and any false positives in the changed area. Keep the rules intact when
+fixing a screen.
 
 Check the rendered result, keyboard access, accessible names, destinations
 and relevant states as required by AGENTS.md. If a test couples behaviour
