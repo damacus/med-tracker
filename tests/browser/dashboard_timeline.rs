@@ -155,7 +155,8 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 .filter(schedules::Column::HouseholdId.eq(72001))
                 .filter(schedules::Column::PersonId.eq(73001))
                 .exec(&journey.admin).await.unwrap();
-            seed_medication(journey, 80011, "Synthetic next action medicine with a long readable formulation and strength").await;
+            let medicine = "Syntheticextendedreleasecombination formulation 125 mg/25 mg";
+            seed_medication(journey, 80011, medicine).await;
             for _ in 0..3 {
                 seed_schedule(journey, 80011, 73001, &["00:00".into()]).await;
             }
@@ -198,10 +199,13 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 assert_eq!(tray_status.text_content().await.unwrap(), timeline_status.text_content().await.unwrap());
                 let history = tray.locator("h2 a[href*='/doses?']");
                 expect(history.clone()).to_be_visible().await.unwrap();
+                assert_eq!(history.text_content().await.unwrap().as_deref(), Some(medicine));
                 assert_eq!(page.locator(format!("[data-occurrence-key='{first_key}'] a:visible:text-is('Skip')")).count().await.unwrap(), 1);
                 assert_eq!(tray.locator("summary").count().await.unwrap(), 0);
                 let (file, options) = screenshot(&format!("tray-links-{size}.png"));
                 page.screenshot_to_file(&file, options).await.unwrap();
+                let readable: bool = tray.evaluate("tray => { const content = tray.querySelector('h2').parentElement; return content.scrollWidth <= content.clientWidth && content.scrollHeight <= content.clientHeight; }", None::<&()>).await.unwrap();
+                assert!(readable, "the complete medicine and dose must be visible at {width}px");
                 if size == "mobile" {
                     let (file, options) = screenshot("mobile-next-action-top.png");
                     page.screenshot_to_file(&file, options).await.unwrap();
@@ -238,14 +242,39 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     let restored: bool = opener.evaluate("a => { const r = a.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); const url = new URL(location.href); return r.top >= 60 && r.bottom <= dock.top && url.searchParams.getAll('tag').join(',') === 'one,two' && url.hash === '#routine' && !url.searchParams.has('record_occurrence_key') && !url.searchParams.has('record_occurrence_etag') && history.state.retained === true; }", None::<&()>).await.unwrap();
                     assert!(restored, "cancel must preserve navigation state and focus the visible tray opener");
                 }
+                let opener = if size == "mobile" { "[data-dashboard-action]" } else { "[data-dashboard-skip]" };
+                tray.locator(opener).press("Enter", None).await.unwrap();
+                expect(page.locator("#record-dose-dialog[open]")).to_be_visible().await.unwrap();
                 page.evaluate::<()>("async () => { document.documentElement.style.fontSize = '200%'; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }", None::<()>).await.unwrap();
-                let reflow: serde_json::Value = tray.evaluate("tray => { const r = tray.getBoundingClientRect(); const dock = document.querySelector('.dock').getBoundingClientRect(); const props = getComputedStyle(document.querySelector('#dashboard')); return { fits: document.documentElement.scrollWidth <= innerWidth && r.top >= 0 && r.bottom <= dock.top, viewport: {width: innerWidth, height: innerHeight}, docWidth: document.documentElement.scrollWidth, outside: [...document.querySelectorAll('#dashboard *')].filter(el => el.getBoundingClientRect().right > innerWidth).slice(0,10).map(el => [el.localName,el.getAttribute('class'),el.getBoundingClientRect().right]), trayRect: r.toJSON(), dockRect: dock.toJSON(), scrollHeight: document.documentElement.scrollHeight, clientHeight: document.documentElement.clientHeight, props: {trayHeight: props.getPropertyValue('--dashboard-tray-height'), dockHeight: props.getPropertyValue('--dashboard-dock-height')} }; }", None::<&()>).await.unwrap();
-                let controls_clear: bool = tray.evaluate("tray => { const dock = document.querySelector('.dock').getBoundingClientRect(); return [...tray.querySelectorAll('.dashboard-row-actions a')].every(control => { const r = control.getBoundingClientRect(); return r.top >= 0 && r.bottom <= dock.top && r.left >= 0 && r.right <= innerWidth && control.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }); }", None::<&()>).await.unwrap();
-                let (file, options) = screenshot(&format!("mobile-next-action-{size}-200-percent.png"));
+                let row = page.locator(format!(".dashboard-timeline-row[data-occurrence-key='{first_key}']"));
+                expect(tray.clone()).to_be_hidden().await.unwrap();
+                page.keyboard().press("Escape", None).await.unwrap();
+                expect(row.locator(opener)).to_be_focused().await.unwrap();
+                jump.focus().await.unwrap();
+                page.keyboard().press("Enter", None).await.unwrap();
+                let name = row.locator("h3 a");
+                expect(name.clone()).to_be_focused().await.unwrap();
+                assert_eq!(name.text_content().await.unwrap().as_deref(), Some(medicine));
+                let readable: bool = row.evaluate("row => { const content = row.querySelector('h3').parentElement; return document.documentElement.scrollWidth <= innerWidth && content.scrollHeight <= content.clientHeight && content.scrollWidth <= content.clientWidth; }", None::<&()>).await.unwrap();
+                assert!(readable, "the full medicine and dose must reflow with the page at {width}px");
+                for theme in ["dark", "light"] {
+                    harness::device_appearance(page, theme).await;
+                    let (file, options) = screenshot(&format!("next-dose-{size}-200-percent-{theme}.png"));
+                    page.screenshot_to_file(&file, options).await.unwrap();
+                }
+                for selector in ["[data-dashboard-skip]", "[data-dashboard-action]"] {
+                    page.keyboard().press("Tab", None).await.unwrap();
+                    let action = row.locator(selector);
+                    expect(action.clone()).to_be_focused().await.unwrap();
+                    let visible: bool = action.evaluate("el => { const r = el.getBoundingClientRect(); return r.top >= document.querySelector('.shell-header').getBoundingClientRect().bottom && r.bottom <= document.querySelector('.dock').getBoundingClientRect().top && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }", None::<&()>).await.unwrap();
+                    assert!(visible, "enlarged dose actions must remain unobscured at {width}px");
+                }
+                let (file, options) = screenshot(&format!("next-dose-{size}-200-percent-actions.png"));
                 page.screenshot_to_file(&file, options).await.unwrap();
-                assert_eq!(reflow["fits"], true, "long next action must reflow at 200% text without dock overlap: {reflow}");
-                assert!(controls_clear, "the enlarged tray actions must remain unobscured: {reflow}");
                 page.evaluate::<()>("async () => { document.documentElement.style.fontSize = ''; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }", None::<()>).await.unwrap();
+                expect(tray.clone()).to_be_visible().await.unwrap();
+                expect(row.locator("[data-dashboard-action]")).to_be_hidden().await.unwrap();
+                expect(tray.locator("[data-dashboard-action]")).to_be_focused().await.unwrap();
             }
             page.set_viewport_size(Viewport { width: 390, height: 654 }).await.unwrap();
             page.goto(&path, None).await.unwrap();
@@ -977,6 +1006,46 @@ async fn dashboard_timeline_cancelling_record_dialog_restores_occurrence_focus()
     }).await;
 }
 
+async fn seed_skip_dashboard(journey: &harness::Journey) -> schedules::Model {
+    schedules::Entity::delete_many()
+        .filter(schedules::Column::HouseholdId.eq(72001))
+        .filter(schedules::Column::PersonId.eq(73001))
+        .exec(&journey.admin)
+        .await
+        .unwrap();
+    seed_medication(journey, 80006, "Synthetic outcome medicine").await;
+    let times = ["00:00", "23:59"].map(str::to_string);
+    let source = seed_schedule(journey, 80006, 73001, &times).await;
+    harness::sign_in(journey).await;
+    source
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_skip_falls_back_to_the_exact_dose_without_dashboard_script() {
+    harness::journey(Viewport { width: 360, height: 800 }, |journey| {
+        Box::pin(async move {
+            seed_skip_dashboard(journey).await;
+            let page = &journey.page;
+            page.route("**/assets/*/js/dashboard.js", |route| async move { route.abort(None).await }).await.unwrap();
+            let url = format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73001&dashboard_grouping=time#routine", journey.origin);
+            page.goto(&url, None).await.unwrap();
+            let mut budget = crate::interaction::Interaction::observe(journey).await;
+            budget.begin();
+            page.locator("[data-dashboard-next-action] a[data-dashboard-skip]").press("Enter", None).await.unwrap();
+            let target = page.locator("article:target");
+            expect(target.clone()).to_be_focused().await.unwrap();
+            budget.assert_requests(journey, "open native Skip", &[("GET", true)], 35).await;
+            target.locator("button[data-dialog-open^='dose-not_taken-']").press("Enter", None).await.unwrap();
+            let form = page.locator("dialog[open] form[data-outcome-action=not_taken]");
+            form.locator("textarea[name=note]").fill("Synthetic note", None).await.unwrap();
+            form.locator("select[name=reason]").select_option("refused", None).await.unwrap();
+            form.locator("button[type=submit]").press("Enter", None).await.unwrap();
+            expect(page.locator("[data-dose-outcome]").first()).to_contain_text("Not taken").await.unwrap();
+        })
+    }).await;
+}
+
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
 async fn dashboard_timeline_not_taken_targets_its_exact_occurrence() {
@@ -987,14 +1056,11 @@ async fn dashboard_timeline_not_taken_targets_its_exact_occurrence() {
         },
         |journey| {
             Box::pin(async move {
-                seed_medication(journey, 80006, "Synthetic outcome medicine").await;
-                let times = ["00:00", "23:59"].map(str::to_string);
-                let source = seed_schedule(journey, 80006, 73001, &times).await;
-                harness::sign_in(journey).await;
+                let source = seed_skip_dashboard(journey).await;
                 let page = &journey.page;
                 page.goto(
                     &format!(
-                        "{}/households/persistence-fixture/dashboard",
+                        "{}/households/persistence-fixture/dashboard?dashboard_person_id=73001&dashboard_grouping=time#routine",
                         journey.origin
                     ),
                     None,
@@ -1005,45 +1071,65 @@ async fn dashboard_timeline_not_taken_targets_its_exact_occurrence() {
                     .to_be_visible()
                     .await
                     .unwrap();
+                let key = page.locator("[data-dashboard-next-action]").get_attribute("data-occurrence-key").await.unwrap().unwrap();
                 let row = page.locator(format!(
-                    "[data-row-id]:has(a[href*='/schedules/{}/doses?'][href*='#dose-occurrence-']):has(a:visible:text-is('Skip'))",
-                    source.id
-                )).first();
+                    "[data-occurrence-key='{key}']:has(a:visible:text-is('Skip'))"
+                ));
                 let action = row.get_by_role(AriaRole::Link, Some(playwright_rs::protocol::GetByRoleOptions::default().name("Skip · Synthetic outcome medicine").exact(false)));
-                action.press("Enter", None).await.unwrap();
-                let target = page.locator("article:target");
-                expect(target.clone()).to_be_visible().await.unwrap();
-                expect(target.clone()).to_be_focused().await.unwrap();
-                let clear: bool = target
-                    .evaluate(
-                        "article => article.getBoundingClientRect().top >= 60",
-                        None::<&()>,
-                    )
-                    .await
-                    .unwrap();
-                assert!(
-                    clear,
-                    "the selected outcome must be clear of the fixed header"
-                );
-                target
-                    .locator("button[data-dialog-open^='dose-not_taken-']")
-                    .press("Enter", None)
-                    .await
-                    .unwrap();
+                let mut budget = crate::interaction::Interaction::observe(journey).await;
+                page.evaluate::<()>(r"() => {
+                    window.skipUrl = location.href;
+                    const tray = document.querySelector('[data-dashboard-next-action]');
+                    const animate = tray.animate.bind(tray);
+                    tray.animate = (...args) => {
+                        window.skipDeparture = true;
+                        return animate(...args);
+                    };
+                }", None::<()>).await.unwrap();
+                let fallback: String = action.evaluate("a => a.href", None::<&()>).await.unwrap();
                 let form = page.locator("dialog[open] form[data-outcome-action=not_taken]");
+                for (width, height) in [(1280, 960), (360, 800)] {
+                    page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                    action.press("Enter", None).await.unwrap();
+                    expect(form.clone()).to_be_visible().await.unwrap();
+                    page.keyboard().press("Escape", None).await.unwrap();
+                    expect(action.clone()).to_be_focused().await.unwrap();
+                }
+                budget.begin();
+                action.press("Enter", None).await.unwrap();
                 expect(form.clone()).to_be_visible().await.unwrap();
+                budget.assert_requests(journey, "open Skip", &[("GET", false)], 35).await;
+                let bytes: u64 = page.evaluate("() => performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.endsWith('/doses')).at(-1).decodedBodySize", None::<()>).await.unwrap();
+                assert!((1..=3000).contains(&bytes), "Skip dialog used {bytes} bytes");
+                for (size, width, height) in [("desktop", 1280, 960), ("mobile", 360, 800)] {
+                    page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                    for theme in ["dark", "light"] {
+                        harness::device_appearance(page, theme).await;
+                        let (path, options) = screenshot(&format!("skip-{size}-{theme}.png"));
+                        page.screenshot_to_file(&path, options).await.unwrap();
+                    }
+                }
+                form.locator("textarea[name=note]").fill("Synthetic note", None).await.unwrap();
+                form.evaluate::<()>("form => { const reason = form.elements.reason; reason.add(new Option('Unknown', 'unknown', true, true)); }", None::<&()>).await.unwrap();
+                form.locator("button[type=submit]").press("Enter", None).await.unwrap();
+                expect(form.locator("[data-dialog-error-focus]")).to_be_focused().await.unwrap();
+                assert!(page.evaluate::<bool>("() => !window.skipDeparture && location.href === window.skipUrl", None::<()>).await.unwrap());
                 form.locator("select[name=reason]")
                     .select_option("refused", None)
                     .await
                     .unwrap();
+                budget.begin();
                 form.locator("button[type=submit]")
                     .press("Enter", None)
                     .await
                     .unwrap();
-                expect(page.locator("[data-dose-outcome]").first())
-                    .to_contain_text("Not taken")
-                    .await
-                    .unwrap();
+                let skipped = page.locator(".dashboard-timeline-row[data-status=not_taken]");
+                expect(skipped.locator("[data-marker=timeline_skipped]")).to_be_visible().await.unwrap();
+                expect(skipped.get_by_text("Skipped", true)).to_be_visible().await.unwrap();
+                budget.assert_save(journey, "skip scheduled occurrence", false, 251).await;
+                let bytes: u64 = page.evaluate("() => performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.endsWith('/dashboard')).at(-1).decodedBodySize", None::<()>).await.unwrap();
+                assert!((1..=20_000).contains(&bytes), "Skip refresh used {bytes} bytes");
+                assert!(page.evaluate::<bool>("() => window.skipDeparture && location.href === window.skipUrl", None::<()>).await.unwrap());
                 let outcomes = dose_occurrence::Entity::find()
                     .filter(dose_occurrence::Column::ScheduleId.eq(source.id))
                     .all(&journey.admin)
@@ -1053,6 +1139,7 @@ async fn dashboard_timeline_not_taken_targets_its_exact_occurrence() {
                 assert_eq!(outcomes[0].position, 1);
                 assert_eq!(outcomes[0].outcome, "not_taken");
                 assert_eq!(outcomes[0].reason.as_deref(), Some("refused"));
+                assert_eq!(outcomes[0].note.as_deref(), Some("Synthetic note"));
                 let medicine = medications::Entity::find_by_id(80006)
                     .one(&journey.admin)
                     .await
@@ -1068,11 +1155,11 @@ async fn dashboard_timeline_not_taken_targets_its_exact_occurrence() {
                         .len(),
                     0
                 );
-                page.goto(&format!("{}/households/persistence-fixture/dashboard", journey.origin), None)
-                    .await.unwrap();
-                let skipped = page.locator(".dashboard-timeline-row[data-status=not_taken]");
-                expect(skipped.locator("[data-marker=timeline_skipped]")).to_be_visible().await.unwrap();
-                expect(skipped.get_by_text("Skipped", true)).to_be_visible().await.unwrap();
+                page.goto(&fallback, None).await.unwrap();
+                let target = page.locator("article:target");
+                expect(target.clone()).to_be_focused().await.unwrap();
+                expect(target.locator("[data-dose-outcome]")).to_contain_text("Not taken").await.unwrap();
+                assert!(target.evaluate::<bool>("article => article.getBoundingClientRect().top >= 60", None::<&()>).await.unwrap());
             })
         },
     )
@@ -1223,6 +1310,65 @@ async fn dashboard_timeline_as_needed_dialog_selects_source_and_stock_without_an
         },
     )
     .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_skip_distinguishes_a_lost_response_from_a_failed_refresh() {
+    harness::journey(Viewport { width: 320, height: 760 }, |journey| {
+        Box::pin(async move {
+            seed_medication(journey, 80006, "Syntheticextendedreleasecombinationformulation").await;
+            let source = seed_schedule(journey, 80006, 73001, &["00:00".into()]).await;
+            harness::sign_in(journey).await;
+            let page = &journey.page;
+            let url = format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73001", journey.origin);
+            let action = page.locator(format!("a[data-dashboard-skip][href*='/schedules/{}/doses?']:visible", source.id));
+            let dialog = page.locator("dialog[open]:has(form[data-outcome-action=not_taken])");
+            let submit = dialog.locator("button[type=submit]");
+            let outcomes = || dose_occurrence::Entity::find().filter(dose_occurrence::Column::ScheduleId.eq(source.id)).all(&journey.admin);
+            page.goto(&url, None).await.unwrap();
+            page.evaluate::<()>("() => { document.querySelector('#dashboard').dataset.dashboardViewer = 'stale'; }", None::<()>).await.unwrap();
+            action.press("Enter", None).await.unwrap();
+            page.wait_for_function("() => document.querySelector('#dashboard')?.dataset.dashboardViewer !== 'stale' && document.body.hasAttribute('data-navigation-ready')", None).await.unwrap();
+            expect(dialog.clone()).to_have_count(0).await.unwrap();
+            assert!(outcomes().await.unwrap().is_empty());
+            action.press("Enter", None).await.unwrap();
+            expect(dialog.clone()).to_be_visible().await.unwrap();
+            assert!(dialog.locator(".modal-box").evaluate::<bool>("box => box.scrollWidth <= box.clientWidth", None::<&()>).await.unwrap());
+            page.evaluate::<()>(r"() => {
+                const original = window.fetch;
+                window.skipPosts = 0;
+                window.fetch = (url, options) => {
+                    if (options?.method !== 'POST') return original(url, options);
+                    window.skipPosts++;
+                    return Promise.reject(new TypeError('lost response'));
+                };
+            }", None::<()>).await.unwrap();
+            submit.press("Enter", None).await.unwrap();
+            let unknown = dialog.locator("[data-dashboard-dose-notice]");
+            expect(unknown.clone()).to_be_focused().await.unwrap();
+            expect(unknown.clone()).to_contain_text("whether the dose was marked as skipped").await.unwrap();
+            expect(submit.clone()).to_be_hidden().await.unwrap();
+            dialog.locator("form").evaluate::<()>("form => { form.requestSubmit(); }", None::<&()>).await.unwrap();
+            assert_eq!(page.evaluate::<i32>("() => window.skipPosts", None::<()>).await.unwrap(), 1);
+            assert!(outcomes().await.unwrap().is_empty());
+            page.reload(None).await.unwrap();
+            action.press("Enter", None).await.unwrap();
+            expect(dialog.clone()).to_be_visible().await.unwrap();
+            page.evaluate::<()>(r"() => {
+                const original = window.fetch;
+                window.fetch = (url, options) => new Headers(options?.headers).has('X-MedTracker-Dashboard-Fragment')
+                    ? Promise.reject(new TypeError('lost refresh')) : original(url, options);
+            }", None::<()>).await.unwrap();
+            submit.press("Enter", None).await.unwrap();
+            let confirmed = page.locator("[data-dashboard-dose-fallback] [data-dashboard-dose-notice]");
+            expect(confirmed.clone()).to_contain_text("Dose marked as skipped. Refresh Today").await.unwrap();
+            expect(page.locator("[data-dashboard-skip][href], button[data-dashboard-action]:enabled")).to_have_count(0).await.unwrap();
+            confirmed.locator("a").press("Enter", None).await.unwrap();
+            expect(page.locator("[data-marker=timeline_skipped]")).to_be_visible().await.unwrap();
+            assert_eq!(outcomes().await.unwrap().len(), 1);
+        })
+    }).await;
 }
 
 #[tokio::test]

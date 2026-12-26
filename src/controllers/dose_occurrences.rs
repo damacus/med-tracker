@@ -92,12 +92,7 @@ async fn index(
         &mut view,
         &path,
         browser::request_id(request),
-        report_pdf::locale(
-            headers
-                .get(header::ACCEPT_LANGUAGE)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("en"),
-        ),
+        &headers,
     )
     .index(query, deferred)
     .await
@@ -120,12 +115,7 @@ async fn change(
         &mut view,
         &path,
         browser::request_id(request),
-        report_pdf::locale(
-            headers
-                .get(header::ACCEPT_LANGUAGE)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("en"),
-        ),
+        &headers,
     )
     .change(&action, draft)
     .await

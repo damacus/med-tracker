@@ -11,6 +11,8 @@ pub(super) struct Page<'a> {
     path: &'a (String, String, String, String),
     request_id: String,
     locale: &'static str,
+    skip_key: Option<&'a str>,
+    viewer: Option<&'a str>,
 }
 impl<'a> Page<'a> {
     pub(super) fn new(
@@ -20,7 +22,7 @@ impl<'a> Page<'a> {
         view: &'a mut TeraView,
         path: &'a (String, String, String, String),
         request_id: String,
-        locale: &'static str,
+        headers: &'a HeaderMap,
     ) -> Self {
         Self {
             ctx,
@@ -29,9 +31,26 @@ impl<'a> Page<'a> {
             view,
             path,
             request_id,
-            locale,
+            locale: report_pdf::locale(
+                headers
+                    .get(header::ACCEPT_LANGUAGE)
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or("en"),
+            ),
+            skip_key: headers
+                .get("x-medtracker-dashboard-skip")
+                .and_then(|value| value.to_str().ok()),
+            viewer: headers
+                .get("x-medtracker-dashboard-viewer")
+                .and_then(|value| value.to_str().ok()),
         }
     }
+    fn viewer_changed(&self, tenant: &TenantTransaction) -> bool {
+        self.skip_key.is_some()
+            && self.viewer.and_then(|viewer| viewer.rsplitn(3, ':').nth(2))
+                != Some(crate::controllers::dashboard::viewer_membership(tenant).as_str())
+    }
+
     fn location(&self, query: &dose_occurrences::RangeQuery) -> String {
         format!(
             "/households/{}/people/{}/treatments/{}/{}/doses?start_date={}&end_date={}",
@@ -104,7 +123,7 @@ impl<'a> Page<'a> {
     fn render(
         &self,
         context: rendering::Context,
-        rows: Vec<BrowserDoseOccurrence>,
+        mut rows: Vec<BrowserDoseOccurrence>,
         query: &dose_occurrences::RangeQuery,
         zone: chrono_tz::Tz,
         feedback: (
@@ -117,6 +136,12 @@ impl<'a> Page<'a> {
         let Ok(authenticity_token) = self.token.authenticity_token() else {
             return browser::unavailable();
         };
+        let template = if let Some(key) = self.skip_key {
+            rows.retain(|row| row.occurrence.key == key);
+            "dose_occurrences/skip.html"
+        } else {
+            "dose_occurrences/index.html"
+        };
         let mut data = rendering::index(context, rows, query, zone, draft, error);
         data["slug"] = json!(self.path.0);
         data["authenticity_token"] = json!(authenticity_token);
@@ -128,7 +153,7 @@ impl<'a> Page<'a> {
             "/households/{}/people/{}/treatments",
             self.path.0, self.path.1
         ));
-        match format::render().view(&*self.view, "dose_occurrences/index.html", data) {
+        match format::render().view(&*self.view, template, data) {
             Ok(response) => (
                 status,
                 self.token.clone(),
@@ -162,6 +187,9 @@ impl<'a> Page<'a> {
             Ok(page) => page,
             Err(response) => return *response,
         };
+        if self.viewer_changed(&page.page.tenant) {
+            return browser::operation_error(OperationError::Forbidden);
+        }
         let zone = page.page.principal.time_zone();
         let query = forms::range(query, zone);
         if !crate::models::care::valid_identifier(&self.path.3) {
@@ -218,6 +246,12 @@ impl<'a> Page<'a> {
 
     pub(super) async fn change(&self, action: &str, draft: HashMap<String, String>) -> Response {
         if self
+            .skip_key
+            .is_some_and(|key| action != "not_taken" || key != browser_forms::field(&draft, "key"))
+        {
+            return browser::operation_error(OperationError::Forbidden);
+        }
+        if self
             .token
             .verify(browser_forms::field(&draft, "authenticity_token"))
             .is_err()
@@ -233,6 +267,9 @@ impl<'a> Page<'a> {
                 Ok(value) => value,
                 Err(error) => return browser::authentication_error(error),
             };
+        if self.viewer_changed(&tenant) {
+            return browser::operation_error(OperationError::Forbidden);
+        }
         let context = match self.context(&tenant, &principal, kind).await {
             Ok(value) => value,
             Err(error) => return browser::operation_error(error),
@@ -300,6 +337,13 @@ impl<'a> Page<'a> {
             Ok(_) => {
                 if savepoint.commit().await.is_err() || tenant.commit().await.is_err() {
                     return browser::unavailable();
+                }
+                if self.skip_key.is_some() {
+                    return (
+                        StatusCode::NO_CONTENT,
+                        [(header::CACHE_CONTROL, "no-store")],
+                    )
+                        .into_response();
                 }
                 (
                     StatusCode::SEE_OTHER,

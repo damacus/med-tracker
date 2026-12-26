@@ -243,8 +243,8 @@ A dose recorded as taken, with the amount and time of administration.
   scheduled time, matching the missed-dose reminder grace period. Recording a
   dose still follows the usual rules.
 - **Skipped** marks a dose with a recorded not-taken outcome.
-- **Skip** opens the relevant scheduled dose in history so the user can
-  record an intentional omission. Following the link alone records nothing.
+- **Skip** opens a confirmation dialog for the selected scheduled dose on
+  the dashboard. Only confirming the omission marks that dose as **Skipped**.
   Show it only when the user can record an outcome for that dose.
 
 ### Reminder

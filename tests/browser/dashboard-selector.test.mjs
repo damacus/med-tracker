@@ -129,6 +129,7 @@ function trayLayout(observed = true) {
     focus(options) { values.preventScroll = options.preventScroll; },
   };
   const root = {
+    dataset: {},
     addEventListener(name, callback) { listeners[`dashboard:${name}`] = callback; },
     querySelector(selector) {
       if (selector === '[data-dashboard-next-action]') return tray;
@@ -225,6 +226,17 @@ test('a confirmed dose only pauses related Give buttons while the response finis
   assert.equal(affected('7', '12'), true);
   assert.equal(affected('9', '10,11'), true);
   assert.equal(affected('9', '110,12'), false);
+});
+
+test('a confirmed skip pauses Take for the same occurrence during refresh', () => {
+  const { affectedDoseAction } = runInNewContext(source + '\n;({ affectedDoseAction })', {
+    document: { addEventListener() {} }, URL
+  });
+  const affected = key => affectedDoseAction({
+    dataset: { doseFormUrl: '/dashboard/dose-form?record_medication_id=7&record_occurrence_key=' + key },
+  }, 'not_taken', null, 'https://example.test', 'first');
+  assert.equal(affected('first'), true);
+  assert.equal(affected('second'), false);
 });
 
 test('the visible outgoing next dose fades only when its occurrence changes and motion is enabled', () => {

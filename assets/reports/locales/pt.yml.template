@@ -3699,6 +3699,11 @@ pt:
       actions: "Ações"
       skip: "Omitir"
       skipped: "Omitida"
+      skip_rejected: "Não foi possível marcar a dose como omitida."
+      previous_skip_rejected: "Não foi possível marcar a dose da vista anterior como omitida."
+      skip_refresh_required: "Dose marcada como omitida. Atualize Hoje para atualizar a linha do tempo."
+      skip_unconfirmed: "Não foi possível confirmar se a dose foi marcada como omitida. Atualize Hoje e verifique antes de tentar novamente."
+      previous_skip_unconfirmed: "Não foi possível confirmar se a dose da vista anterior foi marcada como omitida. Verifique-a antes de registar outra dose."
     person_selector:
       label: Pessoa do painel
       all_family: "Todos"
