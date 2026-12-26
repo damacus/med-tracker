@@ -145,3 +145,13 @@ test('recording links retain real destinations when dialogs are unavailable', ()
     assert.ok(links.every(link => link.includes('href=') && link.includes(path)));
   }
 });
+
+test('referral links carry household context from Health through each step', () => {
+  const view = name => readFileSync('assets/views/' + name + '.html', 'utf8');
+  assert.match(view('health_events/overview'), /referrals[^"]*household=/);
+  for (const step of ['list', 'detail', 'form', 'privacy']) {
+    for (const link of view('profile/referrals/' + step).matchAll(/(?:href|data-fresh|action)="({{ (?:base|action) }}[^"]*)"/g)) {
+      assert.match(link[1], /household_query/, step);
+    }
+  }
+});

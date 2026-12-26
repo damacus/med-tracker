@@ -9,7 +9,7 @@
 <template data-referrals-template>
 <section class="mx-auto max-w-3xl space-y-6 wrap-anywhere">
   {% if past %}
-    {{ <Breadcrumb earlier={ancestors} parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang} } current={r.past} words={labels.breadcrumb} /> }}
+    {{ <Breadcrumb earlier={ancestors} parent={ {"label": r.title, "href": base ~ "?locale=" ~ lang ~ household_query} } current={r.past} words={labels.breadcrumb} /> }}
   {% elif health_url %}
     {{ <Breadcrumb parent={ {"label": labels.breadcrumb.health, "href": health_url ~ "?locale=" ~ lang} } current={r.title} words={labels.breadcrumb} /> }}
   {% endif %}
@@ -18,7 +18,7 @@
       <h1 class="text-3xl font-semibold">{% if past %}{{ r.past }}{% else %}{{ r.waiting }}{% endif %}</h1>
       <p class="mt-1 text-lg">{{ person_name }}</p>
     </div>
-    {% if not past %}<a class="btn btn-primary" href="{{ base }}?form=true&amp;locale={{ lang }}">{{ r.add }}</a>{% endif %}
+    {% if not past %}<a class="btn btn-primary" href="{{ base }}?form=true&amp;locale={{ lang }}{{ household_query }}">{{ r.add }}</a>{% endif %}
   </header>
   <div class="card shell-panel">
     {% if results.data %}
@@ -26,7 +26,7 @@
       {% for item in results.data %}
       <li>
         <a class="flex items-center justify-between gap-3 rounded-box p-5 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-primary"
-           href="{{ base }}/{{ item.id }}?locale={{ lang }}">
+           href="{{ base }}/{{ item.id }}?locale={{ lang }}{{ household_query }}">
           <div><p class="text-lg font-semibold">{{ item.title }}</p>
           <p>{{ r.statuses[item.status] }}</p></div>
           <span aria-hidden="true" class="text-primary">→</span>
@@ -39,8 +39,8 @@
     {% endif %}
   </div>
   <nav class="flex flex-wrap justify-between gap-3" aria-label="{{ r.title }}">
-    {% if not past %}<a class="link link-primary py-3" href="{{ base }}?past=true&amp;locale={{ lang }}">{{ r.past }}</a>{% endif %}
-    {% if results.meta.next_cursor %}<a class="btn btn-outline" href="{{ base }}?locale={{ lang }}&amp;past={{ past }}&amp;after={{ results.meta.next_cursor }}">{{ r.more }}</a>{% endif %}
+    {% if not past %}<a class="link link-primary py-3" href="{{ base }}?past=true&amp;locale={{ lang }}{{ household_query }}">{{ r.past }}</a>{% endif %}
+    {% if results.meta.next_cursor %}<a class="btn btn-outline" href="{{ base }}?locale={{ lang }}{{ household_query }}&amp;past={{ past }}&amp;after={{ results.meta.next_cursor }}">{{ r.more }}</a>{% endif %}
   </nav>
 </section>
 </template>

@@ -37,11 +37,6 @@
   }
 
   function refresh(page, source) {
-    if (source.matches('[data-weight-trend]')) {
-      if (!page.querySelector('[data-weight-trend]')) return false;
-      source.dispatchEvent(new Event('weight-recorded'));
-      return true;
-    }
     const overview = source.hasAttribute('data-health-overview');
     const key = overview ? 'data-health-overview' : 'data-health-list';
     const next = page.querySelector('[' + key + ']');
@@ -54,6 +49,10 @@
     }
     source.replaceWith(next);
     document.dispatchEvent(new Event(overview ? 'health-overview-saved' : 'health-list-saved'));
+    const notice = next.querySelector('[data-record-success]');
+    if (notice) requestAnimationFrame(() => {
+      if (notice.isConnected) notice.textContent = notice.dataset.recordSuccess;
+    });
     opener = [...next.querySelectorAll('[data-health-record]')].find(link => link.href === opener.href);
     return true;
   }
@@ -75,10 +74,17 @@
       options.method = 'POST';
       options.body = new URLSearchParams(new FormData(form, submitter));
       if (source.hasAttribute('data-health-overview')) options.body.set('return_to_overview', '1');
+      if (source.matches('[data-weight-trend]')) options.body.set('dialog', 'true');
       box.inert = true;
     }
     try {
-      const response = await fetch(form ? form.action : link, options);
+      const response = await fetch(form ? form.getAttribute('action') : link, options);
+      if (controller !== request || !source.isConnected) return;
+      if (form && response.status === 204 && !response.redirected && source.matches('[data-weight-trend]')) {
+        source.dispatchEvent(new Event('weight-recorded'));
+        reset();
+        return;
+      }
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
       if (controller !== request || !source.isConnected) return;
       const content = page.querySelector('[data-record-content]');

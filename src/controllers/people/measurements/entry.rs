@@ -3,6 +3,7 @@ use super::*;
 #[derive(Deserialize)]
 pub(in crate::controllers::people) struct EntryForm {
     viewer_id: i64,
+    dialog: Option<bool>,
     #[serde(flatten)]
     submission: Submission,
 }
@@ -71,7 +72,15 @@ pub(in crate::controllers::people) async fn submit(
     {
         return operation_error(weight::invalid());
     }
-    save_submission(page, fields, true).await
+    let response = save_submission(page, fields, true).await;
+    if form.dialog == Some(true) && response.status() == StatusCode::SEE_OTHER {
+        return (
+            StatusCode::NO_CONTENT,
+            [(header::CACHE_CONTROL, "no-store")],
+        )
+            .into_response();
+    }
+    response
 }
 
 pub(super) async fn render(page: Page, draft: Draft, error: Option<OperationError>) -> Response {

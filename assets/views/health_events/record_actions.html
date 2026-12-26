@@ -3,4 +3,5 @@
     <a data-health-record aria-haspopup="dialog" class="btn btn-primary" href="/households/{{ slug }}/people/{{ person.id }}/health_events/new?event_kind=illness&amp;locale={{ lang }}">{{ health_labels.actions.record_illness }}</a>
     <a data-health-record aria-haspopup="dialog" class="btn btn-soft btn-primary" href="/households/{{ slug }}/people/{{ person.id }}/health_events/new?event_kind=suspected_side_effect&amp;locale={{ lang }}">{{ health_labels.actions.record_suspected_side_effect }}</a>
   </div>
+  <p role="status" data-record-success="{{ health_labels.created }}" class="empty:hidden"></p>
   {% endif %}
