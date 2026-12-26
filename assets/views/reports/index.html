@@ -24,8 +24,8 @@
     <input type="hidden" name="person_id" value="{{ person_selector.selected | default(value="") }}">
     <div class="card-body space-y-4">
       <div class="grid gap-4 sm:grid-cols-2">
-        <label class="form-control"><span class="label-text">{{ labels.reports.index.start_date_label }}</span><input class="input input-bordered" type="date" name="start_date" value="{{ report.start_date }}"></label>
-        <label class="form-control"><span class="label-text">{{ labels.reports.index.end_date_label }}</span><input class="input input-bordered" type="date" name="end_date" value="{{ report.end_date }}"></label>
+        <label class="grid min-w-0 content-start gap-2"><span>{{ labels.reports.index.start_date_label }}</span><input class="input w-full" type="date" name="start_date" value="{{ report.start_date }}"></label>
+        <label class="grid min-w-0 content-start gap-2"><span>{{ labels.reports.index.end_date_label }}</span><input class="input w-full" type="date" name="end_date" value="{{ report.end_date }}"></label>
       </div>
       <div><button class="btn btn-primary" type="submit">{{ labels.reports.index.apply_filters_aria_label }}</button></div>
     </div>
@@ -34,11 +34,11 @@
   {% if report.due_follow_up_person %}
     <p class="alert alert-info"><a class="link" href="/households/{{ slug }}/reports/follow-up/{{ report.due_follow_up_person }}/plan">You have a follow-up reminder</a></p>
   {% endif %}
-  {% if report.has_shared_follow_up %}<a class="btn btn-outline" href="/households/{{ slug }}/reports/shared-follow-up">Tasks shared with me</a>{% endif %}
+  {% if report.has_shared_follow_up %}<a class="btn btn-soft btn-primary" href="/households/{{ slug }}/reports/shared-follow-up">Tasks shared with me</a>{% endif %}
   {% if report.follow_up %}
     {% set follow_up_url = "/households/" ~ slug ~ "/reports/follow-up/" ~ report.follow_up.person_id %}
     <div class="flex flex-wrap gap-2">
-      <a class="btn btn-outline" href="{{ follow_up_url }}">{% if report.follow_up.has_draft %}Resume draft{% else %}Make a follow-up plan{% endif %}</a>
+      <a class="btn btn-soft btn-primary" href="{{ follow_up_url }}">{% if report.follow_up.has_draft %}Resume draft{% else %}Make a follow-up plan{% endif %}</a>
       {% if report.follow_up.has_plan %}<a class="btn btn-primary" href="{{ follow_up_url }}/plan">View plan</a>{% endif %}
     </div>
   {% endif %}
@@ -89,14 +89,14 @@
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
         <input type="hidden" name="viewer_id" value="{{ report.viewer_id }}">
         <div class="grid gap-4 sm:grid-cols-3">
-          <label class="form-control"><span class="label-text">{{ labels.reports.index.gp_person_label }}</span><select class="select select-bordered" name="person_id" required><option value="">{{ labels.reports.index.gp_person_prompt }}</option>{% for person in report.manageable_people %}<option value="{{ person.id }}"{% if report.gp_draft and person.id == gp_draft.person_id %} selected{% endif %}>{{ person.name }}</option>{% endfor %}</select></label>
-          <label class="form-control"><span class="label-text">{{ labels.reports.index.start_date_label }}</span><input class="input input-bordered" type="date" name="start_date" value="{{ gp_draft.start_date }}" required></label>
-          <label class="form-control"><span class="label-text">{{ labels.reports.index.end_date_label }}</span><input class="input input-bordered" type="date" name="end_date" value="{{ gp_draft.end_date }}" required></label>
+          <label class="grid min-w-0 content-start gap-2"><span>{{ labels.reports.index.gp_person_label }}</span><select class="select w-full" name="person_id" required><option value="">{{ labels.reports.index.gp_person_prompt }}</option>{% for person in report.manageable_people %}<option value="{{ person.id }}"{% if report.gp_draft and person.id == gp_draft.person_id %} selected{% endif %}>{{ person.name }}</option>{% endfor %}</select></label>
+          <label class="grid min-w-0 content-start gap-2"><span>{{ labels.reports.index.start_date_label }}</span><input class="input w-full" type="date" name="start_date" value="{{ gp_draft.start_date }}" required></label>
+          <label class="grid min-w-0 content-start gap-2"><span>{{ labels.reports.index.end_date_label }}</span><input class="input w-full" type="date" name="end_date" value="{{ gp_draft.end_date }}" required></label>
         </div>
         <label class="flex items-start cursor-pointer gap-3"><input class="checkbox shrink-0" type="checkbox" name="include_medication_takes" value="1"{% if gp_draft.include_medication_takes %} checked{% endif %}><span>{{ labels.reports.index.include_medication_takes }}</span></label>
         <div class="flex flex-wrap items-start gap-2">
           <button class="btn btn-primary" type="submit">{{ labels.reports.index.download_pdf }}</button>
-          <button class="btn btn-outline h-auto min-h-10 max-w-full whitespace-normal py-2 text-start" type="submit" name="weekly_weight" value="1">{{ labels.reports.index.download_pdf_weekly_weight }}</button>
+          <button class="btn btn-soft btn-primary h-auto min-h-10 max-w-full whitespace-normal py-2 text-start" type="submit" name="weekly_weight" value="1">{{ labels.reports.index.download_pdf_weekly_weight }}</button>
         </div>
       </form>
     </div>

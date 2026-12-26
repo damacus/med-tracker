@@ -91,12 +91,12 @@
     <p data-draft-editing{% if not draft.editing %} hidden{% endif %}>Needs confirmation</p>
     <div class="flex flex-wrap gap-2" data-draft-review>
       <button class="btn btn-primary" type="button" value="confirm">Confirm action</button>
-      <button class="btn btn-outline" type="button" value="question">Keep as a question</button>
+      <button class="btn btn-soft btn-primary" type="button" value="question">Keep as a question</button>
       <button class="btn btn-ghost" type="button" value="discard">Discard</button>
-      <button class="btn btn-outline" type="button" value="restore_wording" data-restore-wording{% if not draft.editing %} hidden{% endif %}>Restore previous wording</button>
+      <button class="btn btn-ghost" type="button" value="restore_wording" data-restore-wording{% if not draft.editing %} hidden{% endif %}>Restore previous wording</button>
     </div>
     <p role="status" data-draft-status></p>
-    <button class="btn btn-outline" type="button" data-draft-retry hidden>Retry save</button>
+    <button class="btn btn-primary" type="button" data-draft-retry hidden>Retry save</button>
     <noscript><p class="alert alert-warning">Enable JavaScript to save a follow-up draft.</p></noscript>
   </form>
 </section>

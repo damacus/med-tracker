@@ -4,6 +4,6 @@
   <h1 class="text-3xl font-semibold">{{ labels.forms.medications.wizard.browser.created_heading | replace(from="%{name}", to=name) }}</h1>
   <p class="mt-4">{{ labels.forms.medications.wizard.browser.created_description }}</p>
   {% if dose_summaries | length > 0 %}<h2 class="text-xl font-semibold mt-6">{{ labels.forms.medications.wizard.browser.saved_options }}</h2><ul class="list-disc list-inside mt-2">{% for summary in dose_summaries %}<li>{{ summary }}</li>{% endfor %}</ul>{% endif %}
-  <div class="flex flex-wrap gap-3 mt-6"><a class="btn btn-outline" href="/households/{{ slug }}/medications/{{ id }}/dosage_options">{{ labels.medications.show.browser.manage_dose_options }}</a><a class="btn btn-primary" href="/households/{{ slug }}/medications/{{ id }}">{{ labels.forms.medications.wizard.browser.done }}</a></div>
+  <div class="flex flex-wrap gap-3 mt-6"><a class="btn btn-soft btn-primary" href="/households/{{ slug }}/medications/{{ id }}/dosage_options">{{ labels.medications.show.browser.manage_dose_options }}</a><a class="btn btn-primary" href="/households/{{ slug }}/medications/{{ id }}">{{ labels.forms.medications.wizard.browser.done }}</a></div>
 </section>
 {% endblock content %}

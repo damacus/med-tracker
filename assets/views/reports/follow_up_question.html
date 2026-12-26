@@ -18,9 +18,9 @@
       <input type="hidden" name="viewer_id" value="{{ viewer_id }}">
       <input type="hidden" name="revision" value="{{ plan.revision }}">
       {% if item.next_visit %}
-        <button class="btn btn-sm btn-outline" name="intent" value="remove_question_from_next_visit" aria-label="Remove from next visit: {{ item.wording }}">Remove from next visit</button>
+        <button class="btn btn-sm btn-ghost" name="intent" value="remove_question_from_next_visit" aria-label="Remove from next visit: {{ item.wording }}">Remove from next visit</button>
       {% else %}
-        <button class="btn btn-sm btn-outline" name="intent" value="bring_question" aria-label="Bring to next visit: {{ item.wording }}">Bring to next visit</button>
+        <button class="btn btn-sm btn-soft btn-primary" name="intent" value="bring_question" aria-label="Bring to next visit: {{ item.wording }}">Bring to next visit</button>
       {% endif %}
     </form>
     <details class="mt-2">
@@ -31,7 +31,7 @@
         <input type="hidden" name="revision" value="{{ plan.revision }}">
         <label for="follow-up-answer-{{ item.id }}">Answer (optional)</label>
         <textarea class="textarea w-full" id="follow-up-answer-{{ item.id }}" name="note" maxlength="2000"></textarea>
-        <button class="btn btn-sm btn-outline" name="intent" value="answer_question" aria-label="Mark answered: {{ item.wording }}">Mark answered</button>
+        <button class="btn btn-sm btn-soft btn-primary" name="intent" value="answer_question" aria-label="Mark answered: {{ item.wording }}">Mark answered</button>
       </form>
     </details>
   {% endif %}

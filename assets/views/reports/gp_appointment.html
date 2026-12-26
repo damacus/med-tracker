@@ -36,13 +36,13 @@
         <div class="space-y-2">
           <p>Write at your own pace. Your private draft saves as you type.</p>
           <p role="status" class="min-h-6">{% if draft.revision > 0 %}Draft saved{% endif %}</p>
-          <button type="button" class="btn btn-outline" data-gp-retry hidden>Retry saving</button>
+          <button type="button" class="btn btn-primary" data-gp-retry hidden>Retry saving</button>
           <p data-gp-loading>Starting autosave… If editing stays unavailable, <a class="link" href="">reload this page</a>.</p>
           <noscript><p>Enable JavaScript to autosave this draft.</p></noscript>
         </div>
         <fieldset disabled data-gp-fields class="space-y-5 min-w-0">
         <legend class="sr-only">Appointment details</legend>
-        <label class="form-control gap-2">
+        <label class="grid gap-2">
           <span>Appointment date (optional)</span>
           <input class="input" name="appointment_date" type="date" value="{{ draft.content.appointment_date | default(value="") }}">
         </label>
@@ -53,7 +53,7 @@
           ["allergies", "Allergies"]
         ] %}
         {% for field in fields %}
-          <div class="form-control gap-2">
+          <div class="grid gap-2">
             <label for="gp-field-{{ field[0] }}">{{ field[1] }}</label>
             <textarea class="textarea w-full" id="gp-field-{{ field[0] }}" name="{{ field[0] }}" rows="{% if loop.first %}4{% else %}2{% endif %}">{{ draft.content[field[0]] }}</textarea>
           </div>
@@ -61,11 +61,11 @@
         <fieldset class="space-y-3">
           <legend class="font-semibold">Supporting records</legend>
           <div class="grid gap-3 sm:grid-cols-2">
-            <label class="form-control gap-2">
+            <label class="grid gap-2">
               <span>From</span>
               <input class="input w-full" name="start_date" type="date" aria-describedby="gp-date-guidance" value="{{ draft.content.start_date | default(value="") }}">
             </label>
-            <label class="form-control gap-2">
+            <label class="grid gap-2">
               <span>To</span>
               <input class="input w-full" name="end_date" type="date" aria-describedby="gp-date-guidance" value="{{ draft.content.end_date | default(value="") }}">
             </label>
@@ -88,7 +88,7 @@
       </form>
   {% else %}
     <form method="get" action="{{ base }}" autocomplete="off" class="space-y-4">
-      <div class="form-control gap-2">
+      <div class="grid gap-2">
         <label for="gp-appointment-person">Person for GP appointment</label>
         <select id="gp-appointment-person" name="person_id" class="select w-full" required>
           <option value="">Select a person</option>
