@@ -6,11 +6,15 @@
     "build": "task frontend:build"
   },
   "devDependencies": {
+    "@html-eslint/eslint-plugin": "0.70.0",
+    "@html-eslint/parser": "0.70.0",
     "@tailwindcss/cli": "4.3.5",
     "axe-core": "4.14.1",
     "daisyui": "5.8.3",
+    "eslint": "10.17.0",
     "html5-qrcode": "2.3.9",
     "sortablejs": "1.15.7",
+    "stylelint": "18.3.0",
     "tailwindcss": "4.3.5"
   }
 }

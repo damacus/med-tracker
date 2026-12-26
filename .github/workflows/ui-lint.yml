@@ -1,0 +1,71 @@
+---
+name: UI lint
+
+"on":
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - assets/views/**
+      - assets/static/css/**
+      - eslint.config.mjs
+      - stylelint.config.mjs
+      - package.json
+      - package-lock.json
+      - scripts/ui-lint/**
+      - scripts/ui-report*.mjs
+      - Taskfile.yml
+      - Taskfiles/frontend.yml
+      - Taskfiles/ui.yml
+      - .github/workflows/ui-lint.yml
+  push:
+    branches: [main]
+    paths:
+      - assets/views/**
+      - assets/static/css/**
+      - eslint.config.mjs
+      - stylelint.config.mjs
+      - package.json
+      - package-lock.json
+      - scripts/ui-lint/**
+      - scripts/ui-report*.mjs
+      - Taskfile.yml
+      - Taskfiles/frontend.yml
+      - Taskfiles/ui.yml
+      - .github/workflows/ui-lint.yml
+
+permissions:
+  contents: read
+
+jobs:
+  warnings:
+    name: UI lint warnings
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52
+        with:
+          version: 3.52.0
+          repo-token: ${{ github.token }}
+      - name: Test UI lint tooling
+        run: task ui:test
+      - name: Compare pull request with its base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: task ui:lint:changed BASE="$BASE_SHA"
+      - name: Summarise current findings
+        if: github.event_name != 'pull_request'
+        run: |
+          task ui:lint
+          task ui:report

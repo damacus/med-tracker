@@ -1,0 +1,52 @@
+version: "3"
+
+tasks:
+  report:
+    desc: Summarise the latest UI lint report
+    cmds:
+      - node scripts/ui-report.mjs .task/ui-lint/report.json
+  lint:changed:
+    desc: Compare current UI warnings with a Git revision (BASE defaults to origin/main)
+    deps: [":frontend:install"]
+    env:
+      UI_BASE: '{{.BASE | default "origin/main"}}'
+    cmds:
+      - |
+        set -eu
+        revision=$(git rev-parse --verify --end-of-options "$UI_BASE^{commit}")
+        snapshot=$(mktemp -d)
+        trap 'rm -rf "$snapshot"' EXIT
+        git archive --output="$snapshot/assets.tar" "$revision" -- assets/views assets/static/css
+        tar -xf "$snapshot/assets.tar" -C "$snapshot"
+        UI_LINT_ROOT="$snapshot" UI_LINT_REPORT="$snapshot/base.json" node scripts/ui-lint/lint.mjs all > /dev/null
+        UI_LINT_REPORT="$snapshot/current.json" node scripts/ui-lint/lint.mjs all
+        node scripts/ui-report.mjs "$snapshot/current.json" "$snapshot/base.json"
+        mkdir -p .task/ui-lint
+        mv "$snapshot/current.json" .task/ui-lint/report.json
+  lint:
+    desc: Report UI convention warnings and save a JSON report
+    deps: [":frontend:install"]
+    env:
+      UI_LINT_ROOT: '{{.ROOT | default "."}}'
+    cmds:
+      - node scripts/ui-lint/lint.mjs all
+  lint:css:
+    desc: Report CSS convention warnings
+    deps: [":frontend:install"]
+    cmds:
+      - node scripts/ui-lint/lint.mjs css
+  lint:templates:
+    desc: Report template convention warnings
+    deps: [":frontend:install"]
+    cmds:
+      - node scripts/ui-lint/lint.mjs templates
+  lint:daisyui:
+    desc: Report DaisyUI usage warnings
+    deps: [":frontend:install"]
+    cmds:
+      - node scripts/ui-lint/lint.mjs daisyui
+  test:
+    desc: Check the UI warning tools
+    deps: [":frontend:install"]
+    cmds:
+      - node --test scripts/ui-lint/lint.test.mjs scripts/ui-report.test.mjs

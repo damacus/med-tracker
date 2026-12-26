@@ -22,6 +22,9 @@ includes:
   frontend:
     taskfile: Taskfiles/frontend.yml
     dir: .
+  ui:
+    taskfile: Taskfiles/ui.yml
+    dir: .
   client-tools:
     taskfile: client-tools/Taskfile.yml
     dir: client-tools
