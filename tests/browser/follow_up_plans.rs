@@ -891,6 +891,38 @@ async fn follow_up_plan_links_a_recorded_visit_and_keeps_undated_tracking_rows_b
                     .to_have_value(note)
                     .await
                     .unwrap();
+                let task_details = page.get_by_text("Reminder and private note", true);
+                task_details.press("Enter", None).await.unwrap();
+                for (size, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    for theme in ["light", "dark"] {
+                        harness::device_appearance(page, theme).await;
+                        page.get_by_text("Note which nights pain wakes me.", true)
+                            .scroll_into_view_if_needed()
+                            .await
+                            .unwrap();
+                        harness::capture(page, &format!("follow-up-task-{size}-{theme}")).await;
+                        task_details.press("Enter", None).await.unwrap();
+                        expect(page.get_by_label("Private note", true))
+                            .to_have_value(note)
+                            .await
+                            .unwrap();
+                        if size == "mobile" {
+                            page.get_by_role(AriaRole::Button, harness::named("Save note"))
+                                .evaluate::<bool>(
+                                    "button => { button.scrollIntoView({ block: 'center' }); return true; }",
+                                    None::<()>,
+                                )
+                                .await
+                                .unwrap();
+                        }
+                        harness::capture(page, &format!("follow-up-task-details-{size}-{theme}"))
+                            .await;
+                        task_details.press("Enter", None).await.unwrap();
+                    }
+                }
                 page.get_by_role(AriaRole::Link, harness::named("Print my plan"))
                     .click(None)
                     .await
