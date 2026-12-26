@@ -9,7 +9,9 @@ function doseNotice(message, refresh, refreshLabel, error = false) {
   const notice = document.createElement('div');
   notice.dataset.dashboardDoseNotice = '';
   notice.tabIndex = -1;
-  notice.className = error ? 'alert alert-error alert-soft mt-3' : 'alert alert-success alert-soft';
+  if (error) notice.className = 'alert alert-error alert-soft mt-3';
+  else if (refresh) notice.className = 'alert alert-success alert-soft';
+  else notice.className = 'w-fit text-sm font-medium';
   notice.setAttribute('role', error ? 'alert' : 'status');
   notice.textContent = message;
   if (refresh) {
@@ -24,15 +26,22 @@ function doseNotice(message, refresh, refreshLabel, error = false) {
   return notice;
 }
 
-function fullyVisibleAboveTray(element, dashboard, header, dock) {
-  const bounds = element.getBoundingClientRect();
+function doseNoticeScrollOffset(notice, dashboard, header, dock) {
+  const bounds = notice.getBoundingClientRect();
   const overlay = dashboard.querySelector('.dashboard-next-action-backdrop');
   const tray = dashboard.querySelector('[data-dashboard-next-action]');
-  const unobscuredBottom = [overlay, tray, dock].reduce((bottom, region) => {
+  const bottom = [overlay, tray, dock].reduce((bottom, region) => {
     const rect = region?.getBoundingClientRect();
     return rect?.height ? Math.min(bottom, rect.top) : bottom;
-  }, window.innerHeight);
-  return bounds.top >= (header?.getBoundingClientRect().bottom ?? 0) && bounds.bottom <= unobscuredBottom;
+  }, window.innerHeight) - 4;
+  const top = (header?.getBoundingClientRect().bottom ?? 0) + 4;
+  return Math.min(bounds.top - top, Math.max(0, bounds.bottom - bottom));
+}
+
+function focusDoseNotice(notice, dashboard, header, dock) {
+  const offset = doseNoticeScrollOffset(notice, dashboard, header, dock);
+  if (offset) window.scrollBy({ top: offset, behavior: 'instant' });
+  notice.focus({ preventScroll: true });
 }
 
 function dashboardAccessChanged(response) {
@@ -243,6 +252,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (!paused && staleAfterSave) {
       blockStaleDoseActions();
+      fallback.classList.add('dashboard-dose-fallback-inline');
       fallback.replaceChildren(doseNotice(dashboard.dataset.doseRefreshRequired, confirmedUrl, dashboard.dataset.refreshToday));
     }
     if (!paused) content.hidden = false;
@@ -478,6 +488,11 @@ document.addEventListener('DOMContentLoaded', () => {
     fallback.replaceChildren();
     announcement.textContent = '';
     let committed;
+    let receiptFocus;
+    let receiptScrollY;
+    const restoreReceiptFocus = () => receiptFocus && window.scrollY === receiptScrollY && (
+      document.activeElement === receiptFocus || (receiptFocus.inert && document.activeElement === document.body)
+    );
 
     try {
       const body = new URLSearchParams(new FormData(form));
@@ -530,8 +545,13 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       const saved = doseNotice(dashboard.dataset.doseRecorded, null, null);
+      fallback.classList.add('dashboard-dose-fallback-inline');
       fallback.append(saved);
-      if (focusNotice) saved.focus({ preventScroll: true });
+      if (focusNotice && !doseNoticeScrollOffset(saved, dashboard, header, dock)) {
+        saved.focus({ preventScroll: true });
+      } else announcement.textContent = dashboard.dataset.doseRecorded;
+      if (focusNotice) receiptFocus = document.activeElement;
+      receiptScrollY = window.scrollY;
       const stock = body.get('taken_from_medication_id');
       const medicine = new URL(form.action).pathname.split('/').pop();
       for (const action of dashboard.querySelectorAll(dashboardDoseActions)) {
@@ -560,7 +580,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const view = sameView(update, url, selector.dataset.selectedPerson) && !update.dialog
         ? update : null;
-      const restoreFocus = document.activeElement === saved;
+      const restoreFocus = restoreReceiptFocus();
       const scroll = { left: window.scrollX, top: window.scrollY, behavior: 'instant' };
       saved.remove();
 
@@ -569,30 +589,29 @@ document.addEventListener('DOMContentLoaded', () => {
         view ? null : url,
         dashboard.dataset.refreshToday,
       );
-      if (!view) blockStaleDoseActions();
+      const row = view && [...view.content.querySelectorAll('[data-medication-take-id]')]
+        .find(element => element.dataset.medicationTakeId === committed);
+      const status = row?.querySelector('[data-dashboard-taken]');
+      if (status) status.after(notice);
+      else fallback.append(notice);
       if (view) {
         replaceDashboard(view);
         staleAfterSave = false;
-        const row = [...view.content.querySelectorAll('[data-medication-take-id]')]
-          .find(element => element.dataset.medicationTakeId === committed);
-        row?.querySelector('.dashboard-row-content').append(notice);
-      }
+      } else blockStaleDoseActions();
       window.scrollTo(scroll);
-      if (!notice.isConnected || !fullyVisibleAboveTray(notice, dashboard, header, dock)) fallback.append(notice);
-      window.scrollTo(scroll);
-      if (restoreFocus) notice.focus({ preventScroll: true });
-      else {
-        fallback.classList.add('dashboard-dose-fallback-inline');
-        announcement.textContent = view ? dashboard.dataset.doseRecorded : dashboard.dataset.doseRefreshRequired;
-      }
+      if (restoreFocus) focusDoseNotice(notice, dashboard, header, dock);
+      else announcement.textContent = view ? dashboard.dataset.doseRecorded : dashboard.dataset.doseRefreshRequired;
     } catch {
       if (retired) return;
       blockStaleDoseActions();
       if (committed) {
+        const restoreFocus = !latestSwitch && restoreReceiptFocus();
         retireDoseDialog(dialog);
         const notice = doseNotice(dashboard.dataset.doseRefreshRequired, url, dashboard.dataset.refreshToday);
+        fallback.classList.add('dashboard-dose-fallback-inline');
         fallback.replaceChildren(notice);
-        if (!latestSwitch) notice.focus({ preventScroll: true });
+        if (restoreFocus) focusDoseNotice(notice, dashboard, header, dock);
+        else announcement.textContent = dashboard.dataset.doseRefreshRequired;
         return;
       }
       unconfirmedDose = url;

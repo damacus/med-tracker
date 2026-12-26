@@ -259,8 +259,8 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 let tray = page.locator("[data-dashboard-next-action]");
                 expect(tray.clone()).to_be_visible().await.unwrap();
                 let action = tray.locator("button[data-dose-form-url*='record_occurrence_key=']");
+                let key: String = action.evaluate("a => new URL(a.dataset.doseFormUrl, location.href).searchParams.get('record_occurrence_key')", None::<&()>).await.unwrap();
                 if remaining < 2 {
-                    let key: String = action.evaluate("a => new URL(a.dataset.doseFormUrl, location.href).searchParams.get('record_occurrence_key')", None::<&()>).await.unwrap();
                     assert_ne!(key, first_key, "recording must advance to the next due occurrence");
                     jump_to_next_dose(page, false).await;
                     page.keyboard().press("Tab", None).await.unwrap();
@@ -272,18 +272,74 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 action.press("Enter", None).await.unwrap();
                 let form = page.locator("#record-dose-dialog form[data-dose-form]");
                 expect(form.clone()).to_be_visible().await.unwrap();
-                page.evaluate::<()>("() => { window.doseMobileShell = document.querySelector('.dock'); window.scrollTo(0, 40); window.doseScrollY = scrollY; document.querySelector('.dashboard-as-needed').open = false; }", None::<()>).await.unwrap();
+                let start = if remaining == 1 { 360 } else { 40 };
+                page.evaluate::<()>("start => { window.doseMobileShell = document.querySelector('.dock'); window.scrollTo(0, start); document.querySelector('.dashboard-as-needed').open = false; }", Some(&start)).await.unwrap();
                 form.locator("[name=actual_dose_amount]").fill("2", None).await.unwrap();
+                if remaining > 0 {
+                    page.evaluate::<()>(r"() => {
+                        const fetchOriginal = window.fetch;
+                        window.fetch = async (url, options) => {
+                            const response = await fetchOriginal(url, options);
+                            if (options?.method === 'POST') {
+                                window.fetch = fetchOriginal;
+                                const text = response.text.bind(response);
+                                response.text = () => new Promise(resolve => {
+                                    window.releaseDoseBody = () => resolve(text());
+                                });
+                            }
+                            return response;
+                        };
+                    }", None::<()>).await.unwrap();
+                }
                 form.locator("button[type=submit]").press("Enter", None).await.unwrap();
-                let notice = page.locator("[data-dashboard-dose-notice]");
+                if remaining > 0 {
+                    let pending = page.locator("[data-dashboard-dose-fallback] [data-dashboard-dose-notice]");
+                    expect(pending.clone()).to_have_text("Dose recorded.").await.unwrap();
+                    page.wait_for_function("() => typeof window.releaseDoseBody === 'function'", None).await.unwrap();
+                    if remaining == 2 {
+                        let in_flow: bool = pending.evaluate(r"notice => {
+                            const top = notice.getBoundingClientRect().top;
+                            const start = scrollY;
+                            window.scrollBy({top: 120, behavior: 'instant'});
+                            const moved = scrollY - start;
+                            const inFlow = moved > 0 && Math.abs(notice.getBoundingClientRect().top - top + moved) < 1;
+                            window.scrollTo({top: start, behavior: 'instant'});
+                            return inFlow;
+                        }", None::<()>).await.unwrap();
+                        assert!(in_flow, "the pending confirmation must stay in the dashboard flow");
+                    } else {
+                        let offscreen_unfocused: bool = pending.evaluate(
+                            "notice => notice.getBoundingClientRect().bottom < document.querySelector('.shell-header').getBoundingClientRect().bottom && document.activeElement !== notice",
+                            None::<()>,
+                        ).await.unwrap();
+                        assert!(offscreen_unfocused, "a pending confirmation above the viewport must leave focus in place");
+                        page.evaluate::<()>("() => { window.scrollBy({top: 120, behavior: 'instant'}); window.doseScrollY = scrollY; }", None::<()>).await.unwrap();
+                    }
+                    page.evaluate::<()>("() => { window.releaseDoseBody(); delete window.releaseDoseBody; }", None::<()>).await.unwrap();
+                }
+                let recorded_row = page.locator(format!(".dashboard-timeline-row[data-occurrence-key='{key}']"));
+                let notice = recorded_row.locator("[data-dashboard-dose-notice]");
                 expect(notice.clone()).to_have_text("Dose recorded.").await.unwrap();
                 expect(page.locator("[data-dashboard-action][data-pending-dose]")).to_have_count(0).await.unwrap();
-                expect(notice.clone()).to_be_focused().await.unwrap();
-                let accessible: bool = notice.evaluate("notice => { const rect = notice.getBoundingClientRect(); const overlay = Array.from(document.querySelectorAll('.dashboard-next-action-backdrop, [data-dashboard-next-action], .dock')).map(el => el.getBoundingClientRect()).filter(rect => rect.height); const header = document.querySelector('.shell-header'); return window.doseMobileShell === document.querySelector('.dock') && scrollY === window.doseScrollY && !document.querySelector('.dashboard-as-needed').open && rect.top >= header.getBoundingClientRect().bottom && overlay.every(region => rect.bottom <= region.top); }", None::<&()>).await.unwrap();
-                assert!(accessible, "mobile confirmation keeps the viewport, shell and disclosure state, and clears the overlay");
+                if remaining == 1 {
+                    let stayed: bool = notice.evaluate("notice => document.activeElement !== notice && scrollY === window.doseScrollY", None::<()>).await.unwrap();
+                    assert!(stayed, "the settled confirmation must preserve the user's intervening scroll");
+                } else {
+                    expect(notice.clone()).to_be_focused().await.unwrap();
+                    let accessible: bool = notice.evaluate("notice => { const rect = notice.getBoundingClientRect(); const overlay = Array.from(document.querySelectorAll('.dashboard-next-action-backdrop, [data-dashboard-next-action], .dock')).map(el => el.getBoundingClientRect()).filter(rect => rect.height); const header = document.querySelector('.shell-header'); return window.doseMobileShell === document.querySelector('.dock') && !document.querySelector('.dashboard-as-needed').open && rect.top >= header.getBoundingClientRect().bottom && overlay.every(region => rect.bottom <= region.top); }", None::<&()>).await.unwrap();
+                    assert!(accessible, "mobile confirmation keeps the shell and disclosure state and focuses the result clear of the overlay");
+                }
                 if remaining == 2 {
                     let (file, options) = screenshot("recorded-in-place-mobile.png");
                     page.screenshot_to_file(&file, options).await.unwrap();
+                    let in_flow: bool = notice.evaluate(r"notice => {
+                        const top = notice.getBoundingClientRect().top;
+                        const start = scrollY;
+                        window.scrollBy({top: 120, behavior: 'instant'});
+                        const moved = scrollY - start;
+                        return moved > 0 && Math.abs(notice.getBoundingClientRect().top - top + moved) < 1;
+                    }", None::<()>).await.unwrap();
+                    assert!(in_flow, "the confirmation must scroll with its recorded dose");
                 }
                 if remaining == 1 {
                     expect(page.locator(".dashboard-next-action-backdrop")).to_be_hidden().await.unwrap();
@@ -540,6 +596,7 @@ async fn dashboard_compact_cards_keep_identity_and_keyboard_secondary_actions() 
             }).exec(&journey.admin).await.unwrap();
             harness::sign_in(journey).await;
             let page = &journey.page;
+            let taken = page.locator(".dashboard-timeline-row:has(h3 a:text-is('Synthetic completed medicine')):has([data-marker=timeline_taken])");
             for (size, width, height) in [("desktop", 1280, 1000), ("mobile", 360, 800)] {
                 page.set_viewport_size(Viewport { width, height }).await.unwrap();
                 page.goto(&format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=all", journey.origin), None).await.unwrap();
@@ -581,18 +638,23 @@ async fn dashboard_compact_cards_keep_identity_and_keyboard_secondary_actions() 
                 assert!(name.evaluate::<bool>("node => !node.closest('[aria-hidden=true]')", None::<()>).await.unwrap(), "the complete person name must be available to assistive technology");
                 let corner: bool = compact.first().evaluate("row => { const card = row.querySelector('.dashboard-timeline-card').getBoundingClientRect(); const avatar = row.querySelector('.dashboard-identity').getBoundingClientRect(); return avatar.top >= card.top && avatar.top - card.top <= 24 && avatar.right <= card.right && card.right - avatar.right <= 24; }", None::<&()>).await.unwrap();
                 assert!(corner, "patient avatar must stay in the card's top-right corner at {width}px");
-                let taken = page.locator(".dashboard-timeline-row:has(h3 a:text-is('Synthetic completed medicine'))");
                 expect(taken.locator("[data-marker=timeline_taken]")).to_be_visible().await.unwrap();
-                let disabled: bool = taken.evaluate("row => [...row.querySelectorAll('button')].some(button => button.disabled && /Taken/.test(button.textContent))", None::<&()>).await.unwrap();
-                assert!(disabled, "completed dose must retain a disabled Taken button");
+                assert_eq!(taken.get_by_role(AriaRole::Button, None).count().await.unwrap(), 0,
+                    "completed doses must show a status label without a button");
+                let status = taken.get_by_text(
+                    &format!("Taken · Synthetic completed medicine · {person_name} · 00:00"),
+                    true,
+                );
+                expect(status.clone()).to_be_visible().await.unwrap();
+                assert!(status.evaluate::<bool>(
+                    "status => !status.closest('[aria-hidden=true], [inert]') && status.tabIndex < 0",
+                    None::<()>,
+                ).await.unwrap(), "Taken must be readable by assistive technology and skipped by keyboard focus");
                 expect(taken.locator("article time")).to_be_visible().await.unwrap();
                 assert!(taken.locator("article time").evaluate::<bool>(
                     r"time => /^\d\d:\d\d$/.test(time.innerText) && !!time.dateTime", None::<()>
                 ).await.unwrap());
-                if size == "desktop" {
-                    let aligned: bool = page.evaluate("() => { const open = document.querySelector('.dashboard-timeline-row[data-status=available] [data-dashboard-action]'); const taken = document.querySelector('[data-dashboard-taken]'); return !!open && !!taken && Math.abs(open.getBoundingClientRect().right - taken.getBoundingClientRect().right) < 1; }", None::<&()>).await.unwrap();
-                    assert!(aligned, "Taken must replace Take in the same desktop action position");
-                } else {
+                if size == "mobile" {
                     expect(page.locator("[data-dashboard-next-action]")).to_be_visible().await.unwrap();
                 }
                 let controls = if size == "desktop" { compact.first() } else { page.locator("[data-dashboard-next-action]") };
@@ -687,7 +749,7 @@ async fn dashboard_timeline_lists_every_today_occurrence_once_in_order() {
                 .collect();
             assert_eq!(rendered, times.to_vec(), "every scheduled time must be present in chronological order: {timeline}");
 
-            expect(page.locator("[data-dashboard-taken]:disabled").first()).to_be_visible().await.unwrap();
+            expect(page.locator("[data-dashboard-taken]").first()).to_be_visible().await.unwrap();
             expect(page.get_by_text("As needed", true).first()).to_be_visible().await.unwrap();
             expect(page.locator("#dashboard button[data-dose-form-url*='record_source_type=person_medication']")).to_be_visible().await.unwrap();
             assert_eq!(

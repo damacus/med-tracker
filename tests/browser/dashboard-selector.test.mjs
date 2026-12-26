@@ -199,8 +199,8 @@ test('crossing to mobile keeps a supporting panel open while it contains focus',
   assert.equal(layout.panel.open, true);
 });
 
-test('dose confirmation visibility includes the sticky header and the tray without its backdrop', () => {
-  const { fullyVisibleAboveTray } = runInNewContext(source + '\n({ fullyVisibleAboveTray })', {
+test('dose confirmation scrolls just clear of the header and the tray without its backdrop', () => {
+  const { doseNoticeScrollOffset } = runInNewContext(source + '\n({ doseNoticeScrollOffset })', {
     document: { addEventListener() {} },
     window: { innerHeight: 654 },
   });
@@ -210,9 +210,9 @@ test('dose confirmation visibility includes the sticky header and the tray witho
   const dashboard = { querySelector: selector => selector.includes('backdrop') ? region(0, 0) : region(410, 585) };
   const header = region(0, 56);
   const dock = region(585, 654);
-  assert.equal(fullyVisibleAboveTray(region(35, 74), dashboard, header, dock), false);
-  assert.equal(fullyVisibleAboveTray(region(400, 445), dashboard, header, dock), false);
-  assert.equal(fullyVisibleAboveTray(region(82, 126), dashboard, header, dock), true);
+  assert.equal(doseNoticeScrollOffset(region(35, 74), dashboard, header, dock), -25);
+  assert.equal(doseNoticeScrollOffset(region(400, 445), dashboard, header, dock), 39);
+  assert.equal(doseNoticeScrollOffset(region(82, 126), dashboard, header, dock), 0);
 });
 
 test('a confirmed dose only pauses related Give buttons while the response finishes', () => {
