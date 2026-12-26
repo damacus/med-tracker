@@ -92,6 +92,14 @@ class MeasurementSync(private val queue: OfflineQueueRepository) {
                 _access.value == Access.OFFLINE && compare(selected.comparisonWeights)
         }
 
+    fun canResumeCatalogueDraft(selected: Scope, original: WeightReading?): Boolean? =
+        synchronized(scopeLock) {
+            if (scope === selected && selected.catalogue && selected.confirmedWrite && _access.value == Access.WRITABLE) {
+                original == null || (original.personId == selected.personId &&
+                    selected.confirmedVersions[original.portableId] == original.etag)
+            } else null
+        }
+
     suspend fun forgetSession(queueSessionId: String?, owner: SessionOwner?) {
         queue.removeWhere {
             it.type == MutationType.WRITE_WEIGHT && it.offlineQueueSessionId == queueSessionId &&

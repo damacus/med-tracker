@@ -3,7 +3,6 @@ package io.damacus.medtracker
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -48,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.fragment.app.FragmentActivity
 import io.damacus.medtracker.data.api.OwnerReferrals
 import io.damacus.medtracker.data.model.HouseholdAdminSettingsDto
 import io.damacus.medtracker.data.model.MedicationDto
@@ -109,6 +110,11 @@ import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.damacus.medtracker.auth.AppLockScreen
+import io.damacus.medtracker.auth.BiometricAppLock
+import io.damacus.medtracker.auth.ProtectedSessionContent
+import io.damacus.medtracker.data.AppSession
+import io.damacus.medtracker.ui.MainUiState
 import io.damacus.medtracker.auth.LocalDevConnectionBuilder
 import io.damacus.medtracker.auth.MobileAuthDiscovery
 import io.damacus.medtracker.data.model.SessionPayload
@@ -136,13 +142,15 @@ enum class AppDestination(val label: String) {
     Profile("Profile")
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private lateinit var authorizationService: AuthorizationService
     private var pendingInstance: String? = null
     private var pendingState: String? = null
     private var pendingRevision: String? = null
     private val sessionManager by lazy { (application as MedTrackerApplication).sessionManager }
+    private lateinit var biometricLock: BiometricAppLock
+    private var foreground by mutableStateOf(false)
     private val offlineQueueRepository by lazy { (application as MedTrackerApplication).offlineQueueRepository }
     private val reminderScheduler by lazy { (application as MedTrackerApplication).reminderScheduler }
     private val networkMonitor by lazy { LiveNetworkMonitor(applicationContext) }
@@ -223,6 +231,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        biometricLock = BiometricAppLock(this) {
+            sessionManager.sessionState.value.revision
+        }
         pendingInstance = savedInstanceState?.getString("mobileAuthInstance")
         pendingState = savedInstanceState?.getString("mobileAuthState")
         pendingRevision = savedInstanceState?.getString("mobileAuthRevision")
@@ -235,24 +246,49 @@ class MainActivity : ComponentActivity() {
         setContent {
             MedTrackerTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    MedTrackerApp(
-                        mainViewModel = mainViewModel,
-                        dashboardViewModel = dashboardViewModel,
-                        medicationViewModel = medicationViewModel,
-                        scheduleViewModel = scheduleViewModel,
-                        householdViewModel = householdViewModel,
-                        healthEventsViewModel = healthEventsViewModel,
-                        medicationLookupViewModel = medicationLookupViewModel,
-                        administrationViewModel = administrationViewModel,
-                        reportsViewModel = reportsViewModel,
-                        profileViewModel = profileViewModel,
-                        weightViewModel = weightViewModel,
-                        measurementTracking = (application as MedTrackerApplication).weightTracking,
-                        reminderScheduler = reminderScheduler,
-                        networkMonitor = networkMonitor,
-                        offlineQueueRepository = offlineQueueRepository,
-                        onOidcSignIn = ::startOidcSignIn
-                    )
+                    val session by mainViewModel.sessionState.collectAsStateWithLifecycle()
+                    val mainUiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+                    val protected = session.isLoggedIn || mainUiState.householdSelection != null
+                    val shielded = protected && (biometricLock.appLock.locked ||
+                        (biometricLock.appLock.enabled && !foreground))
+                    SideEffect {
+                        findViewById<android.view.View>(android.R.id.content).alpha = if (shielded) 0f else 1f
+                    }
+                    ProtectedSessionContent(
+                        sessionKey = session.revision to session.owner,
+                        shielded = shielded,
+                        retainDrafts = biometricLock.appLock.enabled,
+                        lockContent = {
+                            if (foreground) AppLockScreen(
+                                message = biometricLock.message,
+                                isAuthenticating = biometricLock.isAuthenticating,
+                                onUnlock = { biometricLock.authenticate() },
+                                onSignOut = { mainViewModel.logout(session.revision) }
+                            )
+                        }
+                    ) {
+                        MedTrackerApp(
+                            session = session,
+                            mainUiState = mainUiState,
+                            mainViewModel = mainViewModel,
+                            dashboardViewModel = dashboardViewModel,
+                            medicationViewModel = medicationViewModel,
+                            scheduleViewModel = scheduleViewModel,
+                            householdViewModel = householdViewModel,
+                            healthEventsViewModel = healthEventsViewModel,
+                            medicationLookupViewModel = medicationLookupViewModel,
+                            administrationViewModel = administrationViewModel,
+                            reportsViewModel = reportsViewModel,
+                            profileViewModel = profileViewModel,
+                            weightViewModel = weightViewModel,
+                            measurementTracking = (application as MedTrackerApplication).weightTracking,
+                            reminderScheduler = reminderScheduler,
+                            networkMonitor = networkMonitor,
+                            offlineQueueRepository = offlineQueueRepository,
+                            biometricLock = biometricLock,
+                            onOidcSignIn = ::startOidcSignIn
+                        )
+                    }
                 }
             }
         }
@@ -263,6 +299,24 @@ class MainActivity : ComponentActivity() {
         outState.putString("mobileAuthState", pendingState)
         outState.putString("mobileAuthRevision", pendingRevision)
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onStop() {
+        biometricLock.onStop()
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+    }
+
+    override fun onPause() {
+        if (biometricLock.appLock.enabled && sessionManager.sessionState.value.isLoggedIn) {
+            findViewById<android.view.View>(android.R.id.content).alpha = 0f
+        }
+        foreground = false
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -311,7 +365,9 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MedTrackerApp(
+private fun MedTrackerApp(
+    session: AppSession,
+    mainUiState: MainUiState,
     mainViewModel: MainViewModel,
     dashboardViewModel: DashboardViewModel,
     medicationViewModel: MedicationViewModel,
@@ -327,10 +383,9 @@ fun MedTrackerApp(
     reminderScheduler: ReminderScheduler,
     networkMonitor: NetworkMonitor,
     offlineQueueRepository: OfflineQueueRepository,
+    biometricLock: BiometricAppLock,
     onOidcSignIn: (String) -> Unit
 ) {
-    val session by mainViewModel.sessionState.collectAsStateWithLifecycle()
-    val mainUiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val collectedDashboardUiState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
     val collectedMedUiState by medicationViewModel.uiState.collectAsStateWithLifecycle()
     val collectedSchedUiState by scheduleViewModel.uiState.collectAsStateWithLifecycle()
@@ -878,6 +933,10 @@ fun MedTrackerApp(
                                         isSavingPreferences = profileUiState.isSaving,
                                         preferencesError = profileUiState.errorMessage,
                                         preferencesStatusMessage = profileUiState.statusMessage,
+                                        biometricLockEnabled = biometricLock.appLock.enabled,
+                                        biometricLockBusy = biometricLock.isAuthenticating,
+                                        biometricLockMessage = biometricLock.message,
+                                        onBiometricLockChange = biometricLock::setEnabled,
                                         onUpdateNotificationPreferences = { updated ->
                                             profileViewModel.updateNotificationPreferences(updated)
                                         },

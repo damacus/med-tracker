@@ -53,6 +53,7 @@ import io.damacus.medtracker.ui.theme.MedTrackerPrimary
 import io.damacus.medtracker.ui.theme.NoticeAmberBg
 import io.damacus.medtracker.ui.theme.NoticeAmberBorder
 import io.damacus.medtracker.ui.theme.NoticeAmberText
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,7 +75,7 @@ fun MedicationDetailScreen(
         var reasonText by remember { mutableStateOf("Restock") }
         val parsedQty = newQtyText.toDoubleOrNull()
         val qtyValid = parsedQty != null && parsedQty >= 0.0
-        AlertDialog(
+        if (!LocalAppPrivacyShielded.current) AlertDialog(
             onDismissRequest = { showRestockDialog = false },
             title = { Text("Restock / Adjust Inventory") },
             text = {

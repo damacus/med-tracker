@@ -4,12 +4,17 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -17,6 +22,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.damacus.medtracker.auth.ProtectedSessionContent
 import io.damacus.medtracker.data.CredentialStore
 import io.damacus.medtracker.data.SessionManager
 import io.damacus.medtracker.data.api.ApiResult
@@ -54,35 +64,7 @@ class MeasurementsNavigationUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun authorisedCarerRecordsCorrectsAndDeletesStandaloneReadings() {
-        val worker = CoroutineScope(Dispatchers.IO)
-        try {
-            val sessions = SessionManager(object : CredentialStore {
-                override fun read(): String? = null
-                override fun write(value: String) = Unit
-                override fun clear() = Unit
-            })
-            sessions.saveSession(SessionPayload(
-                accessToken = "fictional-token", refreshToken = "fictional-refresh",
-                me = UserDto(id = 1), household = HouseholdDto(id = 2)
-            ), "https://example.test/")
-            val portable = "276bff14-dd94-41e8-b300-102de072dc81"
-            val api = FictionalMeasurements(portable)
-            val network = object : NetworkMonitor { override val isOnline = MutableStateFlow(true) }
-            val tracking = AndroidWeightTracking(sessions, OfflineQueueRepository(), network, worker,
-                catalogueTransportFor = { _, _, _, _ -> api })
-            val session = sessions.sessionState.value
-            compose.setContent {
-                MedTrackerTheme {
-                    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        MeasurementsRoute(session.revision, session.owner,
-                            listOf(PersonDto(1, portable, "Fictional Person")), 1, true, tracking, {})
-                    }
-                }
-            }
-
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithText("Checking measurement access…").fetchSemanticsNodes().isEmpty()
-            }
+        withMeasurementFixture {
             val today = LocalDate.now(ZoneId.of("Europe/London")).toString()
             tap("Record a reading")
             tap("Blood pressure")
@@ -122,6 +104,76 @@ class MeasurementsNavigationUiTest {
             tap("Record a reading")
             tap("Height")
             visible("Unit: ft and in")
+        }
+    }
+
+    @Test fun activeMeasurementDraftReturnsAfterLockAndFreshWriteAccess() {
+        val shielded = mutableStateOf(false)
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+
+        withMeasurementFixture(owner, shielded) {
+            tap("Record a reading")
+            tap("Blood pressure")
+            input("Systolic", "120")
+            compose.runOnIdle {
+                shielded.value = true
+                owner.lifecycle.currentState = Lifecycle.State.STARTED
+            }
+            visible("Locked fixture")
+            compose.onNodeWithText("120").assertDoesNotExist()
+            compose.runOnIdle {
+                owner.lifecycle.currentState = Lifecycle.State.RESUMED
+                shielded.value = false
+            }
+            visible("120")
+            tap("Save")
+            visible("Enter a number for diastolic.")
+        }
+    }
+
+    private fun withMeasurementFixture(
+        owner: LifecycleOwner? = null,
+        shielded: State<Boolean> = mutableStateOf(false),
+        assertions: () -> Unit
+    ) {
+        val worker = CoroutineScope(Dispatchers.IO)
+        try {
+            val sessions = SessionManager(object : CredentialStore {
+                override fun read(): String? = null
+                override fun write(value: String) = Unit
+                override fun clear() = Unit
+            })
+            sessions.saveSession(SessionPayload(
+                accessToken = "fictional-token", refreshToken = "fictional-refresh",
+                me = UserDto(id = 1), household = HouseholdDto(id = 2)
+            ), "https://example.test/")
+            val portable = "276bff14-dd94-41e8-b300-102de072dc81"
+            val api = FictionalMeasurements(portable)
+            val network = object : NetworkMonitor { override val isOnline = MutableStateFlow(true) }
+            val tracking = AndroidWeightTracking(sessions, OfflineQueueRepository(), network, worker,
+                catalogueTransportFor = { _, _, _, _ -> api })
+            val session = sessions.sessionState.value
+            compose.setContent {
+                MedTrackerTheme {
+                    CompositionLocalProvider(LocalLifecycleOwner provides (owner ?: LocalLifecycleOwner.current)) {
+                        ProtectedSessionContent(session.revision, shielded.value, retainDrafts = owner != null, lockContent = {
+                            Text("Locked fixture")
+                        }) {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                                MeasurementsRoute(session.revision, session.owner,
+                                    listOf(PersonDto(1, portable, "Fictional Person")), 1, true, tracking, {})
+                            }
+                        }
+                    }
+                }
+            }
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("Record a reading") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertions()
         } finally {
             worker.cancel()
         }

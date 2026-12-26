@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountCircle
@@ -54,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -71,6 +73,10 @@ fun ProfileScreen(
     isSavingPreferences: Boolean = false,
     preferencesError: String? = null,
     preferencesStatusMessage: String? = null,
+    biometricLockEnabled: Boolean = false,
+    biometricLockBusy: Boolean = false,
+    biometricLockMessage: String? = null,
+    onBiometricLockChange: (Boolean) -> Unit = {},
     onUpdateNotificationPreferences: (NotificationPreferencesDto) -> Unit = {},
     onRetryLoadPreferences: () -> Unit = {},
     onLogoutClick: () -> Unit
@@ -385,6 +391,26 @@ fun ProfileScreen(
                     label = "Permission Level",
                     value = role
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = biometricLockEnabled,
+                            enabled = !biometricLockBusy,
+                            role = Role.Switch,
+                            onValueChange = onBiometricLockChange
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Biometric lock", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = biometricLockEnabled,
+                        enabled = !biometricLockBusy,
+                        onCheckedChange = null
+                    )
+                }
+                biometricLockMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             }
 
             Spacer(modifier = Modifier.height(8.dp))

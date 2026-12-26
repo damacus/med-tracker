@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 
 enum class DoseOutcomeType {
     TAKEN,
@@ -49,7 +50,7 @@ fun DoseOutcomeDialog(
     var selectedReason by remember { mutableStateOf(NotTakenReason.REFUSED) }
     var notes by remember { mutableStateOf("") }
 
-    AlertDialog(
+    if (!LocalAppPrivacyShielded.current) AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = "Record Outcome: $medicationName") },
         text = {

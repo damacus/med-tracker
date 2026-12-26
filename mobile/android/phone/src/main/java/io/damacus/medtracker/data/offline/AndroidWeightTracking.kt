@@ -166,6 +166,12 @@ class AndroidWeightTracking(
         return sync.offlineWeightCheck(active.scope, compare)
     }
 
+    fun canResumeCatalogueDraft(personId: String, original: WeightReading?): Boolean? {
+        val active = selection.value ?: return null
+        if (active.scope.personId != personId || active.scope.revision != sessions.sessionState.value.revision) return null
+        return sync.canResumeCatalogueDraft(active.scope, original)
+    }
+
     override suspend fun enqueue(personId: String, mutation: WeightMutation): Boolean {
         val active = selection.value ?: return false
         if (active.scope.personId != personId || active.scope.revision != sessions.sessionState.value.revision) return false

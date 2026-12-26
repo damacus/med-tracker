@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 import io.damacus.medtracker.data.model.LocationDto
 import io.damacus.medtracker.ui.theme.MedTrackerPrimary
 
@@ -52,7 +53,7 @@ fun LocationListScreen(
     if (showCreateDialog) {
         var nameText by remember { mutableStateOf("") }
         var descriptionText by remember { mutableStateOf("") }
-        AlertDialog(
+        if (!LocalAppPrivacyShielded.current) AlertDialog(
             onDismissRequest = { showCreateDialog = false },
             title = { Text("Add Storage Location") },
             text = {

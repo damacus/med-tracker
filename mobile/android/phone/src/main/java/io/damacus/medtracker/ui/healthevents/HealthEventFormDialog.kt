@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 import io.damacus.medtracker.data.model.PersonDto
 import io.damacus.medtracker.ui.theme.MedTrackerPrimary
 import java.time.LocalDate
@@ -63,7 +64,7 @@ fun HealthEventFormDialog(
     val dateValid = isValidEventDate(startedOnText)
     val canSubmit = selectedPersonId != null && titleText.isNotBlank() && dateValid
 
-    AlertDialog(
+    if (!LocalAppPrivacyShielded.current) AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
@@ -92,7 +93,7 @@ fun HealthEventFormDialog(
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                         shape = RoundedCornerShape(12.dp)
                     )
-                    ExposedDropdownMenu(
+                    if (!LocalAppPrivacyShielded.current) ExposedDropdownMenu(
                         expanded = personExpanded,
                         onDismissRequest = { personExpanded = false }
                     ) {

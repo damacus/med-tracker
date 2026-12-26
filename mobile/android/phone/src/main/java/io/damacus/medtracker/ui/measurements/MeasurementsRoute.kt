@@ -58,6 +58,8 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
+import io.damacus.medtracker.auth.LocalRetainAppLockDrafts
 
 private class ReadingPreferences(context: Context, owner: SessionOwner) {
     private val prefs = context.getSharedPreferences("measurement_choices", Context.MODE_PRIVATE)
@@ -105,9 +107,12 @@ internal fun MeasurementsRoute(
         return
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val retainDrafts = LocalRetainAppLockDrafts.current
+    var requiresFreshAccess by remember(revision, id) { mutableStateOf(false) }
     var active by remember(lifecycle, revision, id) { mutableStateOf(false) }
     DisposableEffect(lifecycle, revision, id, tracking) {
         fun update(visible: Boolean) {
+            if (!visible && retainDrafts) requiresFreshAccess = true
             active = visible && tracking.selectCatalogue(id)
             if (!visible) tracking.clearPerson()
         }
@@ -152,17 +157,19 @@ internal fun MeasurementsRoute(
     val writable = active && online && access == MeasurementSync.Access.WRITABLE
     val offlineWrite = active && confirmed && access == MeasurementSync.Access.OFFLINE
     val figuresVisible = showWeightFigures && active && online && lastAuthority == access
-    val mayShowDraft = writable || offlineWrite
+    val restoredDraftAccess = if (requiresFreshAccess && writable) tracking.canResumeCatalogueDraft(id, entry?.original) else null
+    val mayShowDraft = if (requiresFreshAccess) restoredDraftAccess == true else writable || offlineWrite
     val zone = knownZone?.let { runCatching { ZoneId.of(it) }.getOrNull() }
 
     LaunchedEffect(access, active, online, timeZone) {
         if (!active || !online || access in setOf(MeasurementSync.Access.DENIED, MeasurementSync.Access.UNAVAILABLE)) {
             showWeightFigures = false
         }
-        if (!active || access in setOf(MeasurementSync.Access.DENIED, MeasurementSync.Access.READ_ONLY, MeasurementSync.Access.UNAVAILABLE)) {
+        val denied = active && access in setOf(MeasurementSync.Access.DENIED, MeasurementSync.Access.READ_ONLY)
+        if (!active || denied || access == MeasurementSync.Access.UNAVAILABLE) {
             confirmed = false
             knownZone = null
-            entry = null
+            if (!retainDrafts || denied) entry = null
             choiceTime = null
             deletion = null
             warning = null
@@ -174,6 +181,17 @@ internal fun MeasurementsRoute(
         if (active && access == MeasurementSync.Access.WRITABLE) confirmed = true
         if (active && access in setOf(MeasurementSync.Access.WRITABLE, MeasurementSync.Access.READ_ONLY)) {
             knownZone = timeZone
+        }
+    }
+    LaunchedEffect(restoredDraftAccess) {
+        when (restoredDraftAccess) {
+            true -> requiresFreshAccess = false
+            false -> {
+                entry = null
+                message = "This reading changed. Start a new correction."
+                requiresFreshAccess = false
+            }
+            null -> Unit
         }
     }
     LaunchedEffect(receipt, pendingId) {
@@ -306,7 +324,7 @@ internal fun MeasurementsRoute(
     }
 
     warning?.let { check ->
-        if (mayShowDraft) AlertDialog(
+        if (mayShowDraft && !LocalAppPrivacyShielded.current) AlertDialog(
             onDismissRequest = { warning = null },
             title = { Text("Check your reading") },
             text = {
@@ -327,7 +345,7 @@ internal fun MeasurementsRoute(
         )
     }
     deletion?.let { target ->
-        if (mayShowDraft) AlertDialog(
+        if (mayShowDraft && !LocalAppPrivacyShielded.current) AlertDialog(
             onDismissRequest = { deletion = null },
             title = { Text("Delete reading?") },
             text = { Text("${person.name} · ${target.valueLabel()} · ${target.localDate}") },
@@ -443,7 +461,7 @@ private fun OptionMenu
     var open by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.Box {
         TextButton({ open = true }) { Text("$label: $selected") }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        if (!LocalAppPrivacyShielded.current) DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (value, text) ->
                 DropdownMenuItem(text = { Text(text) }, onClick = {
                     open = false

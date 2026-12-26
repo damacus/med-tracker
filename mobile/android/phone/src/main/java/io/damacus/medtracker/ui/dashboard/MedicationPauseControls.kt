@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.damacus.medtracker.data.model.*
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 
 @Composable
 fun MedicationPauseControls(state: MedicationPauseState, personId: Long?, controller: MedicationPauseController, displayedScheduleIds: Set<String> = emptySet()) {
@@ -60,7 +61,7 @@ fun MedicationPauseControls(state: MedicationPauseState, personId: Long?, contro
         PauseEditor(source, state.form, controller::reason, controller::note, controller::submit, controller::dismiss)
     }
     state.historySource?.let { source ->
-        AlertDialog(
+        if (!LocalAppPrivacyShielded.current) AlertDialog(
             onDismissRequest = controller::dismiss,
             title = { Text("Pause history: ${source.name}") },
             text = {
@@ -107,7 +108,7 @@ fun SchedulePauseActions(controller: MedicationPauseController, portableId: Stri
 
 @Composable
 fun PauseEditor(source: PauseSource, form: PauseForm, onReason: (PauseReason) -> Unit, onNote: (String) -> Unit, onSubmit: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    if (!LocalAppPrivacyShielded.current) AlertDialog(
         onDismissRequest = { if (!form.submitting) onDismiss() },
         title = { Text("Pause ${source.name}") },
         text = {

@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 import io.damacus.medtracker.data.api.CreatePersonPayload
 import io.damacus.medtracker.ui.theme.MedTrackerPrimary
 import java.time.LocalDate
@@ -54,7 +55,7 @@ fun PersonFormDialog(
     val dobValid = isValidIsoDate(dateOfBirthText)
     val canSubmit = nameText.isNotBlank() && dobValid && guardianDeclaration
 
-    AlertDialog(
+    if (!LocalAppPrivacyShielded.current) AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
