@@ -117,7 +117,7 @@
     .app-household .app-header details:first-child { margin-right:auto; }
   }
   .app-household .shell-main > section { padding-inline:0; }
-  .app-household .shell-header-inner.app-header { flex-wrap:nowrap; }
+  .app-household .shell-header-inner.app-header { flex-wrap:wrap; }
 }
 
 .people-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1.5rem; list-style:none; padding:0; }
