@@ -134,6 +134,92 @@ async fn shared_layout_desktop_navigation_survives_route_changes() {
     .await;
 }
 
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn dashboard_header_controls_reflow_at_enlarged_text() {
+    harness::journey(
+        Viewport {
+            width: 320,
+            height: 700,
+        },
+        |journey| {
+            Box::pin(async move {
+                let page = &journey.page;
+                harness::sign_in(journey).await;
+                page.goto(
+                    &format!(
+                        "{}/households/persistence-fixture/dashboard",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
+                expect(page.locator("body[data-navigation-ready]"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                page.evaluate::<()>(
+                    "() => { document.documentElement.style.fontSize = '200%'; }",
+                    None::<()>,
+                )
+                .await
+                .unwrap();
+
+                for (width, height) in [(320, 700), (390, 844), (1440, 1000)] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    let search = if width < 1024 {
+                        ".app-header [data-global-search-trigger]"
+                    } else {
+                        "[data-sidebar-search]"
+                    };
+                    let mut controls = vec![
+                        (search, "#global_search_panel"),
+                        ("[data-app-profile]", ".app-account-options"),
+                    ];
+                    if width < 1024 {
+                        controls.insert(0, ("[data-app-drawer]", "#app-drawer"));
+                    }
+                    for (selector, panel) in controls {
+                        let trigger = page.locator(selector);
+                        trigger.focus().await.unwrap();
+                        let reachable: bool = trigger
+                            .evaluate(
+                                r"control => {
+                                    const {left, right, top, bottom, x, y, width, height} =
+                                        control.getBoundingClientRect();
+                                    return left >= 0 && right <= document.documentElement.clientWidth &&
+                                        top >= 0 && bottom <= innerHeight &&
+                                        control.contains(document.elementFromPoint(
+                                            x + width / 2, y + height / 2
+                                        ));
+                                }",
+                                None::<()>,
+                            )
+                            .await
+                            .unwrap();
+                        assert!(reachable, "{selector} must fit and be reachable at {width}px");
+                        page.keyboard().press("Enter", None).await.unwrap();
+                        let panel = page.locator(panel);
+                        expect(panel.clone()).to_be_visible().await.unwrap();
+                        page.keyboard().press("Escape", None).await.unwrap();
+                        expect(panel).to_be_hidden().await.unwrap();
+                        expect(trigger).to_be_focused().await.unwrap();
+                    }
+                    for theme in ["light", "dark"] {
+                        harness::device_appearance(page, theme).await;
+                        capture(page, &format!("dashboard-header-{width}-200-percent-{theme}"))
+                            .await;
+                    }
+                }
+            })
+        },
+    )
+    .await;
+}
+
 async fn capture(page: &playwright_rs::protocol::Page, name: &str) {
     let directory = std::path::Path::new("docs/screenshots/shared-layout");
     std::fs::create_dir_all(directory).unwrap();
