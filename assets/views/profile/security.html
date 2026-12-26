@@ -12,7 +12,7 @@
     <section class="profile-personal card card-body bg-base-100 border border-base-300 min-w-0 gap-3"><h3 class="card-title">{{ labels.profiles.account_security.methods_title }}</h3><p class="shell-muted">{{ labels.profiles.account_security.methods_description }}</p>
       <div class="profile-security-method"><h4 class="font-semibold mt-6 mb-2">{{ labels.rodauth.views.two_factor_manage.methods.totp_title }}</h4><p class="shell-muted">{{ labels.rodauth.views.two_factor_manage.methods.totp_description }}</p><p class="mt-3">{% if security.totp %}{{ labels.profiles.sections.security.two_factor_on }}{% else %}{{ labels.profiles.sections.security.two_factor_off }}{% endif %}</p>
       {% if not security.password and not security.totp %}<p class="shell-muted">{{ labels.profiles.security.password_required }}</p>{% endif %}
-      {% if security.password and not security.totp %}<a class="btn btn-outline mt-3" href="{{ profile_path }}?panel=totp{% if profile_context_query %}&amp;{{ profile_context_query }}{% endif %}#security" data-profile-flow-entry="totp">{{ labels.profiles.security.enable_totp }}</a>{% endif %}
+      {% if security.password and not security.totp %}<a class="btn btn-soft btn-primary mt-3" href="{{ profile_path }}?panel=totp{% if profile_context_query %}&amp;{{ profile_context_query }}{% endif %}#security" data-profile-flow-entry="totp">{{ labels.profiles.security.enable_totp }}</a>{% endif %}
       {% if security.totp and security.password %}<form method="post" data-profile-flow-entry="totp" action="/account/security/totp/backup-codes?profile_flow=totp{% if slug %}&amp;profile_household={{ slug }}{% endif %}" class="grid gap-3 mt-4"><label for="profile-backup-password">{{ labels.profiles.security_flow.current_password }}</label><input class="input w-full" id="profile-backup-password" name="password" type="password" autocomplete="current-password" required><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><button class="btn btn-outline justify-self-start" type="submit">{{ labels.profiles.security.replace_backup_codes }}</button></form>{% endif %}
       {% if security.totp %}<form method="post" data-profile-flow-entry="totp" action="/account/security/totp/disable?profile_flow=totp{% if slug %}&amp;profile_household={{ slug }}{% endif %}" class="mt-3"><input type="hidden" name="authenticity_token" value="{{ authenticity_token }}"><button class="btn btn-outline btn-error" type="submit">{{ labels.profiles.security.disable_totp }}</button></form>{% endif %}
       </div>
@@ -30,18 +30,18 @@
             <label class="grid gap-1 min-w-0">{{ labels.profiles.security_flow.passkey_name }}
               <input class="input input-bordered w-full" name="name" maxlength="100" required value="{{ key_name }}" aria-label="{{ labels.profiles.security_flow.passkey_name }}: {{ key_name }} ({{ loop.index }})">
             </label>
-            <button class="btn btn-outline" type="submit" aria-label="{{ labels.profiles.security.rename_passkey }}: {{ key_name }} ({{ loop.index }})">{{ labels.profiles.security.rename_passkey }}</button>
+            <button class="btn btn-soft btn-primary" type="submit" aria-label="{{ labels.profiles.security.rename_passkey }}: {{ key_name }} ({{ loop.index }})">{{ labels.profiles.security.rename_passkey }}</button>
           </form>
           <form method="post" data-profile-flow-entry="operation" action="/account/security/operation?profile_flow=operation{% if slug %}&amp;profile_household={{ slug }}{% endif %}">
             <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
             <input type="hidden" name="passkey_action" value="remove_passkey">
             <input type="hidden" name="target" value="{{ passkey.id }}">
-            <button class="btn btn-outline btn-error" type="submit" aria-label="{{ labels.profiles.security.remove_passkey }}: {{ key_name }} ({{ loop.index }})">{{ labels.profiles.security.remove_passkey }}</button>
+            <button class="btn btn-error" type="submit" aria-label="{{ labels.profiles.security.remove_passkey }}: {{ key_name }} ({{ loop.index }})">{{ labels.profiles.security.remove_passkey }}</button>
           </form>
         </div>
       </div>
       {% else %}<p>{{ labels.profiles.security.no_passkeys }}</p>{% endfor %}
-      <a class="btn btn-outline" href="{{ profile_path }}?panel=passkey{% if profile_context_query %}&amp;{{ profile_context_query }}{% endif %}#security" data-profile-flow-entry="passkey">{{ labels.profiles.security.add_passkey }}</a></div>
+      <a class="btn btn-soft btn-primary" href="{{ profile_path }}?panel=passkey{% if profile_context_query %}&amp;{{ profile_context_query }}{% endif %}#security" data-profile-flow-entry="passkey">{{ labels.profiles.security.add_passkey }}</a></div>
     </section>
     <section id="profile-personal-api-keys" class="profile-personal card card-body bg-base-100 border border-base-300 min-w-0 gap-4" aria-labelledby="profile-personal-api-keys-title">
       <h3 id="profile-personal-api-keys-title" class="card-title">{{ labels.profiles.security.api_keys }}</h3>
