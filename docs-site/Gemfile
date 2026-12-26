@@ -1,6 +1,6 @@
 source "https://rubygems.org"
 
-ruby "4.0.10"
+ruby "4.1.0"
 
 gem "bridgetown", "2.2.3"
 gem "puma", "8.2.1"
