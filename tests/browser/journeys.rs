@@ -1,5 +1,5 @@
 use playwright_rs::expect;
-use playwright_rs::protocol::{Animations, AriaRole, ScreenshotOptions, Viewport};
+use playwright_rs::protocol::{Animations, AriaRole, GetByRoleOptions, ScreenshotOptions, Viewport};
 use sea_orm::{EntityTrait, Set};
 use sha2::Digest as _;
 use std::path::Path;
@@ -1058,10 +1058,15 @@ async fn barcode_miss_flows_into_manual_medication_wizard() {
                 .click(None)
                 .await
                 .unwrap();
-            page.get_by_role(AriaRole::Link, named("Edit dose option"))
-                .click(None)
-                .await
-                .unwrap();
+            let edit_option = page.get_by_role(
+                AriaRole::Link,
+                Some(
+                    GetByRoleOptions::default()
+                        .name("Edit dose option 1 for 1.0 tablet")
+                        .exact(false),
+                ),
+            );
+            edit_option.click(None).await.unwrap();
             page.get_by_label("Description", true)
                 .fill("Edited dose option", None)
                 .await
