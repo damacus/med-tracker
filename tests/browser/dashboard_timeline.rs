@@ -5,8 +5,8 @@ use med_tracker::models::entities::dose_occurrence;
 use playwright_rs::{
     expect, expect_page,
     protocol::{
-        Animations, AriaRole, EmulateMediaOptions, ForcedColors, Locator, Page, ScreenshotOptions,
-        Viewport,
+        Animations, AriaRole, EmulateMediaOptions, ForcedColors, Locator, Page, ReducedMotion,
+        ScreenshotOptions, Viewport,
     },
 };
 use sea_orm::{
@@ -272,7 +272,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 action.press("Enter", None).await.unwrap();
                 let form = page.locator("#record-dose-dialog form[data-dose-form]");
                 expect(form.clone()).to_be_visible().await.unwrap();
-                let start = if remaining == 1 { 360 } else { 40 };
+                let start = if remaining == 2 { 40 } else { 360 };
                 page.evaluate::<()>("start => { window.doseMobileShell = document.querySelector('.dock'); window.scrollTo(0, start); document.querySelector('.dashboard-as-needed').open = false; }", Some(&start)).await.unwrap();
                 form.locator("[name=actual_dose_amount]").fill("2", None).await.unwrap();
                 if remaining > 0 {
@@ -291,60 +291,78 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                         };
                     }", None::<()>).await.unwrap();
                 }
+                if remaining == 2 {
+                    page.evaluate::<()>(r"() => {
+                        const tray = document.querySelector('[data-dashboard-next-action]');
+                        const animate = tray.animate.bind(tray);
+                        tray.animate = (...options) => {
+                            const departure = animate(...options);
+                            departure.pause();
+                            window.doseDeparture = departure;
+                            return departure;
+                        };
+                    }", None::<()>).await.unwrap();
+                }
+                if remaining == 0 {
+                    page.emulate_media(EmulateMediaOptions::builder().reduced_motion(ReducedMotion::Reduce).build()).await.unwrap();
+                    page.evaluate::<()>(r"() => {
+                        const tray = document.querySelector('[data-dashboard-next-action]');
+                        const animate = tray.animate.bind(tray);
+                        tray.animate = (...options) => {
+                            window.doseAnimatedWithReducedMotion = true;
+                            return animate(...options);
+                        };
+                    }", None::<()>).await.unwrap();
+                }
                 form.locator("button[type=submit]").press("Enter", None).await.unwrap();
+                let announcement = page.locator("[data-dashboard-dose-announcement]");
+                expect(announcement).to_have_text("Dose recorded.").await.unwrap();
+                expect(page.locator("[data-dashboard-dose-notice]")).to_have_count(0).await.unwrap();
                 if remaining > 0 {
-                    let pending = page.locator("[data-dashboard-dose-fallback] [data-dashboard-dose-notice]");
-                    expect(pending.clone()).to_have_text("Dose recorded.").await.unwrap();
                     page.wait_for_function("() => typeof window.releaseDoseBody === 'function'", None).await.unwrap();
-                    if remaining == 2 {
-                        let in_flow: bool = pending.evaluate(r"notice => {
-                            const top = notice.getBoundingClientRect().top;
-                            const start = scrollY;
-                            window.scrollBy({top: 120, behavior: 'instant'});
-                            const moved = scrollY - start;
-                            const inFlow = moved > 0 && Math.abs(notice.getBoundingClientRect().top - top + moved) < 1;
-                            window.scrollTo({top: start, behavior: 'instant'});
-                            return inFlow;
-                        }", None::<()>).await.unwrap();
-                        assert!(in_flow, "the pending confirmation must stay in the dashboard flow");
-                    } else {
-                        let offscreen_unfocused: bool = pending.evaluate(
-                            "notice => notice.getBoundingClientRect().bottom < document.querySelector('.shell-header').getBoundingClientRect().bottom && document.activeElement !== notice",
-                            None::<()>,
-                        ).await.unwrap();
-                        assert!(offscreen_unfocused, "a pending confirmation above the viewport must leave focus in place");
-                        page.evaluate::<()>("() => { window.scrollBy({top: 120, behavior: 'instant'}); window.doseScrollY = scrollY; }", None::<()>).await.unwrap();
-                    }
+                    expect(tray.clone()).to_have_attribute("data-occurrence-key", &key).await.unwrap();
+                    let before: i64 = page.evaluate(
+                        "remaining => { if (remaining === 1) window.scrollBy({top: 120, behavior: 'instant'}); return scrollY; }",
+                        Some(&remaining),
+                    ).await.unwrap();
                     page.evaluate::<()>("() => { window.releaseDoseBody(); delete window.releaseDoseBody; }", None::<()>).await.unwrap();
+                    if remaining == 2 {
+                        page.wait_for_function("() => !!window.doseDeparture", None).await.unwrap();
+                        expect(tray.clone()).to_have_attribute("data-occurrence-key", &key).await.unwrap();
+                        page.evaluate::<()>("() => { window.doseDeparture.play(); delete window.doseDeparture; }", None::<()>).await.unwrap();
+                    }
+                    expect(page.locator(format!("[data-dashboard-next-action][data-occurrence-key='{key}']"))).to_have_count(0).await.unwrap();
+                    let after: i64 = page.evaluate("() => scrollY", None::<()>).await.unwrap();
+                    assert_eq!(before, after, "the completed save must preserve the current scroll position");
                 }
                 let recorded_row = page.locator(format!(".dashboard-timeline-row[data-occurrence-key='{key}']"));
-                let notice = recorded_row.locator("[data-dashboard-dose-notice]");
-                expect(notice.clone()).to_have_text("Dose recorded.").await.unwrap();
+                expect(recorded_row.locator("[data-dashboard-taken]")).to_contain_text("Taken").await.unwrap();
                 expect(page.locator("[data-dashboard-action][data-pending-dose]")).to_have_count(0).await.unwrap();
-                if remaining == 1 {
-                    let stayed: bool = notice.evaluate("notice => document.activeElement !== notice && scrollY === window.doseScrollY", None::<()>).await.unwrap();
-                    assert!(stayed, "the settled confirmation must preserve the user's intervening scroll");
-                } else {
-                    expect(notice.clone()).to_be_focused().await.unwrap();
-                    let accessible: bool = notice.evaluate("notice => { const rect = notice.getBoundingClientRect(); const overlay = Array.from(document.querySelectorAll('.dashboard-next-action-backdrop, [data-dashboard-next-action], .dock')).map(el => el.getBoundingClientRect()).filter(rect => rect.height); const header = document.querySelector('.shell-header'); return window.doseMobileShell === document.querySelector('.dock') && !document.querySelector('.dashboard-as-needed').open && rect.top >= header.getBoundingClientRect().bottom && overlay.every(region => rect.bottom <= region.top); }", None::<&()>).await.unwrap();
-                    assert!(accessible, "mobile confirmation keeps the shell and disclosure state and focuses the result clear of the overlay");
-                }
+                let shell_preserved: bool = page.evaluate(
+                    "() => window.doseMobileShell === document.querySelector('.dock') && !document.querySelector('.dashboard-as-needed').open",
+                    None::<()>,
+                ).await.unwrap();
+                assert!(shell_preserved, "the save keeps the shell and disclosure state");
                 if remaining == 2 {
+                    expect(tray.locator("#dashboard-next-dose")).to_be_focused().await.unwrap();
                     let (file, options) = screenshot("recorded-in-place-mobile.png");
                     page.screenshot_to_file(&file, options).await.unwrap();
-                    let in_flow: bool = notice.evaluate(r"notice => {
-                        const top = notice.getBoundingClientRect().top;
-                        const start = scrollY;
-                        window.scrollBy({top: 120, behavior: 'instant'});
-                        const moved = scrollY - start;
-                        return moved > 0 && Math.abs(notice.getBoundingClientRect().top - top + moved) < 1;
-                    }", None::<()>).await.unwrap();
-                    assert!(in_flow, "the confirmation must scroll with its recorded dose");
                 }
                 if remaining == 1 {
                     expect(page.locator(".dashboard-next-action-backdrop")).to_be_hidden().await.unwrap();
                     expect(tray).to_be_visible().await.unwrap();
                     page.emulate_media(EmulateMediaOptions::builder().forced_colors(ForcedColors::None_).build()).await.unwrap();
+                }
+                if remaining == 0 {
+                    let visible_focus: bool = page.evaluate(r"() => {
+                        const focused = document.activeElement;
+                        const bounds = focused.getBoundingClientRect();
+                        const header = document.querySelector('.shell-header').getBoundingClientRect();
+                        const dock = document.querySelector('.dock').getBoundingClientRect();
+                        return !window.doseAnimatedWithReducedMotion && focused.matches('summary, h3 a')
+                            && bounds.top >= header.bottom && bounds.bottom <= dock.top;
+                    }", None::<()>).await.unwrap();
+                    assert!(visible_focus, "reduced motion skips the departure and the last save leaves visible keyboard focus");
                 }
             }
             expect(page.locator("[data-dashboard-next-action]")).to_be_hidden().await.unwrap();
@@ -845,9 +863,9 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                     .unwrap();
 
                 let recorded_row = page.locator(format!(".dashboard-timeline-row[data-occurrence-key='{key}']"));
-                let notice = recorded_row.locator("[data-dashboard-dose-notice]");
-                expect(notice.clone()).to_have_text("Dose recorded.").await.unwrap();
-                expect(notice).to_be_focused().await.unwrap();
+                expect(recorded_row.locator("[data-dashboard-taken]")).to_contain_text("Taken").await.unwrap();
+                expect(page.locator("[data-dashboard-dose-announcement]")).to_have_text("Dose recorded.").await.unwrap();
+                expect(page.locator("[data-dashboard-dose-notice]")).to_have_count(0).await.unwrap();
                 let shell_preserved: bool = page.evaluate("() => window.doseShell === document.querySelector('.app-sidebar') && history.state.retained === true && location.hash === '#routine'", None::<&()>).await.unwrap();
                 assert!(shell_preserved, "the existing document shell and history survive the save");
                 assert_eq!(page.url(), format!("{}/households/persistence-fixture/dashboard?dashboard_person_id=73001&dashboard_grouping=time&tag=keep#routine", journey.origin));
@@ -1185,12 +1203,9 @@ async fn dashboard_timeline_as_needed_dialog_selects_source_and_stock_without_an
                     .press("Enter", None)
                     .await
                     .unwrap();
-                let notice = page.locator("[data-dashboard-dose-notice]");
-                expect(notice.clone())
-                    .to_have_text("Dose recorded.")
-                    .await
-                    .unwrap();
-                expect(notice).to_be_focused().await.unwrap();
+                expect(page.locator("[data-dashboard-dose-announcement]")).to_have_text("Dose recorded.").await.unwrap();
+                expect(page.locator("[data-dashboard-action][data-pending-dose]")).to_have_count(0).await.unwrap();
+                expect(page.locator("[data-dashboard-dose-notice]")).to_have_count(0).await.unwrap();
                 let stock = medications::Entity::find_by_id(80005)
                     .one(&journey.admin)
                     .await
