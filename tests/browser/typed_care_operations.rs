@@ -2239,7 +2239,7 @@ async fn capture_med2_matrix(page: &Page, name: &str) {
                 &directory.join(format!("{name}-{size}-{theme}.png")),
                 ScreenshotOptions::builder()
                     .animations(Animations::Disabled)
-                    .full_page(!consultation)
+                    .full_page(!consultation && !name.ends_with("-delete-dialog"))
                     .build(),
             )
             .await
@@ -2472,6 +2472,33 @@ async fn cancel_condition_delete(page: &Page, action_name: &str) {
     page.keyboard().press("Escape", None).await.unwrap();
     expect(dialog).to_be_hidden().await.unwrap();
     expect(delete).to_be_focused().await.unwrap();
+}
+
+async fn capture_episode_delete_dialog(
+    page: &Page,
+    opener_selector: &str,
+    record_name: &str,
+    screenshot_name: &str,
+) {
+    let main = page.locator("main");
+    let opener = main.locator(opener_selector);
+    let dialog = main.get_by_role(AriaRole::Dialog, None);
+    opener.press("Enter", None).await.unwrap();
+    expect(dialog.clone())
+        .to_contain_text(record_name)
+        .await
+        .unwrap();
+    let cancel = dialog.get_by_role(AriaRole::Button, named("Cancel"));
+    expect(cancel.clone()).to_be_focused().await.unwrap();
+    capture_med2_matrix(page, screenshot_name).await;
+    page.keyboard().press("Escape", None).await.unwrap();
+    expect(dialog.clone()).to_be_hidden().await.unwrap();
+    expect(opener.clone()).to_be_focused().await.unwrap();
+
+    opener.press("Enter", None).await.unwrap();
+    cancel.press("Enter", None).await.unwrap();
+    expect(dialog).to_be_hidden().await.unwrap();
+    expect(opener).to_be_focused().await.unwrap();
 }
 
 async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2Seed) -> String {
@@ -2987,6 +3014,13 @@ async fn populate_and_verify_timeline(page: &Page, seed: &Med2Seed) {
 
     assert_no_violations(&[audit(page, "med2-episode-show").await]);
     capture_med2_matrix(page, "episode-timeline").await;
+    capture_episode_delete_dialog(
+        page,
+        r#"button[aria-label^="Delete update Morning fever check"]"#,
+        "Morning fever check",
+        "episode-entry-delete-dialog",
+    )
+    .await;
     let detail = page.url();
     let path = detail.split('?').next().unwrap();
     page.goto(&format!("{path}?locale=es"), None).await.unwrap();
@@ -3009,9 +3043,29 @@ async fn verify_search_filters_and_closure(
 ) {
     let history =
         format!("{origin}/households/persistence-fixture/people/73001/health_events?locale=en");
+    let legacy = format!(
+        "{origin}/households/persistence-fixture/people/73001/health_events/{}?locale=en",
+        seed.legacy_event_id
+    );
+    page.goto(&legacy, None).await.unwrap();
+    capture_episode_delete_dialog(
+        page,
+        r#"button[aria-label="Delete Legacy spring flu"]"#,
+        "Legacy spring flu",
+        "episode-detail-delete-dialog",
+    )
+    .await;
+
     page.goto(&history, None).await.unwrap();
     assert_no_violations(&[audit(page, "med2-episode-index").await]);
     capture_med2_matrix(page, "episodes-index").await;
+    capture_episode_delete_dialog(
+        page,
+        r#"button[aria-label^="Delete Legacy spring flu ·"]"#,
+        "Legacy spring flu",
+        "episode-index-delete-dialog",
+    )
+    .await;
 
     let search = page.locator("input[type=search][data-health-search]");
     let status = page.locator("[data-health-status]");

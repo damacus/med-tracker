@@ -95,9 +95,9 @@
       {% endif %}
       {% if can_manage %}
       <div class="flex flex-wrap gap-3">
-        <a class="btn btn-ghost w-fit" aria-label="{{ health_labels.actions.edit }} {{ event.title }} · {{ event.started_on }}" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>
+        <a class="btn btn-soft btn-primary w-fit" aria-label="{{ health_labels.actions.edit }} {{ event.title }} · {{ event.started_on }}" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>
         {% if not event.has_entries %}
-        <button type="button" class="btn btn-outline btn-error" aria-label="{{ health_labels.actions.delete }} {{ event.title }} · {{ event.started_on }}" data-dialog-open="health-delete-{{ event.id }}">{{ health_labels.actions.delete }}</button>
+        <button type="button" class="btn btn-soft btn-error" aria-label="{{ health_labels.actions.delete }} {{ event.title }} · {{ event.started_on }}" data-dialog-open="health-delete-{{ event.id }}">{{ health_labels.actions.delete }}</button>
         {% endif %}
       </div>
       {% if not event.has_entries %}
@@ -109,7 +109,7 @@
             <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
             <input type="hidden" name="etag" value="{{ event.etag }}">
             <input type="hidden" name="locale" value="{{ lang }}">
-            <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
+            <button type="button" class="btn" data-dialog-close>{{ health_labels.actions.cancel }}</button>
             <button type="submit" class="btn btn-error">{{ health_labels.actions.delete }}</button>
           </form>
         </div>

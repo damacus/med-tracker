@@ -62,8 +62,8 @@
       <button type="button" class="btn btn-outline" data-dialog-open="close-episode-dialog">{{ health_labels.actions.end_episode }}</button>
       {% endif %}
       {% if can_manage %}
-      <a class="btn btn-outline" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>
-      {% if event.entry_count == 0 %}<button type="button" class="btn btn-outline btn-error" data-dialog-open="delete-episode-dialog" aria-label="{{ health_labels.actions.delete }} {{ event.title }}">{{ health_labels.actions.delete }}</button>{% endif %}
+      <a class="btn btn-soft btn-primary" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>
+      {% if event.entry_count == 0 %}<button type="button" class="btn btn-soft btn-error" data-dialog-open="delete-episode-dialog" aria-label="{{ health_labels.actions.delete }} {{ event.title }}">{{ health_labels.actions.delete }}</button>{% endif %}
       {% endif %}
     </div>
   </header>
@@ -136,8 +136,8 @@
             </div>
             {% if can_manage and item.item_type == "entry" %}
             <div class="col-start-2 flex flex-wrap gap-2 shrink-0">
-              <a class="btn btn-outline btn-xs" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/entries/{{ item.id }}/edit?locale={{ lang }}" aria-label="{{ health_labels.actions.edit_entry }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.edit }}</a>
-              <button type="button" class="btn btn-outline btn-error btn-xs" data-dialog-open="entry-delete-{{ item.id }}" aria-label="{{ health_labels.actions.delete_entry }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.delete }}</button>
+              <a class="btn btn-soft btn-primary btn-xs" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/entries/{{ item.id }}/edit?locale={{ lang }}" aria-label="{{ health_labels.actions.edit_entry }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.edit }}</a>
+              <button type="button" class="btn btn-soft btn-error btn-xs" data-dialog-open="entry-delete-{{ item.id }}" aria-label="{{ health_labels.actions.delete_entry }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.delete }}</button>
               <dialog id="entry-delete-{{ item.id }}" class="modal" aria-labelledby="entry-delete-title-{{ item.id }} entry-delete-context-{{ item.id }}">
                 <div class="modal-box space-y-4">
                   <h3 id="entry-delete-title-{{ item.id }}" class="text-xl font-semibold">{{ health_labels.browser.entry_delete_confirm }}</h3>
@@ -147,7 +147,7 @@
                     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
                     <input type="hidden" name="etag" value="{{ item.etag }}">
                     <input type="hidden" name="locale" value="{{ lang }}">
-                    <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
+                    <button type="button" class="btn" data-dialog-close>{{ health_labels.actions.cancel }}</button>
                     <button type="submit" class="btn btn-error">{{ health_labels.actions.delete }}</button>
                   </form>
                 </div>
@@ -459,13 +459,12 @@
     <div class="modal-box space-y-4">
       <h2 id="delete-episode-title" class="text-xl font-semibold">{{ health_labels.browser.delete_confirm }}</h2>
       <p id="delete-episode-record">{{ event.title }} · {% include "health_events/dates.html" %}</p>
-      <p>{{ event.title }}</p>
       <p>{{ health_labels.browser.delete_body }}</p>
       <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/delete" class="flex flex-wrap gap-3">
         <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
         <input type="hidden" name="etag" value="{{ event.api_etag }}">
         <input type="hidden" name="locale" value="{{ lang }}">
-        <button type="button" class="btn btn-ghost" data-dialog-close>{{ health_labels.actions.cancel }}</button>
+        <button type="button" class="btn" data-dialog-close>{{ health_labels.actions.cancel }}</button>
         <button type="submit" class="btn btn-error">{{ health_labels.actions.delete }}</button>
       </form>
     </div>
