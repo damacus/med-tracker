@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.22](https://github.com/damacus/med-tracker/compare/v0.6.21...v0.6.22) (2026-12-26)
+
+
+### Features
+
+* **android:** add biometric app lock ([#3552](https://github.com/damacus/med-tracker/issues/3552)) ([35b7dde](https://github.com/damacus/med-tracker/commit/35b7ddece72554dd1c52732c08f60468326cf907))
+
+
+### Bug Fixes
+
+* **ui:** fade the next dose panel after a confirmed save ([#3554](https://github.com/damacus/med-tracker/issues/3554)) ([5cceb1e](https://github.com/damacus/med-tracker/commit/5cceb1e9aa562cfd987c3165bc797c91a709565e))
+
 ## [0.6.21](https://github.com/damacus/med-tracker/compare/v0.6.20...v0.6.21) (2026-12-26)
 
 
