@@ -715,16 +715,20 @@ async fn medication_management_distinguishes_matching_dose_options() {
                     .unwrap();
                 expect(delete_second).to_be_hidden().await.unwrap();
                 expect(delete_first).to_be_visible().await.unwrap();
-                assert!(dosage::Entity::find_by_id(89001)
-                    .one(&journey.admin)
-                    .await
-                    .unwrap()
-                    .is_some());
-                assert!(dosage::Entity::find_by_id(89002)
-                    .one(&journey.admin)
-                    .await
-                    .unwrap()
-                    .is_none());
+                assert!(
+                    dosage::Entity::find_by_id(89001)
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .is_some()
+                );
+                assert!(
+                    dosage::Entity::find_by_id(89002)
+                        .one(&journey.admin)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
             })
         },
     )

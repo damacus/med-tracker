@@ -1,5 +1,7 @@
 use playwright_rs::expect;
-use playwright_rs::protocol::{Animations, AriaRole, GetByRoleOptions, ScreenshotOptions, Viewport};
+use playwright_rs::protocol::{
+    Animations, AriaRole, GetByRoleOptions, ScreenshotOptions, Viewport,
+};
 use sea_orm::{EntityTrait, Set};
 use sha2::Digest as _;
 use std::path::Path;
