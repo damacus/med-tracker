@@ -181,7 +181,7 @@ jobs:
           cache-bin: false
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
-          ruby-version: "4.0.10"
+          ruby-version: "4.1.0"
       - run: task host:test:artifacts
       - run: ruby tests/support/browser_runner_test.rb
       - name: Reassemble the pinned Playwright driver after Rust cache restore
