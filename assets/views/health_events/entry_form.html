@@ -95,8 +95,8 @@
         <textarea id="edit-entry-body" name="body" class="textarea w-full" rows="4">{{ draft.body | default(value='') }}</textarea>
       </div>
       <div class="flex flex-wrap gap-3">
-        <button type="submit" class="btn btn-neutral">{{ health_labels.actions.save }}</button>
-        <a class="btn btn-ghost" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}">{{ health_labels.actions.cancel }}</a>
+        <button type="submit" class="btn btn-primary">{{ health_labels.actions.save }}</button>
+        <a class="btn" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}?locale={{ lang }}">{{ health_labels.actions.cancel }}</a>
       </div>
     </div>
   </form>

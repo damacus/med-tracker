@@ -2263,11 +2263,39 @@ async fn capture_med2_matrix(page: &Page, name: &str) {
                 ).await.unwrap();
                 assert!(visible, "The focused diagnostic source must be unobscured");
             }
+            let form_actions = matches!(name, "condition-actions" | "episode-update-form");
+            if form_actions {
+                let save = page.get_by_role(AriaRole::Button, named("Save"));
+                let cancel = page.get_by_role(AriaRole::Link, named("Cancel"));
+                page.get_by_label("Notes", true)
+                    .press("Tab", None)
+                    .await
+                    .unwrap();
+                expect(save.clone()).to_be_focused().await.unwrap();
+                save.press("Tab", None).await.unwrap();
+                expect(cancel).to_be_focused().await.unwrap();
+                if size == "mobile" {
+                    page.screenshot_to_file(
+                        &directory.join(format!("{name}-keyboard-{size}-{theme}.png")),
+                        ScreenshotOptions::builder()
+                            .animations(Animations::Disabled)
+                            .build(),
+                    )
+                    .await
+                    .unwrap();
+                }
+                page.evaluate::<bool>(
+                    "() => { document.activeElement.scrollIntoView({block: 'center'}); return true; }",
+                    None::<()>,
+                )
+                .await
+                .unwrap();
+            }
             page.screenshot_to_file(
                 &directory.join(format!("{name}-{size}-{theme}.png")),
                 ScreenshotOptions::builder()
                     .animations(Animations::Disabled)
-                    .full_page(!consultation && !name.ends_with("-delete-dialog"))
+                    .full_page(!consultation && !form_actions && !name.ends_with("-dialog"))
                     .build(),
             )
             .await
@@ -2615,6 +2643,7 @@ async fn create_condition_and_episodes(page: &Page, origin: &str, seed: &Med2See
         .unwrap();
     assert_no_violations(&[audit(page, "condition-provenance-form").await]);
     capture_med2_matrix(page, "condition-form").await;
+    capture_med2_matrix(page, "condition-actions").await;
     page.get_by_label("Notes", true)
         .fill("Long-term baseline asthma.", None)
         .await
@@ -3129,11 +3158,35 @@ async fn verify_search_filters_and_closure(
 
     // Manually close July chest infection via "End episode".
     page.goto(episode_url, None).await.unwrap();
-    page.get_by_role(AriaRole::Button, named("End episode"))
-        .click(None)
+    let end = page.get_by_role(AriaRole::Button, named("End episode"));
+    let close_dialog = page.locator("#close-episode-dialog");
+    end.press("Enter", None).await.unwrap();
+    expect(close_dialog.clone()).to_be_visible().await.unwrap();
+    close_dialog
+        .get_by_role(AriaRole::Button, named("Cancel"))
+        .press("Escape", None)
         .await
         .unwrap();
-    let close_dialog = page.locator("#close-episode-dialog");
+    expect(close_dialog.clone())
+        .not()
+        .to_be_visible()
+        .await
+        .unwrap();
+    expect(end.clone()).to_be_focused().await.unwrap();
+    end.press("Enter", None).await.unwrap();
+    close_dialog
+        .get_by_role(AriaRole::Button, named("Cancel"))
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(close_dialog.clone())
+        .not()
+        .to_be_visible()
+        .await
+        .unwrap();
+    expect(end.clone()).to_be_focused().await.unwrap();
+    end.press("Enter", None).await.unwrap();
+    capture_med2_matrix(page, "episode-close-dialog").await;
     close_dialog
         .get_by_label("End date", true)
         .fill("2026-07-12", None)
@@ -3320,6 +3373,7 @@ async fn verify_record_vs_manage_permissions(
         .click(None)
         .await
         .unwrap();
+    capture_med2_matrix(page, "episode-update-form").await;
     page.get_by_label("Summary or title", true)
         .fill("Edited follow-up note", None)
         .await
