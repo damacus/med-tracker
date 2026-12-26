@@ -99,8 +99,8 @@
         <textarea id="condition-notes" name="notes" class="textarea w-full" rows="4">{{ draft.notes | default(value='') }}</textarea>
       </div>
       <div class="flex flex-wrap gap-3">
-        <button type="submit" class="btn btn-neutral">{{ conditions_labels.actions.save }}</button>
-        <a class="btn btn-ghost" href="{% if editing %}{{ action }}?locale={{ lang }}{% else %}/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}{% endif %}">{{ conditions_labels.actions.cancel }}</a>
+        <button type="submit" class="btn btn-primary">{{ conditions_labels.actions.save }}</button>
+        <a class="btn" href="{% if editing %}{{ action }}?locale={{ lang }}{% else %}/households/{{ slug }}/people/{{ person.id }}/conditions?locale={{ lang }}{% endif %}">{{ conditions_labels.actions.cancel }}</a>
       </div>
     </div>
   </form>
