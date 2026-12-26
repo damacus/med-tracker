@@ -1,4 +1,6 @@
-{% if row.outcome == 'not_taken' %}
+{% if row.outcome == 'taken' %}
+  <span class="badge badge-soft badge-success badge-sm text-base-content" data-dashboard-taken>{{ labels.dashboard.statuses.taken }}<span class="sr-only"> · {{ row.medication }} · {{ row.person_name }}{% if row.scheduled_at %} · {{ row.time }}{% endif %}</span></span>
+{% elif row.outcome == 'not_taken' %}
   <span class="dashboard-status dashboard-status-skipped badge badge-soft rounded-full text-xs font-semibold">{{ labels.dashboard.timeline.skipped }}</span>
 {% elif row.missed %}
   <span class="dashboard-status dashboard-status-missed badge badge-soft rounded-full text-xs font-semibold">{{ labels.dashboard.statuses.missed }}</span>

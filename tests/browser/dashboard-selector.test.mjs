@@ -199,8 +199,8 @@ test('crossing to mobile keeps a supporting panel open while it contains focus',
   assert.equal(layout.panel.open, true);
 });
 
-test('dose confirmation visibility includes the sticky header and the tray without its backdrop', () => {
-  const { fullyVisibleAboveTray } = runInNewContext(source + '\n({ fullyVisibleAboveTray })', {
+test('dose confirmation scrolls just clear of the header and the tray without its backdrop', () => {
+  const { dashboardScrollOffset } = runInNewContext(source + '\n({ dashboardScrollOffset })', {
     document: { addEventListener() {} },
     window: { innerHeight: 654 },
   });
@@ -210,9 +210,9 @@ test('dose confirmation visibility includes the sticky header and the tray witho
   const dashboard = { querySelector: selector => selector.includes('backdrop') ? region(0, 0) : region(410, 585) };
   const header = region(0, 56);
   const dock = region(585, 654);
-  assert.equal(fullyVisibleAboveTray(region(35, 74), dashboard, header, dock), false);
-  assert.equal(fullyVisibleAboveTray(region(400, 445), dashboard, header, dock), false);
-  assert.equal(fullyVisibleAboveTray(region(82, 126), dashboard, header, dock), true);
+  assert.equal(dashboardScrollOffset(region(35, 74), dashboard, header, dock), -25);
+  assert.equal(dashboardScrollOffset(region(400, 445), dashboard, header, dock), 39);
+  assert.equal(dashboardScrollOffset(region(82, 126), dashboard, header, dock), 0);
 });
 
 test('a confirmed dose only pauses related Give buttons while the response finishes', () => {
@@ -225,6 +225,37 @@ test('a confirmed dose only pauses related Give buttons while the response finis
   assert.equal(affected('7', '12'), true);
   assert.equal(affected('9', '10,11'), true);
   assert.equal(affected('9', '110,12'), false);
+});
+
+test('the visible outgoing next dose fades only when its occurrence changes and motion is enabled', () => {
+  let reducedMotion = false;
+  const { fadeOutgoingNextDose } = runInNewContext(source + '\n;({ fadeOutgoingNextDose })', {
+    document: { addEventListener() {} },
+    window: { matchMedia: () => ({ matches: reducedMotion }) },
+  });
+  let animations = 0;
+  let visible = true;
+  const animation = { finished: Promise.resolve() };
+  const current = {
+    dataset: { occurrenceKey: 'occurrence', rowId: 'first' },
+    getClientRects: () => visible ? [{}] : [],
+    animate(keyframes) {
+      assert.equal(keyframes[0].opacity, 1);
+      assert.equal(keyframes[1].opacity, 0);
+      animations++;
+      return animation;
+    },
+  };
+  const next = id => ({ dataset: { rowId: id } });
+  assert.equal(fadeOutgoingNextDose(current, next('second'), 'unrelated'), undefined);
+  assert.equal(fadeOutgoingNextDose(current, next('first'), 'occurrence'), undefined);
+  assert.equal(fadeOutgoingNextDose(current, next('second'), 'occurrence'), animation);
+  visible = false;
+  assert.equal(fadeOutgoingNextDose(current, next('second'), 'occurrence'), undefined);
+  visible = true;
+  reducedMotion = true;
+  assert.equal(fadeOutgoingNextDose(current, null, 'occurrence'), undefined);
+  assert.equal(animations, 1);
 });
 
 test('a save update must identify its selected person and include timeline, date and tray', () => {

@@ -808,7 +808,7 @@ async fn dose_overlapping_history(after_post: bool, outcome: &'static str) {
             } else {
                 wait_for_request(page, "heldBodies", 1).await;
                 expect(dialog.clone()).to_be_hidden().await.unwrap();
-                expect(page.locator("[data-dashboard-dose-fallback] [data-dashboard-dose-notice]"))
+                expect(page.locator("[data-dashboard-dose-announcement]"))
                     .to_have_text("Dose recorded.")
                     .await.unwrap();
             }
@@ -863,7 +863,7 @@ async fn dose_overlapping_history(after_post: bool, outcome: &'static str) {
         form.locator("button[type=submit]").press("Enter", None).await.unwrap();
         release(page, "heldWrites", 1, "ok").await;
         assert_eq!(page.evaluate::<usize>("() => window.heldReads.length", None::<()>).await.unwrap(),1);
-        expect(page.locator("#dashboard").get_by_text("Dose recorded.", true)).to_be_visible().await.unwrap();
+        expect(page.locator("[data-dashboard-dose-announcement]")).to_have_text("Dose recorded.").await.unwrap();
         for (schedule, medication) in [(alpha_schedule.id, 80053), (beta_schedule.id, 80054)] {
             let takes = medication_takes::Entity::find()
                 .filter(medication_takes::Column::ScheduleId.eq(schedule))
