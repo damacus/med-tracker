@@ -127,7 +127,6 @@ async fn login_images_follow_viewport_and_selected_appearance() {
                         const brand = document.querySelector('.login-brand')?.getBoundingClientRect();
                         const form = document.querySelector('.login-form-panel')?.getBoundingClientRect();
                         const card = getComputedStyle(document.querySelector('.shell-card'));
-                        const passkey = getComputedStyle(document.querySelector('[data-passkey-login]'));
                         const surface = document.querySelector('.login-surface').getBoundingClientRect();
                         const resend = document.querySelector('a[href="/verify-account-resend"]');
                         const resendBounds = resend.getBoundingClientRect();
@@ -147,12 +146,10 @@ async fn login_images_follow_viewport_and_selected_appearance() {
                             fieldHeight: document.getElementById('email').getBoundingClientRect().height,
                             actionHeight: document.querySelector('form[action="/login"] button[type="submit"]').getBoundingClientRect().height,
                             footerBelowCard: Boolean(document.querySelector('.login-footer') && document.querySelector('.login-footer').getBoundingClientRect().top >= document.querySelector('.login-surface').getBoundingClientRect().bottom),
-                            card: {background: card.backgroundColor, border: card.borderColor, shadow: card.boxShadow},
-                            passkey: {border: passkey.borderColor, text: passkey.color}
+                            card: {background: card.backgroundColor, border: card.borderColor, shadow: card.boxShadow}
                         };
                     }"#, None::<&()>).await.unwrap();
                     let size = if width <= 520 { "mobile" } else { "desktop" };
-                    assert_ne!(observation["passkey"]["border"], observation["passkey"]["text"], "passkey outline should be softer than its text at {width}/{appearance}");
                     observations.push((width, appearance, size, observation));
                     audits.push(audit(page, &format!("login-layout-{width}-{appearance}")).await);
                     if width == 1440 || width == 375 {
@@ -195,6 +192,10 @@ async fn login_images_follow_viewport_and_selected_appearance() {
                 }"#, None::<&()>).await.unwrap();
                 assert!(source.ends_with(&format!("login-med-illustration-{appearance}-mobile.webp")));
             }
+            let passkey = page.get_by_role(AriaRole::Button, harness::named("Sign in with a passkey"));
+            page.get_by_role(AriaRole::Button, harness::named("Sign in")).focus().await.unwrap();
+            page.keyboard().press("Tab", None).await.unwrap();
+            expect(passkey).to_be_focused().await.unwrap();
             page.get_by_label("Email address", true).fill("persistence@example.test", None).await.unwrap();
             page.get_by_label("Password", true).fill("password", None).await.unwrap();
             page.get_by_role(AriaRole::Button, harness::named("Sign in")).press("Enter", None).await.unwrap();

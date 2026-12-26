@@ -10,7 +10,7 @@
     <form method="post" action="/recovery-auth" data-recovery-form class="flex flex-col gap-4">
       <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
       <label for="recovery-code" class="font-semibold">Recovery Code</label>
-      <input id="recovery-code" name="recovery-code" class="input input-bordered w-full" autocomplete="one-time-code" required {% if error %}aria-invalid="true" aria-describedby="recovery-error"{% endif %}>
+      <input id="recovery-code" name="recovery-code" class="input w-full" autocomplete="one-time-code" required {% if error %}aria-invalid="true" aria-describedby="recovery-error"{% endif %}>
       <button type="submit" class="btn btn-primary">Authenticate via Recovery Code</button>
       {% if otp_available %}<a href="/otp-auth" class="link">Use an authentication code</a>{% endif %}
       <a href="/login" class="link">Back to sign in</a>
