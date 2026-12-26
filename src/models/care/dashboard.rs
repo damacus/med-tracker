@@ -76,7 +76,11 @@ async fn load_sources(
         .filter(
             Condition::any()
                 .add(schedule::Column::RetiredAt.is_null())
-                .add(schedule::Column::PersonScheduleId.is_not_null()),
+                .add(
+                    Condition::all()
+                        .add(schedule::Column::PersonScheduleId.is_not_null())
+                        .add(schedule::Column::ExecutionEndedAt.is_null()),
+                ),
         )
         .all(db)
         .await?;
