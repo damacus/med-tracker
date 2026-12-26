@@ -7,7 +7,7 @@
   {% include "administration/navigation.html" %}
   <form method="get" action="/administration/owner-recovery" class="platform-search-panel">
     <div class="platform-search-field"><label for="household-search">Household search</label>
-    <input class="input input-bordered w-full" id="household-search" type="search" name="search" value="{{ search }}">
+    <input class="input w-full" id="household-search" type="search" name="search" value="{{ search }}">
     </div><button class="btn btn-primary" type="submit">Search</button>
   </form>
   <div class="platform-recovery-layout"><aside class="platform-panel"><h2>Households</h2>
@@ -42,7 +42,7 @@
           <input type="hidden" name="household_id" value="{{ selected.id }}">
           <input type="hidden" name="membership_id" value="{{ member.id }}">
           <label class="label" for="reason-{{ selected.id }}-{{ member.id }}">Recovery reason</label>
-          <textarea class="textarea textarea-bordered w-full" id="reason-{{ selected.id }}-{{ member.id }}" name="reason" rows="3" maxlength="2000" required></textarea>
+          <textarea class="textarea w-full" id="reason-{{ selected.id }}-{{ member.id }}" name="reason" rows="3" maxlength="2000" required></textarea>
           <button class="btn btn-sm btn-primary" type="submit">Promote to owner</button>
         </form>
       </li>

@@ -59,7 +59,7 @@
       <button type="button" class="btn btn-primary" data-dialog-open="add-entry-dialog">{{ health_labels.episode.add_update }}</button>
       {% endif %}
       {% if can_manage and can_end %}
-      <button type="button" class="btn btn-outline" data-dialog-open="close-episode-dialog">{{ health_labels.actions.end_episode }}</button>
+      <button type="button" class="btn btn-soft btn-primary" data-dialog-open="close-episode-dialog">{{ health_labels.actions.end_episode }}</button>
       {% endif %}
       {% if can_manage %}
       <a class="btn btn-soft btn-primary" href="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/edit?locale={{ lang }}">{{ health_labels.actions.edit }}</a>
@@ -81,7 +81,7 @@
           <form method="post" action="/households/{{ slug }}/people/{{ person.id }}/health_events/{{ event.id }}/ai_summary">
             <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
             <input type="hidden" name="locale" value="{{ lang }}">
-            <button type="submit" class="btn btn-outline btn-sm">{% if ai_summary %}{{ health_labels.ai_summary.refresh }}{% else %}{{ health_labels.ai_summary.generate }}{% endif %}</button>
+            <button type="submit" class="btn btn-soft btn-primary btn-sm">{% if ai_summary %}{{ health_labels.ai_summary.refresh }}{% else %}{{ health_labels.ai_summary.generate }}{% endif %}</button>
           </form>
         </div>
       </div>
@@ -158,7 +158,7 @@
               <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
               <input type="hidden" name="etag" value="{{ event.api_etag }}">
               <input type="hidden" name="locale" value="{{ lang }}">
-              <button type="submit" class="btn btn-outline btn-xs" aria-label="{{ health_labels.actions.unlink_dose }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.unlink_dose }}</button>
+              <button type="submit" class="btn btn-error btn-xs" aria-label="{{ health_labels.actions.unlink_dose }} {{ item.title | default(value=item.kind_label) }} · {{ item.date }}{% if item.occurred_time %} {{ item.occurred_time }}{% endif %} · {{ loop.index }}">{{ health_labels.actions.unlink_dose }}</button>
             </form>
             {% endif %}
           </li>
@@ -215,7 +215,7 @@
                 <option value="related">{{ health_labels.relations.related }}</option>
               </select>
             </label>
-            <button type="submit" class="btn btn-outline btn-sm w-fit">{{ health_labels.actions.link_episode }}</button>
+            <button type="submit" class="btn btn-primary btn-sm w-fit">{{ health_labels.actions.link_episode }}</button>
           </form>
           {% endif %}
         </div>
@@ -262,7 +262,7 @@
                 {% endfor %}
               </select>
             </label>
-            <button type="submit" class="btn btn-outline btn-sm w-fit">{{ health_labels.actions.link_condition }}</button>
+            <button type="submit" class="btn btn-primary btn-sm w-fit">{{ health_labels.actions.link_condition }}</button>
           </form>
           {% elif can_manage %}
           <a class="link text-sm" href="/households/{{ slug }}/people/{{ person.id }}/conditions/new?locale={{ lang }}">{{ conditions_labels.actions.add }}</a>
@@ -306,7 +306,7 @@
               <span>{{ health_labels.show.dose_reason }}</span>
               <input name="reason" type="text" class="input input-sm w-full">
             </label>
-            <button type="submit" class="btn btn-outline btn-sm w-fit">{{ health_labels.actions.link_dose }}</button>
+            <button type="submit" class="btn btn-primary btn-sm w-fit">{{ health_labels.actions.link_dose }}</button>
           </form>
           {% endif %}
         </div>

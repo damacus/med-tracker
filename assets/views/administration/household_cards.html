@@ -6,7 +6,7 @@
         <h3 class="card-title">{{ household.name }}</h3>
         <p>{{ household.active_members }} {% if household.active_members == 1 %}{{ overview_labels.active_member }}{% else %}{{ overview_labels.active_members }}{% endif %} · {{ household.pending_invitations }} {% if household.pending_invitations == 1 %}{{ overview_labels.pending_invitation }}{% else %}{{ overview_labels.pending_invitations }}{% endif %}</p>
         <div class="flex flex-wrap gap-2">
-          <a class="btn btn-outline" href="/households/{{ household.slug }}/admin/users{{ language_suffix }}" aria-label="Manage users in {{ household.name }}">Manage users</a>
+          <a class="btn btn-soft btn-primary" href="/households/{{ household.slug }}/admin/users{{ language_suffix }}" aria-label="Manage users in {{ household.name }}">Manage users</a>
         </div>
         {% if not settings_error or household.slug != slug %}
         <details>

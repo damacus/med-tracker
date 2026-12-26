@@ -378,3 +378,72 @@ async fn people_polish_render_locales() {
             .unwrap_or_else(|error| panic!("{lang}: {error:?}"));
     }
 }
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn people_polish_irish_pagination_reflows_and_supports_keyboard_navigation() {
+    harness::journey(
+        Viewport {
+            width: 320,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                for destination in ["people", "health"] {
+                    let base = format!(
+                        "{}/households/persistence-fixture/{destination}",
+                        journey.origin
+                    );
+                    let page_url = |number| format!("{base}?page={number}&per_page=1&lang=ga");
+                    page.goto(&page_url(2), None).await.unwrap();
+                    expect(page.locator("body[data-navigation-ready]"))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                    expect(page.locator("html"))
+                        .to_have_attribute("lang", "ga")
+                        .await
+                        .unwrap();
+
+                    let previous = page.get_by_role(AriaRole::Link, named("An leathanach roimhe"));
+                    let next = page.get_by_role(AriaRole::Link, named("An chéad leathanach eile"));
+                    previous.focus().await.unwrap();
+                    page.keyboard().press("Tab", None).await.unwrap();
+                    expect(next.clone()).to_be_focused().await.unwrap();
+                    assert!(
+                        page.evaluate::<bool>(
+                            r#"() => {
+                                const pager = document.querySelector('main nav[aria-label="Leathanaigh daoine"]');
+                                const dockTop = document.querySelector("[data-mobile-shortcuts]").getBoundingClientRect().top;
+                                const links = [...pager.querySelectorAll('a')];
+                                return links.length === 2 && document.documentElement.scrollWidth <= innerWidth &&
+                                    document.activeElement.getBoundingClientRect().bottom <= dockTop &&
+                                    [pager, ...links].every(element => {
+                                        const { left, right } = element.getBoundingClientRect();
+                                        return left >= 0 && right <= innerWidth;
+                                    });
+                            }"#,
+                            None::<()>,
+                        )
+                        .await
+                        .unwrap(),
+                        "Irish pager overflows on {destination}"
+                    );
+
+                    next.press("Enter", None).await.unwrap();
+                    expect(next.clone()).to_have_count(0).await.unwrap();
+                    assert_eq!(page.url(), page_url(3));
+                    previous.press("Enter", None).await.unwrap();
+                    expect(next.clone()).to_be_visible().await.unwrap();
+                    assert_eq!(page.url(), page_url(2));
+                    previous.press("Enter", None).await.unwrap();
+                    expect(previous).to_have_count(0).await.unwrap();
+                    assert_eq!(page.url(), page_url(1));
+                }
+            })
+        },
+    )
+    .await;
+}
