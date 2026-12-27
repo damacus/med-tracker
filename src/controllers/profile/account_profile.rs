@@ -727,6 +727,15 @@ impl AccountPage<'_> {
                 Err(error) => return operation_error(error),
             }
         };
+        if draft.is_none()
+            && self.view.profile_presentation().is_none()
+            && let Some(key) = crate::controllers::identity_onboarding::take_link_notice(
+                self.session,
+                &principal.provenance().reference,
+            )
+        {
+            data["link_notice"] = labels["profiles"]["security"][key].clone();
+        }
         data["security"] = json!(crate::views::profile_security::context(
             &security,
             principal.time_zone(),

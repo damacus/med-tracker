@@ -22,6 +22,7 @@ mod email_change;
 mod forms;
 mod keys;
 mod oidc;
+pub(crate) use oidc::take_link_notice;
 mod passkeys;
 mod password;
 mod password_reset;

@@ -797,6 +797,12 @@ pub fn route_layers(
     }
 }
 
+pub(crate) fn signed_in_reference(session: &Session<SessionPgPool>) -> Option<String> {
+    session
+        .get::<Identity>("identity")
+        .map(|identity| token_digest(&identity.registry_key))
+}
+
 async fn identity_bridge(
     axum::Extension(service): axum::Extension<super::better_auth::IdentityService>,
     session: Session<SessionPgPool>,
