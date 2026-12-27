@@ -135,6 +135,34 @@ async fn standalone_measurement_weight_returns_to_trends() -> TestResult {
         saved.header("location").to_str()?,
         format!("{measurements}/trend?locale=en")
     );
+    let trend = format!("{measurements}/trend");
+    let health = format!("{}/health", measurements.trim_end_matches("/measurements"));
+    for (key, choice, visible) in [
+        ("period", "calendar_week", true),
+        ("display", "direction_only", false),
+        ("period", "rolling_7d", false),
+        ("display", "readings_and_average", true),
+        ("period", "calendar_week", true),
+    ] {
+        let shell = viewer.get(&trend).await.text();
+        let response = viewer
+            .post(&trend)
+            .add_header("sec-fetch-site", "same-origin")
+            .form(&[
+                ("authenticity_token", field(&shell, "authenticity_token")),
+                ("viewer_id", field(&shell, "viewer_id")),
+                ("person_id", field(&shell, "person_id")),
+                ("saved_display", field(&shell, "saved_display")),
+                ("saved_period", field(&shell, "saved_period")),
+                (key, choice),
+            ])
+            .await;
+        assert_eq!(response.status_code(), 303, "{}", response.text());
+        let overview = viewer.get(&health).await;
+        assert_eq!(overview.status_code(), 200);
+        assert_eq!(overview.text().contains("32.15 kg"), visible, "{choice}");
+        assert!(!overview.text().contains("Synthetic private weight note"));
+    }
     Ok(())
 }
 

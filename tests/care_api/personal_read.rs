@@ -33,6 +33,7 @@ async fn health_tiles_respect_weight_choices_person_and_query_budget() {
     let default_view = page_html(&server, &path, &cookie).await;
     assert!(default_view.contains("53.72"));
     assert!(!default_view.contains("Private reading"));
+    let observed_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     for (kind, value, unit) in [("temperature", "37.2", "Cel"), ("height", "165", "cm")] {
         let created = app
             .client
@@ -43,7 +44,7 @@ async fn health_tiles_respect_weight_choices_person_and_query_budget() {
             .bearer_auth(&token)
             .json(&json!({"measurement": {
                 "portable_id": uuid::Uuid::new_v4(), "person_id": fixture.minor.portable_id,
-                "kind": kind, "observed_at": chrono::Utc::now().to_rfc3339(), "time_zone":"UTC",
+                "kind": kind, "observed_at": observed_at, "time_zone":"UTC",
                 "components": [{"code":kind,"value":value,"unit":unit}]
             }}))
             .send()
@@ -148,7 +149,7 @@ async fn weight(app: &Application, token: &str, position: i64) {
         .json(&json!({"measurement": {
             "portable_id": uuid::Uuid::new_v4(), "person_id": app.fixture.minor.portable_id,
             "kind": "body_weight", "observed_at": format!("{date}T12:00:00Z"),
-            "time_zone": "Europe/London", "note": format!("Private reading {position}"),
+            "time_zone": "UTC", "note": format!("Private reading {position}"),
             "components": [{"code":"mass","value":"53.72","unit":"kg"}]
         }}))
         .send()

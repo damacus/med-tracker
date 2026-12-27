@@ -268,18 +268,15 @@ async fn apply(page: &Page, form: PreferenceForm) -> DomainResult<String, Operat
         display: form.saved_display,
         period: form.saved_period,
     };
-    let updated = match (form.display, form.period, form.open_history) {
-        (Some(display), None, None) => Choices {
-            display,
-            ..expected
-        },
-        (None, Some(period), None) => Choices { period, ..expected },
+    let change = match (form.display, form.period, form.open_history) {
+        (Some(display), None, None) => preferences::Change::Display(display),
+        (None, Some(period), None) => preferences::Change::Period(period),
         (None, None, Some(1)) => {
             preferences::read(page.tenant(), &form.person_id).await?;
             return Ok(format!("{}?locale={}", history_path(page), page.lang));
         }
         _ => return Err(crate::models::care::measurements::trends::invalid_range()),
     };
-    preferences::write(page.tenant(), &form.person_id, expected, updated).await?;
+    preferences::write(page.tenant(), &form.person_id, expected, change).await?;
     Ok(format!("{}&updated=1", trend_url(page, form.point)))
 }
