@@ -28,7 +28,23 @@ use tokio::sync::Notify;
 
 async fn capture(page: &Page, name: &str) {
     if name.starts_with("weight-widget-") || name.starts_with("weight-trend-readings-") {
-        page.wait_for_function("() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('[data-weight-plot] svg')?.clientWidth <= document.querySelector('[data-weight-plot]').clientWidth", None).await.unwrap();
+        page.wait_for_function(
+            r"async () => {
+                await document.fonts.ready;
+                await Promise.allSettled(document.getAnimations()
+                    .filter(animation => animation instanceof CSSTransition)
+                    .map(animation => animation.finished));
+                const plot = document.querySelector('[data-weight-plot]');
+                for (let frame = 0; frame < 2; frame++) {
+                    await new Promise(requestAnimationFrame);
+                    if (!plot?.clientWidth || plot.querySelector('svg')?.clientWidth !== plot.clientWidth) return false;
+                }
+                return document.documentElement.scrollWidth <= innerWidth;
+            }",
+            None,
+        )
+        .await
+        .unwrap();
     }
     expect(page.locator("body[data-navigation-ready]"))
         .to_be_visible()
