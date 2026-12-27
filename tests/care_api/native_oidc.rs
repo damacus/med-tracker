@@ -909,6 +909,7 @@ async fn native_oidc_registration_signin_link_unlink_and_state_replay_use_mounte
     let code = issuer.code(&authorize, "native-owner-subject", &owner_email);
     let linked = callback(&app, &authorize, &code, &state_cookie, false).await;
     assert!(linked.status().is_redirection());
+    assert_eq!(linked.headers()["location"], "/profile#security");
     let count = providers(&app, account_id).await.len();
     assert_eq!(count, 1);
     let before = graph(&app).await;

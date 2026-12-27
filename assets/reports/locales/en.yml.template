@@ -2999,7 +2999,7 @@ en:
       code_invalid: "Invalid authentication code. Check your app and retry."
       auth_unavailable: "Authentication is unavailable. Try signing in again."
       password_code_failed: "Authentication failed. Check your current password and authentication code."
-      passkey_expired: "This confirmation has expired. Start the change again."
+      passkey_sign_in: "Sign out and sign in again, then return to Profile → Security to add a passkey."
       passkey_failed: "This passkey could not be registered. Start the change again."
       passkey_cancelled: "Passkey registration was cancelled."
       passkey_proof_failed: "Authentication failed. Retry this operation with your current passkey."

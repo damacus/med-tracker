@@ -46,7 +46,10 @@
       const key = Uint8Array.from(atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, '=')), value => value.charCodeAt(0));
       subscription = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
     }
-    try { await send('', { subscription: subscription.toJSON() }); }
+    try {
+      const { endpoint, keys } = subscription.toJSON();
+      await send('', { subscription: { endpoint, keys } });
+    }
     catch (failure) {
       if (!existing) { await subscription.unsubscribe(); subscription = null; }
       throw failure;

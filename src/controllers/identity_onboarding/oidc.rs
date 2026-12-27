@@ -246,6 +246,22 @@ pub(super) async fn callback(
     {
         Ok(response) => better_auth_core::error::materialize_axum_response(response)
             .unwrap_or_else(|_| super::rendering::unavailable()),
+        Err(error) if matches!(error.is_found_redirect(), Ok(true)) => {
+            match error
+                .to_auth_response()
+                .and_then(better_auth_core::error::materialize_axum_response)
+            {
+                Ok(response)
+                    if response
+                        .headers()
+                        .get(header::LOCATION)
+                        .is_some_and(|location| location == "/profile#security") =>
+                {
+                    response
+                }
+                _ => super::rendering::redirect("/login?error=provider_unavailable"),
+            }
+        }
         Err(error) => {
             provider_error(&error, "callback");
             super::rendering::redirect("/login?error=provider_unavailable")

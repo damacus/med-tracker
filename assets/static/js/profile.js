@@ -109,6 +109,25 @@ async function refreshProfileDock(slug, revision) {
   }
 }
 
+async function prepareAvatarUpload(body) {
+  const file = body.get('avatar');
+  if (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return;
+  const image = await createImageBitmap(file);
+  try {
+    const longest = Math.max(image.width, image.height);
+    if (longest <= 4096 && file.size <= 5 * 1024 * 1024) return;
+    const scale = Math.min(1, 1024 / longest);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    const resized = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (resized) body.set('avatar', resized, 'avatar.png');
+  } finally {
+    image.close();
+  }
+}
+
 document.addEventListener('submit', async event => {
   const form = event.target.closest('form[data-profile-form]');
   const dialog = form?.closest('dialog');
@@ -134,6 +153,9 @@ document.addEventListener('submit', async event => {
   pendingProfileSaves++;
   let avatarError;
   try {
+    if (form.id === 'profile-avatar-upload-form') {
+      await prepareAvatarUpload(body).catch(() => {});
+    }
     const response = await fetch(form.action, { method: 'POST', body, headers: { Accept: 'text/html' }, cache: 'no-store' });
     const destination = new URL(response.url);
     if (destination.origin !== location.origin) throw new Error('Unexpected destination');
@@ -146,7 +168,7 @@ document.addEventListener('submit', async event => {
       return;
     }
     const avatarUnavailable = avatarForm && response.status === 503
-      && ['profile-avatar-picker-form', 'profile-avatar-photo-form'].includes(form.id);
+      && ['profile-avatar-picker-form', 'profile-avatar-photo-form', 'profile-avatar-upload-form'].includes(form.id);
     if (!response.ok && response.status !== 422 && !avatarUnavailable) throw new Error('Setting unavailable');
     const responseTemplate = document.createElement('template');
     responseTemplate.innerHTML = await response.text();

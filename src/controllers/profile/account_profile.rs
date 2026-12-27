@@ -463,7 +463,13 @@ impl AccountPage<'_> {
         let mut gravatar_enabled = snapshot.gravatar_enabled;
         let mut gravatar_url =
             if gravatar_enabled && avatar_source.can_show_gravatar(snapshot.avatar_attached) {
-                profile::gravatar::image_url(&snapshot.email)
+                profile::gravatar::image_url(
+                    person
+                        .email
+                        .as_deref()
+                        .filter(|email| !email.trim().is_empty())
+                        .unwrap_or(&snapshot.email),
+                )
             } else {
                 None
             };

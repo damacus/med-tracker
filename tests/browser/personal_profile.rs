@@ -140,7 +140,7 @@ async fn profile_avatar_picker_previews_cancels_and_restores_retained_photo() {
     harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {
         Box::pin(async move {
             crate::polish_followups::prepare_avatar_storage().await;
-            people::ActiveModel { id: Set(73001), avatar_key: Set(2), ..Default::default() }
+            people::ActiveModel { id: Set(73001), avatar_key: Set(2), email: Set(Some("portrait@example.test".into())), ..Default::default() }
                 .update(&journey.admin).await.unwrap();
             harness::sign_in(journey).await;
             let page = &journey.page;
@@ -163,8 +163,24 @@ async fn profile_avatar_picker_previews_cancels_and_restores_retained_photo() {
             expect(hero.locator("svg use")).to_have_attribute("href", "/static/person-avatars.svg#flower").await.unwrap();
             let controls = page.locator("#profile-avatar > summary");
             controls.press("Enter", None).await.unwrap();
-            let bytes = base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEX/AAAZ4gk3AAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==").unwrap();
-            page.locator("#profile-avatar-file").set_input_files_payload(FilePayload::new("synthetic.png", "image/png", bytes), None).await.unwrap();
+            page.locator("#profile-gravatar").check(None).await.unwrap();
+            page.get_by_role(AriaRole::Button, named("Save Gravatar choice")).press("Enter", None).await.unwrap();
+            expect(hero.locator("img[src*='gravatar.com/avatar/']")).to_be_visible().await.unwrap();
+            page.locator("#profile-gravatar").uncheck(None).await.unwrap();
+            page.get_by_role(AriaRole::Button, named("Save Gravatar choice")).press("Enter", None).await.unwrap();
+            expect(hero.locator("img")).to_have_count(0).await.unwrap();
+            gravatar_requests.store(0, Ordering::Relaxed);
+            let image = page.evaluate::<String>(r#"() => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 4608;
+                canvas.height = 3456;
+                const context = canvas.getContext('2d');
+                context.fillStyle = 'red';
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                return canvas.toDataURL('image/jpeg').split(',')[1];
+            }"#, None::<()>).await.unwrap();
+            let bytes = base64::engine::general_purpose::STANDARD.decode(image).unwrap();
+            page.locator("#profile-avatar-file").set_input_files_payload(FilePayload::new("synthetic.jpg", "image/jpeg", bytes), None).await.unwrap();
             page.locator("#profile-avatar-upload-form button[type=submit]").click(None).await.unwrap();
             expect(hero.locator("img")).to_be_visible().await.unwrap();
             let request = page.context().unwrap().request().await.unwrap();
