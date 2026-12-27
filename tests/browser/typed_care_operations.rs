@@ -1304,7 +1304,7 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
-async fn measurements_show_weight_only_in_selected_tiles_and_detail_views() {
+async fn measurements_show_latest_weight_once_when_changing_tiles() {
     harness::journey(
         Viewport {
             width: 1440,
@@ -1429,7 +1429,14 @@ async fn measurements_show_weight_only_in_selected_tiles_and_detail_views() {
                 let overview = format!("{person}/health?locale=en");
                 page.goto(&overview, None).await.unwrap();
                 let html = page.content().await.unwrap();
-                assert!(!html.contains("72.35") && !html.contains("73.68"));
+                assert!(!html.contains("72.35"));
+                let summary = page.locator("[data-tile=measurements]");
+                expect(summary.clone()).to_contain_text("73.68 kg").await.unwrap();
+                expect(summary.locator("[data-summary-kind=weight]")).to_be_visible().await.unwrap();
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_sizes(page, &format!("health-weight-{theme}"), 1120).await;
+                }
                 assert!(!html.contains("breakfast"));
                 assert!(!html.contains("Show figures") && !html.contains("Hide figures"));
                 let edit = page.get_by_role(AriaRole::Button, named("Edit dashboard"));
@@ -1445,14 +1452,15 @@ async fn measurements_show_weight_only_in_selected_tiles_and_detail_views() {
                 expect(tile.clone()).to_contain_text("73.68 kg").await.unwrap();
                 page.reload(None).await.unwrap();
                 expect(tile.clone()).to_be_visible().await.unwrap();
-                expect(page.locator("[data-tile=measurements]")).to_contain_text("73.68 kg").await.unwrap();
+                expect(summary.clone()).to_be_visible().await.unwrap();
+                expect(summary.locator("[data-summary-kind=weight]")).to_be_hidden().await.unwrap();
                 let reading = tile.inner_text().await.unwrap();
                 assert!(reading.contains("73.68 kg") && !reading.contains("72.35") && !reading.contains("09:30"));
                 edit.press("Enter", None).await.unwrap();
                 weight_choice.press("Space", None).await.unwrap();
                 save.click(None).await.unwrap();
                 expect(page.locator("[data-weight-selected]")).to_have_count(0).await.unwrap();
-                assert!(!page.content().await.unwrap().contains("73.68"));
+                expect(summary.locator("[data-summary-kind=weight]")).to_be_visible().await.unwrap();
                 expect(page.get_by_role(AriaRole::Link, named("Weight history")))
                     .to_have_count(0)
                     .await
@@ -3949,6 +3957,10 @@ async fn check_health_tile_layout(page: &Page) {
     width.select_option("2", None).await.unwrap();
     save.click(None).await.unwrap();
     expect(page.get_by_role(AriaRole::Link, named("Show latest figures")))
+        .to_have_count(0)
+        .await
+        .unwrap();
+    expect(page.locator("[data-tile=measurements] [data-summary-kind]:visible"))
         .to_have_count(0)
         .await
         .unwrap();

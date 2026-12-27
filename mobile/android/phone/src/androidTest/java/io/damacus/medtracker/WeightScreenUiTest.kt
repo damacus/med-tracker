@@ -136,6 +136,7 @@ class WeightScreenUiTest {
         compose.onNodeWithContentDescription("Average, Rolling seven days").performClick()
         compose.onNodeWithText("Calendar weeks").performClick()
         assertEquals(WeightPeriod.CALENDAR, state.value.choices.period)
+        compose.onNodeWithText("days recorded", substring = true).assertDoesNotExist()
         capture("average-light")
         compose.runOnIdle { dark.value = true }
         capture("average-dark")

@@ -22,7 +22,7 @@
   <section class="card shell-panel mb-4">
     <div class="card-body">
       <h3 class="card-title">{% if series.kind == "body_weight" %}{{ labels.weight.weight }}{% else %}{{ m[series.kind] }}{% endif %}</h3>
-      <p>{{ series.count }} {{ r.readings_count }} · {{ series.days }} {{ r.days_recorded }}</p>
+      <p>{{ labels.weight.readings }} · {{ series.count }}<br>{{ labels.weight.trends.coverage }} · {{ series.days }}</p>
       {% if report.show_summary %}
       <dl>
         {% for measurement in series.measurements %}
@@ -102,10 +102,10 @@
     </figure>
     {% endif %}
     <table class="table table-sm">
-      <thead><tr><th scope="col">{{ r.from }}</th><th scope="col">{{ r.to }}</th><th scope="col">{{ r.days_recorded | capitalize }}</th><th scope="col">{{ r.average }} (kg)</th></tr></thead>
+      <thead><tr><th scope="col">{{ r.from }}</th><th scope="col">{{ r.to }}</th><th scope="col">{{ labels.weight.trends.coverage }}</th><th scope="col">{{ r.average }} (kg)</th></tr></thead>
       <tbody>
         {% for point in report.weight_average.points %}
-        <tr><td>{{ point.start_date }}</td><td>{{ point.end_date }}</td><td>{{ point.recorded_days }} / {{ point.possible_days }}</td><td>{% if point.average %}{{ point.average }}{% else %}—{% endif %}</td></tr>
+        <tr><td>{{ point.start_date }}</td><td>{{ point.end_date }}</td><td>{{ point.recorded_days }}</td><td>{% if point.average %}{{ point.average }}{% else %}—{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>

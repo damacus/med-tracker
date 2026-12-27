@@ -30,8 +30,35 @@ async fn health_tiles_respect_weight_choices_person_and_query_budget() {
     let cookie = platform::fixture_session(&app, fixture.account.id).await;
     let (boot, server) = boot_page_server(&app).await;
     weight(&app, &token, 0).await;
-    let hidden = page_html(&server, &path, &cookie).await;
-    assert!(!hidden.contains("53.72"));
+    let default_view = page_html(&server, &path, &cookie).await;
+    assert!(default_view.contains("53.72"));
+    assert!(!default_view.contains("Private reading"));
+    for (kind, value, unit) in [("temperature", "37.2", "Cel"), ("height", "165", "cm")] {
+        let created = app
+            .client
+            .post(format!(
+                "{}/api/v1/households/{}/measurements",
+                app.origin, fixture.household.id
+            ))
+            .bearer_auth(&token)
+            .json(&json!({"measurement": {
+                "portable_id": uuid::Uuid::new_v4(), "person_id": fixture.minor.portable_id,
+                "kind": kind, "observed_at": chrono::Utc::now().to_rfc3339(), "time_zone":"UTC",
+                "components": [{"code":kind,"value":value,"unit":unit}]
+            }}))
+            .send()
+            .await
+            .unwrap();
+        Application::assert_status(created, 201).await;
+    }
+    let mixed = page_html(&server, &path, &cookie).await;
+    assert!(
+        mixed
+            .split("data-summary-kind=")
+            .skip(1)
+            .take(2)
+            .any(|row| row.starts_with("\"weight\""))
+    );
     let selected = format!(
         "{cookie}; medtracker.tiles.{}.{}.{}=weight",
         fixture.account.id, fixture.household.id, fixture.minor.id
@@ -50,10 +77,23 @@ async fn health_tiles_respect_weight_choices_person_and_query_budget() {
             .contains("53.72")
     );
     assert!(
-        !page_html(&server, &dashboard, &cookie)
+        page_html(&server, &dashboard, &cookie)
             .await
             .contains("53.72")
     );
+    for display in ["average_only", "direction_only"] {
+        let mut account = fixture.account.clone().into_active_model();
+        let mut preferences = fixture.account.preferences.clone();
+        preferences["weight_trends"][format!("body_weight:{}", fixture.minor.portable_id)] =
+            json!({"display":display,"period":"rolling_7d"});
+        account.preferences = Set(preferences);
+        account.update(&fixture.admin).await.unwrap();
+        for session in [&cookie, &selected] {
+            let hidden = page_html(&server, &dashboard, session).await;
+            assert!(!hidden.contains("53.72"));
+            assert!(!hidden.contains("Private reading"));
+        }
+    }
     let mut account = fixture.account.clone().into_active_model();
     let mut preferences = fixture.account.preferences.clone();
     preferences["weight_trends"][format!("body_weight:{}", fixture.minor.portable_id)] =
@@ -62,7 +102,7 @@ async fn health_tiles_respect_weight_choices_person_and_query_budget() {
         json!({"display":"readings_and_average","period":"rolling_7d"});
     account.preferences = Set(preferences);
     account.update(&fixture.admin).await.unwrap();
-    assert!(!page_html(&server, &path, &cookie).await.contains("53.72"));
+    assert!(page_html(&server, &path, &cookie).await.contains("53.72"));
     assert!(
         page_html(&server, &format!("{dashboard}?latest=false"), &selected)
             .await
@@ -191,6 +231,11 @@ async fn measurement_reads_keep_history_entry_and_trend_private_and_flat() {
             .await;
         assert!(chart.contains("id=\"weight-trend-summary\""));
         assert!(!chart.contains("<html"));
+        for output in [&chart, &hidden] {
+            assert!(!output.contains("No reading"));
+            assert!(!output.contains("Days recorded"));
+            assert!(output.contains("Recorded"));
+        }
         let confirm = budget
             .read(&server, &format!("{trend}?confirm_history=1"), &cookie)
             .await;
@@ -574,7 +619,7 @@ async fn overview_withholds_weight_when_display_is_hidden_during_load() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn health_tiles_keep_unselected_weight_private_during_preference_change() {
+async fn health_tiles_withhold_weight_when_display_is_hidden_during_load() {
     check_weight_visibility_change(true).await;
 }
 
@@ -606,7 +651,7 @@ async fn check_weight_visibility_change(health: bool) {
     })
     .await;
     let first = page_html(&server, &path, &cookie).await;
-    assert_eq!(first.contains("53.72"), !health);
+    assert!(first.contains("53.72"));
     armed.store(true, Ordering::SeqCst);
     let changed = server
         .get(&path)

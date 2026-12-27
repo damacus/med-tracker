@@ -42,7 +42,7 @@ async fn personal_history_measurements_follow_subject_after_leaving_household() 
         ))
         .await;
     assert_eq!(overview.status_code(), 200);
-    assert!(!overview.text().contains("76.26") && !overview.text().contains("76.256"));
+    assert!(overview.text().contains("76.26 kg") && !overview.text().contains("76.256"));
     assert!(!overview.text().contains("Hide figures"));
     fixture
         .membership_state(fixture.membership.permissions_version + 1, true)

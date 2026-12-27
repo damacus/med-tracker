@@ -58,12 +58,10 @@
         <span aria-hidden="true">→</span>
       </div>
       {% for sample in health_tiles.summary %}
-      <div data-figures {% if loop.index > 2 %}data-detail hidden{% endif %} class="flex flex-wrap items-baseline justify-between gap-x-2">
-        <span class="text-sm">{{ sample[0] }}</span>
-        <strong class="tabular-nums">{{ sample[1] }} {{ sample[2] }}</strong>
+      <div data-figures data-summary-kind="{{ sample.key }}"{% if loop.index > 2 %} hidden{% endif %} class="flex flex-wrap items-baseline justify-between gap-x-2">
+        <span class="text-sm">{{ sample.title }}</span>
+        <strong class="tabular-nums">{{ sample.value }} {{ sample.unit }}</strong>
       </div>
-      {% else %}
-      <p class="text-sm">{{ labels.weight.empty }}</p>
       {% endfor %}
     </div>
   </a>

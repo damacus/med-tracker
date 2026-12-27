@@ -993,7 +993,7 @@ mod tests {
             "Weekly weight averages",
             "30 December 2025 – 4 January 2026",
             "80.31",
-            "No readings",
+            "Days with readings",
             "Medication administrations appendix",
             "data:image/png;base64,iVBORw0KGgo",
             "class=\"pdf-appendix weekly-weight\"",
@@ -1001,6 +1001,7 @@ mod tests {
             assert!(included.contains(visible), "{visible}");
         }
         let weekly = included.find("Weekly weight averages").unwrap();
+        assert!(!included[weekly..].contains("2/6"));
         assert!(included[weekly..].contains("kg"));
         assert!(included[weekly..].contains("Example person"));
         assert!(

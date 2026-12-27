@@ -36,6 +36,16 @@ impl Choices {
     }
 }
 
+pub(in crate::models::care) fn show_dashboard_weight(
+    account: &account::Model,
+    person: &str,
+) -> bool {
+    account.preferences[KEY]
+        .get(format!("body_weight:{person}"))
+        .is_none()
+        || read_from(account, person).display == Display::ReadingsAndAverage
+}
+
 pub(in crate::models::care::measurements) fn read_from(
     account: &account::Model,
     person: &str,
@@ -81,7 +91,11 @@ pub(crate) async fn write(
             details: json!({}),
         });
     }
-    if current == updated {
+    if current == updated
+        && account.preferences[KEY]
+            .get(format!("body_weight:{person}"))
+            .is_some()
+    {
         return Ok(());
     }
     let preferences = account

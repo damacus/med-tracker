@@ -64,6 +64,11 @@
         for (const detail of tile.querySelectorAll('[data-detail]')) detail.hidden = !full;
         for (const compact of tile.querySelectorAll('[data-compact]')) compact.hidden = full;
       }
+      let remaining = wide.includes('measurements') ? 5 : 2;
+      for (const row of grid.querySelectorAll('[data-summary-kind]')) {
+        row.hidden = selected.includes(row.dataset.summaryKind) || remaining === 0;
+        if (!row.hidden) remaining--;
+      }
       for (const key of selected) grid.append(tiles.get(key));
     }
 

@@ -232,6 +232,14 @@ pub(crate) async fn list<const OVERVIEW: bool>(
     } else {
         finish_subject_page(page, person.id, current).await?
     };
+    if OVERVIEW
+        && !measurements::trends::preferences::show_dashboard_weight(
+            &presentation.shell_identity.account,
+            &person.portable_id,
+        )
+    {
+        readings.retain(|reading| reading.kind != measurements::Kind::BodyWeight);
+    }
     Ok(EventList {
         readings,
         selection,

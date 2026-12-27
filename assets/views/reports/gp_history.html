@@ -71,8 +71,8 @@
   <table><thead><tr><th scope="col">{{ labels.reports.health_history.events.dates }}</th><th scope="col">{{ labels.weight.trends.coverage }}</th><th scope="col">{{ labels.weight.trends.average }}</th></tr></thead>
     <tbody>{% for week in report.weekly_weight %}<tr>
       <td>{{ week.period_label }}</td>
-      <td>{{ week.recorded_days }}/{{ week.possible_days }}</td>
-      <td>{% if week.average_kg %}{{ week.average_kg }} kg{% else %}{{ labels.weight.trends.gap }}{% endif %}</td>
+      <td>{{ week.recorded_days }}</td>
+      <td>{% if week.average_kg %}{{ week.average_kg }} kg{% else %}—{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table>
   {% else %}<p class="empty-state">{{ labels.weight.trends.gap }}</p>{% endif %}
