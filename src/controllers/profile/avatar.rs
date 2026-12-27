@@ -11,7 +11,6 @@ use axum_session::Session;
 use axum_session_sqlx::SessionPgPool;
 use loco_rs::controller::middleware::request_id::LocoRequestId;
 use loco_rs::prelude::*;
-use serde_json::json;
 
 pub fn routes() -> Routes {
     Routes::new()
@@ -103,43 +102,73 @@ async fn show_image(
     )
 }
 
+pub(super) enum UploadError {
+    Unsupported,
+    TooLarge,
+    Unreadable,
+    Processing,
+    Operation(OperationError),
+}
+
+impl From<axum::extract::multipart::MultipartError> for UploadError {
+    fn from(error: axum::extract::multipart::MultipartError) -> Self {
+        if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            Self::TooLarge
+        } else {
+            Self::Unreadable
+        }
+    }
+}
+
 pub(super) async fn uploaded(
     mut form: Multipart,
     token: &CsrfToken,
     form_token: uuid::Uuid,
-) -> std::result::Result<avatar::Image, OperationError> {
-    let invalid = || OperationError::Validation {
-        details: json!({"avatar":["is invalid"]}),
-    };
+) -> std::result::Result<avatar::Image, UploadError> {
     let mut authenticity_token = None;
     let mut avatar_form_token = None;
     let mut image = None;
-    while let Some(field) = form.next_field().await.map_err(|_| invalid())? {
+    while let Some(field) = form.next_field().await? {
         match field.name() {
             Some("authenticity_token") if authenticity_token.is_none() => {
-                authenticity_token = Some(field.text().await.map_err(|_| invalid())?);
+                authenticity_token = Some(field.text().await?);
             }
             Some("avatar_form_token") if avatar_form_token.is_none() => {
-                avatar_form_token = Some(field.text().await.map_err(|_| invalid())?);
+                avatar_form_token = Some(field.text().await?);
             }
             Some("avatar") if image.is_none() => {
                 let content_type = field.content_type().unwrap_or_default().to_owned();
-                let bytes = field.bytes().await.map_err(|_| invalid())?;
+                let bytes = field.bytes().await?;
                 image = Some((bytes, content_type));
             }
-            _ => return Err(invalid()),
+            _ => return Err(UploadError::Unreadable),
         }
     }
     token
         .verify(authenticity_token.as_deref().unwrap_or_default())
-        .map_err(|_| OperationError::Forbidden)?;
+        .map_err(|_| UploadError::Operation(OperationError::Forbidden))?;
     if avatar_form_token
         .as_deref()
         .and_then(|value| uuid::Uuid::parse_str(value).ok())
         != Some(form_token)
     {
-        return Err(OperationError::Forbidden);
+        return Err(UploadError::Operation(OperationError::Forbidden));
     }
-    let (bytes, content_type) = image.ok_or_else(invalid)?;
-    avatar::for_upload(bytes, content_type).await
+    let (bytes, content_type) = image.ok_or(UploadError::Unreadable)?;
+    if bytes.len() > avatar::MAX_UPLOAD {
+        return Err(UploadError::TooLarge);
+    }
+    if !matches!(
+        content_type.as_str(),
+        "image/png" | "image/jpeg" | "image/webp"
+    ) {
+        return Err(UploadError::Unsupported);
+    }
+    avatar::for_upload(bytes, content_type)
+        .await
+        .map_err(|error| match error {
+            OperationError::Validation { .. } => UploadError::Unreadable,
+            OperationError::Unavailable => UploadError::Processing,
+            other => UploadError::Operation(other),
+        })
 }

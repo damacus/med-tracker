@@ -2840,6 +2840,14 @@ ga:
         sailing-boat: Bád seoil
         bicycle: Rothar
       invalid_image: "Tá íomhá an abhatár neamhbhailí. Roghnaigh íomhá PNG, JPEG nó WebP suas le 5 MB."
+      gravatar_failed: "Níorbh fhéidir linn do Gravatar a lódáil. Seiceáil go bhfuil Gravatar ag do sheoladh ríomhphoist nó bain triail eile as ar ball. Tá d’abhatár ionsuite á thaispeáint."
+      unsupported: "Roghnaigh íomhá PNG, JPEG nó WebP. Ní thacaítear le comhaid HEIC."
+      too_large: "Tá an íomhá seo rómhór. Roghnaigh íomhá níos lú ná 5 MB."
+      unreadable: "Níorbh fhéidir linn an íomhá seo a léamh. Bain triail as grianghraf eile."
+      resize_failed: "Níorbh fhéidir linn méid an ghrianghraif a athrú. Bain triail as íomhá níos lú."
+      photo_unavailable: "Níl stóras na ngrianghraf ar fáil faoi láthair. Bain triail eile as ar ball."
+      processing_unavailable: "Ní féidir grianghraif a phróiseáil faoi láthair. Bain triail eile as ar ball."
+      photo_uncertain: "Níorbh fhéidir linn a dheimhniú ar sábháladh do ghrianghraf. Athnuaigh do phróifíl sula mbainfidh tú triail eile as."
       storage_unavailable: "Níorbh fhéidir an t-abhatár a shábháil. Bain triail eile as."
       save_uncertain: "Níorbh fhéidir linn an t-athrú ar an abhatár a dheimhniú. Seiceáil do phróifíl sula ndéanann tú iarracht eile."
       title: Abhatár

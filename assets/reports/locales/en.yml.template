@@ -3186,6 +3186,14 @@ en:
         sailing-boat: Sailing boat
         bicycle: Bicycle
       invalid_image: "Avatar image is invalid. Choose a PNG, JPEG or WebP image up to 5 MB."
+      gravatar_failed: "We couldn't load your Gravatar. Check that your email address has a Gravatar or try again later. Your built-in avatar is being displayed."
+      unsupported: "Choose a PNG, JPEG or WebP image. HEIC files aren’t supported."
+      too_large: "This image is too large. Choose an image smaller than 5 MB."
+      unreadable: "We couldn't read this image. Try another photo."
+      resize_failed: "We couldn't resize this photo. Try a smaller image."
+      photo_unavailable: "Photo storage is temporarily unavailable. Please try again later."
+      processing_unavailable: "Photo processing is temporarily unavailable. Please try again later."
+      photo_uncertain: "We couldn't confirm whether your photo was saved. Refresh your profile before trying again."
       storage_unavailable: "The avatar could not be saved. Try again."
       save_uncertain: "We could not confirm the avatar change. Check your profile before trying again."
       title: Avatar
