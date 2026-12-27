@@ -123,7 +123,7 @@ impl From<axum::extract::multipart::MultipartError> for UploadError {
 pub(super) async fn uploaded(
     mut form: Multipart,
     token: &CsrfToken,
-    form_token: uuid::Uuid,
+    verify_form: impl FnOnce(Option<uuid::Uuid>) -> std::result::Result<(), OperationError>,
 ) -> std::result::Result<avatar::Image, UploadError> {
     let mut authenticity_token = None;
     let mut avatar_form_token = None;
@@ -147,13 +147,12 @@ pub(super) async fn uploaded(
     token
         .verify(authenticity_token.as_deref().unwrap_or_default())
         .map_err(|_| UploadError::Operation(OperationError::Forbidden))?;
-    if avatar_form_token
-        .as_deref()
-        .and_then(|value| uuid::Uuid::parse_str(value).ok())
-        != Some(form_token)
-    {
-        return Err(UploadError::Operation(OperationError::Forbidden));
-    }
+    verify_form(
+        avatar_form_token
+            .as_deref()
+            .and_then(|value| uuid::Uuid::parse_str(value).ok()),
+    )
+    .map_err(UploadError::Operation)?;
     let (bytes, content_type) = image.ok_or(UploadError::Unreadable)?;
     if bytes.len() > avatar::MAX_UPLOAD {
         return Err(UploadError::TooLarge);

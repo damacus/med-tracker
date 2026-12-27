@@ -1597,6 +1597,23 @@ async fn stale_avatar_forms_cannot_change_the_next_signed_in_account() -> TestRe
     let binding = avatar_form_token(&html);
     let same_session = request.get("/profile").await.text();
     assert_eq!(avatar_form_token(&same_session), binding);
+    browser_session(&fixture, &mut request, &boot).await;
+    let signed_in_again = request.get("/profile").await.text();
+    assert_ne!(avatar_form_token(&signed_in_again), binding);
+    let stale_session = request
+        .post("/profile")
+        .add_header("sec-fetch-site", "same-origin")
+        .form(&[
+            (
+                "authenticity_token",
+                authenticity_token(&signed_in_again).ok_or("profile token missing")?,
+            ),
+            ("avatar_form_token", binding),
+            ("setting", "gravatar"),
+            ("gravatar_enabled", "true"),
+        ])
+        .await;
+    assert_eq!(stale_session.status_code(), 403);
     entrant_browser_session(&fixture, &mut request, &boot).await;
     let next = request.get("/profile").await;
     assert_eq!(next.status_code(), 200, "{}", next.text());

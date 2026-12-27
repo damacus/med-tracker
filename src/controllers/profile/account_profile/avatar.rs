@@ -6,68 +6,55 @@ use crate::models::{
     profile::{avatar, builtin_avatar::BuiltInAvatar},
 };
 use axum::extract::{Multipart, multipart::MultipartRejection, rejection::FormRejection};
-use serde::Serialize;
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
 use uuid::Uuid;
 
-const AVATAR_FORM: &str = "profile_avatar_form";
+pub(super) struct AvatarForm(Hmac<Sha256>);
 
-#[derive(Deserialize, Serialize)]
-struct AvatarForm {
-    token: Uuid,
-    account_id: i64,
-    person_id: i64,
-    session_reference: String,
+pub(super) fn rejected(reason: &'static str) {
+    tracing::warn!(
+        event.name = "medtracker.profile.avatar.rejected",
+        error.type = reason,
+        "Profile avatar save rejected"
+    );
+}
+
+pub(super) fn form(
+    ctx: &AppContext,
+    principal: &browser::BrowserPrincipal,
+    person: PersonId,
+) -> std::result::Result<AvatarForm, OperationError> {
+    let layers = ctx
+        .shared_store
+        .get::<browser::BrowserLayers>()
+        .ok_or(OperationError::Unavailable)?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(layers.identity_secret.as_bytes())
+        .map_err(|_| OperationError::Unavailable)?;
+    mac.update(b"medtracker-profile-avatar-v1\0");
+    mac.update(&principal.account_id().to_be_bytes());
+    mac.update(&person.get().to_be_bytes());
+    mac.update(principal.provenance().reference.as_bytes());
+    Ok(AvatarForm(mac))
 }
 
 impl AvatarForm {
-    fn belongs_to(&self, principal: &browser::BrowserPrincipal) -> bool {
-        self.account_id == principal.account_id()
-            && self.session_reference == principal.provenance().reference
+    pub(super) fn token(self) -> Uuid {
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&self.0.finalize().into_bytes()[..16]);
+        Uuid::from_bytes(bytes)
     }
-}
 
-pub(super) fn form_token(
-    session: &Session<SessionPgPool>,
-    principal: &browser::BrowserPrincipal,
-    person_id: i64,
-) -> Uuid {
-    if let Some(form) = session
-        .get::<AvatarForm>(AVATAR_FORM)
-        .filter(|form| form.belongs_to(principal) && form.person_id == person_id)
-    {
-        return form.token;
+    pub(super) fn verify(self, token: Option<Uuid>) -> std::result::Result<(), OperationError> {
+        let Some(token) = token else {
+            rejected("missing_or_invalid_form");
+            return Err(OperationError::Forbidden);
+        };
+        self.0.verify_truncated_left(token.as_bytes()).map_err(|_| {
+            rejected("form_mismatch");
+            OperationError::Forbidden
+        })
     }
-    let token = Uuid::new_v4();
-    session.set(
-        AVATAR_FORM,
-        AvatarForm {
-            token,
-            account_id: principal.account_id(),
-            person_id,
-            session_reference: principal.provenance().reference.clone(),
-        },
-    );
-    token
-}
-
-pub(super) fn verified_form(
-    session: &Session<SessionPgPool>,
-    principal: &browser::BrowserPrincipal,
-    token: Option<Uuid>,
-) -> std::result::Result<PersonId, OperationError> {
-    current_form(session, principal)
-        .filter(|form| Some(form.token) == token)
-        .map(|form| PersonId::from_database(form.person_id))
-        .ok_or(OperationError::Forbidden)
-}
-
-fn current_form(
-    session: &Session<SessionPgPool>,
-    principal: &browser::BrowserPrincipal,
-) -> Option<AvatarForm> {
-    session
-        .get::<AvatarForm>(AVATAR_FORM)
-        .filter(|form| form.belongs_to(principal))
 }
 
 fn private(mut response: Response) -> Response {
@@ -233,6 +220,7 @@ pub(super) async fn save_choice(
         return failure(&page, "invalid_choice", StatusCode::UNPROCESSABLE_ENTITY).await;
     };
     if token.verify(&form.authenticity_token).is_err() {
+        rejected("csrf");
         return private(operation_error(OperationError::Forbidden));
     }
     let choice = match (form.source, form.key.as_deref()) {
@@ -251,12 +239,14 @@ pub(super) async fn save_choice(
         }
         _ => None,
     };
-    let (principal, transaction) = match begin(&ctx, &session, true).await {
+    let (principal, transaction, person_id) = match begin_with_person(&ctx, &session, true).await {
         Ok(value) => value,
         Err(error) => return private(authentication_error(error)),
     };
-    let result = match verified_form(&session, &principal, form.avatar_form_token) {
-        Ok(person_id) => {
+    let result = match self::form(&ctx, &principal, person_id)
+        .and_then(|binding| binding.verify(form.avatar_form_token))
+    {
+        Ok(()) => {
             choose_self(
                 &transaction,
                 &principal,
@@ -349,14 +339,14 @@ pub(super) async fn upload(
         request_id: request_id(request),
         household: query.household.as_deref(),
     };
-    let (principal, transaction) = match begin(&ctx, &session, false).await {
+    let (principal, transaction, person_id) = match begin_with_person(&ctx, &session, false).await {
         Ok(value) => value,
         Err(error) => return private(authentication_error(error)),
     };
-    let Some(current) = current_form(&session, &principal) else {
-        return private(operation_error(OperationError::Forbidden));
+    let binding = match self::form(&ctx, &principal, person_id) {
+        Ok(binding) => binding,
+        Err(error) => return private(operation_error(error)),
     };
-    let person_id = PersonId::from_database(current.person_id);
     if let Err(error) = principal
         .revalidate_account_person(&transaction, person_id)
         .await
@@ -368,7 +358,9 @@ pub(super) async fn upload(
     }
     use super::super::avatar::UploadError;
     let image = match form {
-        Ok(form) => super::super::avatar::uploaded(form, &token, current.token).await,
+        Ok(form) => {
+            super::super::avatar::uploaded(form, &token, |token| binding.verify(token)).await
+        }
         Err(_) => Err(UploadError::Unreadable),
     };
     let image = match image {
@@ -469,7 +461,7 @@ pub(super) async fn remove(
     {
         return private(operation_error(OperationError::Forbidden));
     }
-    let (principal, transaction) = match begin(&ctx, &session, true).await {
+    let (principal, transaction, person_id) = match begin_with_person(&ctx, &session, true).await {
         Ok(value) => value,
         Err(error) => return private(authentication_error(error)),
     };
@@ -482,7 +474,7 @@ pub(super) async fn remove(
         let form_token = fields
             .get("avatar_form_token")
             .and_then(|token| Uuid::parse_str(token).ok());
-        let person_id = verified_form(&session, &principal, form_token)?;
+        form(&ctx, &principal, person_id)?.verify(form_token)?;
         let person = lock_person(&transaction, &principal, person_id).await?;
         avatar::remove_account(
             &transaction,

@@ -3,7 +3,7 @@ use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEn
 use crate::models::{
     access::{self, Actor},
     identity::{browser, resource::AuthenticationError},
-    ids::AccountId,
+    ids::{AccountId, PersonId},
     profile::{avatar_choice, self_account},
 };
 use axum::extract::{Form, Query};
@@ -74,9 +74,24 @@ pub(super) async fn begin(
     session: &Session<SessionPgPool>,
     write: bool,
 ) -> std::result::Result<(browser::BrowserPrincipal, DatabaseTransaction), AuthenticationError> {
+    begin_with_person(ctx, session, write)
+        .await
+        .map(|(principal, transaction, _)| (principal, transaction))
+}
+
+async fn begin_with_person(
+    ctx: &AppContext,
+    session: &Session<SessionPgPool>,
+    write: bool,
+) -> std::result::Result<
+    (browser::BrowserPrincipal, DatabaseTransaction, PersonId),
+    AuthenticationError,
+> {
     let principal = browser::authenticate(&ctx.db, session, ctx.config.settings.as_ref()).await?;
-    let transaction = principal.account_transaction(&ctx.db, write).await?;
-    Ok((principal, transaction))
+    let (transaction, person) = principal
+        .account_transaction_with_person(&ctx.db, write)
+        .await?;
+    Ok((principal, transaction, person))
 }
 
 pub(super) struct AccountPage<'a> {
@@ -146,10 +161,16 @@ async fn save(
     (Query(query), request): (Query<ProfileQuery>, Option<Extension<LocoRequestId>>),
     Form(mut draft): Form<HashMap<String, String>>,
 ) -> Response {
+    let gravatar = draft
+        .get("setting")
+        .is_some_and(|setting| setting == "gravatar");
     if token
         .verify(draft.get("authenticity_token").map_or("", String::as_str))
         .is_err()
     {
+        if gravatar {
+            avatar::rejected("csrf");
+        }
         return operation_error(OperationError::Forbidden);
     }
     let page = AccountPage {
@@ -161,24 +182,26 @@ async fn save(
         request_id: request_id(request),
         household: query.household.as_deref(),
     };
-    let (principal, transaction) = match begin(&ctx, &session, true).await {
+    let (principal, transaction, person_id) = match begin_with_person(&ctx, &session, true).await {
         Ok(value) => value,
-        Err(error) => return authentication_error(error),
+        Err(error) => {
+            if gravatar {
+                avatar::rejected("account_admission");
+            }
+            return authentication_error(error);
+        }
     };
     let result = if draft
         .get("setting")
         .is_some_and(|setting| setting == "identity")
     {
         update_identity(&transaction, &principal, &page.request_id, &draft).await
-    } else if draft
-        .get("setting")
-        .is_some_and(|setting| setting == "gravatar")
-    {
+    } else if gravatar {
         let form_token = draft
             .remove("avatar_form_token")
             .and_then(|token| uuid::Uuid::parse_str(&token).ok());
         async {
-            let person_id = avatar::verified_form(&session, &principal, form_token)?;
+            avatar::form(&ctx, &principal, person_id)?.verify(form_token)?;
             let parsed = super::parse_preferences(&draft)?;
             avatar::choose_self(
                 &transaction,
@@ -188,6 +211,7 @@ async fn save(
                 avatar_choice::Choice::Gravatar(parsed.gravatar_enabled.unwrap_or(false)),
             )
             .await
+            .inspect_err(|_| avatar::rejected("gravatar_write"))
         }
         .await
     } else {
@@ -633,7 +657,11 @@ impl AccountPage<'_> {
         data["person_type"] = json!(person.person_type);
         data["has_capacity"] = json!(person.has_capacity);
         data["avatar_key"] = json!(avatar_key);
-        let avatar_form_token = avatar::form_token(self.session, &principal, person.id);
+        let avatar_form_token =
+            match avatar::form(self.ctx, &principal, PersonId::from_database(person.id)) {
+                Ok(form) => form.token(),
+                Err(error) => return operation_error(error),
+            };
         let retry_key = retry
             .filter(|(token, _)| *token == avatar_form_token)
             .and_then(|(_, avatar)| profile::builtin_avatar::key(avatar.code()));

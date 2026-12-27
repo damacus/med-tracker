@@ -136,6 +136,100 @@ async fn push_status_waits_for_the_notifications_panel() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn gravatar_survives_temporary_profile_session_loss() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.route("https://www.gravatar.com/avatar/**", |route| async move {
+                    let image = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'/>";
+                    route
+                        .fulfill(
+                            FulfillOptions::builder()
+                                .content_type("image/svg+xml")
+                                .body_string(image)
+                                .build(),
+                        )
+                        .await
+                })
+                .await
+                .unwrap();
+                page.goto(&format!("{}/profile", journey.origin), None)
+                    .await
+                    .unwrap();
+                let checkbox = page.locator("#profile-gravatar");
+                let (send, mut saves) = tokio::sync::mpsc::unbounded_channel();
+                page.on_response(move |response| {
+                    if url::Url::parse(response.url()).unwrap().path() == "/profile"
+                        && response.status() != 200
+                    {
+                        let _ = send.send(response.status());
+                    }
+                    async { Ok(()) }
+                })
+                .await
+                .unwrap();
+                let image = page
+                    .locator("main [data-profile-avatar]")
+                    .first()
+                    .locator("img[src*='gravatar.com/avatar/']");
+                for enabled in [true, false] {
+                    page.locator("#profile-avatar > summary")
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    if enabled {
+                        checkbox.check(None).await.unwrap();
+                    } else {
+                        checkbox.uncheck(None).await.unwrap();
+                    }
+                    page.context()
+                        .unwrap()
+                        .clear_cookies(
+                            playwright_rs::protocol::ClearCookiesOptions::default()
+                                .name("medtracker_session"),
+                        )
+                        .await
+                        .unwrap();
+                    page.get_by_role(AriaRole::Button, named("Save Gravatar choice"))
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    let status =
+                        tokio::time::timeout(std::time::Duration::from_secs(10), saves.recv())
+                            .await
+                            .expect("profile save response");
+                    assert_eq!(status, Some(303));
+                    expect(image.clone())
+                        .to_have_count(usize::from(enabled))
+                        .await
+                        .unwrap();
+                    page.reload(None).await.unwrap();
+                    if enabled {
+                        expect(checkbox.clone()).to_be_checked().await.unwrap();
+                        expect(image.clone()).to_be_visible().await.unwrap();
+                    } else {
+                        expect(checkbox.clone())
+                            .not()
+                            .to_be_checked()
+                            .await
+                            .unwrap();
+                        expect(image.clone()).to_have_count(0).await.unwrap();
+                    }
+                }
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn profile_avatar_errors_preserve_the_choice_and_allow_retry() {
     harness::journey(
         Viewport {
