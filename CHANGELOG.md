@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.22](https://github.com/damacus/med-tracker/compare/v0.6.21...v0.6.22) (2026-12-27)
+
+
+### Features
+
+* **android:** add biometric app lock ([#3552](https://github.com/damacus/med-tracker/issues/3552)) ([35b7dde](https://github.com/damacus/med-tracker/commit/35b7ddece72554dd1c52732c08f60468326cf907))
+* **dashboard:** confirm Skip in place and reflow long next doses ([#3555](https://github.com/damacus/med-tracker/issues/3555)) ([dabff79](https://github.com/damacus/med-tracker/commit/dabff796bfbfa039961d62865486093fee57896c))
+* **health:** add customisable dashboard tiles ([#3557](https://github.com/damacus/med-tracker/issues/3557)) ([ac5553b](https://github.com/damacus/med-tracker/commit/ac5553b2352760ae531675748c8ae69c61762600))
+
+
+### Bug Fixes
+
+* **profile:** repair avatars, sign-in and push ([#3558](https://github.com/damacus/med-tracker/issues/3558)) ([e1640e6](https://github.com/damacus/med-tracker/commit/e1640e6dd381cd4696bca5bf6d2467e5d237e165))
+* **ui:** fade the next dose panel after a confirmed save ([#3554](https://github.com/damacus/med-tracker/issues/3554)) ([5cceb1e](https://github.com/damacus/med-tracker/commit/5cceb1e9aa562cfd987c3165bc797c91a709565e))
+* **ui:** keep header controls reachable with enlarged text ([#3556](https://github.com/damacus/med-tracker/issues/3556)) ([f4f691f](https://github.com/damacus/med-tracker/commit/f4f691f447e99a227477bab16f994fb98b42776a))
+
 ## [0.6.21](https://github.com/damacus/med-tracker/compare/v0.6.20...v0.6.21) (2026-12-26)
 
 
