@@ -349,77 +349,104 @@ pub(super) async fn index<const OVERVIEW: bool>(
             .or_else(|| headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok())
             .unwrap_or("en"),
     );
-    let result =
-        async {
-            let labels = report_pdf::shared_translations(language)
-                .map_err(|_| OperationError::Unavailable)?;
-            let query_filter = BrowserEventFilter {
-                q: filters.q.clone(),
-                status: filters.status.clone(),
-                kind: filters.event_kind.clone(),
-                condition_id: filters.condition_id,
-            };
-            let server_filtered = query_filter
-                .q
+    let result = async {
+        let labels =
+            report_pdf::shared_translations(language).map_err(|_| OperationError::Unavailable)?;
+        let query_filter = BrowserEventFilter {
+            q: filters.q.clone(),
+            status: filters.status.clone(),
+            kind: filters.event_kind.clone(),
+            condition_id: filters.condition_id,
+        };
+        let server_filtered = query_filter
+            .q
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+            || query_filter
+                .status
                 .as_deref()
-                .is_some_and(|s| !s.trim().is_empty())
-                || query_filter
-                    .status
-                    .as_deref()
-                    .is_some_and(|s| !s.is_empty() && s != "all")
-                || query_filter
-                    .kind
-                    .as_deref()
-                    .is_some_and(|s| !s.is_empty() && s != "all")
-                || query_filter.condition_id.is_some();
+                .is_some_and(|s| !s.is_empty() && s != "all")
+            || query_filter
+                .kind
+                .as_deref()
+                .is_some_and(|s| !s.is_empty() && s != "all")
+            || query_filter.condition_id.is_some();
 
-            let pages::EventList {
-                person,
-                rows,
-                journal,
-                conditions: person_conditions,
-                mut links,
-                selector,
-                presentation,
-            } = pages::list::<OVERVIEW>(&page, &id, &query_filter).await?;
-            let mut conditions_by_event: HashMap<i64, Vec<_>> = HashMap::new();
-            for cond in &person_conditions {
-                for ep in &cond.linked_episodes {
-                    conditions_by_event.entry(ep.id).or_default().push((
-                        ep.link_id,
-                        cond.id,
-                        &cond.title,
-                    ));
-                }
+        let scope = page.tenant.scope();
+        let cookie_prefix = format!(
+            "medtracker.tiles.{}.{}.",
+            scope.actor.account_id, scope.household_id
+        );
+        let selected = |subject: i64| {
+            let prefix = format!("{cookie_prefix}{subject}=");
+            let flags = headers
+                .get_all(header::COOKIE)
+                .iter()
+                .filter_map(|raw| raw.to_str().ok())
+                .flat_map(|line| line.split(';'))
+                .find_map(|part| part.trim().strip_prefix(&prefix))
+                .unwrap_or_default();
+            let has = |key| flags.split('.').any(|flag| flag == key);
+            pages::TileSelection {
+                weight: has("weight"),
+                care: has("care"),
+                referrals: !has("no-referrals"),
             }
-            let mut search_entries_by_event: HashMap<i64, Vec<Value>> = HashMap::new();
-            for entry in journal {
-                let text = [
-                    entry.title,
-                    Some(entry.body),
-                    entry.clinician_name,
-                    entry.practice_name,
-                    entry.action_taken,
-                    entry.measurement_kind,
-                    entry.measurement_value,
-                ]
-                .into_iter()
-                .flatten()
-                .filter(|value| !value.trim().is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-                search_entries_by_event
-                    .entry(entry.health_event_id)
-                    .or_default()
-                    .push(json!({
-                        "id": entry.id,
-                        "date": entry.occurred_on,
-                        "time": entry.occurred_time.map(|time| time.format("%H:%M").to_string()),
-                        "time_zone": entry.time_zone,
-                        "body": text,
-                    }));
+        };
+        let pages::EventList {
+            readings,
+            selection,
+            history,
+            active_count,
+            tile_conditions,
+            person,
+            rows,
+            journal,
+            conditions: person_conditions,
+            mut links,
+            selector,
+            presentation,
+        } = pages::list::<OVERVIEW>(&page, &id, &query_filter, selected).await?;
+        let mut conditions_by_event: HashMap<i64, Vec<_>> = HashMap::new();
+        for cond in &person_conditions {
+            for ep in &cond.linked_episodes {
+                conditions_by_event.entry(ep.id).or_default().push((
+                    ep.link_id,
+                    cond.id,
+                    &cond.title,
+                ));
             }
-            let event_cards: Vec<Value> = rows.into_iter().map(|ev| {
+        }
+        let mut search_entries_by_event: HashMap<i64, Vec<Value>> = HashMap::new();
+        for entry in journal {
+            let text = [
+                entry.title,
+                Some(entry.body),
+                entry.clinician_name,
+                entry.practice_name,
+                entry.action_taken,
+                entry.measurement_kind,
+                entry.measurement_value,
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|value| !value.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+            search_entries_by_event
+                .entry(entry.health_event_id)
+                .or_default()
+                .push(json!({
+                    "id": entry.id,
+                    "date": entry.occurred_on,
+                    "time": entry.occurred_time.map(|time| time.format("%H:%M").to_string()),
+                    "time_zone": entry.time_zone,
+                    "body": text,
+                }));
+        }
+        let event_cards: Vec<Value> = rows
+            .into_iter()
+            .map(|ev| {
                 let mut conditions = conditions_by_event.remove(&ev.id).unwrap_or_default();
                 let cond_ids: Vec<_> = conditions.iter().map(|(_, id, _)| *id).collect();
                 conditions.sort_unstable_by_key(|(link, _, _)| *link);
@@ -456,60 +483,73 @@ pub(super) async fn index<const OVERVIEW: bool>(
             })
             .collect();
 
-            let section = if OVERVIEW { "overview" } else { "index" };
-            let title = labels["health_events"][section]["title"]
-                .as_str()
-                .ok_or(OperationError::Unavailable)?
-                .replace("%{person}", &person.name);
-            let mut data = super::super::medications::rendering::appearance_context();
-            data["slug"] = json!(slug);
-            data["person"] = json!(person);
-            if OVERVIEW {
-                data["person_selector"] = json!({
-                    "people": selector,
-                    "selected": person.id,
-                    "selected_name": person.name,
-                    "selected_initials": rendering::initials(&person.name),
-                    "selected_avatar_key": presentation.avatar_key,
-                    "selected_avatar": presentation.avatar_attached,
-                    "selected_gravatar_url": presentation.gravatar_url,
-                });
-            }
-            data["can_manage_referrals"] = json!(presentation.can_manage_referrals);
-            let mut events = event_cards;
-            data["can_manage"] = json!(presentation.can_manage);
-            for event in &mut events {
-                localise_dates(event, labels)?;
-                if let Some(entries) = event["search_entries"].as_array_mut() {
-                    for entry in entries {
-                        let date = entry["date"]
-                            .as_str()
-                            .and_then(|value| value.parse().ok())
-                            .ok_or(OperationError::Unavailable)?;
-                        entry["date"] = json!(crate::views::local_date(date, labels));
-                    }
+        let section = if OVERVIEW { "overview" } else { "index" };
+        let title = labels["health_events"][section]["title"]
+            .as_str()
+            .ok_or(OperationError::Unavailable)?
+            .replace("%{person}", &person.name);
+        let mut data = super::super::medications::rendering::appearance_context();
+        data["slug"] = json!(slug);
+        data["person"] = json!(person);
+        if OVERVIEW {
+            data["viewer_id"] = json!(page.tenant.scope().actor.account_id);
+            data["tile_cookie"] = json!(format!("{cookie_prefix}{}", person.id));
+            data["weight_selected"] = json!(selection.weight);
+            data["care_selected"] = json!(selection.care);
+            data["referrals_selected"] = json!(selection.referrals);
+            data["tile_history"] = json!(history);
+            data["active_count"] = json!(active_count);
+            data["tile_conditions"] = json!(tile_conditions);
+            data["health_tiles"] = json!(super::measurements::health_tiles(
+                readings,
+                page.principal.time_zone(),
+                labels
+            )?);
+            data["person_selector"] = json!({
+                "people": selector,
+                "selected": person.id,
+                "selected_name": person.name,
+                "selected_initials": rendering::initials(&person.name),
+                "selected_avatar_key": presentation.avatar_key,
+                "selected_avatar": presentation.avatar_attached,
+                "selected_gravatar_url": presentation.gravatar_url,
+            });
+        }
+        data["can_manage_referrals"] = json!(presentation.can_manage_referrals);
+        let mut events = event_cards;
+        data["can_manage"] = json!(presentation.can_manage);
+        for event in &mut events {
+            localise_dates(event, labels)?;
+            if let Some(entries) = event["search_entries"].as_array_mut() {
+                for entry in entries {
+                    let date = entry["date"]
+                        .as_str()
+                        .and_then(|value| value.parse().ok())
+                        .ok_or(OperationError::Unavailable)?;
+                    entry["date"] = json!(crate::views::local_date(date, labels));
                 }
             }
-            data["events"] = Value::Array(events);
-            data["title"] = json!(title);
-            data["lang"] = json!(language);
-            data["health_labels"] = labels["health_events"].clone();
-            data["labels"] = labels.clone();
-            data["person_conditions"] = json!(person_conditions);
-            data["server_filtered"] = json!(server_filtered);
-            data["filter_q"] = json!(filters.q.unwrap_or_default());
-            data["filter_status"] = json!(filters.status.unwrap_or_else(|| "all".into()));
-            data["filter_kind"] = json!(filters.event_kind.unwrap_or_else(|| "all".into()));
-            data["filter_condition_id"] = json!(
-                filters
-                    .condition_id
-                    .map(|cid| cid.to_string())
-                    .unwrap_or_else(|| "all".into())
-            );
-            data["can_record"] = json!(presentation.can_record);
-            Ok::<_, OperationError>((data, presentation.shell_identity))
         }
-        .await;
+        data["events"] = Value::Array(events);
+        data["title"] = json!(title);
+        data["lang"] = json!(language);
+        data["health_labels"] = labels["health_events"].clone();
+        data["labels"] = labels.clone();
+        data["person_conditions"] = json!(person_conditions);
+        data["server_filtered"] = json!(server_filtered);
+        data["filter_q"] = json!(filters.q.unwrap_or_default());
+        data["filter_status"] = json!(filters.status.unwrap_or_else(|| "all".into()));
+        data["filter_kind"] = json!(filters.event_kind.unwrap_or_else(|| "all".into()));
+        data["filter_condition_id"] = json!(
+            filters
+                .condition_id
+                .map(|cid| cid.to_string())
+                .unwrap_or_else(|| "all".into())
+        );
+        data["can_record"] = json!(presentation.can_record);
+        Ok::<_, OperationError>((data, presentation.shell_identity))
+    }
+    .await;
     let (data, identity) = match result {
         Ok(data) => data,
         Err(OperationError::NotFound) if personal => {

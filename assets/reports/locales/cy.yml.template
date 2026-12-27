@@ -447,6 +447,18 @@ cy:
     overview:
       title: "Trosolwg iechyd"
       recent: "Digwyddiadau iechyd diweddar"
+      compact: "Un golofn"
+      wide: "Dwy golofn"
+      record: "Cofnodi digwyddiad"
+      active: "yn weithredol"
+      waiting: "yn aros"
+      edit: "Golygu’r dangosfwrdd"
+      help: "Dewiswch a threfnwch deils ar gyfer y person hwn ar y ddyfais hon. Cadwch o leiaf un."
+      up: "Symud i fyny"
+      down: "Symud i lawr"
+      reset: "Adfer y rhagosodiadau"
+      save: "Cadw’r cynllun"
+      warning: "Ni allai’r porwr gadw’r cynllun. Bydd y newidiadau’n cael eu colli pan fyddwch yn gadael y dudalen."
       all: "Pob digwyddiad iechyd"
     browser:
       form_error: "Gwiriwch fanylion y digwyddiad iechyd."

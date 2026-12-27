@@ -18,6 +18,84 @@ fn assert_flat(calls: &[u64]) {
     assert!(calls.iter().all(|&count| count <= 25), "{calls:?}");
 }
 
+#[tokio::test]
+async fn health_tiles_respect_weight_choices_person_and_query_budget() {
+    let app = Application::new().await;
+    let fixture = &app.fixture;
+    let token = app.token().await;
+    let path = format!(
+        "{}/health?latest=true",
+        person_path(fixture, fixture.minor.id)
+    );
+    let cookie = platform::fixture_session(&app, fixture.account.id).await;
+    let (boot, server) = boot_page_server(&app).await;
+    weight(&app, &token, 0).await;
+    let hidden = page_html(&server, &path, &cookie).await;
+    assert!(!hidden.contains("53.72"));
+    let selected = format!(
+        "{cookie}; medtracker.tiles.{}.{}.{}=weight",
+        fixture.account.id, fixture.household.id, fixture.minor.id
+    );
+    let dashboard = format!("{}/health", person_path(fixture, fixture.minor.id));
+    let html = page_html(&server, &dashboard, &selected).await;
+    assert!(html.contains("53.72"));
+    assert!(!html.contains("Private reading"));
+    let catalogue = format!(
+        "{}/measurements?overview=true&latest=true",
+        person_path(fixture, fixture.minor.id)
+    );
+    assert!(
+        !page_html(&server, &catalogue, &selected)
+            .await
+            .contains("53.72")
+    );
+    assert!(
+        !page_html(&server, &dashboard, &cookie)
+            .await
+            .contains("53.72")
+    );
+    let mut account = fixture.account.clone().into_active_model();
+    let mut preferences = fixture.account.preferences.clone();
+    preferences["weight_trends"][format!("body_weight:{}", fixture.minor.portable_id)] =
+        json!({"display":"readings_and_average","period":"rolling_7d"});
+    preferences["weight_trends"][format!("body_weight:{}", fixture.adult.portable_id)] =
+        json!({"display":"readings_and_average","period":"rolling_7d"});
+    account.preferences = Set(preferences);
+    account.update(&fixture.admin).await.unwrap();
+    assert!(!page_html(&server, &path, &cookie).await.contains("53.72"));
+    assert!(
+        page_html(&server, &format!("{dashboard}?latest=false"), &selected)
+            .await
+            .contains("53.72")
+    );
+    let budget = PageQueryBudget::new();
+    for size in [1, 10] {
+        for position in 1..size {
+            weight(&app, &token, position).await;
+        }
+        let html = budget.read(&server, &path, &selected).await;
+        assert!(html.contains("53.72"));
+        assert!(!html.contains("Private reading"));
+        assert_eq!(
+            html.matches("data-tile-sample").count(),
+            if size == 1 { 0 } else { 8 }
+        );
+    }
+    let calls = budget.calls(2);
+    println!("Health tiles for one and ten readings {calls:?}");
+    assert_flat(&calls);
+    let other = format!(
+        "{}/health?latest=true",
+        person_path(fixture, fixture.account.person_id)
+    );
+    assert!(
+        !page_html(&server, &other, &selected)
+            .await
+            .contains("53.72")
+    );
+    close_page_server(boot, server, app).await;
+}
+
 async fn weight(app: &Application, token: &str, position: i64) {
     let date = chrono::Utc::now().date_naive() - chrono::Duration::days(position + 1);
     let created = app
@@ -492,13 +570,24 @@ async fn measurement_history_withholds_readings_on_mid_request_suspension() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn overview_withholds_weight_when_display_is_hidden_during_load() {
+    check_weight_visibility_change(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn health_tiles_keep_unselected_weight_private_during_preference_change() {
+    check_weight_visibility_change(true).await;
+}
+
+async fn check_weight_visibility_change(health: bool) {
     let app = Application::new().await;
     let fixture = &app.fixture;
     weight(&app, &app.token().await, 0).await;
-    let path = format!(
-        "{}/measurements?overview=true&latest=true",
-        person_path(fixture, fixture.minor.id)
-    );
+    let subject = person_path(fixture, fixture.minor.id);
+    let path = if health {
+        format!("{subject}/health?latest=true")
+    } else {
+        format!("{subject}/measurements?overview=true&latest=true")
+    };
     let cookie = platform::fixture_session(&app, fixture.account.id).await;
     let mut account = fixture.account.clone().into_active_model();
     let key = format!("body_weight:{}", fixture.minor.portable_id);
@@ -517,17 +606,28 @@ async fn overview_withholds_weight_when_display_is_hidden_during_load() {
     })
     .await;
     let first = page_html(&server, &path, &cookie).await;
-    assert!(first.contains("53.72"));
+    assert_eq!(first.contains("53.72"), !health);
     armed.store(true, Ordering::SeqCst);
     let changed = server
         .get(&path)
         .add_header("cookie", cookie.as_str())
         .await;
     assert!(!armed.load(Ordering::SeqCst));
-    assert_eq!(changed.status_code(), StatusCode::CONFLICT);
+    assert_eq!(
+        changed.status_code(),
+        if health {
+            StatusCode::OK
+        } else {
+            StatusCode::CONFLICT
+        }
+    );
     assert!(!changed.text().contains("53.72"));
     let current = page_html(&server, &path, &cookie).await;
-    assert!(current.contains("data-measurement-catalogue"));
+    assert!(current.contains(if health {
+        "data-health-overview"
+    } else {
+        "data-measurement-catalogue"
+    }));
     assert!(!current.contains("53.72"));
     drop(server);
     app.close().await;

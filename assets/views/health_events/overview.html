@@ -1,39 +1,43 @@
 {% extends "layouts/base.html" %}
 {% block content %}
+{% set layout = health_labels.overview %}
 {% set profile = "/households/" ~ slug ~ "/people/" ~ person.id %}
 {% set history = profile ~ "/health_events?locale=" ~ lang %}
-<section class="max-w-4xl mx-auto space-y-6" data-health-overview="{{ person.id }}">
-  <header class="grid gap-4 sm:grid-cols-2 items-center">
-    <h1 class="text-3xl font-semibold">{{ title }}</h1>
+<section class="max-w-4xl mx-auto" data-health-overview="{{ person.id }}" data-layout-scope="{{ viewer_id }}:{{ slug }}:{{ person.id }}" data-tile-cookie="{{ tile_cookie }}" data-tile-path="/households/{{ slug }}/" {% if weight_selected %}data-weight-selected{% endif %} {% if care_selected %}data-care-selected{% endif %} {% if referrals_selected %}data-referrals-selected{% endif %}>
+  <header class="grid gap-4 sm:grid-cols-2 items-start">
+    <div class="flex items-center gap-2">
+      <h1 class="text-3xl font-semibold">{{ title }}</h1>
+      <button hidden type="button" class="btn btn-ghost btn-square" data-edit-layout aria-haspopup="dialog" aria-label="{{ layout.edit }}" title="{{ layout.edit }}">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m4 16-1 5 5-1L21 7l-4-4zM14 6l4 4"/></svg>
+      </button>
+    </div>
     {% set person_selector_label = labels.dashboard.person_selector.change_person %}
     {% set person_selector_url = "/households/" ~ slug ~ "/people/" %}
     {% set person_selector_query = "/health?locale=" ~ lang %}
     {% include "components/person-selector.html" %}
   </header>
-  {% include "health_events/record_actions.html" %}
-  <div class="grid gap-4 {% if can_manage_referrals %}sm:grid-cols-2{% else %}sm:grid-cols-3{% endif %}">
-  <a class="btn btn-soft btn-primary" href="{{ profile }}/measurements?overview=true&amp;locale={{ lang }}">{{ labels.measurements.title }} <span aria-hidden="true">→</span></a>
-  <a class="btn btn-soft btn-primary" href="{{ profile }}/conditions?locale={{ lang }}">{{ health_labels.actions.manage_conditions }} <span aria-hidden="true">→</span></a>
-  <a class="btn btn-soft btn-primary" href="{{ profile }}/measurements/trend?locale={{ lang }}">{{ labels.weight.trends.link }} <span aria-hidden="true">→</span></a>
-  {% if can_manage_referrals %}
-  <a class="btn btn-soft btn-primary" href="/profile/care-history/{{ person.id }}/referrals?locale={{ lang }}&amp;household={{ slug }}">{{ labels.referrals.title }} <span aria-hidden="true">→</span></a>
-  {% endif %}
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    {% include "health_events/record_actions.html" %}
   </div>
-  <section class="card shell-panel" aria-labelledby="recent-events">
+  <p role="alert" data-layout-warning hidden>{{ layout.warning }}</p>
+  <div class="mt-5 grid grid-cols-2 gap-2 sm:gap-4" data-health-tiles>
+  <section data-tile="events" data-wide class="card card-sm sm:card-md shell-panel col-span-full min-w-0" aria-labelledby="recent-events">
     <div class="card-body">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="card-title" id="recent-events">{{ health_labels.overview.recent }}</h2>
-        <a class="btn btn-soft btn-primary btn-sm" href="{{ history }}">{{ health_labels.overview.all }} <span aria-hidden="true">→</span></a>
+        <a class="btn btn-soft btn-primary btn-sm h-auto whitespace-normal" href="{{ history }}">{{ health_labels.overview.all }} <span aria-hidden="true">→</span></a>
       </div>
       {% if events | length == 0 %}
       <p class="py-4">{{ health_labels.index.empty }}</p>
       {% else %}
       <ol class="divide-y divide-base-300">
         {% for event in events %}
-        <li>
+        <li {% if not loop.first %}data-detail{% endif %}>
           <a href="{{ profile }}/health_events/{{ event.id }}?locale={{ lang }}" aria-labelledby="event-title-{{ event.id }}" aria-describedby="event-date-{{ event.id }}"
-             class="flex w-full items-center justify-between gap-4 rounded-lg px-3 py-4 no-underline hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-            <div class="min-w-0 space-y-1">
+             class="flex w-full scroll-mb-24 items-center justify-between gap-2 sm:gap-4 rounded-lg sm:px-3 py-4 no-underline hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+            {% if event.event_kind == "suspected_side_effect" %}{% set symbol = "medicine" %}{% else %}{% set symbol = "pulse" %}{% endif %}
+            <div class="hidden sm:block">{% include "health_events/episode-icon.html" %}</div>
+            <div class="min-w-0 grow space-y-1">
               <h3 id="event-title-{{ event.id }}" class="text-lg font-semibold break-words">{{ event.title }}</h3>
               <p class="text-sm text-base-content/70">{{ health_labels.kinds[event.event_kind] }}</p>
               <p id="event-date-{{ event.id }}">{% include "health_events/dates.html" %}</p>
@@ -46,6 +50,47 @@
       {% endif %}
     </div>
   </section>
+  {% set readings = profile ~ "/measurements" %}
+  <a data-tile="measurements" aria-labelledby="tile-measurements" class="card card-sm sm:card-md shell-panel min-w-0 scroll-mb-24 no-underline hover:bg-base-200" href="{{ readings }}?overview=true&amp;locale={{ lang }}">
+    <div class="card-body wrap-anywhere">
+      <div class="flex items-start justify-between gap-1 text-primary">
+        <h2 id="tile-measurements" class="font-semibold">{{ labels.measurements.title }}</h2>
+        <span aria-hidden="true">→</span>
+      </div>
+      {% for sample in health_tiles.summary %}
+      <div data-figures {% if loop.index > 2 %}data-detail hidden{% endif %} class="flex flex-wrap items-baseline justify-between gap-x-2">
+        <span class="text-sm">{{ sample[0] }}</span>
+        <strong class="tabular-nums">{{ sample[1] }} {{ sample[2] }}</strong>
+      </div>
+      {% else %}
+      <p class="text-sm">{{ labels.weight.empty }}</p>
+      {% endfor %}
+    </div>
+  </a>
+  {% for tile in health_tiles.tiles %}
+    {% include "health_events/reading-tile.html" %}
+  {% endfor %}
+  <a data-tile="conditions" aria-labelledby="tile-conditions" class="card card-sm sm:card-md shell-panel min-w-0 scroll-mb-24 no-underline hover:bg-base-200" href="{{ profile }}/conditions?locale={{ lang }}">
+    <div class="card-body">
+      <div class="flex items-start justify-between gap-1 text-primary">
+        <h2 id="tile-conditions" class="font-semibold wrap-anywhere">{{ health_labels.actions.manage_conditions }}</h2>
+        <span aria-hidden="true">→</span>
+      </div>
+      <p class="text-lg font-semibold tabular-nums">{{ active_count }} {{ layout.active }}</p>
+      {% for item in tile_conditions %}
+      <div data-detail hidden class="wrap-anywhere">
+        <strong>{{ item.title }}</strong>
+        <p class="text-sm">{{ labels.conditions.certainties[item.certainty] }} · {{ labels.conditions.activity_statuses[item.status] }}</p>
+      </div>
+      {% endfor %}
+    </div>
+  </a>
+  {% if can_manage_referrals %}
+  {{ <HealthTile key="referrals" title={labels.referrals.title} words={layout} entries={tile_history.referrals} total={tile_history.waiting} optional={not referrals_selected} url={"/profile/care-history/" ~ person.id ~ "/referrals?household=" ~ slug ~ "&locale=" ~ lang} /> }}
+  {{ <HealthTile key="care" title={labels.profiles.personal.care_history.title} words={labels.profiles.personal.care_history} entries={tile_history.care} url={"/profile/care-history/" ~ person.id} optional={true} /> }}
+  {% endif %}
+  </div>
+  {% include "health_events/layout-editor.html" %}
 </section>
 <script src="/assets/{{ asset_version }}/js/person-selector.js" defer></script>
 <script src="/assets/{{ asset_version }}/js/health-overview.js" defer></script>

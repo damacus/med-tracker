@@ -358,6 +358,35 @@ impl<'a> Access<'a> {
     }
 }
 
+pub(in crate::models::care) async fn waiting_tile(
+    db: &DatabaseTransaction,
+    subject: PersonId,
+) -> Result<(i64, Vec<String>), OperationError> {
+    use sea_orm::QueryTrait;
+    let rows = referral::Entity::find()
+        .filter(referral::Column::PersonId.eq(subject.get()))
+        .filter(referral::Column::Status.is_in(WAITING));
+    let count = rows
+        .clone()
+        .select_only()
+        .expr(referral::Column::Id.count())
+        .into_query();
+    let titles = rows
+        .select_only()
+        .column(referral::Column::Title)
+        .expr_as(
+            Expr::SubQuery(None, Box::new(count.into())),
+            "waiting_count",
+        )
+        .order_by_asc(referral::Column::Id)
+        .limit(3)
+        .into_tuple::<(String, i64)>()
+        .all(db)
+        .await?;
+    let total = titles.first().map_or(0, |row| row.1);
+    Ok((total, titles.into_iter().map(|row| row.0).collect()))
+}
+
 pub(crate) async fn list(
     db: &DatabaseTransaction,
     access: &Access<'_>,

@@ -72,6 +72,11 @@ async fn condition_pages_stay_flat_for_one_and_ten_conditions_and_linked_episode
     let cookie = platform::fixture_session(&app, fixture.account.id).await;
     let (boot, server) = boot_page_server(&app).await;
     page_html(&server, &base, &cookie).await;
+    let overview = page_html(&server, &format!("{person}/health"), &cookie).await;
+    assert!(overview.contains("Migraine"));
+    assert!(overview.contains("Suspected · Active"));
+    assert!(!overview.contains("Notes for Migraine"));
+    assert!(!overview.contains("Other history"));
     let budget = PageQueryBudget::new();
     let mut ids = vec![id];
     let mut events = Vec::new();
@@ -83,6 +88,11 @@ async fn condition_pages_stay_flat_for_one_and_ten_conditions_and_linked_episode
                 ids.push(condition(fixture, adult, &format!("History {position}")).await);
             }
         }
+        let dashboard = budget
+            .read(&server, &format!("{person}/health"), &cookie)
+            .await;
+        assert!(dashboard.contains(&format!("{size} active")));
+        assert!(!dashboard.contains("History 9"));
         let index = budget.read(&server, &base, &cookie).await;
         assert!(index.contains(&fixture.adult.name));
         assert!(!index.contains("Other history"));
@@ -112,8 +122,8 @@ async fn condition_pages_stay_flat_for_one_and_ten_conditions_and_linked_episode
         assert!(edit.contains("name=\"etag\""));
         assert!(!edit.contains("name=\"etag\" value=\"\""));
     }
-    let calls = budget.calls(8);
-    println!("Condition index/show/new/edit database calls for one then ten: {calls:?}");
+    let calls = budget.calls(10);
+    println!("Condition dashboard/index/show/new/edit database calls for one then ten: {calls:?}");
     let target = format!("{person}/health_events/{}?locale=en", events[0]);
     assert!(
         page_html(&server, &target, &cookie)
@@ -121,7 +131,7 @@ async fn condition_pages_stay_flat_for_one_and_ten_conditions_and_linked_episode
             .contains("Review visit 0")
     );
     close_page_server(boot, server, app).await;
-    assert_eq!(calls[..4], calls[4..]);
+    assert_eq!(calls[..5], calls[5..]);
     assert!(calls.iter().all(|&count| count <= 25), "{calls:?}");
 }
 

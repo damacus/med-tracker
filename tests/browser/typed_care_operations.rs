@@ -321,6 +321,10 @@ async fn typed_health_event_browser_reference_search() {
                     .fill("Skin reaction", None)
                     .await
                     .unwrap();
+                page.locator("[data-event-menu] summary")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
                 page.get_by_role(AriaRole::Link, named("Record notable illness"))
                     .press("Enter", None)
                     .await
@@ -955,7 +959,8 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                 page.goto(&format!("{overview}/health?locale=en"), None)
                     .await
                     .unwrap();
-                page.get_by_role(AriaRole::Link, named("Weight trends"))
+                open_measurements_overview(page).await;
+                page.get_by_role(AriaRole::Link, named("Weight"))
                     .press("Enter", None)
                     .await
                     .unwrap();
@@ -1299,7 +1304,7 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
-async fn measurements_show_figures_only_in_detail_views() {
+async fn measurements_show_weight_only_in_selected_tiles_and_detail_views() {
     harness::journey(
         Viewport {
             width: 1440,
@@ -1316,7 +1321,8 @@ async fn measurements_show_figures_only_in_detail_views() {
                 page.goto(&format!("{person}/health?locale=en"), None)
                     .await
                     .unwrap();
-                page.get_by_role(AriaRole::Link, named("Weight trends"))
+                open_measurements_overview(page).await;
+                page.get_by_role(AriaRole::Link, named("Weight"))
                     .press("Enter", None)
                     .await
                     .unwrap();
@@ -1426,11 +1432,33 @@ async fn measurements_show_figures_only_in_detail_views() {
                 assert!(!html.contains("72.35") && !html.contains("73.68"));
                 assert!(!html.contains("breakfast"));
                 assert!(!html.contains("Show figures") && !html.contains("Hide figures"));
+                let edit = page.get_by_role(AriaRole::Button, named("Edit dashboard"));
+                let editor = page.get_by_role(AriaRole::Dialog, named("Edit dashboard"));
+                let size = editor.get_by_role(AriaRole::Combobox, named("Weight"));
+                let save = editor.get_by_role(AriaRole::Button, named("Save layout"));
+                edit.press("Enter", None).await.unwrap();
+                let weight_choice = editor.get_by_role(AriaRole::Checkbox, named("Weight"));
+                weight_choice.press("Space", None).await.unwrap();
+                size.select_option("1", None).await.unwrap();
+                save.click(None).await.unwrap();
+                let tile = page.get_by_role(AriaRole::Link, named("Weight"));
+                expect(tile.clone()).to_contain_text("73.68 kg").await.unwrap();
+                page.reload(None).await.unwrap();
+                expect(tile.clone()).to_be_visible().await.unwrap();
+                expect(page.locator("[data-tile=measurements]")).to_contain_text("73.68 kg").await.unwrap();
+                let reading = tile.inner_text().await.unwrap();
+                assert!(reading.contains("73.68 kg") && !reading.contains("72.35") && !reading.contains("09:30"));
+                edit.press("Enter", None).await.unwrap();
+                weight_choice.press("Space", None).await.unwrap();
+                save.click(None).await.unwrap();
+                expect(page.locator("[data-weight-selected]")).to_have_count(0).await.unwrap();
+                assert!(!page.content().await.unwrap().contains("73.68"));
                 expect(page.get_by_role(AriaRole::Link, named("Weight history")))
                     .to_have_count(0)
                     .await
                     .unwrap();
-                page.get_by_role(AriaRole::Link, named("Weight trends"))
+                open_measurements_overview(page).await;
+                page.get_by_role(AriaRole::Link, named("Weight"))
                     .press("Enter", None)
                     .await
                     .unwrap();
@@ -1747,8 +1775,32 @@ async fn typed_health_event_browser_reference() {
                     .await
                     .unwrap();
                 let mut budget = crate::interaction::Interaction::observe(journey).await;
-                let selector = page.locator("[data-health-overview] summary");
+                let selector = page.locator("[data-health-overview] [data-dashboard-selector] summary");
                 expect(page.locator("[data-health-overview='73001']")).to_be_visible().await.unwrap();
+                let edit = page.get_by_role(AriaRole::Button, named("Edit dashboard"));
+                let weight = page.get_by_role(AriaRole::Link, named("Weight"));
+                edit.press("Enter", None).await.unwrap();
+                let editor = page.get_by_role(AriaRole::Dialog, named("Edit dashboard"));
+                let toggle = editor.get_by_role(AriaRole::Checkbox, named("Weight"));
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_sizes(page, &format!("health-layout-{theme}"), 1120).await;
+                }
+                editor.get_by_role(AriaRole::Button, named("Move up · Measurements")).press("Enter", None).await.unwrap();
+                expect(editor.locator("li").first()).to_contain_text("Measurements").await.unwrap();
+                toggle.press("Space", None).await.unwrap();
+                toggle.press("Escape", None).await.unwrap();
+                expect(edit.clone()).to_be_focused().await.unwrap();
+                expect(weight.clone()).to_be_hidden().await.unwrap();
+                edit.press("Enter", None).await.unwrap();
+                editor.get_by_role(AriaRole::Checkbox, named("Temperature")).press("Space", None).await.unwrap();
+                editor.get_by_role(AriaRole::Button, named("Move up · Measurements")).press("Enter", None).await.unwrap();
+                editor.get_by_role(AriaRole::Button, named("Save layout")).press("Enter", None).await.unwrap();
+                page.reload(None).await.unwrap();
+                expect(weight.clone()).to_be_hidden().await.unwrap();
+                expect(page.locator("[data-health-tiles] > :visible").first()).to_contain_text("Measurements").await.unwrap();
+                let temperature = page.get_by_role(AriaRole::Link, named("Temperature"));
+                expect(temperature.clone()).to_be_visible().await.unwrap();
                 selector.press("ArrowDown", None).await.unwrap();
                 expect(page.locator("[data-person-id='73001']")).to_be_focused().await.unwrap();
                 expect(page.locator("[data-person-id='all']")).to_have_count(0).await.unwrap();
@@ -1763,8 +1815,16 @@ async fn typed_health_event_browser_reference() {
                 assert!(page.url().contains("/people/73002/health"));
                 assert!(page.evaluate::<bool>("() => !!window.sameHealthDocument", None::<()>).await.unwrap());
                 budget.assert_requests(journey, "switch person", &[("GET", false)], 25).await;
+                expect(weight.clone()).to_be_hidden().await.unwrap();
+                expect(temperature.clone()).to_be_hidden().await.unwrap();
                 page.go_back(None).await.unwrap();
                 expect(page.locator("[data-health-overview='73001']")).to_be_visible().await.unwrap();
+                expect(weight.clone()).to_be_hidden().await.unwrap();
+                edit.press("Enter", None).await.unwrap();
+                editor.get_by_role(AriaRole::Button, named("Restore defaults")).click(None).await.unwrap();
+                editor.get_by_role(AriaRole::Button, named("Save layout")).click(None).await.unwrap();
+                expect(weight).to_be_hidden().await.unwrap();
+                expect(temperature).to_be_hidden().await.unwrap();
                 page.go_forward(None).await.unwrap();
                 expect(page.locator("[data-health-overview='73002']")).to_be_visible().await.unwrap();
                 page.locator("main").get_by_role(AriaRole::Link, named("Conditions")).click(None).await.unwrap();
@@ -1802,6 +1862,12 @@ async fn typed_health_event_browser_reference() {
                         .unwrap()
                     );
                 }
+                edit.press("Enter", None).await.unwrap();
+                editor.get_by_role(AriaRole::Checkbox, named("Care history")).press("Space", None).await.unwrap();
+                editor.get_by_role(AriaRole::Button, named("Save layout")).click(None).await.unwrap();
+                expect(page.locator("[data-care-selected]")).to_be_visible().await.unwrap();
+                page.locator("[data-tile=care]").press("Enter", None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Care history"))).to_be_visible().await.unwrap();
                 harness::device_appearance(page, "light").await;
                 page.set_viewport_size(Viewport {
                     width: 1440,
@@ -1826,12 +1892,22 @@ async fn typed_health_event_browser_reference() {
                     .to_contain_text("No health events recorded yet.")
                     .await
                     .unwrap();
+                let menu = page.locator("[data-event-menu] summary");
+                menu.press("Enter", None).await.unwrap();
+                page.get_by_role(AriaRole::Link, named("Record suspected side effect")).press("Tab", None).await.unwrap();
+                expect(page.locator("[data-event-menu][open]")).to_have_count(0).await.unwrap();
+                menu.press("Enter", None).await.unwrap();
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_both(page, &format!("health-record-menu-{theme}")).await;
+                }
                 let illness = page.get_by_role(AriaRole::Link, named("Record notable illness"));
                 illness.press("Enter", None).await.unwrap();
                 let dialog = page.locator("main dialog[open]");
                 expect(dialog.clone()).to_be_visible().await.unwrap();
                 dialog.press("Escape", None).await.unwrap();
-                expect(illness).to_be_focused().await.unwrap();
+                expect(menu.clone()).to_be_focused().await.unwrap();
+                menu.press("Enter", None).await.unwrap();
                 page.get_by_role(AriaRole::Link, named("Record suspected side effect"))
                     .click(None)
                     .await
@@ -1864,7 +1940,9 @@ async fn typed_health_event_browser_reference() {
                     .unwrap();
                 expect(page.locator("main dialog[open]")).to_have_count(0).await.unwrap();
                 expect(page.locator("[data-record-success]")).to_have_text("Health event recorded.").await.unwrap();
-                budget.assert_save(journey, "record suspected side effect", false, 171).await;
+                expect(page.locator("[data-tile=care]")).to_contain_text("Synthetic reaction").await.unwrap();
+                expect(page.locator("[data-tile=referrals]")).to_be_visible().await.unwrap();
+                budget.assert_save(journey, "record suspected side effect with care history and referrals", false, 177).await;
                 page.get_by_role(AriaRole::Link, named("All health events")).click(None).await.unwrap();
                 capture_both(page, "health-created").await;
                 page.locator("main article")
@@ -1893,6 +1971,7 @@ async fn typed_health_event_browser_reference() {
                     ("Spring illness", "2026-03-21"),
                     ("Summer illness", "2026-06-17"),
                 ] {
+                    page.locator("[data-event-menu] summary").press("Enter", None).await.unwrap();
                     page.get_by_role(AriaRole::Link, named("Record notable illness"))
                         .click(None)
                         .await
@@ -1974,13 +2053,20 @@ async fn typed_health_event_browser_reference() {
                 );
                 for theme in ["light", "dark"] {
                     harness::device_appearance(page, theme).await;
-                    for (size, width, height) in [("desktop", 1440, 1100), ("mobile", 390, 1280)] {
+                    for (size, width, height) in [("desktop", 1440, 1100), ("mobile", 390, 1440)] {
                         page.set_viewport_size(Viewport { width, height })
                             .await
                             .unwrap();
                         capture(page, &format!("health-overview-{theme}-{size}")).await;
                     }
                 }
+                page.set_viewport_size(Viewport { width: 390, height: 844 }).await.unwrap();
+                page.get_by_role(AriaRole::Link, named("Conditions")).press("Tab", None).await.unwrap();
+                expect(page.get_by_role(AriaRole::Link, named("Referrals"))).to_be_focused().await.unwrap();
+                assert!(page.evaluate::<bool>(
+                    "() => document.activeElement.getBoundingClientRect().bottom <= document.querySelector('[data-mobile-shortcuts]').getBoundingClientRect().top",
+                    None::<()>
+                ).await.unwrap());
                 page.get_by_role(AriaRole::Link, named("Synthetic edited reaction"))
                     .press("Enter", None)
                     .await
@@ -3821,13 +3907,19 @@ async fn standalone_vital_measurements_browser_journey() {
                     .to_be_visible()
                     .await
                     .unwrap();
-                assert_vitals_not_disclosed(page).await;
+                let measurements = page.get_by_role(AriaRole::Link, named("Measurements"));
+                expect(measurements.clone())
+                    .to_contain_text("127/83 mmHg")
+                    .await
+                    .unwrap();
+                expect(measurements).to_contain_text("37.8").await.unwrap();
                 capture_vital_measurements(page, "med3-standalone-health").await;
                 open_measurements_overview(page).await;
                 assert_vitals_not_disclosed(page).await;
                 capture_vital_measurements(page, "med3-standalone-overview").await;
                 record_second_blood_pressure(page).await;
                 page.goto(&health, None).await.unwrap();
+                check_health_tile_layout(page).await;
                 open_measurements_overview(page).await;
                 page.get_by_role(AriaRole::Link, named("Blood pressure"))
                     .press("Enter", None)
@@ -3838,6 +3930,66 @@ async fn standalone_vital_measurements_browser_journey() {
         },
     )
     .await;
+}
+
+async fn check_health_tile_layout(page: &Page) {
+    let edit = page.get_by_role(AriaRole::Button, named("Edit dashboard"));
+    let dialog = page.get_by_role(AriaRole::Dialog, named("Edit dashboard"));
+    let save = dialog.get_by_role(AriaRole::Button, named("Save layout"));
+    let pressure = page.get_by_role(AriaRole::Link, named("Blood pressure"));
+    let width = dialog.get_by_role(AriaRole::Combobox, named("Blood pressure"));
+    edit.press("Enter", None).await.unwrap();
+    for label in ["Temperature", "Blood pressure"] {
+        dialog
+            .get_by_role(AriaRole::Checkbox, named(label))
+            .press("Space", None)
+            .await
+            .unwrap();
+    }
+    width.select_option("2", None).await.unwrap();
+    save.click(None).await.unwrap();
+    expect(page.get_by_role(AriaRole::Link, named("Show latest figures")))
+        .to_have_count(0)
+        .await
+        .unwrap();
+    expect(pressure.locator("[data-detail]"))
+        .to_be_visible()
+        .await
+        .unwrap();
+    expect(pressure.locator("[data-compact]"))
+        .to_be_hidden()
+        .await
+        .unwrap();
+    expect(pressure.clone())
+        .to_contain_text("Systolic")
+        .await
+        .unwrap();
+    expect(pressure.clone())
+        .to_contain_text("Diastolic")
+        .await
+        .unwrap();
+    assert!(
+        !page
+            .content()
+            .await
+            .unwrap()
+            .contains("Synthetic blood pressure note")
+    );
+    for theme in ["light", "dark"] {
+        harness::device_appearance(page, theme).await;
+        capture_sizes(page, &format!("health-tiles-{theme}"), 1480).await;
+    }
+    edit.press("Enter", None).await.unwrap();
+    width.select_option("1", None).await.unwrap();
+    save.press("Enter", None).await.unwrap();
+    page.reload(None).await.unwrap();
+    let summary = pressure.inner_text().await.unwrap();
+    assert!(summary.contains("111/72"));
+    assert!(!summary.contains("127/83") && !summary.contains("UTC") && !summary.contains("GMT"));
+    expect(page.get_by_role(AriaRole::Link, named("Hide latest figures")))
+        .to_have_count(0)
+        .await
+        .unwrap();
 }
 
 async fn open_measurements_overview(page: &Page) {
@@ -4021,6 +4173,7 @@ async fn record_second_blood_pressure(page: &Page) {
         &[
             ("Systolic", "111"),
             ("Diastolic", "72"),
+            ("Pulse (optional)", "70"),
             ("Date and time", "2025-12-10T08:42"),
         ],
     )

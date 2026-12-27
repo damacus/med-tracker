@@ -1,0 +1,26 @@
+<dialog class="modal" aria-labelledby="layout-title" data-layout-editor>
+  <form method="dialog" class="modal-box flex flex-col gap-4">
+    <h2 id="layout-title" class="text-xl font-semibold">{{ layout.edit }}</h2>
+    <p>{{ layout.help }}</p>
+    <ol class="divide-y divide-base-300 overflow-y-auto min-h-0" data-latest="{{ labels.weight.trends.latest }}" data-trend="{{ labels.weight.trends.trend }}"></ol>
+    <template>
+      <li class="flex flex-wrap gap-1 items-center py-2 cursor-grab" draggable="true">
+        <label class="flex grow basis-full sm:basis-32 items-center gap-3 min-w-0">
+          <input type="checkbox" class="checkbox checkbox-primary">
+          <span class="break-words min-w-0"></span>
+        </label>
+        <select class="select select-sm w-auto grow min-w-0" data-width>
+          <option value="1">{{ layout.compact }}</option>
+          <option value="2">{{ layout.wide }}</option>
+        </select>
+        <button class="btn btn-ghost btn-square" type="button" data-up title="{{ layout.up }}">↑</button>
+        <button class="btn btn-ghost btn-square" type="button" data-down title="{{ layout.down }}">↓</button>
+      </li>
+    </template>
+    <div class="modal-action flex-wrap mt-0">
+      <button class="btn btn-ghost" type="button" data-reset>{{ layout.reset }}</button>
+      <button class="btn" type="submit">{{ health_labels.actions.cancel }}</button>
+      <button class="btn btn-primary" type="button" data-save>{{ layout.save }}</button>
+    </div>
+  </form>
+</dialog>

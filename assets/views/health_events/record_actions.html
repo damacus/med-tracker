@@ -1,7 +1,10 @@
   {% if can_record %}
-  <div class="flex flex-wrap gap-3">
-    <a data-health-record aria-haspopup="dialog" class="btn btn-primary" href="/households/{{ slug }}/people/{{ person.id }}/health_events/new?event_kind=illness&amp;locale={{ lang }}">{{ health_labels.actions.record_illness }}</a>
-    <a data-health-record aria-haspopup="dialog" class="btn btn-soft btn-primary" href="/households/{{ slug }}/people/{{ person.id }}/health_events/new?event_kind=suspected_side_effect&amp;locale={{ lang }}">{{ health_labels.actions.record_suspected_side_effect }}</a>
-  </div>
+  <details class="dropdown" data-event-menu>
+    <summary class="btn btn-soft btn-primary"><span aria-hidden="true">+</span> {{ health_labels.overview.record }} <span aria-hidden="true">▾</span></summary>
+    <ul class="dropdown-content menu bg-base-100 rounded-box shadow-lg z-20 w-64">
+      <li><a data-health-record aria-haspopup="dialog" href="/households/{{ slug }}/people/{{ person.id }}/health_events/new?event_kind=illness&amp;locale={{ lang }}">{{ health_labels.actions.record_illness }}</a></li>
+      <li><a data-health-record aria-haspopup="dialog" href="/households/{{ slug }}/people/{{ person.id }}/health_events/new?event_kind=suspected_side_effect&amp;locale={{ lang }}">{{ health_labels.actions.record_suspected_side_effect }}</a></li>
+    </ul>
+  </details>
   <p role="status" data-record-success="{{ health_labels.created }}" class="empty:hidden"></p>
   {% endif %}

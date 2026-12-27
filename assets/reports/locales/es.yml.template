@@ -447,6 +447,18 @@ es:
     overview:
       title: "Resumen de salud"
       recent: "Eventos de salud recientes"
+      compact: "Una columna"
+      wide: "Dos columnas"
+      record: "Registrar evento"
+      active: "en activo"
+      waiting: "en espera"
+      edit: "Editar panel"
+      help: "Elige y ordena las tarjetas de esta persona en este dispositivo. Conserva al menos una."
+      up: "Subir"
+      down: "Bajar"
+      reset: "Restaurar valores predeterminados"
+      save: "Guardar diseño"
+      warning: "El navegador no pudo guardar el diseño. Los cambios se perderán al salir de la página."
       all: "Todos los eventos de salud"
     browser:
       form_error: "Revisa los datos del evento de salud."

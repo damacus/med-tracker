@@ -2220,6 +2220,18 @@ en:
     overview:
       title: "Health overview"
       recent: "Recent health events"
+      compact: "One column"
+      wide: "Two columns"
+      record: "Record event"
+      active: "active"
+      waiting: "waiting"
+      edit: "Edit dashboard"
+      help: "Choose and reorder tiles for this person on this device. Keep at least one tile."
+      up: "Move up"
+      down: "Move down"
+      reset: "Restore defaults"
+      save: "Save layout"
+      warning: "This browser couldn’t save your layout. Changes apply until you leave this page."
       all: "All health events"
     browser:
       form_error: "Check the health-event details."

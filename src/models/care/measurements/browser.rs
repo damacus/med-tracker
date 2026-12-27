@@ -14,9 +14,89 @@ use crate::models::{
 };
 use sea_orm::{
     ColumnTrait, FromQueryResult, QueryFilter, QueryOrder, QuerySelect, QueryTrait,
-    sea_query::{Asterisk, Expr, ExprTrait, Query},
+    sea_query::{Asterisk, Expr, ExprTrait, Query, UnionType},
 };
 use std::{collections::BTreeSet, sync::OnceLock};
+
+pub(in crate::models::care) async fn health_tiles(
+    page: &BrowserPage,
+    person: &crate::views::people::Person,
+    include_weight: bool,
+) -> Result<(Vec<super::Reading>, Expr), OperationError> {
+    use measurement::Column;
+    let tenant = &page.tenant;
+    let scope = || {
+        store::household_scope(tenant)
+            .filter(Column::PersonId.eq(person.id))
+            .filter(Column::PersonPortableId.eq(&person.portable_id))
+            .filter(Column::DeletedAt.is_null())
+    };
+    let recent = |kind: Kind| {
+        let rows = scope()
+            .select_only()
+            .column(Column::InternalId)
+            .filter(Column::Kind.eq(kind.as_str()))
+            .order_by_desc(Column::ObservedAt)
+            .order_by_desc(Column::Id)
+            .limit(8)
+            .into_query();
+        Query::select()
+            .column(Asterisk)
+            .from_subquery(rows, "recent")
+            .to_owned()
+    };
+    let mut groups = Kind::ALL
+        .into_iter()
+        .filter(|kind| include_weight || *kind != Kind::BodyWeight)
+        .map(recent);
+    let mut ids = groups.next().ok_or(OperationError::Unavailable)?;
+    ids.unions(groups.map(|group| (UnionType::All, group)));
+    let rows = scope()
+        .filter(Column::InternalId.in_subquery(ids))
+        .order_by_desc(Column::ObservedAt)
+        .order_by_desc(Column::Id)
+        .all(tenant.transaction())
+        .await?;
+    let current = current_readings(
+        scope(),
+        rows.iter()
+            .map(|row| (row.internal_id, row.version))
+            .collect(),
+    )?;
+    let readings = rows
+        .into_iter()
+        .map(super::Reading::try_from)
+        .collect::<Result<_, _>>()?;
+    Ok((readings, current))
+}
+
+fn current_readings(
+    scope: sea_orm::Select<measurement::Entity>,
+    rows: BTreeSet<(i64, i64)>,
+) -> Result<Expr, OperationError> {
+    if rows.is_empty() {
+        return Ok(Expr::val(true));
+    }
+    let count = i64::try_from(rows.len()).map_err(|_| OperationError::Unavailable)?;
+    let expected = Query::select()
+        .column(Asterisk)
+        .from_values(rows.iter().copied(), "displayed_readings")
+        .to_owned();
+    Ok(Expr::exists(
+        scope
+            .filter(
+                Expr::tuple([
+                    Expr::col(measurement::Column::InternalId.as_column_ref()),
+                    Expr::col(measurement::Column::Version.as_column_ref()),
+                ])
+                .in_subquery(expected),
+            )
+            .select_only()
+            .expr(Expr::val(1))
+            .having(Expr::col(Asterisk).count().eq(count))
+            .into_query(),
+    ))
+}
 
 pub(crate) struct Read {
     pub page: BrowserPage,
@@ -143,27 +223,7 @@ impl Read {
             .flatten()
             .copied()
             .collect::<BTreeSet<_>>();
-        if !rows.is_empty() {
-            let count = i64::try_from(rows.len()).map_err(|_| OperationError::Unavailable)?;
-            let expected = Query::select()
-                .column(Asterisk)
-                .from_values(rows.iter().copied(), "displayed_readings")
-                .to_owned();
-            disclosure = disclosure.and(Expr::exists(
-                self.rows()
-                    .filter(
-                        Expr::tuple([
-                            Expr::col(measurement::Column::InternalId.as_column_ref()),
-                            Expr::col(measurement::Column::Version.as_column_ref()),
-                        ])
-                        .in_subquery(expected),
-                    )
-                    .select_only()
-                    .expr(Expr::val(1))
-                    .having(Expr::col(Asterisk).count().eq(count))
-                    .into_query(),
-            ));
-        }
+        disclosure = disclosure.and(current_readings(self.rows(), rows)?);
         let portraits = shell_identity::episode_portraits(tenant, self.subject.id).await?;
         let actor = PersonId::from_database(tenant.membership().person_id);
         let subject = PersonId::from_database(self.subject.id);

@@ -1,4 +1,5 @@
 mod catalogue;
+pub(super) use catalogue::health_tiles;
 pub(super) mod entry;
 pub(super) mod trend;
 
