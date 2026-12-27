@@ -27,6 +27,13 @@ Check the rendered result against the [accessibility guidance](accessibility.md)
 Check shared styles too. A page selector can change every button in a header
 even when the template uses the standard button markup.
 
+## Optional measurements
+
+Show observations on the dates people recorded them. Leave gaps in charts.
+Avoid daily targets, completion indicators and prompts to fill gaps. Reports
+can state how many days contributed to an average. On Health overview, show
+each measurement once, giving its dedicated tile priority over the summary.
+
 ## Choose actions
 
 Before adding a control, say what the person needs to do and why existing

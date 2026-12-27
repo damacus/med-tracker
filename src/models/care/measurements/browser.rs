@@ -21,7 +21,7 @@ use std::{collections::BTreeSet, sync::OnceLock};
 pub(in crate::models::care) async fn health_tiles(
     page: &BrowserPage,
     person: &crate::views::people::Person,
-    include_weight: bool,
+    weight_tile: bool,
 ) -> Result<(Vec<super::Reading>, Expr), OperationError> {
     use measurement::Column;
     let tenant = &page.tenant;
@@ -38,17 +38,18 @@ pub(in crate::models::care) async fn health_tiles(
             .filter(Column::Kind.eq(kind.as_str()))
             .order_by_desc(Column::ObservedAt)
             .order_by_desc(Column::Id)
-            .limit(8)
+            .limit(if kind == Kind::BodyWeight && !weight_tile {
+                1
+            } else {
+                8
+            })
             .into_query();
         Query::select()
             .column(Asterisk)
             .from_subquery(rows, "recent")
             .to_owned()
     };
-    let mut groups = Kind::ALL
-        .into_iter()
-        .filter(|kind| include_weight || *kind != Kind::BodyWeight)
-        .map(recent);
+    let mut groups = Kind::ALL.into_iter().map(recent);
     let mut ids = groups.next().ok_or(OperationError::Unavailable)?;
     ids.unions(groups.map(|group| (UnionType::All, group)));
     let rows = scope()

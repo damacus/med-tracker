@@ -35,7 +35,9 @@ device cannot know about a withdrawal until it reconnects.
 
 ## Consequences
 
-The Health overview links to weight history without showing a weight.
+Health overview shows the latest weight in Measurements by default. When
+the dedicated Weight tile is visible it takes priority. A saved Average only
+or Direction only preference hides individual weights from both tiles.
 Both history views display the readings to authorised viewers. The option
 to hide figures belongs on the future trend graph.
 

@@ -432,7 +432,7 @@ private fun TrendDetails(trend: WeightTrend) {
         }
     }
     if (points.isEmpty()) {
-        Text("No readings recorded.")
+        Text("No trend available for this period.")
         return
     }
     var index by remember(trend) { mutableIntStateOf(points.lastIndex) }
@@ -444,7 +444,7 @@ private fun TrendDetails(trend: WeightTrend) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val scale = if (isDirection) null else chartScale(points.mapNotNull { it.graphValue })
             if (points.none { it.graphValue != null }) {
-                Text(if (points.any { it.coverage.recorded > 0 }) "Not enough readings to show a direction." else "No readings recorded.")
+                Text("No trend available for this period.")
             } else {
                 if (!isDirection) Text(if (raw.isEmpty()) "Average weight (kg)" else "Average line · Individual reading dots")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -469,9 +469,7 @@ private fun TrendDetails(trend: WeightTrend) {
                 OutlinedButton(onClick = { index++ }, enabled = index < points.lastIndex, colors = colors) { Text("Later") }
             }
             Text(dateRange(window.start, window.end), style = MaterialTheme.typography.titleMedium)
-            Text("${window.recorded} of ${window.possible} days recorded")
-            if (window.partial) Text("Week in progress", style = MaterialTheme.typography.labelMedium)
-            if (isDirection) {
+            if (isDirection && points.any { it.graphValue != null }) {
                 Text(
                     when (selected.direction) {
                         WeightDirection.UP -> "Up from the previous period"
@@ -480,8 +478,8 @@ private fun TrendDetails(trend: WeightTrend) {
                         null -> "No comparison for this period"
                     }
                 )
-            } else {
-                Text(selected.graphValue?.let { "${it.massLabel()} kg average" } ?: "No average")
+            } else if (!isDirection) {
+                selected.graphValue?.let { Text("${it.massLabel()} kg average") }
             }
             if (trend is WeightTrend.Readings) {
                 val shown = raw.filter { it.date in window.start..window.end }

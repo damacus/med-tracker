@@ -9,6 +9,19 @@ use crate::models::{access::TenantTransaction, entities::account, errors::Operat
 
 const KEY: &str = "weight_trends";
 
+pub(crate) enum Change {
+    Display(Display),
+    Period(Period),
+}
+
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
+struct SavedChoices {
+    #[serde(flatten)]
+    choices: Choices,
+    #[serde(default)]
+    implicit_display: bool,
+}
+
 #[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct Choices {
     pub display: Display,
@@ -36,14 +49,32 @@ impl Choices {
     }
 }
 
+fn saved(account: &account::Model, person: &str) -> SavedChoices {
+    match account.preferences[KEY].get(format!("body_weight:{person}")) {
+        None => SavedChoices {
+            choices: Choices::default(),
+            implicit_display: true,
+        },
+        Some(value) => SavedChoices::deserialize(value).unwrap_or(SavedChoices {
+            choices: Choices::default(),
+            implicit_display: false,
+        }),
+    }
+}
+
+pub(in crate::models::care) fn show_dashboard_weight(
+    account: &account::Model,
+    person: &str,
+) -> bool {
+    let saved = saved(account, person);
+    saved.implicit_display || saved.choices.display == Display::ReadingsAndAverage
+}
+
 pub(in crate::models::care::measurements) fn read_from(
     account: &account::Model,
     person: &str,
 ) -> Choices {
-    account.preferences[KEY]
-        .get(format!("body_weight:{person}"))
-        .and_then(|value| Choices::deserialize(value).ok())
-        .unwrap_or_default()
+    saved(account, person).choices
 }
 
 fn viewer(tenant: &TenantTransaction) -> i64 {
@@ -66,7 +97,7 @@ pub(crate) async fn write(
     tenant: &TenantTransaction,
     person: &str,
     expected: Choices,
-    updated: Choices,
+    change: Change,
 ) -> Result<(), OperationError> {
     let mut account = account::Entity::find_by_id(viewer(tenant))
         .lock(LockType::NoKeyUpdate)
@@ -74,12 +105,20 @@ pub(crate) async fn write(
         .await?
         .ok_or(OperationError::Unauthenticated)?;
     super::super::store::authorize_view(tenant, person).await?;
-    let current = read_from(&account, person);
-    if current != expected {
+    let current = saved(&account, person);
+    if current.choices != expected {
         return Err(OperationError::Conflict {
             code: "stale_weight_trend_choices".into(),
             details: json!({}),
         });
+    }
+    let mut updated = current;
+    match change {
+        Change::Display(display) => {
+            updated.choices.display = display;
+            updated.implicit_display = false;
+        }
+        Change::Period(period) => updated.choices.period = period,
     }
     if current == updated {
         return Ok(());

@@ -17,9 +17,6 @@ pub(super) struct Chart {
     title: String,
     summary: String,
     average: Option<String>,
-    recorded_days: u32,
-    possible_days: u32,
-    partial: bool,
     has_data: bool,
     has_readings: bool,
     earlier: Option<String>,
@@ -36,7 +33,6 @@ pub(super) struct Chart {
 struct Marker {
     x: usize,
     y: Option<u32>,
-    complete: bool,
     selected: bool,
     href: String,
     label: String,
@@ -65,7 +61,6 @@ struct DateTick {
 #[derive(Serialize)]
 struct Day {
     label: String,
-    recorded: bool,
     average: Option<String>,
 }
 
@@ -183,14 +178,7 @@ fn label<'a>(labels: &'a Value, key: &str) -> &'a str {
 }
 
 fn marker_label(point: &Point, hidden: bool, labels: &Value) -> String {
-    let window = &point.coverage;
-    let date = crate::views::local_date(window.end_date, labels);
-    let mut description = format!(
-        "{date} · {}: {}/{}",
-        label(labels, "coverage"),
-        window.recorded_days,
-        window.possible_days
-    );
+    let mut description = crate::views::local_date(point.coverage.end_date, labels);
     if let Some(value) = point.quantity.filter(|_| !hidden) {
         let _ = write!(description, " · {} kg", display_weight(&value.to_string()));
     }
@@ -225,7 +213,6 @@ fn markers(
             Marker {
                 x,
                 y,
-                complete: point.coverage.recorded_days == 7,
                 selected: index == selected,
                 href: trend_url(page, Some(plot_date(&point.coverage, period))),
                 label: marker_label(point, scale.grid_step.is_none(), labels),
@@ -264,19 +251,12 @@ fn reading_markers(
 }
 
 fn days(selected: &Coverage, recorded: &[RecordedDay], labels: &Value) -> Vec<Day> {
-    selected
-        .start_date
-        .iter_days()
-        .take(selected.possible_days as usize)
-        .map(|date| {
-            let match_day = recorded.iter().find(|day| day.date == date);
-            Day {
-                label: crate::views::local_date(date, labels),
-                recorded: match_day.is_some(),
-                average: match_day
-                    .and_then(|day| day.average)
-                    .map(|mass| display_weight(&mass.to_string())),
-            }
+    recorded
+        .iter()
+        .filter(|day| (selected.start_date..=selected.end_date).contains(&day.date))
+        .map(|day| Day {
+            label: crate::views::local_date(day.date, labels),
+            average: day.average.map(|mass| display_weight(&mass.to_string())),
         })
         .collect()
 }
@@ -370,9 +350,6 @@ pub(super) async fn load(
             .quantity
             .filter(|_| !hidden)
             .map(|mass| display_weight(&mass.to_string())),
-        recorded_days: coverage.recorded_days,
-        possible_days: coverage.possible_days,
-        partial: coverage.in_progress,
         has_data: points.iter().any(|point| point.coverage.recorded_days > 0),
         has_readings: !readings.is_empty(),
         earlier: selected.checked_sub(1).map(nav),

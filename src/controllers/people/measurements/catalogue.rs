@@ -218,7 +218,33 @@ pub(in crate::controllers::people) struct HealthTile<'a> {
 #[derive(Serialize)]
 pub(in crate::controllers::people) struct DashboardReadings<'a> {
     tiles: Vec<HealthTile<'a>>,
-    summary: Vec<(&'a Value, String, &'static str)>,
+    summary: Vec<SummaryReading<'a>>,
+}
+
+#[derive(Serialize)]
+struct SummaryReading<'a> {
+    key: &'static str,
+    title: &'a Value,
+    value: String,
+    unit: &'static str,
+}
+
+fn tile_key(kind: Kind) -> &'static str {
+    if kind == Kind::BodyWeight {
+        "weight"
+    } else {
+        kind.as_str()
+    }
+}
+
+fn tile_value(reading: &Reading) -> DomainResult<(String, &'static str), OperationError> {
+    let (value, unit, _) = display(reading)?;
+    let value = if reading.kind == Kind::BodyWeight && reading.components.len() == 1 {
+        display_weight(&value)
+    } else {
+        value
+    };
+    Ok((value, unit))
 }
 
 pub(in crate::controllers::people) fn health_tiles(
@@ -229,9 +255,14 @@ pub(in crate::controllers::people) fn health_tiles(
     let mut summary = Vec::new();
     let mut by_kind = HashMap::<_, Vec<Reading>>::new();
     for mut reading in readings {
-        if summary.len() < 5 && !by_kind.contains_key(reading.kind.as_str()) {
-            let (value, unit, _) = display(&reading)?;
-            summary.push((label(reading.kind, false, labels), value, unit));
+        if !by_kind.contains_key(reading.kind.as_str()) {
+            let (value, unit) = tile_value(&reading)?;
+            summary.push(SummaryReading {
+                key: tile_key(reading.kind),
+                title: label(reading.kind, false, labels),
+                value,
+                unit,
+            });
         }
         reading.local_date = reading.observed_at.with_timezone(&zone).date_naive();
         by_kind
@@ -239,14 +270,15 @@ pub(in crate::controllers::people) fn health_tiles(
             .or_default()
             .push(reading);
     }
+    if let Some(index) = summary.iter().position(|sample| sample.key == "weight")
+        && index >= 2
+    {
+        summary[1..=index].rotate_right(1);
+    }
     let mut tiles = Vec::new();
     for kind in Kind::ALL {
         let mut group = by_kind.remove(kind.as_str()).unwrap_or_default();
-        let latest = group
-            .first()
-            .map(display)
-            .transpose()?
-            .map(|(value, unit, _)| (value, unit));
+        let latest = group.first().map(tile_value).transpose()?;
         if let Some(latest) = group.first() {
             let context = latest.context.clone();
             group.retain(|reading| reading.context == context);
@@ -263,11 +295,7 @@ pub(in crate::controllers::people) fn health_tiles(
             plots.sort_by_key(|chart| !chart.key.ends_with(systolic));
         }
         tiles.push(HealthTile {
-            key: if kind == Kind::BodyWeight {
-                "weight"
-            } else {
-                kind.as_str()
-            },
+            key: tile_key(kind),
             title: label(kind, false, labels),
             latest,
             charts: plots,
