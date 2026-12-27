@@ -2863,6 +2863,14 @@ cy:
         sailing-boat: Cwch hwylio
         bicycle: Beic
       invalid_image: "Mae delwedd yr avatar yn annilys. Dewiswch ddelwedd PNG, JPEG neu WebP hyd at 5 MB."
+      gravatar_failed: "Ni allem lwytho’ch Gravatar. Gwiriwch fod Gravatar ar gyfer eich cyfeiriad e-bost neu rhowch gynnig arall arni wedyn. Mae eich avatar mewnol yn cael ei ddangos."
+      unsupported: "Dewiswch ddelwedd PNG, JPEG neu WebP. Ni chefnogir ffeiliau HEIC."
+      too_large: "Mae’r ddelwedd hon yn rhy fawr. Dewiswch ddelwedd lai na 5 MB."
+      unreadable: "Ni allem ddarllen y ddelwedd hon. Rhowch gynnig ar lun arall."
+      resize_failed: "Ni allem newid maint y llun hwn. Rhowch gynnig ar ddelwedd lai."
+      photo_unavailable: "Nid yw’r storfa luniau ar gael dros dro. Rhowch gynnig arall arni wedyn."
+      processing_unavailable: "Nid oes modd prosesu lluniau ar hyn o bryd. Rhowch gynnig arall arni wedyn."
+      photo_uncertain: "Ni allem gadarnhau a gafodd eich llun ei gadw. Adnewyddwch eich proffil cyn rhoi cynnig arall arni."
       storage_unavailable: "Ni ellir cadw'r avatar ar hyn o bryd. Rhowch gynnig arall arni."
       save_uncertain: "Ni allem gadarnhau’r newid i’r avatar. Gwiriwch eich proffil cyn rhoi cynnig arall arni."
       title: Avatar

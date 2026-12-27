@@ -136,6 +136,156 @@ async fn push_status_waits_for_the_notifications_panel() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn profile_avatar_errors_preserve_the_choice_and_allow_retry() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                people::ActiveModel { id: Set(73001), avatar_key: Set(2), ..Default::default() }
+                    .update(&journey.admin).await.unwrap();
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.route("https://www.gravatar.com/avatar/**", |route| async move {
+                    route
+                        .fulfill(
+                            FulfillOptions::builder()
+                                .status(404)
+                                .body_string("missing")
+                                .build(),
+                        )
+                        .await
+                })
+                .await
+                .unwrap();
+                page.goto(&format!("{}/profile", journey.origin), None)
+                    .await
+                    .unwrap();
+                page.locator("#profile-avatar > summary")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                let opt_in = page.locator("#profile-gravatar");
+                let save = page.get_by_role(AriaRole::Button, named("Save Gravatar choice"));
+                opt_in.check(None).await.unwrap();
+                save.press("Enter", None).await.unwrap();
+                let warning = page.locator("#profile-avatar-gravatar-form [role=alert]");
+                expect(warning.clone()).to_be_visible().await.unwrap();
+                expect(warning.clone())
+                    .to_contain_text("We couldn't load your Gravatar")
+                    .await
+                    .unwrap();
+                expect(opt_in.clone()).to_be_checked().await.unwrap();
+                page.reload(None).await.unwrap();
+                page.locator("#profile-avatar > summary")
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(warning.clone()).to_be_visible().await.unwrap();
+                expect(opt_in.clone()).to_be_checked().await.unwrap();
+                let input = page.locator("#profile-avatar-file");
+                let submit = page.locator("#profile-avatar-upload-form button");
+                let alert = page.locator("#profile-avatar-upload-form [role=alert]");
+                let server_errors = page.evaluate::<Vec<String>>(r#"async () => {
+                    const form = document.querySelector('#profile-avatar-upload-form');
+                    const errors = [];
+                    for (const [type, size] of [['image/heic', 4], ['image/png', 4], ['image/jpeg', 5242881]]) {
+                        const body = new FormData(form);
+                        body.set('avatar', new Blob([new Uint8Array(size)], {type}), 'photo');
+                        const response = await fetch(form.action, {method:'POST', body});
+                        const template = document.createElement('template');
+                        template.innerHTML = await response.text();
+                        errors.push(response.status + ' ' + template.content.querySelector('#profile-avatar-upload-form [role=alert]')?.textContent);
+                    }
+                    return errors;
+                }"#, None::<()>).await.unwrap();
+                for (error, prefix) in server_errors.iter().zip(["422 Choose a PNG", "422 We couldn't read", "422 This image is too large"]) {
+                    assert!(error.starts_with(prefix), "{error}");
+                }
+                for (file, mime, message) in [
+                    (
+                        "photo.heic",
+                        "image/heic",
+                        "Choose a PNG, JPEG or WebP image",
+                    ),
+                    ("broken.png", "image/png", "We couldn't read this image"),
+                ] {
+                    input
+                        .set_input_files_payload(FilePayload::new(file, mime, vec![1, 2, 3]), None)
+                        .await
+                        .unwrap();
+                    submit.press("Enter", None).await.unwrap();
+                    expect(alert.clone())
+                        .to_contain_text(message)
+                        .await
+                        .unwrap();
+                    expect(alert.clone()).to_be_focused().await.unwrap();
+                    assert!(
+                        input
+                            .evaluate::<bool>("input => input.files.length === 1", None::<()>)
+                            .await
+                            .unwrap()
+                    );
+                }
+                let directory = std::path::Path::new("docs/screenshots/avatar-picker");
+                std::fs::create_dir_all(directory).unwrap();
+                for (size, width, height) in [("mobile", 390, 844), ("desktop", 1440, 1000)] {
+                    page.set_viewport_size(Viewport { width, height })
+                        .await
+                        .unwrap();
+                    for theme in ["light", "dark"] {
+                        harness::device_appearance(page, theme).await;
+                        submit
+                            .evaluate::<()>(
+                                "node => { node.scrollIntoView({block:'center', behavior:'instant'}); }",
+                                None::<()>,
+                            )
+                            .await
+                            .unwrap();
+                        page.screenshot_to_file(
+                            &directory.join(format!("errors-{size}-{theme}.png")),
+                            ScreenshotOptions::builder()
+                                .animations(Animations::Disabled)
+                                .build(),
+                        )
+                        .await
+                        .unwrap();
+                    }
+                }
+                let upload = "**/profile/avatar*";
+                page.route(upload, |route| async move {
+                    route.fulfill(FulfillOptions::builder().status(503).body_string("Unavailable").build()).await
+                }).await.unwrap();
+                let bytes = base64::engine::general_purpose::STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAAA1BMVEX/AAAZ4gk3AAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==").unwrap();
+                input.set_input_files_payload(FilePayload::new("retry.png", "image/png", bytes), None).await.unwrap();
+                submit.press("Enter", None).await.unwrap();
+                expect(alert).to_contain_text("Refresh your profile").await.unwrap();
+                assert!(input.evaluate::<bool>("input => input.files[0].name === 'retry.png'", None::<()>).await.unwrap());
+                page.unroute(upload).await.unwrap();
+                let route = "https://www.gravatar.com/avatar/**";
+                page.unroute(route).await.unwrap();
+                page.route(route, |route| async move {
+                    route.fulfill(FulfillOptions::builder().content_type("image/svg+xml").body_string("<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'></svg>").build()).await
+                }).await.unwrap();
+                save.press("Enter", None).await.unwrap();
+                expect(warning.clone()).to_be_hidden().await.unwrap();
+                expect(page.locator("#profile-avatar > summary img")).to_be_visible().await.unwrap();
+                expect(opt_in.clone()).to_be_checked().await.unwrap();
+                opt_in.uncheck(None).await.unwrap();
+                save.press("Enter", None).await.unwrap();
+                expect(page.locator("#profile-avatar > summary img")).to_have_count(0).await.unwrap();
+                expect(warning).to_be_hidden().await.unwrap();
+                expect(opt_in).not().to_be_checked().await.unwrap();
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn profile_avatar_picker_previews_cancels_and_restores_retained_photo() {
     harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {
         Box::pin(async move {

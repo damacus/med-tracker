@@ -109,20 +109,29 @@ async function refreshProfileDock(slug, revision) {
   }
 }
 
-async function prepareAvatarUpload(body) {
+async function prepareAvatarUpload(body, labels) {
   const file = body.get('avatar');
-  if (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return;
-  const image = await createImageBitmap(file);
+  if (!file) return;
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return labels.unsupported;
+  const limit = 5 * 1024 * 1024;
+  if (typeof createImageBitmap !== 'function') return file.size > limit ? labels.tooLarge : undefined;
+  let image;
+  try { image = await createImageBitmap(file); }
+  catch { return labels.unreadable; }
   try {
     const longest = Math.max(image.width, image.height);
-    if (longest <= 4096 && file.size <= 5 * 1024 * 1024) return;
+    if (longest <= 4096 && file.size <= limit) return;
     const scale = Math.min(1, 1024 / longest);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(image.width * scale));
     canvas.height = Math.max(1, Math.round(image.height * scale));
     canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
     const resized = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    if (resized) body.set('avatar', resized, 'avatar.png');
+    if (!resized) return labels.resize;
+    if (resized.size > limit) return labels.tooLarge;
+    body.set('avatar', resized, 'avatar.png');
+  } catch {
+    return labels.resize;
   } finally {
     image.close();
   }
@@ -151,10 +160,12 @@ document.addEventListener('submit', async event => {
   const slug = document.body?.dataset.navigationHousehold;
   const revision = ++profileRevision;
   pendingProfileSaves++;
+  const uploadLabels = form.id === 'profile-avatar-upload-form' && form.querySelector('#profile-avatar-formats')?.dataset;
   let avatarError;
   try {
-    if (form.id === 'profile-avatar-upload-form') {
-      await prepareAvatarUpload(body).catch(() => {});
+    if (uploadLabels) {
+      avatarError = await prepareAvatarUpload(body, uploadLabels);
+      if (avatarError) throw new Error('Invalid photo');
     }
     const response = await fetch(form.action, { method: 'POST', body, headers: { Accept: 'text/html' }, cache: 'no-store' });
     const destination = new URL(response.url);
@@ -169,6 +180,10 @@ document.addEventListener('submit', async event => {
     }
     const avatarUnavailable = avatarForm && response.status === 503
       && ['profile-avatar-picker-form', 'profile-avatar-photo-form', 'profile-avatar-upload-form'].includes(form.id);
+    if (uploadLabels && response.status === 413) {
+      avatarError = uploadLabels.tooLarge;
+      throw new Error('Photo too large');
+    }
     if (!response.ok && response.status !== 422 && !avatarUnavailable) throw new Error('Setting unavailable');
     const responseTemplate = document.createElement('template');
     responseTemplate.innerHTML = await response.text();
@@ -176,7 +191,7 @@ document.addEventListener('submit', async event => {
     const resultProfile = documentResult.querySelector('[data-avatar-profile-session]')?.dataset;
     const responseSession = resultProfile?.avatarProfileSession;
     const responseHousehold = resultProfile?.profileHousehold || undefined;
-    if (avatarUnavailable) {
+    if (avatarUnavailable || (uploadLabels && response.status === 422)) {
       if (profileSession && responseSession && responseSession !== profileSession) {
         location.reload();
         return;
@@ -237,12 +252,13 @@ document.addEventListener('submit', async event => {
     if (!error) {
       error = document.createElement('p');
       error.dataset.profileSubmitError = '';
+      if (avatarForm) error.className = 'alert alert-error';
       error.setAttribute('role', 'alert');
       error.tabIndex = -1;
       form.prepend(error);
     }
     const labels = profileStatus?.dataset;
-    error.textContent = (avatarForm ? avatarError || labels?.avatarUncertain : labels?.failureLabel) || '';
+    error.textContent = (avatarForm ? avatarError || uploadLabels?.uncertain || labels?.avatarUncertain : labels?.failureLabel) || '';
     error.focus();
   } finally {
     pendingProfileSaves--;

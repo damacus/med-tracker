@@ -647,8 +647,9 @@ impl AccountPage<'_> {
             .session
             .get_remove::<uuid::Uuid>("profile_avatar_saved")
             == Some(avatar_form_token)
-            && setting != Some("avatar");
+            && !matches!(setting, Some("avatar" | "avatar_upload"));
         data["avatar_saved"] = json!(avatar_saved);
+        data["upload_error"] = json!(setting == Some("avatar_upload"));
         data["avatar_picker_open"] = json!(avatar_saved || setting == Some("avatar"));
         data["can_edit_profile"] = json!(true);
         data["gravatar_url"] = json!(gravatar_url);

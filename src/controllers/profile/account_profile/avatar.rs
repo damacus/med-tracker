@@ -281,6 +281,7 @@ pub(super) async fn save_choice(
                     &page,
                     "storage_unavailable",
                     StatusCode::SERVICE_UNAVAILABLE,
+                    "avatar",
                     retry,
                 )
                 .await
@@ -301,19 +302,20 @@ pub(super) async fn save_choice(
 }
 
 async fn failure(page: &AccountPage<'_>, key: &str, status: StatusCode) -> Response {
-    failure_with_retry(page, key, status, None).await
+    failure_with_retry(page, key, status, "avatar", None).await
 }
 
 async fn failure_with_retry(
     page: &AccountPage<'_>,
     key: &str,
     status: StatusCode,
+    setting: &str,
     retry: Option<(Uuid, BuiltInAvatar)>,
 ) -> Response {
     let mut response = page
         .render_with_avatar_retry(
             Some(HashMap::from([
-                ("setting".into(), "avatar".into()),
+                ("setting".into(), setting.into()),
                 ("avatar_error".into(), key.into()),
             ])),
             retry,
@@ -323,6 +325,10 @@ async fn failure_with_retry(
         *response.status_mut() = status;
     }
     private(response)
+}
+
+async fn upload_failure(page: &AccountPage<'_>, key: &str, status: StatusCode) -> Response {
+    failure_with_retry(page, key, status, "avatar_upload", None).await
 }
 
 pub(super) async fn upload(
@@ -360,26 +366,36 @@ pub(super) async fn upload(
     if let Err(error) = transaction.commit().await {
         return private(operation_error(error.into()));
     }
+    use super::super::avatar::UploadError;
     let image = match form {
         Ok(form) => super::super::avatar::uploaded(form, &token, current.token).await,
-        Err(_) => Err(profile::validation("avatar", "is invalid")),
+        Err(_) => Err(UploadError::Unreadable),
     };
     let image = match image {
         Ok(value) => value,
-        Err(OperationError::Validation { .. }) => {
-            return failure(&page, "invalid_image", StatusCode::UNPROCESSABLE_ENTITY).await;
+        Err(error) => {
+            let key = match error {
+                UploadError::Unsupported => "unsupported",
+                UploadError::TooLarge => "too_large",
+                UploadError::Unreadable => "unreadable",
+                UploadError::Processing => {
+                    return upload_failure(
+                        &page,
+                        "processing_unavailable",
+                        StatusCode::SERVICE_UNAVAILABLE,
+                    )
+                    .await;
+                }
+                UploadError::Operation(error) => return private(operation_error(error)),
+            };
+            return upload_failure(&page, key, StatusCode::UNPROCESSABLE_ENTITY).await;
         }
-        Err(error) => return private(operation_error(error)),
     };
     let storage = match avatar::Storage::configured(&ctx) {
         Ok(value) => value,
         Err(_) => {
-            return failure(
-                &page,
-                "storage_unavailable",
-                StatusCode::SERVICE_UNAVAILABLE,
-            )
-            .await;
+            return upload_failure(&page, "photo_unavailable", StatusCode::SERVICE_UNAVAILABLE)
+                .await;
         }
     };
     let account_id = AccountId::from_database(principal.account_id());
@@ -389,12 +405,7 @@ pub(super) async fn upload(
     );
     if storage.put(&key, &image).await.is_err() {
         avatar::discard_upload(&ctx, &storage, &key).await;
-        return failure(
-            &page,
-            "storage_unavailable",
-            StatusCode::SERVICE_UNAVAILABLE,
-        )
-        .await;
+        return upload_failure(&page, "photo_unavailable", StatusCode::SERVICE_UNAVAILABLE).await;
     }
     let transaction = match principal.account_transaction(&ctx.db, true).await {
         Ok(value) => value,
@@ -430,12 +441,7 @@ pub(super) async fn upload(
             Ok(()) => private(redirect(page.household, "profile")),
             Err(_) => {
                 avatar::discard_upload(&ctx, &storage, &key).await;
-                failure(
-                    &page,
-                    "storage_unavailable",
-                    StatusCode::SERVICE_UNAVAILABLE,
-                )
-                .await
+                upload_failure(&page, "photo_uncertain", StatusCode::SERVICE_UNAVAILABLE).await
             }
         },
         Err(error) => {

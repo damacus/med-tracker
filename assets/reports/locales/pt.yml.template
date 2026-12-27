@@ -3187,6 +3187,14 @@ pt:
         sailing-boat: Veleiro
         bicycle: Bicicleta
       invalid_image: "A imagem do avatar é inválida. Escolha uma imagem PNG, JPEG ou WebP até 5 MB."
+      gravatar_failed: "Não foi possível carregar o seu Gravatar. Verifique se o seu endereço de email tem um Gravatar ou tente mais tarde. É apresentado o seu avatar integrado."
+      unsupported: "Escolha uma imagem PNG, JPEG ou WebP. Os ficheiros HEIC não são suportados."
+      too_large: "A imagem é demasiado grande. Escolha uma com menos de 5 MB."
+      unreadable: "Não foi possível ler esta imagem. Experimente outra fotografia."
+      resize_failed: "Não foi possível redimensionar a fotografia. Experimente uma imagem mais pequena."
+      photo_unavailable: "O armazenamento de fotografias está temporariamente indisponível. Tente mais tarde."
+      processing_unavailable: "O processamento de fotografias está temporariamente indisponível. Tente novamente mais tarde."
+      photo_uncertain: "Não foi possível confirmar se a fotografia foi guardada. Atualize o seu perfil antes de tentar novamente."
       storage_unavailable: "Não foi possível guardar o avatar. Tente novamente."
       save_uncertain: "Não foi possível confirmar a alteração do avatar. Verifique o seu perfil antes de tentar novamente."
       title: Avatar

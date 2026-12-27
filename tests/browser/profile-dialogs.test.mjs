@@ -33,6 +33,27 @@ test('notification registration sends only the endpoint and keys accepted by the
   assert.equal(controls['[data-push-status]'].textContent, 'Enabled');
 });
 
+test('avatar validation distinguishes format, decode, resize and output size failures', async () => {
+  const source = readFileSync('assets/static/js/profile.js', 'utf8');
+  const prepare = runInNewContext(source + '\nprepareAvatarUpload', {
+    createImageBitmap: async file => {
+      if (!file.width) throw Error('bad image');
+      return { width: file.width, height: 10, close() {} };
+    },
+    document: {
+      querySelector: () => null, getElementById: () => null, querySelectorAll: () => [], addEventListener() {},
+      createElement: () => ({ getContext: () => ({ drawImage() {} }), toBlob(done) { done(this.width === 100 ? { size: 6000000 } : null); } }),
+    },
+  });
+  const labels = { unsupported: 'format', unreadable: 'decode', resize: 'resize', tooLarge: 'size' };
+  for (const [file, expected] of [
+    [{ type: 'image/heic' }, 'format'],
+    [{ type: 'image/png' }, 'decode'],
+    [{ type: 'image/jpeg', width: 4608 }, 'resize'],
+    [{ type: 'image/webp', width: 100, size: 6000000 }, 'size'],
+  ]) assert.equal(await prepare({ get: () => file }, labels), expected);
+});
+
 function profileSaveHarness(slug) {
   const refreshes = [];
   const shortcuts = [];
