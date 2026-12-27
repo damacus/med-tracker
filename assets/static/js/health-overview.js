@@ -2,6 +2,7 @@
   let root = document.querySelector('[data-health-overview]');
   if (!root) return;
   let pending;
+  let weightRevision = 0;
 
   function bindLayout() {
     const grid = root.querySelector('[data-health-tiles]');
@@ -70,6 +71,7 @@
         if (!row.hidden) remaining--;
       }
       for (const key of selected) grid.append(tiles.get(key));
+      window.showWeightWidget(root.querySelector('[data-tile="weight"][data-wide]:not([hidden]) [data-weight-widget]'));
     }
 
     function update() {
@@ -199,9 +201,11 @@
   }
 
   async function select(url, id, push) {
+    window.showWeightWidget(null);
     document.dispatchEvent(new Event('health-person-changing'));
     pending?.abort();
     const request = new AbortController();
+    const revision = weightRevision;
     pending = request;
     const feedback = root.querySelector('[data-dashboard-switch-feedback]');
     const status = feedback.querySelector('[role=status]');
@@ -215,6 +219,7 @@
       const response = await fetch(url, { cache: 'no-store', signal: request.signal });
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
       if (pending !== request) return;
+      if (revision !== weightRevision) return select(url, id, push);
       const next = page.querySelector('[data-health-overview]');
       if (!response.ok || response.redirected || !next || (id && next.dataset.healthOverview !== id) ||
           next.dataset.layoutScope.split(':')[0] !== root.dataset.layoutScope.split(':')[0]) {
@@ -237,6 +242,7 @@
       status.textContent = feedback.dataset.failed;
       retry.hidden = false;
       retry.onclick = () => select(url, id, push);
+      bindLayout();
       for (const child of root.children) child.inert = false;
       root.removeAttribute('aria-busy');
       root.querySelector('[data-edit-layout]').disabled = false;
@@ -246,6 +252,7 @@
   }
 
   function conceal() {
+    window.showWeightWidget(null);
     const grid = root.querySelector('[data-health-tiles]');
     grid.hidden = true;
     pending?.abort();
@@ -265,6 +272,25 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) conceal();
     else refreshVisibleTiles();
+  });
+  const changeKey = 'medtracker:weight-trend-changed';
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(changeKey) : null;
+  let previousChange;
+  function invalidateWeight(change) {
+    if (!change || change === previousChange) return;
+    previousChange = change;
+    weightRevision++;
+    window.showWeightWidget(null);
+    for (const element of root.querySelectorAll('[data-tile=weight] [data-compact], [data-summary-kind=weight]')) {
+      element.replaceChildren();
+    }
+    if (pending) return;
+    conceal();
+    refreshVisibleTiles();
+  }
+  channel?.addEventListener('message', event => invalidateWeight(event.data));
+  window.addEventListener('storage', event => {
+    if (event.key === changeKey) invalidateWeight(event.newValue);
   });
   bind();
   document.addEventListener('health-overview-saved', () => {

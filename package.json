@@ -11,6 +11,7 @@
     "@tailwindcss/cli": "4.3.5",
     "axe-core": "4.14.1",
     "daisyui": "5.8.3",
+    "echarts": "6.1.0",
     "eslint": "10.17.0",
     "html5-qrcode": "2.3.9",
     "sortablejs": "1.15.7",

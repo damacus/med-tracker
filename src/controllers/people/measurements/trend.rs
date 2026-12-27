@@ -22,6 +22,8 @@ pub(in crate::controllers::people) struct Location {
     locale: String,
     point: Option<NaiveDate>,
     part: Option<Part>,
+    personal: Option<u8>,
+    weekly: Option<u8>,
     stamp: Option<String>,
     confirm_history: Option<u8>,
     updated: Option<u8>,
@@ -167,7 +169,15 @@ async fn open(
 
     let labels = report_pdf::translations(page.lang).map_err(|_| OperationError::Unavailable)?;
     let mut data = super::super::super::medications::rendering::appearance_context();
-    let trend = trend_url(page, location.point);
+    let personal = !hidden
+        && location.weekly.is_none()
+        && location.point.is_none()
+        && (!fragment || location.personal == Some(1));
+    let mut trend = trend_url(page, location.point);
+    if personal {
+        trend.push_str("&personal=1");
+    }
+    data["personal"] = json!(personal);
     let today = Utc::now()
         .with_timezone(&page.principal().time_zone())
         .date_naive();
@@ -200,6 +210,19 @@ async fn open(
     }
 
     if fragment || (hidden && !confirm_history) {
+        if personal {
+            let history = weight::trends::personal::load(read, &page.person.portable_id).await?;
+            crate::controllers::api::care::record_browser_measurement_trends(
+                page.tenant(),
+                page.principal().provenance(),
+            )
+            .await?;
+            data["history"] = json!(history);
+            return Ok((
+                StatusCode::OK,
+                Open::Template("people/weight-personal.html", data),
+            ));
+        }
         let chart = chart::load(page, choices, today, location.point, &data["labels"]).await?;
         crate::controllers::api::care::record_browser_measurement_trends(
             page.tenant(),
@@ -278,5 +301,10 @@ async fn apply(page: &Page, form: PreferenceForm) -> DomainResult<String, Operat
         _ => return Err(crate::models::care::measurements::trends::invalid_range()),
     };
     preferences::write(page.tenant(), &form.person_id, expected, change).await?;
-    Ok(format!("{}&updated=1", trend_url(page, form.point)))
+    let weekly = if form.period.is_some() {
+        "&weekly=1"
+    } else {
+        ""
+    };
+    Ok(format!("{}&updated=1{weekly}", trend_url(page, form.point)))
 }

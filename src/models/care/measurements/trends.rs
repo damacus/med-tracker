@@ -11,6 +11,7 @@ use serde_json::json;
 use super::store::{self, measurement};
 use crate::models::{access::TenantTransaction, errors::OperationError};
 
+pub(crate) mod personal;
 pub(crate) mod preferences;
 
 const MAX_DAYS: i64 = 366;

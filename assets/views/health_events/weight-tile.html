@@ -1,0 +1,25 @@
+{% set t = labels.weight.trends %}
+{% set weight_url = readings ~ "/trend?locale=" ~ lang %}
+<section data-tile="weight" hidden class="card card-sm sm:card-md shell-panel min-w-0 scroll-mb-24" aria-labelledby="tile-weight">
+  <div class="card-body min-w-0">
+    <a class="grid gap-2 no-underline" aria-labelledby="tile-weight" href="{{ weight_url }}">
+      <div class="flex justify-between font-semibold text-primary">
+        <h2 id="tile-weight">{{ tile.title }}</h2><span aria-hidden="true">→</span>
+      </div>
+      <div data-compact>
+        {% if tile.latest or weight_display == "readings_and_average" %}
+          {% if tile.latest %}<span class="text-2xl font-semibold tabular-nums">{{ tile.latest[0] }} {{ tile.latest[1] }}</span>
+          {% else %}{{ labels.weight.empty }}{% endif %}
+        {% elif weight_display == "average_only" %}{{ t.average_only }}
+        {% else %}{{ t.direction_only }}{% endif %}
+      </div>
+    </a>
+    <div data-detail hidden data-weight-widget data-stamp="{{ weight_stamp }}" data-display="{{ weight_display }}"
+         data-chart-url="{{ weight_url }}&amp;part=chart&amp;personal=1&amp;stamp={{ weight_stamp }}"
+         data-state-url="{{ weight_url }}&amp;part=state&amp;stamp={{ weight_stamp }}">
+      <p data-weight-trend-checking role="status">{{ t.checking }}</p>
+      <p data-weight-trend-invalidated hidden role="status">{{ t.unavailable }} <a class="link" href="{{ weight_url }}">{{ t.retry }}</a></p>
+      <div data-weight-trend-content></div>
+    </div>
+  </div>
+</section>

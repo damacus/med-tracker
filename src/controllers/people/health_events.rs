@@ -492,6 +492,11 @@ pub(super) async fn index<const OVERVIEW: bool>(
         data["slug"] = json!(slug);
         data["person"] = json!(person);
         if OVERVIEW {
+            use crate::models::care::measurements::trends::preferences;
+            let choices =
+                preferences::read_from(&presentation.shell_identity.account, &person.portable_id);
+            data["weight_stamp"] = json!(choices.stamp(&page.tenant, &person.portable_id));
+            data["weight_display"] = json!(choices.display);
             data["viewer_id"] = json!(page.tenant.scope().actor.account_id);
             data["tile_cookie"] = json!(format!("{cookie_prefix}{}", person.id));
             data["weight_selected"] = json!(selection.weight);

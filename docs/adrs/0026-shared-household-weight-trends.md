@@ -41,3 +41,22 @@ projection rejects requests whose calculation would need more than
 
 The display choice applies to the trend response. Reading history follows
 its own authority under the manual weight decision.
+
+## Personal history on the web
+
+The large Health widget and Weight page default to a single person's
+full history when figures are enabled. The web projection orders current
+observations by instant and ID, averages the last three canonical kilogram
+values before rounding, and labels each point with its observation-local
+date. Zooming does not change the calculation. With individual readings
+enabled, the first two points use the available observations. Average only
+starts with the first complete window and omits individual weights.
+Direction only remains the default and uses the existing qualitative view.
+The compact widget and Measurements summary follow the manual weight
+decision. They show the latest reading by default and hide it when the
+viewer explicitly chooses Average only or Direction only.
+
+This projection is separate from the weekly and rolling API periods.
+It stops at 10,000 readings and offers access to a shorter date range
+through history, retaining the individual-weight confirmation. Connecting
+observations across gaps is a visual guide. No readings are imputed.

@@ -67,6 +67,7 @@ async fn health_tiles_respect_weight_choices_person_and_query_budget() {
     let dashboard = format!("{}/health", person_path(fixture, fixture.minor.id));
     let html = page_html(&server, &dashboard, &selected).await;
     assert!(html.contains("53.72"));
+    assert!(html.contains("direction_only"));
     assert!(!html.contains("Private reading"));
     let catalogue = format!(
         "{}/measurements?overview=true&latest=true",
@@ -117,12 +118,17 @@ async fn health_tiles_respect_weight_choices_person_and_query_budget() {
         let html = budget.read(&server, &path, &selected).await;
         assert!(html.contains("53.72"));
         assert!(!html.contains("Private reading"));
-        assert_eq!(
-            html.matches("data-tile-sample").count(),
-            if size == 1 { 0 } else { 8 }
+        assert!(!html.contains("data-personal-weight"));
+        let stamp = attribute(&html, "data-stamp");
+        let history = format!(
+            "{}/measurements/trend?part=chart&personal=1&stamp={stamp}",
+            person_path(fixture, fixture.minor.id)
         );
+        let fragment = budget.read(&server, &history, &selected).await;
+        assert_eq!(fragment.matches("data-mass=").count(), size as usize);
+        assert!(!fragment.contains("Private reading"));
     }
-    let calls = budget.calls(2);
+    let calls = budget.calls(4);
     println!("Health tiles for one and ten readings {calls:?}");
     assert_flat(&calls);
     let other = format!(

@@ -46,12 +46,13 @@
       <div class="flex flex-wrap items-center justify-between gap-3">
         <form method="post" action="{{ trend_url }}" data-weight-trend-preference>
           {% include "people/weight-trend-context.html" %}
-          <div role="group" aria-label="{{ t.period }}" class="flex flex-wrap gap-2">
-            <button class="btn btn-soft {% if choices.period == 'rolling_7d' %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="period" value="rolling_7d" aria-pressed="{{ choices.period == 'rolling_7d' }}">{{ t.rolling }}</button>
-            <button class="btn btn-soft {% if choices.period == 'calendar_week' %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="period" value="calendar_week" aria-pressed="{{ choices.period == 'calendar_week' }}">{{ t.calendar }}</button>
+          <div role="group" aria-label="{{ t.period }}" class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            {% if not hidden_figures %}<a class="btn btn-soft col-span-2 {% if personal %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" href="{{ trend_url }}"{% if personal %} aria-current="page"{% endif %}>{{ t.three }}</a>{% endif %}
+            <button class="btn btn-soft {% if not personal and choices.period == 'rolling_7d' %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="period" value="rolling_7d" aria-pressed="{{ not personal and choices.period == 'rolling_7d' }}">{{ t.rolling }}</button>
+            <button class="btn btn-soft {% if not personal and choices.period == 'calendar_week' %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="period" value="calendar_week" aria-pressed="{{ not personal and choices.period == 'calendar_week' }}">{{ t.calendar }}</button>
           </div>
         </form>
-        {% if point %}<a class="btn btn-ghost" href="{{ trend_url }}">{{ t.latest }}</a>{% endif %}
+        {% if point %}<a class="btn btn-ghost" href="{{ trend_url }}&amp;weekly=1">{{ t.latest }}</a>{% endif %}
       </div>
       <p data-weight-trend-checking class="min-h-80" role="status"{% if hidden_figures %} hidden{% endif %}>{{ t.checking }}</p>
       <div data-weight-trend-invalidated class="min-h-80" hidden role="status">
@@ -75,6 +76,7 @@
     </div>
   </dialog>
   {% endif %}
+  {% if personal %}<script src="/assets/{{ asset_version }}/js/weight-personal.js" defer></script>{% endif %}
   <script src="/assets/{{ asset_version }}/js/weight-trend.js" defer></script>
   {% endif %}
 </section>

@@ -394,6 +394,9 @@ cy:
     invalid: "Rhowch bwysau positif ac amser lleol dilys. Gwiriwch y gwrthbwyso UTC os newidiodd y clociau."
     stale: "Mae’r darlleniad wedi newid. Agorwch ef eto cyn ei gywiro."
     trends:
+      three: "Cyfartaledd 3 darlleniad"
+      reset: "Pob dyddiad"
+      dense: "Dros 10,000 o ddarlleniadau. Dewiswch gyfnod byrrach."
       title: "Pwysau"
       link: "Tueddiadau pwysau"
       trend: "Tuedd"

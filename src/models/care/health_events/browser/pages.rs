@@ -191,8 +191,7 @@ pub(crate) async fn list<const OVERVIEW: bool>(
     let mut active_count = 0;
     let mut history = HistoryTiles::default();
     let presentation = if OVERVIEW {
-        let (recent, visible) =
-            measurements::browser::health_tiles(page, &person, selection.weight).await?;
+        let (recent, visible) = measurements::browser::health_tiles(page, &person).await?;
         current = current.and(visible);
         readings = recent;
         let (items, count, visible) = conditions::browser::tile(tenant, person.id).await?;

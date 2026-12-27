@@ -394,6 +394,9 @@ ga:
     invalid: "Cuir isteach meáchan dearfach agus am áitiúil bailí. Seiceáil an fritháireamh UTC má athraíodh na cloig."
     stale: "Tá an léamh athraithe. Oscail arís é sula gceartaíonn tú é."
     trends:
+      three: "Meán 3 léamh"
+      reset: "Gach dáta"
+      dense: "Níos mó ná 10,000 léamh. Roghnaigh tréimhse níos giorra."
       title: "Meáchan"
       link: "Treochtaí meáchain"
       trend: "Treocht"

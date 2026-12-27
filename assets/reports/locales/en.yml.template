@@ -2167,6 +2167,9 @@ en:
     invalid: "Enter a positive weight and a valid local time. Check the UTC offset if the clocks changed."
     stale: "This reading has changed. Open it again before making a correction."
     trends:
+      three: "3-reading average"
+      reset: "All dates"
+      dense: "More than 10,000 readings. Choose a shorter date range."
       title: "Weight"
       link: "Weight trends"
       trend: "Trend"

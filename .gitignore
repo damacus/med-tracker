@@ -82,6 +82,7 @@ vendor/**/*
 /target/
 /assets/static/css/compiled.css
 /assets/static/js/html5-qrcode.min.js
+/assets/static/js/echarts.min.js
 /playwright-report/
 /test-results/
 /.task/

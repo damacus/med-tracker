@@ -486,6 +486,7 @@ async fn weight_trend_chart_preserves_scale_privacy_and_breaks_uncomparable_wind
     let token = fixture.token().await;
     let selected = chrono::Utc::now().date_naive() - chrono::Days::new(1);
     for (days, hour, mass) in [
+        (800, "09", "82.2"),
         (9, "09", "89.5"),
         (7, "09", "74.5"),
         (7, "10", "75.3"),
@@ -558,6 +559,16 @@ async fn weight_trend_chart_preserves_scale_privacy_and_breaks_uncomparable_wind
             .await;
         assert_eq!(fragment.status_code(), 200, "{}", fragment.text());
         scales.push(parse(&fragment.text()));
+        let history = viewer
+            .get(&format!("{url}?part=chart&personal=1&stamp={stamp}"))
+            .await;
+        assert_eq!(history.status_code(), 200);
+        let body = history.text();
+        assert!(body.contains("3-reading average"));
+        assert!(body.contains("76.77 kg"));
+        assert_eq!(body.contains("82.20 kg"), display == "readings_and_average");
+        assert_eq!(body.contains("89.50 kg"), display == "readings_and_average");
+        assert_eq!(body.contains("80.50 kg"), display == "readings_and_average");
     }
     assert_eq!(
         scales[0], scales[1],

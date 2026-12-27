@@ -79,6 +79,17 @@ a task card, **Save note** stays secondary even though its label contains
 Keep links for navigation and buttons for actions. Preserve accessible
 names, current-page indications and the user's return destination.
 
+## Personal weight charts
+
+Show one person's weight per chart. Never compare people or add an
+Everyone option. The large Health widget and Weight page share the
+same ECharts history, with a separate heading link on the widget so a
+slider gesture cannot open Weight. The compact widget has no chart.
+Use the theme primary colour for a continuous three-reading average
+and a faint line for individual readings when permitted. Keep the
+latest reading separate from the average. Include a text alternative,
+date inputs and an all-dates reset alongside the navigator.
+
 ## Recognise a recorded decision
 
 An ADR, a passage in documentation or an explicit decision in code can

@@ -394,6 +394,9 @@ pt:
     invalid: "Introduza um peso positivo e uma hora local válida. Verifique o desvio UTC se a hora mudou."
     stale: "Este registo mudou. Abra-o novamente antes de o corrigir."
     trends:
+      three: "Média de 3 leituras"
+      reset: "Todas as datas"
+      dense: "Mais de 10 000 leituras. Escolha um período mais curto."
       title: "Peso"
       link: "Tendências de peso"
       trend: "Tendência"

@@ -394,6 +394,9 @@ es:
     invalid: "Introduce un peso positivo y una hora local válida. Comprueba el desfase UTC si cambió la hora."
     stale: "Esta lectura ha cambiado. Ábrela de nuevo antes de corregirla."
     trends:
+      three: "Media de 3 lecturas"
+      reset: "Todas las fechas"
+      dense: "Más de 10.000 lecturas. Elige un periodo más corto."
       title: "Peso"
       link: "Tendencias de peso"
       trend: "Tendencia"
