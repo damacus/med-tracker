@@ -27,7 +27,7 @@ use crate::models::{
     access::{self, Actor, HouseholdScope, MembershipLookup, TenantTransaction},
     entities::{account, account_lockout, household, identity_session, membership},
     identity::credentials::{CredentialMethod, CredentialProvenance},
-    ids::HouseholdId,
+    ids::{HouseholdId, PersonId},
     settings,
 };
 
@@ -96,6 +96,16 @@ impl BrowserPrincipal {
         db: &DatabaseConnection,
         write: bool,
     ) -> Result<DatabaseTransaction, AuthenticationError> {
+        self.account_transaction_with_person(db, write)
+            .await
+            .map(|(transaction, _)| transaction)
+    }
+
+    pub(crate) async fn account_transaction_with_person(
+        &self,
+        db: &DatabaseConnection,
+        write: bool,
+    ) -> Result<(DatabaseTransaction, PersonId), AuthenticationError> {
         let database_error = |error: sea_orm::DbErr| super::resource::operation_error(error.into());
         let transaction = db.begin().await.map_err(database_error)?;
         let checked = async {
@@ -103,14 +113,15 @@ impl BrowserPrincipal {
             transaction.execute_raw(sql("SELECT set_config('med_tracker.current_account_id',$1,true)",[self.account_id().to_string().into()])).await.map_err(database_error)?;
             let lock = if write {sea_orm::sea_query::LockType::NoKeyUpdate} else {sea_orm::sea_query::LockType::Share};
             account::Entity::find_by_id(self.account_id()).lock(lock).one(&transaction).await.map_err(database_error)?.ok_or(AuthenticationError::Unauthenticated)?;
-            validate(&transaction,&self.identity,false).await?;
-            Ok::<_,AuthenticationError>(())
+            validate(&transaction,&self.identity,false).await
         }.await;
-        if let Err(error) = checked {
-            transaction.rollback().await.map_err(database_error)?;
-            return Err(error);
+        match checked {
+            Ok(account) => Ok((transaction, PersonId::from_database(account.person_id))),
+            Err(error) => {
+                transaction.rollback().await.map_err(database_error)?;
+                Err(error)
+            }
         }
-        Ok(transaction)
     }
 
     pub async fn revalidate_invitation(
