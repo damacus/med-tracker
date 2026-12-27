@@ -443,6 +443,102 @@ async fn verification(app: &Application, identifier: &str) -> Option<String> {
 }
 
 #[tokio::test]
+async fn native_oidc_link_failures_return_to_security_once() {
+    let issuer = Issuer::new().await;
+    let issuer_url = issuer.state.origin.clone();
+    let mut app = Application::new_configured(Some("synthetic-dose-occurrence-signing-key"), move |settings| {
+        settings["oidc"] = json!({"issuer_url":issuer_url,"client_id":"native-test-client","client_secret":"password","provider_name":"Test Identity"});
+    }).await;
+    app.client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let auth =
+        super::platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    for (error, expected) in [
+        ("access_denied", "Test Identity linking was cancelled"),
+        (
+            "temporarily_unavailable",
+            "Test Identity is temporarily unavailable",
+        ),
+        ("expired", "This linking request has expired"),
+        (
+            "unrecognised",
+            "Check that you’re using the correct account",
+        ),
+    ] {
+        let (authorize, cookie) = begin(&app, "link", &auth).await;
+        let state = authorize
+            .query_pairs()
+            .find(|(key, _)| key == "state")
+            .unwrap()
+            .1;
+        if error == "expired" {
+            let mut payload: Value =
+                serde_json::from_str(&verification(&app, &state).await.unwrap()).unwrap();
+            payload["expiresAt"] = json!(1);
+            let update = Query::update()
+                .table("identity_verifications")
+                .value("value", payload.to_string())
+                .and_where(Expr::col("identifier").eq(state.as_ref()))
+                .to_owned();
+            app.fixture
+                .admin
+                .execute_raw(app.fixture.admin.get_database_backend().build(&update))
+                .await
+                .unwrap();
+        }
+        let mut url = url::Url::parse(&format!("{}/auth/oidc/callback", app.origin)).unwrap();
+        url.query_pairs_mut()
+            .append_pair("state", &state)
+            .append_pair("error", error)
+            .append_pair("error_description", "private-provider-detail");
+        let callback = || app.client.get(url.clone()).header("cookie", &cookie);
+        let response = callback().send().await.unwrap();
+        assert_eq!(response.headers()["location"], "/profile#security");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let profile = || {
+            app.client
+                .get(format!("{}/profile", app.origin))
+                .header("cookie", &cookie)
+        };
+        let page = profile().send().await.unwrap().text().await.unwrap();
+        assert!(page.contains(expected), "{error}");
+        assert!(!page.contains("private-provider-detail"));
+        assert!(
+            !profile()
+                .send()
+                .await
+                .unwrap()
+                .text()
+                .await
+                .unwrap()
+                .contains(expected)
+        );
+        let replay = callback().send().await.unwrap();
+        assert_ne!(replay.headers()["location"], "/profile#security");
+        assert!(providers(&app, app.fixture.account.id).await.is_empty());
+    }
+    let (authorize, cookie) = begin(&app, "link", &auth).await;
+    let another =
+        super::platform::sign_in(&app, app.fixture.account.id, &app.fixture.account.email).await;
+    let switched = cookie.replacen(&auth, &another, 1);
+    let denied = callback(&app, &authorize, "unknown", &switched, false).await;
+    assert_ne!(denied.headers()["location"], "/profile#security");
+    let page = app
+        .client
+        .get(format!("{}/profile", app.origin))
+        .header("cookie", switched)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(page.status().as_u16(), 200);
+    assert!(!page.text().await.unwrap().contains("data-link-notice"));
+    assert!(providers(&app, app.fixture.account.id).await.is_empty());
+    app.close().await;
+}
+
+#[tokio::test]
 async fn native_oidc_signin_checks_local_session_and_requests_account_selection() {
     let issuer = Issuer::new().await;
     let issuer_url = issuer.state.origin.clone();

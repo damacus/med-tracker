@@ -61,6 +61,10 @@ if (tablist) {
   });
   window.addEventListener('hashchange', () => selectTab(location.hash.slice(1)));
   selectTab(location.hash.slice(1));
+  const linkNotice = document.querySelector('[data-link-notice]');
+  if (linkNotice && location.hash === '#security') {
+    window.addEventListener('pageshow', () => linkNotice.focus(), { once: true });
+  }
 }
 
 let pendingProfileSaves = 0;

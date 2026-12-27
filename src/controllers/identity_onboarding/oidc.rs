@@ -1,5 +1,6 @@
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 use crate::models::identity::better_auth::{BrowserIdentity, IdentityService, browser_identity};
+use crate::models::identity::{better_auth::oidc::LINK_ERROR_PATH, browser::signed_in_reference};
 use axum::{
     Extension,
     extract::{Form, Query},
@@ -10,8 +11,42 @@ use axum_csrf::CsrfToken;
 use axum_session::Session;
 use axum_session_sqlx::SessionPgPool;
 use loco_rs::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
+
+const LINK_PENDING: &str = "profile_link_pending";
+const LINK_NOTICE: &str = "profile_link_notice";
+
+#[derive(Serialize, Deserialize)]
+enum LinkFailure {
+    Cancelled,
+    Unavailable,
+    Expired,
+    Rejected,
+}
+
+impl LinkFailure {
+    fn redirect(self, session: &Session<SessionPgPool>, reference: String) -> Response {
+        session.set(LINK_NOTICE, (reference, self));
+        super::rendering::redirect("/profile#security")
+    }
+}
+
+pub(crate) fn take_link_notice(
+    session: &Session<SessionPgPool>,
+    current: &str,
+) -> Option<&'static str> {
+    let (reference, failure) = session.get_remove::<(String, LinkFailure)>(LINK_NOTICE)?;
+    if reference != current {
+        return None;
+    }
+    Some(match failure {
+        LinkFailure::Cancelled => "link_cancelled",
+        LinkFailure::Unavailable => "link_unavailable",
+        LinkFailure::Expired => "link_expired",
+        LinkFailure::Rejected => "link_rejected",
+    })
+}
 
 #[derive(Deserialize)]
 pub(super) struct Start {
@@ -210,17 +245,30 @@ pub(super) async fn start(
         Err(_) => return super::rendering::unavailable(),
         Ok(None) => {}
     }
+    let attempt = form.link.then(uuid::Uuid::new_v4);
     match crate::models::identity::better_auth::trusted(
         &service,
         &request,
         crate::controllers::medications::request_id(request_id),
-        provider.begin(&service, &request, form.operation_id, form.link),
+        provider.begin(&service, &request, form.operation_id, attempt),
     )
     .await
     {
-        Ok(response) => native_redirect(response),
+        Ok(response) => {
+            if let Some(id) = attempt
+                && let Some(reference) = signed_in_reference(&session)
+            {
+                session.set(LINK_PENDING, (reference, id));
+            }
+            native_redirect(response)
+        }
         Err(error) => {
             provider_error(&error, "start");
+            if form.link
+                && let Some(reference) = signed_in_reference(&session)
+            {
+                return LinkFailure::Unavailable.redirect(&session, reference);
+            }
             super::rendering::redirect("/login?error=provider_unavailable")
         }
     }
@@ -228,6 +276,7 @@ pub(super) async fn start(
 
 pub(super) async fn callback(
     Extension(service): Extension<IdentityService>,
+    session: Session<SessionPgPool>,
     request_id: Option<Extension<loco_rs::controller::middleware::request_id::LocoRequestId>>,
     headers: HeaderMap,
     Query(query): Query<std::collections::HashMap<String, String>>,
@@ -236,37 +285,83 @@ pub(super) async fn callback(
         return StatusCode::NOT_FOUND.into_response();
     };
     let request = super::passkeys::request(&headers);
-    match crate::models::identity::better_auth::trusted(
+    let result = crate::models::identity::better_auth::trusted(
         &service,
         &request,
         crate::controllers::medications::request_id(request_id),
         provider.finish(&service, &request, json!(query)),
     )
-    .await
-    {
-        Ok(response) => better_auth_core::error::materialize_axum_response(response)
-            .unwrap_or_else(|_| super::rendering::unavailable()),
-        Err(error) if matches!(error.is_found_redirect(), Ok(true)) => {
-            match error
-                .to_auth_response()
-                .and_then(better_auth_core::error::materialize_axum_response)
-            {
-                Ok(response)
-                    if response
-                        .headers()
-                        .get(header::LOCATION)
-                        .is_some_and(|location| location == "/profile#security") =>
-                {
-                    response
-                }
-                _ => super::rendering::redirect("/login?error=provider_unavailable"),
+    .await;
+    let thrown = result.is_err();
+    let response = result
+        .or_else(|error| {
+            if error.is_found_redirect()? {
+                error.to_auth_response()
+            } else {
+                Err(error)
             }
-        }
+        })
+        .and_then(better_auth_core::error::materialize_axum_response);
+    match response {
+        Ok(response) => callback_redirect(&session, response, thrown),
         Err(error) => {
             provider_error(&error, "callback");
             super::rendering::redirect("/login?error=provider_unavailable")
         }
     }
+}
+
+#[derive(Deserialize)]
+struct LinkErrorQuery {
+    attempt: uuid::Uuid,
+    error: String,
+}
+
+fn callback_redirect(
+    session: &Session<SessionPgPool>,
+    response: Response,
+    thrown: bool,
+) -> Response {
+    let fallback = || super::rendering::redirect("/login?error=provider_unavailable");
+    let location = response
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    if location == "/profile#security" {
+        session.remove(LINK_PENDING);
+        session.remove(LINK_NOTICE);
+        return response;
+    }
+    let Some((LINK_ERROR_PATH, params)) = location.split_once('?') else {
+        return if thrown { fallback() } else { response };
+    };
+    let Ok(failure) = serde_urlencoded::from_str::<LinkErrorQuery>(params) else {
+        return fallback();
+    };
+    let Some((reference, attempt)) = session.get::<(String, uuid::Uuid)>(LINK_PENDING) else {
+        return fallback();
+    };
+    if attempt != failure.attempt || signed_in_reference(session).as_ref() != Some(&reference) {
+        return fallback();
+    }
+    session.remove(LINK_PENDING);
+    let message = match failure.error.as_str() {
+        "access_denied" => LinkFailure::Cancelled,
+        "state_mismatch" | "state_expired" => LinkFailure::Expired,
+        "temporarily_unavailable"
+        | "server_error"
+        | "unable_to_get_user_info"
+        | "oauth_provider_not_found" => LinkFailure::Unavailable,
+        _ => LinkFailure::Rejected,
+    };
+    let mut redirect = message.redirect(session, reference);
+    for cookie in response.headers().get_all(header::SET_COOKIE) {
+        redirect
+            .headers_mut()
+            .append(header::SET_COOKIE, cookie.clone());
+    }
+    redirect
 }
 
 pub(super) async fn complete_operation(

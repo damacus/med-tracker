@@ -4,6 +4,8 @@ use better_auth_core::{AuthError, AuthRequest, AuthResponse, AuthResult, HttpMet
 use serde::Deserialize;
 use serde_json::json;
 
+pub(crate) const LINK_ERROR_PATH: &str = "/account/security/provider/link";
+
 pub(crate) fn provider_name(settings: Option<&serde_json::Value>) -> &str {
     crate::models::settings::text(settings, &["oidc", "provider_name"]).unwrap_or("OpenID Connect")
 }
@@ -117,8 +119,9 @@ impl Provider {
         service: &IdentityService,
         request: &AuthRequest,
         operation_id: Option<String>,
-        link: bool,
+        link_attempt: Option<uuid::Uuid>,
     ) -> AuthResult<AuthResponse> {
+        let link = link_attempt.is_some();
         if operation_id.is_some() && link {
             return Err(AuthError::InvalidCredentials);
         }
@@ -148,7 +151,11 @@ impl Provider {
                 "provider":"oidc",
                 "callbackURL":callback,
                 "newUserCallbackURL":"/auth/passkey/setup",
-                "errorCallbackURL":if ordinary_sign_in { "/login" } else { "/auth/oidc/register" },
+                "errorCallbackURL":match link_attempt {
+                    Some(id) => format!("{LINK_ERROR_PATH}?attempt={id}"),
+                    None if ordinary_sign_in => "/login".to_owned(),
+                    None => "/auth/oidc/register".to_owned(),
+                },
                 "requestSignUp":false,
                 "disableRedirect":true,
                 "additionalParams":if ordinary_sign_in { json!({"prompt":"select_account"}) } else { json!({}) },

@@ -4,6 +4,89 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use super::*;
 
 #[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn cancelled_provider_link_explains_recovery_on_security() {
+    use axum::{Json, Router, routing::get};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let issuer = format!("http://localhost:{}", listener.local_addr().unwrap().port());
+    let discovery = json!({
+        "issuer": issuer, "authorization_endpoint": format!("{issuer}/authorize"),
+        "token_endpoint": format!("{issuer}/token"), "userinfo_endpoint": format!("{issuer}/userinfo"),
+        "jwks_uri": format!("{issuer}/jwks"), "response_types_supported":["code"],
+        "subject_types_supported":["public"], "id_token_signing_alg_values_supported":["RS256"]
+    });
+    let router = Router::new()
+        .route(
+            "/.well-known/openid-configuration",
+            get(move || async move { Json(discovery) }),
+        )
+        .route("/authorize", get(|| async { "Synthetic provider" }));
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    harness::provider_journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        &issuer,
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let profile = format!("{}/profile#security", journey.origin);
+                page.goto(&profile, None).await.unwrap();
+                let link = page.get_by_role(AriaRole::Link, named("Link Test Identity"));
+                link.press("Enter", None).await.unwrap();
+                page.get_by_role(AriaRole::Button, named("Continue with Test Identity"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_text("Synthetic provider", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                let authorize = url::Url::parse(&page.url()).unwrap();
+                let state = authorize
+                    .query_pairs()
+                    .find(|(key, _)| key == "state")
+                    .unwrap()
+                    .1;
+                let mut callback =
+                    url::Url::parse(&format!("{}/auth/oidc/callback", journey.origin)).unwrap();
+                callback
+                    .query_pairs_mut()
+                    .append_pair("state", &state)
+                    .append_pair("error", "access_denied");
+                page.goto(callback.as_str(), None).await.unwrap();
+                assert_eq!(page.url(), profile);
+                let notice = page.locator("[data-link-notice]");
+                expect(notice.clone()).to_be_visible().await.unwrap();
+                expect(notice.clone())
+                    .to_contain_text("Test Identity linking was cancelled")
+                    .await
+                    .unwrap();
+                expect(notice.clone()).to_be_focused().await.unwrap();
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    capture_sizes_at(
+                        page,
+                        &format!("provider-link-{theme}"),
+                        Some("[data-link-notice]"),
+                    )
+                    .await;
+                }
+                notice.press("Tab", None).await.unwrap();
+                expect(link.clone()).to_be_focused().await.unwrap();
+                page.reload(None).await.unwrap();
+                expect(notice).to_have_count(0).await.unwrap();
+                expect(link).to_be_visible().await.unwrap();
+            })
+        },
+    )
+    .await;
+    server.abort();
+}
+
+#[tokio::test]
 #[ignore = "browser journeys run through task test:browser, not the shared --tests lanes"]
 async fn native_passkey_sign_in_resumes_account_bound_mobile_oauth() {
     harness::journey(Viewport { width: 1440, height: 1000 }, |journey| {

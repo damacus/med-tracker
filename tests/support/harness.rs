@@ -89,6 +89,10 @@ pub struct Journey {
 
 impl Journey {
     async fn start(viewport: Viewport, smtp_port: Option<u16>) -> Self {
+        Self::configured(viewport, smtp_port, None).await
+    }
+
+    async fn configured(viewport: Viewport, smtp_port: Option<u16>, issuer: Option<&str>) -> Self {
         let uri = template::owned_database_url();
         template::prepare(&uri, "browser_template", |admin| async move {
             fixtures::seed_core(&admin).await;
@@ -98,7 +102,7 @@ impl Journey {
         .await;
         let db =
             OwnedDatabase::clone(&uri, "browser_template", "browser_", "browser_runtime_").await;
-        let booted = AssertUnwindSafe(Self::boot(&db.runtime_uri, viewport, smtp_port))
+        let booted = AssertUnwindSafe(Self::boot(&db.runtime_uri, viewport, smtp_port, issuer))
             .catch_unwind()
             .await;
         let (server, log, playwright, context, page, origin) = match booted {
@@ -124,6 +128,7 @@ impl Journey {
         runtime_uri: &str,
         viewport: Viewport,
         smtp_port: Option<u16>,
+        issuer: Option<&str>,
     ) -> (
         KillOnDrop,
         Arc<Mutex<String>>,
@@ -186,6 +191,14 @@ impl Journey {
             if key.starts_with("OIDC_") || key.starts_with("MEDTRACKER_WEB_PUSH_") {
                 command.env_remove(&key);
             }
+        }
+        if let Some(issuer) = issuer {
+            command
+                .env("MEDTRACKER_PUBLIC_ORIGIN", &origin)
+                .env("OIDC_ISSUER_URL", issuer)
+                .env("OIDC_PROVIDER_NAME", "Test Identity")
+                .env("OIDC_CLIENT_ID", "browser-fixture")
+                .env("OIDC_CLIENT_SECRET", "password");
         }
         let mut server = KillOnDrop(command.spawn().expect("spawn med-tracker server"));
         let log = Arc::new(Mutex::new(String::new()));
@@ -325,6 +338,14 @@ where
     F: FnOnce(&mut Journey) -> std::pin::Pin<Box<dyn Future<Output = ()> + '_>>,
 {
     run_journey(viewport, None, body).await;
+}
+
+pub async fn provider_journey<F>(viewport: Viewport, issuer: &str, body: F)
+where
+    F: FnOnce(&mut Journey) -> std::pin::Pin<Box<dyn Future<Output = ()> + '_>>,
+{
+    let journey = Journey::configured(viewport, None, Some(issuer)).await;
+    run_started_journey(journey, None, Duration::from_secs(60), body).await;
 }
 
 pub async fn smtp_journey<F>(viewport: Viewport, smtp_port: u16, body: F)
