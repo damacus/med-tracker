@@ -128,7 +128,7 @@ impl Provider {
                 .context()
                 .require_authoritative_session(request)
                 .await?;
-            ("/link-social", "/account/security".into())
+            ("/link-social", "/profile#security".into())
         } else if let Some(id) = operation_id {
             let (_, session) = service
                 .context()

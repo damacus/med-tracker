@@ -1,3 +1,11 @@
+async function registrationFailure(response, labels) {
+  const failure = await response.json().catch(() => null);
+  if (response.status === 401 || failure?.code === 'SESSION_NOT_FRESH') {
+    return Error(labels.passkey_sign_in || 'Sign out and sign in again, then return to Profile → Security to add a passkey.');
+  }
+  return Error(labels.passkey_failed || 'This passkey could not be registered. Start the change again.');
+}
+
 export function mountAddPasskey(root = document) {
   const labels = JSON.parse(root.querySelector("[data-security-labels]")?.dataset.labels || "{}");
   const form = root.querySelector('[data-add-passkey]');
@@ -13,14 +21,14 @@ export function mountAddPasskey(root = document) {
     let finalDispatched = false;
     try {
       const options = await fetch('/api/auth/passkey/generate-register-options', { credentials: 'same-origin', cache: 'no-store' });
-      if (!options.ok) throw Error((labels.passkey_expired || "This confirmation has expired. Start the change again."));
+      if (!options.ok) throw await registrationFailure(options, labels);
       const credential = await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(await options.json()) });
       if (!credential) throw Error((labels.passkey_cancelled || "Passkey registration was cancelled."));
       const body = JSON.stringify({ response: credential.toJSON(), name: new FormData(form).get('name') });
       finalDispatched = true;
       const result = await fetch('/api/auth/passkey/verify-registration', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body });
       if (result.status >= 400 && result.status < 500) finalDispatched = false;
-      if (!result.ok) throw Error((labels.passkey_failed || "This passkey could not be registered. Start the change again."));
+      if (!result.ok) throw await registrationFailure(result, labels);
       await result.json();
       const navigation = new CustomEvent('security-flow-navigate', { bubbles: true, cancelable: true, detail: '/account/security' });
       if (eventRoot.dispatchEvent(navigation)) location.assign('/account/security');

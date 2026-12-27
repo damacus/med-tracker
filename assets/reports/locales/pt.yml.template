@@ -3003,7 +3003,7 @@ pt:
       code_invalid: "Código de autenticação inválido. Verifique a aplicação e tente novamente."
       auth_unavailable: "A autenticação está indisponível. Tente iniciar sessão novamente."
       password_code_failed: "A autenticação falhou. Verifique a palavra-passe atual e o código de autenticação."
-      passkey_expired: "Esta confirmação expirou. Inicie a alteração novamente."
+      passkey_sign_in: "Termine a sessão e volte a iniciá-la. Depois, volte a Perfil → Segurança para adicionar uma chave de acesso."
       passkey_failed: "Não foi possível registar esta chave de acesso. Inicie a alteração novamente."
       passkey_cancelled: "O registo da chave de acesso foi cancelado."
       passkey_proof_failed: "A autenticação falhou. Repita a operação com a sua chave de acesso atual."

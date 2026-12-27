@@ -4,6 +4,35 @@ import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { FlowEvent, flowHarness, settle } from './profile-flow-harness.mjs';
 
+test('notification registration sends only the endpoint and keys accepted by the server', async () => {
+  const controls = {};
+  const section = {
+    dataset: { accountId: '1', endpoint: '/profile/households/test/push', enabled: 'Enabled' },
+    closest: () => null,
+    querySelector: selector => controls[selector] ??= { addEventListener(_, listener) { this.click = listener; } },
+  };
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/example';
+  const keys = { auth: 'auth', p256dh: 'key' };
+  const pushManager = {
+    getSubscription: async () => null,
+    subscribe: async () => ({ toJSON: () => ({ endpoint, expirationTime: null, keys }) }),
+  };
+  let registration;
+  runInNewContext(readFileSync('assets/static/js/profile-push.js', 'utf8'), {
+    document: { querySelector: () => section }, window: { PushManager: {}, Notification: {} },
+    Notification: { permission: 'granted', requestPermission: async () => 'granted' },
+    navigator: { serviceWorker: { register: async () => {}, ready: { pushManager }, getRegistration: async () => ({ pushManager }) } },
+    atob, fetch: async (_, options) => {
+      if (options.body) registration = JSON.parse(options.body).subscription;
+      return Response.json({ configured: true, account_id: '1', public_key: 'AQ' });
+    },
+  });
+  await settle();
+  await controls['[data-push-enable]'].click();
+  assert.deepEqual(registration, { endpoint, keys });
+  assert.equal(controls['[data-push-status]'].textContent, 'Enabled');
+});
+
 function profileSaveHarness(slug) {
   const refreshes = [];
   const shortcuts = [];
@@ -66,7 +95,7 @@ function profileSaveHarness(slug) {
     const container = region(id);
     regions.set(id, container);
     const form = {
-      id: path === '/profile/avatar/choice' ? 'profile-avatar-picker-form' : '',
+      id: path === '/profile/avatar/choice' ? 'profile-avatar-picker-form' : path === '/profile/avatar' ? 'profile-avatar-upload-form' : '',
       action: `${origin}${path}`,
       closest(selector) { return selector === '[data-profile-form-region]' ? container : null; },
       querySelector() { return null; },
@@ -150,6 +179,22 @@ test('account-only saves stay on the page and a delayed response cannot replace 
   await switched;
   assert.deepEqual(displayedAvatars, ['rocket']);
   assert.equal(state.reloads, 1);
+});
+
+test('photo upload reports a confirmed storage failure without replacing the current avatar', async () => {
+  const state = profileSaveHarness();
+  const upload = state.submit('profile-avatar-controls', '/profile/avatar');
+  await settle();
+  state.pending.get(`${state.origin}/profile/avatar`)({
+    url: `${state.origin}/profile/avatar`,
+    ok: false,
+    status: 503,
+    headers: new Headers({ 'cache-control': 'no-store' }),
+    text: async () => 'profile-avatar-controls,,first-session,The avatar could not be saved. Try again.',
+  });
+  await upload;
+  assert.equal(state.errorNotice.textContent, 'The avatar could not be saved. Try again.');
+  assert.deepEqual(state.displayedAvatars, []);
 });
 
 test('profile enhancement uses the existing server-rendered dialog without constructing another', async () => {
@@ -655,6 +700,27 @@ function webauthnHarness(mode) {
   return { state, root, form, button, error };
 }
 
+for (const [stage, status, code, expected] of [
+  ['start', 403, 'SESSION_NOT_FRESH', /sign out.*sign in again/i],
+  ['verify', 403, 'SESSION_NOT_FRESH', /sign out.*sign in again/i],
+  ['start', 503, 'UNAVAILABLE', /could not be registered/i],
+]) {
+  test(`passkey registration explains ${code} at ${stage}`, async () => {
+    const { mountAddPasskey } = await import('../../assets/static/js/add-passkey.js');
+    const { state, root, form, button, error } = webauthnHarness('registration');
+    state.globals.fetch = async url => stage === 'verify' && url.endsWith('generate-register-options')
+      ? Response.json({ challenge: 'synthetic' }) : Response.json({ code }, { status });
+    await state.environment(async () => {
+      mountAddPasskey(root);
+      form.dispatchEvent(new FlowEvent('submit'));
+      await settle();
+      assert.match(error.textContent, expected);
+      assert.equal(button.disabled, false);
+      assert.equal(error.hidden, false);
+    });
+  });
+}
+
 for (const mode of ['registration', 'proof']) {
   for (const failure of ['cancel', 'start', 'transport', 'decode', 'server', 'rejected', ...(mode === 'proof' ? ['shape'] : [])]) {
     test(`${mode} ${failure} distinguishes safe cancellation from an uncertain final operation`, async () => {
@@ -670,7 +736,7 @@ for (const mode of ['registration', 'proof']) {
         if (String(url).includes('verify-registration') || String(url).endsWith('/passkey/confirm')) {
           final.push(url);
           if (failure === 'transport') throw Error('Lost final response');
-          if (failure === 'server' || failure === 'rejected') return { ok: false, status: failure === 'server' ? 503 : 401 };
+          if (failure === 'server' || failure === 'rejected') return Response.json({}, { status: failure === 'server' ? 503 : 401 });
           if (failure === 'shape') return { ok: true, status: 200, json: async () => ({}) };
           return { ok: true, status: 200, json: async () => { throw SyntaxError('Unreadable final response'); } };
         }

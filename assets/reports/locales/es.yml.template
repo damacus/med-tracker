@@ -2650,7 +2650,7 @@ es:
       code_invalid: "Código de autenticación no válido. Comprueba tu aplicación e inténtalo de nuevo."
       auth_unavailable: "La autenticación no está disponible. Intenta iniciar sesión de nuevo."
       password_code_failed: "La autenticación ha fallado. Comprueba tu contraseña actual y el código de autenticación."
-      passkey_expired: "Esta confirmación ha caducado. Inicia el cambio de nuevo."
+      passkey_sign_in: "Cierra sesión y vuelve a iniciarla. Después, vuelve a Perfil → Seguridad para añadir una clave de acceso."
       passkey_failed: "No se pudo registrar esta clave de acceso. Inicia el cambio de nuevo."
       passkey_cancelled: "Se canceló el registro de la clave de acceso."
       passkey_proof_failed: "La autenticación ha fallado. Reintenta esta operación con tu clave de acceso actual."

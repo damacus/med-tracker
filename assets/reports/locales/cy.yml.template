@@ -2678,7 +2678,7 @@ cy:
       code_invalid: "Cod dilysu annilys. Gwiriwch eich ap a cheisiwch eto."
       auth_unavailable: "Nid yw dilysu ar gael. Ceisiwch fewngofnodi eto."
       password_code_failed: "Methodd y dilysu. Gwiriwch eich cyfrinair presennol a’ch cod dilysu."
-      passkey_expired: "Mae’r cadarnhad hwn wedi dod i ben. Dechreuwch y newid eto."
+      passkey_sign_in: "Allgofnodwch a mewngofnodwch eto, yna dychwelwch i Proffil → Diogelwch i ychwanegu allwedd basio."
       passkey_failed: "Ni ellid cofrestru’r allwedd basio hon. Dechreuwch y newid eto."
       passkey_cancelled: "Cafodd cofrestru’r allwedd basio ei ganslo."
       passkey_proof_failed: "Methodd y dilysu. Rhowch gynnig arall ar y weithred hon gyda’ch allwedd basio bresennol."
