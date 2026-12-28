@@ -240,23 +240,7 @@ async fn wizard_rechecks_capacity_after_reading_guarded_dose_slots() {
     use med_tracker::models::_entities::people;
     let app = Application::new().await;
     let fixture = &app.fixture;
-    let created = app
-        .client
-        .post(format!(
-            "{}/api/v1/households/{}/people",
-            app.origin, fixture.household.id
-        ))
-        .bearer_auth(app.token().await)
-        .json(&json!({"person":{
-            "name":"Synthetic guarded adult", "person_type":"dependent_adult",
-            "date_of_birth":"1980-01-01","has_capacity":false,"initial_guardian_declaration":true
-        }}))
-        .send()
-        .await
-        .unwrap();
-    let id = Application::assert_status(created, 201).await["data"]["id"]
-        .as_i64()
-        .unwrap();
+    let (id, _) = guarded_person(&app).await;
     let person = people::Entity::find_by_id(id)
         .one(&fixture.admin)
         .await
@@ -377,6 +361,68 @@ async fn supply_change_preserves_move_access_and_refreshes_the_next_version() {
     let latest = page_html(&server, url, &cookie).await;
     assert!(latest.contains("9 tablets"));
     assert_ne!(original, assert_form(&latest, url, true));
+    drop(server);
+    app.close().await;
+}
+
+async fn guarded_person(app: &Application) -> (i64, String) {
+    let token = app.token().await;
+    let fixture = &app.fixture;
+    let created = app
+        .client
+        .post(format!(
+            "{}/api/v1/households/{}/people",
+            app.origin, fixture.household.id
+        ))
+        .bearer_auth(&token)
+        .json(&json!({"person":{
+            "name":"Synthetic guarded adult", "person_type":"dependent_adult",
+            "date_of_birth":"1980-01-01","has_capacity":false,"initial_guardian_declaration":true
+        }}))
+        .send()
+        .await
+        .unwrap();
+    let id = Application::assert_status(created, 201).await["data"]["id"]
+        .as_i64()
+        .unwrap();
+    (id, token)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn phone_dose_slots_recheck_guardian_access_after_read() {
+    use med_tracker::models::_entities::people;
+    let app = Application::new().await;
+    let (id, token) = guarded_person(&app).await;
+    let admin = app.fixture.admin.clone();
+    let person = people::Entity::find_by_id(id)
+        .one(&admin)
+        .await
+        .unwrap()
+        .unwrap();
+    let url = format!(
+        "/api/v1/households/{}/people/{id}/dose_slots",
+        app.fixture.household.id
+    );
+    let auth = format!("Bearer {token}");
+    let (server, armed) =
+        change_after_query(&app, r#"FROM "person_dose_slots""#, async move || {
+            let mut independent = person.clone().into_active_model();
+            independent.person_type = Set(0);
+            independent.has_capacity = Set(true);
+            independent.update(&admin).await.unwrap();
+        })
+        .await;
+    let read = || {
+        server
+            .get(&url)
+            .add_header(header::AUTHORIZATION, auth.as_str())
+    };
+    assert_eq!(read().await.status_code(), StatusCode::OK);
+    armed.store(true, Ordering::SeqCst);
+    let pending = read().await;
+    assert!(!armed.load(Ordering::SeqCst));
+    assert_eq!(pending.status_code(), StatusCode::FORBIDDEN);
+    assert!(!pending.text().contains("breakfast"));
     drop(server);
     app.close().await;
 }

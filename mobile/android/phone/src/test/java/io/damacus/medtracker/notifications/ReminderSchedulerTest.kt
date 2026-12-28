@@ -27,6 +27,8 @@ class ReminderSchedulerTest {
     private class FakeReminderAlarmBackend : ReminderAlarmBackend {
         val scheduled = mutableListOf<ScheduledReminder>()
         val cancelledIds = mutableListOf<Long>()
+        val dismissed = mutableListOf<String>()
+        override fun dismiss(token: String) { dismissed.add(token) }
 
         override fun schedule(reminder: ScheduledReminder) {
             scheduled.removeAll { it.scheduleId == reminder.scheduleId }
@@ -37,6 +39,73 @@ class ReminderSchedulerTest {
             scheduled.removeAll { it.scheduleId == scheduleId }
             cancelledIds.add(scheduleId)
         }
+    }
+
+    @Test fun confirmedPrivacyDismissesPostedTextAfterUnknownPreferences() {
+        val now = Instant.parse("2026-06-15T08:00:00Z")
+        val owner = SessionOwner("https://one.example/", 1, 2)
+        val dose = ScheduledReminder(30, "Private", "Person", "", "", now.toEpochMilli(), occurrenceKey = "a", owner = owner)
+        val backend = FakeReminderAlarmBackend()
+        val scheduler = ReminderScheduler(backend, Clock.fixed(now, ZoneOffset.UTC), InMemoryReminderOccurrenceStore(listOf(dose)))
+        scheduler.scheduleNextAfterDelivery(30, "a", now.toEpochMilli())
+        for (confirmed in listOf(false, true)) {
+            scheduler.syncOccurrences(emptyList(), emptyList(), emptyList(), emptyList(), owner = owner,
+                failedScheduleIds = null, privateText = true, preferencesConfirmed = confirmed)
+        }
+        assertEquals(listOf(dose.actionToken), backend.dismissed)
+        assertNotNull(scheduler.takeAction(owner, dose.actionToken, false))
+    }
+
+    @Test fun privateColdStartKeepsReviewTokenAndRedactsSnoozes() {
+        val now = Instant.parse("2026-06-15T08:00:00Z")
+        val owner = SessionOwner("https://one.example/", 1, 2)
+        val dose = ScheduledReminder(30, "Private", "Person", "", "", now.toEpochMilli(), occurrenceKey = "a", owner = owner)
+        val store = InMemoryReminderOccurrenceStore(listOf(dose))
+        val scheduler = ReminderScheduler(FakeReminderAlarmBackend(), Clock.fixed(now, ZoneOffset.UTC), store)
+        scheduler.scheduleNextAfterDelivery(30, "a", now.toEpochMilli())
+        scheduler.syncOccurrences(emptyList(), emptyList(), emptyList(), emptyList(), owner = owner,
+            failedScheduleIds = null, privateText = true, preferencesConfirmed = false)
+        assertNotNull(scheduler.takeAction(owner, dose.actionToken, true))
+        assertNull(store.load().single().personName)
+        assertEquals("Medication", store.load().single().medicationName)
+    }
+
+    @Test fun actionsAreScopedAndSnoozeSurvivesRefreshWithoutReplacingTheNextDose() {
+        val now = Instant.parse("2026-06-15T08:00:00Z")
+        val backend = FakeReminderAlarmBackend()
+        val owner = SessionOwner("https://one.example/", 1, 2)
+        val reminder = ScheduledReminder(30, "Medication", null, "", "", now.toEpochMilli(), occurrenceKey = "first", owner = owner)
+        val next = reminder.copy(occurrenceKey = "second", triggerAtMillis = now.plusSeconds(300).toEpochMilli(), actionToken = "next")
+        val store = InMemoryReminderOccurrenceStore(listOf(reminder, next))
+        val scheduler = ReminderScheduler(backend, Clock.fixed(now, ZoneOffset.UTC), store)
+        scheduler.scheduleNextAfterDelivery(30, "first", now.toEpochMilli())
+        assertNull(scheduler.takeAction(owner.copy(accountId = 9), reminder.actionToken, true))
+        assertNotNull(scheduler.takeAction(owner, reminder.actionToken, true))
+        assertNull(scheduler.takeAction(owner, reminder.actionToken, true))
+        val open = DoseOccurrenceDto("first", 30, "open", true, scheduledAt = now.toString())
+        fun sync(first: DoseOccurrenceDto) = scheduler.syncOccurrences(
+            listOf(first, open.copy(key = "second", scheduledAt = now.plusSeconds(300).toString())),
+            listOf(ScheduleDto(30)), emptyList(), emptyList(), owner = owner
+        )
+        sync(open)
+        assertEquals("second", backend.scheduled.single().occurrenceKey)
+        assertEquals(now.plusSeconds(600).toEpochMilli(), store.load().single { it.occurrenceKey == "first" }.triggerAtMillis)
+        sync(open.copy(outcome = "taken"))
+        assertEquals("second", store.load().single().occurrenceKey)
+    }
+
+    @Test fun reviewTargetsOnlyTheDeliveredSlotAndExpiresOnReconciliation() {
+        val now = Instant.parse("2026-06-15T08:00:00Z")
+        val owner = SessionOwner("https://one.example/", 1, 2)
+        val first = ScheduledReminder(30, "Medication", null, "", "", now.toEpochMilli(), occurrenceKey = "a", owner = owner)
+        val second = first.copy(occurrenceKey = "b", actionToken = "b-token")
+        val scheduler = ReminderScheduler(FakeReminderAlarmBackend(), Clock.fixed(now, ZoneOffset.UTC),
+            InMemoryReminderOccurrenceStore(listOf(first, second)))
+        scheduler.scheduleNextAfterDelivery(30, "a", now.toEpochMilli())
+        scheduler.scheduleNextAfterDelivery(30, "b", now.toEpochMilli())
+        assertEquals("b", scheduler.takeAction(owner, second.actionToken, false)?.occurrenceKey)
+        scheduler.syncOccurrences(emptyList(), emptyList(), emptyList(), emptyList(), owner = owner)
+        assertNull(scheduler.takeAction(owner, first.actionToken, false))
     }
 
     @Test

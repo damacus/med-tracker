@@ -14,6 +14,7 @@ import io.damacus.medtracker.data.model.PauseReason
 import io.damacus.medtracker.data.model.PauseSource
 import io.damacus.medtracker.data.model.CreateMedicationPayload
 import io.damacus.medtracker.data.model.CreateSchedulePayload
+import io.damacus.medtracker.data.model.AsNeededMedicine
 import io.damacus.medtracker.data.model.DashboardData
 import io.damacus.medtracker.data.model.HouseholdChoice
 import io.damacus.medtracker.data.model.HouseholdDto
@@ -408,6 +409,164 @@ class DashboardSessionTest {
         assertEquals(0, api.aiSuggestionRequests)
     }
 
+    private val asNeeded = AsNeededMedicine(17, 1, 1, "2", "drops", 3, "4", true)
+
+    @Test fun `as needed confirms once with the assignment and reconciles after success`() = runTest(dispatcher) {
+        api.assignments = listOf(asNeeded)
+        signIn(1)
+        val model = model()
+        runCurrent()
+        val revision = sessions.sessionState.value.revision
+        assertEquals(listOf(asNeeded), model.uiState.value.asNeeded)
+        model.reviewAsNeeded(asNeeded, revision)
+        assertTrue(api.requests.isEmpty())
+        model.confirmAsNeeded(revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        val sent = api.requests.single()
+        assertEquals("person_medication", sent.sourceType)
+        assertEquals("17", sent.sourceId)
+        assertEquals("drops", sent.doseUnit)
+        assertEquals(2.0, sent.doseAmount!!, 0.0)
+        assertNull(model.uiState.value.asNeededReview)
+        assertEquals(2, api.peopleRequests.size)
+    }
+
+    @Test fun `rate limited retry preserves the original uncertain submission`() = runTest(dispatcher) {
+        api.assignments = listOf(asNeeded)
+        api.failDoseWithNetworkError = true
+        signIn(1)
+        val model = model()
+        runCurrent()
+        val revision = sessions.sessionState.value.revision
+        model.reviewAsNeeded(asNeeded, revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        assertEquals(api.requests.single(), model.uiState.value.uncertainTakes[17L]?.request)
+        api.failDoseWithNetworkError = false
+        api.rejection = ApiResult.Error("rate_limited", "Private details", 429)
+        model.reviewAsNeeded(asNeeded, revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        assertEquals(2, api.requests.size)
+        assertEquals(api.requests.first(), api.requests.last())
+        assertEquals(api.requests.first(), model.uiState.value.uncertainTakes[17L]?.request)
+        api.rejection = null
+        model.reviewAsNeeded(asNeeded, revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        assertEquals(3, api.requests.size)
+        assertEquals(1, api.requests.distinct().size)
+        assertTrue(model.uiState.value.uncertainTakes.isEmpty())
+    }
+
+    @Test fun `uncertain retry is blocked if the assignment changes medicine`() = runTest(dispatcher) {
+        api.assignments = listOf(asNeeded)
+        api.failDoseWithNetworkError = true
+        signIn(1)
+        val model = model()
+        runCurrent()
+        val revision = sessions.sessionState.value.revision
+        model.reviewAsNeeded(asNeeded, revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        val reassigned = asNeeded.copy(medicationId = 2)
+        val state = model.uiState.value
+        val changed = state.copy(
+            asNeeded = listOf(reassigned),
+            dashboardData = state.dashboardData.copy(medications = listOf(MedicationDto(2, name = "Another")))
+        )
+        assertFalse(changed.canReview(reassigned))
+        assertTrue(state.canReview(asNeeded))
+    }
+
+    @Test fun `rejected as needed dose exposes no server details`() = runTest(dispatcher) {
+        api.assignments = listOf(asNeeded)
+        api.rejection = ApiResult.Error("limit", "Private details", 422)
+        signIn(1)
+        val model = model()
+        runCurrent()
+        val revision = sessions.sessionState.value.revision
+        model.reviewAsNeeded(asNeeded, revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        assertTrue(model.uiState.value.uncertainTakes.isEmpty())
+        assertFalse(checkNotNull(model.uiState.value.errorMessage).contains("Private details"))
+        assertNull(model.uiState.value.actionSuccessMessage)
+    }
+
+    @Test fun `as needed refuses stale and denied reviews and drops late responses`() = runTest(dispatcher) {
+        api.assignments = listOf(asNeeded, asNeeded.copy(id = 18, canRecord = false))
+        signIn(1)
+        val model = model()
+        runCurrent()
+        val revision = sessions.sessionState.value.revision
+        model.reviewAsNeeded(api.assignments.last(), revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        assertTrue(api.requests.isEmpty())
+        api.delayDose = true
+        model.reviewAsNeeded(asNeeded, revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        signIn(2)
+        runCurrent()
+        api.doseContinuation!!.resume(ApiResult.Success(MedicationTakeDto(id = 100)))
+        runCurrent()
+        model.reviewAsNeeded(asNeeded, revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        assertEquals(1, api.requests.size)
+        assertNull(model.uiState.value.actionSuccessMessage)
+        assertNull(model.uiState.value.asNeededReview)
+    }
+
+    @Test fun `today shows each dose and excludes tomorrow`() = runTest(dispatcher) {
+        val today = java.time.LocalDate.now()
+        api.doseOccurrences = listOf(
+            DoseOccurrenceDto("later", 1, "open", false, windowStartsOn = today.toString()),
+            DoseOccurrenceDto("earlier", 1, "taken", true, windowStartsOn = today.toString()),
+            DoseOccurrenceDto("next", 1, "open", false, windowStartsOn = today.plusDays(1).toString())
+        )
+        signIn(1)
+        val model = model()
+        runCurrent()
+        assertEquals(2, model.uiState.value.displayScheduleItems.size)
+    }
+
+    @Test fun `empty occurrence response does not invent a dose`() = runTest(dispatcher) {
+        signIn(1)
+        val model = model()
+        runCurrent()
+        assertTrue(model.uiState.value.displayScheduleItems.isEmpty())
+    }
+
+    @Test fun `timeline uses the selected occurrence for every outcome and rejects stale taps`() = runTest(dispatcher) {
+        api.doseOccurrences = listOf(
+            DoseOccurrenceDto("first", 1, "open", true),
+            DoseOccurrenceDto("second", 1, "open", true)
+        )
+        signIn(1)
+        val model = model()
+        runCurrent()
+        fun second() = model.uiState.value.displayScheduleItems.single { it.occurrence.key == "second" }
+        val original = second()
+        model.recordDoseNotTaken(original.schedule, "other", "", selection = original)
+        runCurrent()
+        assertEquals(DoseStatus.NOT_TAKEN, second().status)
+        model.recordDose(original.schedule, selection = original)
+        runCurrent()
+        assertTrue(api.occurrenceTakeCalls.isEmpty())
+        model.reopenDose(original.schedule, selection = second())
+        runCurrent()
+        assertTrue(second().isDueNow)
+        model.recordDose(original.schedule, selection = second())
+        runCurrent()
+        assertEquals("second", api.occurrenceTakeCalls.single().first)
+        assertEquals(DoseStatus.TAKEN, second().status)
+        assertEquals("first", model.uiState.value.displayScheduleItems.single { it.isDueNow }.occurrence.key)
+    }
+
     @Test fun `dashboard uses dose occurrence due status and supports not taken and reopen`() = runTest(dispatcher) {
         api.doseOccurrences = listOf(
             DoseOccurrenceDto(key = "occ-1", scheduleId = 1L, outcome = "open", due = true, etag = "etag-1")
@@ -461,6 +620,8 @@ class DashboardSessionTest {
         model.refresh()
         runCurrent()
         assertEquals(emptySet<Long>(), model.uiState.value.failedOccurrenceScheduleIds)
+        model.clearMessages()
+        assertNull(model.uiState.value.widgetSummary(java.time.Instant.now(), java.time.ZoneId.systemDefault(), true))
         api.occurrenceFailure = null
         model.refresh()
         runCurrent()
@@ -524,6 +685,28 @@ class DashboardSessionTest {
         runCurrent()
 
         assertEquals(listOf(firstId, firstId, secondId, secondId), api.doseRequestIds)
+        assertEquals(0, queue.pendingCount())
+    }
+
+    @Test fun `taper uses the occurrence date for review and offline replay`() = runTest(dispatcher) {
+        val day = java.time.LocalDate.now()
+        api.steps = listOf(io.medtracker.client.models.ScheduleTaperStep(day, day, doseAmount = "0.5", doseUnit = "mg"))
+        api.doseOccurrences = listOf(DoseOccurrenceDto("step", 1, "open", true, windowStartsOn = day.toString(), etag = "step-1"))
+        val queue = OfflineQueueRepository()
+        signIn(1)
+        val model = DashboardViewModel(sessions, api, offlineQueueRepository = queue).also { store.put("dashboard", it) }
+        runCurrent()
+        val selected = model.uiState.value.displayScheduleItems.single()
+        assertEquals(0.5, selected.schedule.doseAmount!!, 0.0)
+        assertEquals("mg", selected.schedule.doseUnit)
+        api.failDoseWithNetworkError = true
+        model.recordDose(selected.schedule, selection = selected)
+        runCurrent()
+        assertEquals(1, queue.pendingCount())
+        api.failDoseWithNetworkError = false
+        model.flushOfflineQueue()
+        runCurrent()
+        assertEquals(listOf(0.5, 0.5), api.sentAmounts)
         assertEquals(0, queue.pendingCount())
     }
 
@@ -604,6 +787,11 @@ class DashboardSessionTest {
         override suspend fun getHouseholds(baseUrl: String, accessToken: String) = ApiResult.Success(households)
         val peopleRequests = mutableListOf<Pair<String, Long>>()
         var delayPeople = false
+        var assignments = emptyList<AsNeededMedicine>()
+        val requests = mutableListOf<RecordDosePayload>()
+        var rejection: ApiResult.Error? = null
+        override suspend fun getAsNeeded(baseUrl: String, accessToken: String, householdId: Long) =
+            ApiResult.Success(assignments)
         var delayDose = false
         var delayLogout = false
         val logoutTokens = mutableListOf<String>()
@@ -622,6 +810,8 @@ class DashboardSessionTest {
         var failDoseWithNetworkError = false
         var occurrenceFailure: ApiResult<List<DoseOccurrenceDto>>? = null
         var doseOccurrences: List<DoseOccurrenceDto> = emptyList()
+        val sentAmounts = mutableListOf<Double?>()
+        var steps = emptyList<io.medtracker.client.models.ScheduleTaperStep>()
         val occurrenceTakeCalls = mutableListOf<Pair<String, String?>>()
 
         override suspend fun getAiMedicationSuggestions(baseUrl: String, accessToken: String, householdId: Long): ApiResult<AiSuggestionDto?> {
@@ -640,6 +830,7 @@ class DashboardSessionTest {
             doseAmount: Double?,
             etag: String?
         ): ApiResult<DoseOccurrenceDto> {
+            sentAmounts.add(doseAmount)
             occurrenceTakeCalls.add(occurrenceKey to etag)
             if (failDoseWithNetworkError) return ApiResult.NetworkError(java.io.IOException("Offline"))
             val updated = DoseOccurrenceDto(
@@ -719,10 +910,13 @@ class DashboardSessionTest {
         override suspend fun getMedications(baseUrl: String, accessToken: String, householdId: Long) =
             ApiResult.Success(listOf(MedicationDto(id = householdId, name = "Medication $accessToken")))
         override suspend fun getSchedules(baseUrl: String, accessToken: String, householdId: Long) =
-            ApiResult.Success(listOf(ScheduleDto(id = accessToken.substringAfter("token-").toLongOrNull() ?: 1L)))
+            ApiResult.Success(listOf(ScheduleDto(id = accessToken.substringAfter("token-").toLongOrNull() ?: 1L,
+                doseAmount = if (steps.isEmpty()) null else 1.0, taperSteps = steps)))
         override suspend fun getMedicationTakes(baseUrl: String, accessToken: String, householdId: Long) =
             ApiResult.Success(listOf(MedicationTakeDto(id = accessToken.substringAfter("token-").toLongOrNull() ?: 1L)))
         override suspend fun recordDose(baseUrl: String, accessToken: String, householdId: Long, request: RecordDosePayload): ApiResult<MedicationTakeDto> {
+            requests.add(request)
+            rejection?.let { return it }
             doseRequestIds.add(request.clientUuid)
             if (failDoseWithNetworkError) return ApiResult.NetworkError(java.io.IOException("Offline"))
             if (delayDose) {

@@ -1,5 +1,7 @@
 package io.damacus.medtracker.ui.schedule
 
+import io.damacus.medtracker.data.api.ScheduleRevision
+import io.medtracker.client.models.DoseSlotTimes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -19,7 +21,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+data class ScheduleEditor(
+    val target: ScheduleDto,
+    val personal: Boolean,
+    val source: ScheduleRevision? = null,
+    val slots: DoseSlotTimes? = null,
+    val saving: Boolean = false,
+    val failed: Boolean = false
+)
+
 data class ScheduleUiState(
+    val editor: ScheduleEditor? = null,
     val sessionRevision: String? = null,
     val isLoading: Boolean = false,
     val schedules: List<ScheduleDto> = emptyList(),
@@ -53,6 +65,74 @@ class ScheduleViewModel(
         sessionObservation.close()
         sessionWork.cancel()
         super.onCleared()
+    }
+
+    fun openEditor(target: ScheduleDto, personal: Boolean, revision: String?) {
+        val session = sessionManager.sessionState.value
+        val token = session.accessToken ?: return
+        val household = session.household?.id ?: return
+        val id = target.id ?: return
+        val person = target.personId ?: return
+        if (session.revision != revision || !target.canManage || _uiState.value.editor?.saving == true) return
+        val work = sessionWork
+        val pending = ScheduleEditor(target, personal)
+        updateForSession(session, work) { it.copy(editor = pending) }
+        CoroutineScope(viewModelScope.coroutineContext + work).launch {
+            if (!isCurrentSession(session, work) || _uiState.value.editor !== pending) return@launch
+            val ready = if (personal) {
+                val result = apiClient.readSlots(session.serverUrl, token, household, person)
+                (result as? ApiResult.Success)?.let { pending.copy(slots = it.data) }
+            } else {
+                val result = apiClient.readSchedule(session.serverUrl, token, household, id)
+                (result as? ApiResult.Success)?.data?.takeIf {
+                    it.schedule.personId.toLong() == person && it.schedule.medicationId.toLong() == target.medicationId &&
+                        it.schedule.canManage && it.schedule.scheduleType.value != "unknown_default_open_api"
+                }?.let { pending.copy(source = it) }
+            }
+            updateForSession(session, work) {
+                if (it.editor !== pending) it else it.copy(editor = ready ?: pending.copy(failed = true))
+            }
+        }
+    }
+
+    fun closeEditor() {
+        _uiState.update { if (it.editor?.saving == true) it else it.copy(editor = null) }
+    }
+
+    internal fun saveEditor(editor: ScheduleEditor, draft: ScheduleDraft?, times: List<String>, complete: () -> Unit) {
+        val session = sessionManager.sessionState.value
+        val token = session.accessToken ?: return
+        val household = session.household?.id ?: return
+        val work = sessionWork
+        if (_uiState.value.editor !== editor || editor.failed || editor.saving) return
+        val saving = editor.copy(saving = true)
+        updateForSession(session, work) { if (it.editor === editor) it.copy(editor = saving) else it }
+        CoroutineScope(viewModelScope.coroutineContext + work).launch {
+            if (!isCurrentSession(session, work) || _uiState.value.editor !== saving) return@launch
+            val source = editor.source
+            val slots = editor.slots
+            val result = when {
+                slots != null && validSlotTimes(times) -> apiClient.editSlots(session.serverUrl, token, household,
+                    requireNotNull(editor.target.personId), slots.copy(
+                        breakfast = times[0], lunch = times[1], teaTime = times[2], bedtime = times[3]))
+                source != null && draft != null && draft.error(source.schedule) == null ->
+                    apiClient.editSchedule(session.serverUrl, token, household, source.schedule.id.toLong(),
+                        source.etag, draft.attributes(source.schedule.scheduleConfig))
+                else -> null
+            }
+            updateForSession(session, work) {
+                when {
+                    it.editor !== saving -> it
+                    result is ApiResult.Success -> it.copy(editor = null, schedules = emptyList(),
+                        successMessage = if (editor.personal) "Personal times updated" else "Schedule updated")
+                    else -> it.copy(editor = editor.copy(failed = true))
+                }
+            }
+            if (isCurrentSession(session, work) && result is ApiResult.Success) {
+                loadSchedules(session)
+                complete()
+            }
+        }
     }
 
     fun clearMessages() {

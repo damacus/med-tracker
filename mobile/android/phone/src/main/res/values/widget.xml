@@ -1,0 +1,6 @@
+<resources>
+    <string name="widget_title">MedTracker · Today</string>
+    <string name="widget_open">Open Today</string>
+    <string name="widget_remaining">%1$d remaining</string>
+    <string name="widget_next">Next at %1$s</string>
+</resources>

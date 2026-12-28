@@ -46,7 +46,21 @@ data class ScheduleDto(
     val maxDailyDoses: Int? = null,
     val minHoursBetweenDoses: Double? = null,
     val remindersEnabled: Boolean = true,
-    val usesNamedDoseSlots: Boolean = false
+    val usesNamedDoseSlots: Boolean = false,
+    val taperSteps: List<io.medtracker.client.models.ScheduleTaperStep> = emptyList(),
+    val canManage: Boolean = false,
+    val canRecord: Boolean? = null
+)
+
+data class AsNeededMedicine(
+    val id: Long,
+    val personId: Long,
+    val medicationId: Long,
+    val amount: String?,
+    val unit: String?,
+    val dailyLimit: Int?,
+    val intervalHours: String?,
+    val canRecord: Boolean
 )
 
 data class MedicationTakeDto(

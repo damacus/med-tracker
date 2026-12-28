@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/today_widget" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:orientation="vertical"
+    android:gravity="center_vertical" android:padding="14dp" android:background="@drawable/today_panel">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/widget_title" android:textSize="13sp" android:textColor="#FFDD94"/>
+    <TextView android:id="@+id/today_remaining" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="@string/widget_open" android:textSize="20sp"
+        android:textStyle="bold" android:textColor="#FFFFFF"/>
+    <TextView android:id="@+id/today_next" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textSize="14sp" android:textColor="#FFFFFF"/>
+</LinearLayout>

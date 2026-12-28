@@ -1198,6 +1198,50 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /households/{household_id}/people/{id}/dose_slots:
+    get:
+      operationId: getDoseSlots
+      tags: [People]
+      summary: Read personal dose times for a person you can manage.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: Current times and revision.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DoseSlotTimes"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+    put:
+      operationId: updateDoseSlots
+      tags: [People]
+      summary: Replace personal dose times and revise affected schedules atomically.
+      parameters:
+        - $ref: "#/components/parameters/household_id"
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DoseSlotTimes"}
+      responses:
+        "200":
+          description: Current times and revision.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DoseSlotTimes"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationFailed"}
+        "429": {$ref: "#/components/responses/RateLimited"}
   /households/{household_id}/people/{id}:
     get:
       operationId: getPerson
@@ -12074,10 +12118,23 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/SharedScheduleBinding"
+    DoseSlotTimes:
+      type: object
+      description: Personal local times in HH:mm format. Empty strings clear unused slots. Send the last read revision on replacement.
+      additionalProperties: false
+      required: [revision, breakfast, lunch, tea_time, bedtime]
+      properties:
+        revision: {type: integer, format: int64}
+        breakfast: {type: string, pattern: "^(([01][0-9]|2[0-3]):[0-5][0-9])?$"}
+        lunch: {type: string, pattern: "^(([01][0-9]|2[0-3]):[0-5][0-9])?$"}
+        tea_time: {type: string, pattern: "^(([01][0-9]|2[0-3]):[0-5][0-9])?$"}
+        bedtime: {type: string, pattern: "^(([01][0-9]|2[0-3]):[0-5][0-9])?$"}
     ScheduleConfig:
       type: object
       additionalProperties: false
       properties:
+        tapering_plan:
+          type: string
         reminders_enabled:
           type: boolean
           default: true

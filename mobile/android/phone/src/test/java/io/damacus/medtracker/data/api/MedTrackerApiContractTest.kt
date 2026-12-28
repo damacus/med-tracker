@@ -28,6 +28,59 @@ import org.junit.Before
 import org.junit.Test
 
 class MedTrackerApiContractTest {
+    @Test fun scheduleEditsUseServerEtagAndSlotRevision() = runBlocking {
+        val baseUrl = server.url("/").toString()
+        val uuid = UUID.randomUUID()
+        val body = """{"data":{"id":7,"portable_id":"$uuid","person_id":2,"person_portable_id":"$uuid",
+            "medication_id":3,"medication_portable_id":"$uuid","dose_amount":"1","dose_unit":"mg","frequency":"daily",
+            "dose_cycle":null,"start_date":"2026-01-01","end_date":null,"active":true,"paused":false,"pause_started_at":null,
+            "can_manage":true,"notes":null,"updated_at":"2026-01-01T00:00:00Z","max_daily_doses":null,
+            "min_hours_between_doses":null,"schedule_type":"daily","schedule_config":{"times":["08:00"]}}}"""
+        server.enqueue(MockResponse().setHeader("ETag", "\"rev7\"").setBody(body))
+        val edit = (api.readSchedule(baseUrl, "token", 42, 7) as ApiResult.Success).data
+        assertEquals("/api/v1/households/42/schedules/7", server.takeRequest().path)
+        server.enqueue(MockResponse().setResponseCode(412).setBody("{}"))
+        assertTrue(api.editSchedule(baseUrl, "token", 42, 7, edit.etag,
+            io.medtracker.client.models.ScheduleAttributes(doseAmount = "2")) is ApiResult.Error)
+        val patch = server.takeRequest()
+        assertEquals("PATCH", patch.method)
+        assertEquals("\"rev7\"", patch.getHeader("If-Match"))
+        assertEquals("""{"schedule":{"dose_amount":"2"}}""", patch.body.readUtf8())
+        val times = """{"revision":9,"breakfast":"07:30","lunch":"","tea_time":"","bedtime":"22:00"}"""
+        server.enqueue(MockResponse().setBody(times))
+        val slots = (api.readSlots(baseUrl, "token", 42, 2) as ApiResult.Success).data
+        assertEquals("/api/v1/households/42/people/2/dose_slots", server.takeRequest().path)
+        server.enqueue(MockResponse().setBody(times))
+        assertTrue(api.editSlots(baseUrl, "token", 42, 2, slots) is ApiResult.Success)
+        val put = server.takeRequest()
+        assertEquals("PUT", put.method)
+        assertEquals("Bearer token", put.getHeader("Authorization"))
+        assertTrue(put.body.readUtf8().contains("\"revision\":9"))
+    }
+
+    @Test fun asNeededReadsAllPagesAndExcludesRoutinePausedAndInactive() = runBlocking {
+        fun assignment(id: Int, kind: String, active: Boolean = true, paused: Boolean = false) = """
+            {"id":$id,"portable_id":"${UUID.randomUUID()}","person_id":1,"person_portable_id":"${UUID.randomUUID()}",
+             "medication_id":3,"medication_portable_id":"${UUID.randomUUID()}","active":$active,"paused":$paused,
+             "can_manage":false,"can_record":true,"administration_kind":"$kind","dose_amount":"2","dose_unit":"drops",
+             "max_daily_doses":3,"min_hours_between_doses":"4","updated_at":"2026-12-01T12:00:00Z"}
+        """.trimIndent()
+        listOf(
+            assignment(1, "routine"), assignment(2, "as_needed", paused = true),
+            assignment(3, "as_needed", active = false), assignment(4, "as_needed")
+        ).chunked(2).forEachIndexed { index, rows ->
+            server.enqueue(MockResponse().setBody(
+                """{"data":[${rows.joinToString()}],"meta":{"page":${index + 1},"per_page":2,"total_count":4}}"""
+            ))
+        }
+        val result = api.getAsNeeded(server.url("/").toString(), "access-token", 42) as ApiResult.Success
+        assertEquals(listOf(4L), result.data.map { it.id })
+        assertEquals(3, result.data.single().dailyLimit)
+        assertEquals("4", result.data.single().intervalHours)
+        assertTrue(server.takeRequest().path!!.contains("/households/42/person_medications"))
+        assertEquals("2", server.takeRequest().requestUrl!!.queryParameter("page"))
+    }
+
     @Test
     fun legacyEpisodesAndDateOnlyUpdatesDecodeWithoutInventingTimes() {
         val events = HealthEventsApi(server.url("/").toString(), OkHttpClient())

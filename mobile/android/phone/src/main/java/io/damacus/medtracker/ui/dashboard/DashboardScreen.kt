@@ -29,13 +29,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircleOutline
-import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Schedule
@@ -78,40 +79,61 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.damacus.medtracker.data.AppSession
-import io.damacus.medtracker.data.api.DoseOccurrenceDto
 import io.damacus.medtracker.data.model.AiSuggestionDto
-import io.damacus.medtracker.data.model.DashboardScheduleItem
+import io.damacus.medtracker.data.model.AsNeededMedicine
 import io.damacus.medtracker.data.model.MedicationDto
 import io.damacus.medtracker.data.model.PersonDto
-import io.damacus.medtracker.data.model.ScheduleDto
 import io.damacus.medtracker.ui.dose.DoseOutcomeDialog
 import io.damacus.medtracker.ui.theme.MedTrackerPrimary
 import io.damacus.medtracker.ui.theme.StatEmeraldGreen
-import io.damacus.medtracker.ui.theme.StatRoyalBlue
-import io.damacus.medtracker.ui.theme.StatWineRed
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import io.damacus.medtracker.auth.LocalAppPrivacyShielded
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     session: AppSession,
     uiState: DashboardUiState,
     modifier: Modifier = Modifier,
+    onRefresh: () -> Unit,
     onSelectPerson: (Long?) -> Unit,
-    onRecordDose: (ScheduleDto) -> Unit,
+    onRecordDose: (TodayDose) -> Unit,
+    onReminderHandled: () -> Unit = {},
+    onReviewAsNeeded: (AsNeededMedicine?) -> Unit = {},
+    onConfirmAsNeeded: () -> Unit = {},
     onAddPersonClick: () -> Unit = {},
     onAddMedicationClick: () -> Unit = {},
     onManageInventoryClick: () -> Unit = onAddMedicationClick,
-    onRecordNotTaken: (ScheduleDto, String, String) -> Unit = { _, _, _ -> },
-    onReopenDose: (ScheduleDto) -> Unit = {},
+    onRecordNotTaken: (TodayDose, String, String) -> Unit = { _, _, _ -> },
+    onReopenDose: (TodayDose) -> Unit = {},
     onRequestAiSuggestions: () -> Unit = {},
     onDismissMessage: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    var outcomeDialogItem by remember(session.revision) { mutableStateOf<DashboardScheduleItem?>(null) }
+    var now by remember(session.revision) { mutableStateOf(java.time.Instant.now()) }
+    LaunchedEffect(
+        session.revision, uiState.dashboardData.selectedPersonId, uiState.timelineLoadedAt,
+        uiState.isRefreshing, uiState.takingScheduleId
+    ) {
+        while (true) {
+            now = java.time.Instant.now()
+            if (uiState.needsTimelineRefresh(now, java.time.ZoneId.systemDefault())) onRefresh()
+            kotlinx.coroutines.delay(60_000L - now.toEpochMilli() % 60_000L)
+        }
+    }
+    var outcomeDialogItem by remember(
+        session.revision, uiState.dashboardData, uiState.upcomingDoseOccurrences, uiState.isRefreshing
+    ) { mutableStateOf<TodayDose?>(null) }
+
+    LaunchedEffect(uiState.reminderReview) {
+        uiState.reminderReview?.let {
+            outcomeDialogItem = it
+            onReminderHandled()
+        }
+    }
 
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let {
@@ -129,24 +151,32 @@ fun DashboardScreen(
 
     outcomeDialogItem?.let { item ->
         DoseOutcomeDialog(
+            doseDetails = listOfNotNull(item.person?.name, item.amountLabel(), item.timeLabel).joinToString(" · "),
+            correcting = item.status == DoseStatus.NOT_TAKEN,
             medicationName = item.medication?.displayName ?: item.medication?.name ?: "Medication",
             onDismiss = { outcomeDialogItem = null },
             onConfirmTaken = {
                 outcomeDialogItem = null
-                onRecordDose(item.schedule)
+                onRecordDose(item)
             },
             onConfirmNotTaken = { reason, notes ->
                 outcomeDialogItem = null
-                onRecordNotTaken(item.schedule, reason, notes)
+                onRecordNotTaken(item, reason, notes)
             },
             onConfirmReopen = {
                 outcomeDialogItem = null
-                onReopenDose(item.schedule)
+                onReopenDose(item)
             }
         )
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    PullToRefreshBox(
+        isRefreshing = uiState.isRefreshing,
+        onRefresh = {
+            if (!uiState.isLoading && !uiState.isRefreshing && !uiState.asNeededSubmitting && uiState.takingScheduleId == null) onRefresh()
+        },
+        modifier = modifier.fillMaxSize()
+    ) {
         if (uiState.isLoading) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -156,7 +186,9 @@ fun DashboardScreen(
             }
         } else {
             val dashboard = uiState.dashboardData
-            val scheduleItems = uiState.displayScheduleItems
+            val scheduleItems = uiState.timeline(now)
+            var dueOnly by rememberSaveable(session.revision, dashboard.selectedPersonId) { mutableStateOf(false) }
+            val visibleItems = if (dueOnly) scheduleItems.filter { it.isDueNow } else scheduleItems
             val user = session.user
             val activePerson = dashboard.selectedPerson
             val greetingName = activePerson?.name?.split(" ")?.firstOrNull()
@@ -182,33 +214,24 @@ fun DashboardScreen(
 
                 // 2. Overview Metric Stat Cards Row
                 item {
-                    val totalDue = scheduleItems.count { it.isDueNow }
-                    val tasksCount = scheduleItems.count { item ->
-                        val outcome = item.schedule.id?.let { uiState.doseOccurrencesByScheduleId[it]?.outcome }
-                        outcome != "taken" && outcome != "not_taken" && item.isDueNow
-                    }
-                    val nextDueText = if (totalDue == 0) {
-                        "None today"
-                    } else {
-                        scheduleItems.firstOrNull { it.isDueNow }?.schedule?.doseCycle ?: "Due now"
-                    }
-                    MetricStatsCardsRow(
-                        nextDueText = nextDueText,
-                        dueNowCount = totalDue,
-                        tasksLeftCount = tasksCount
-                    )
+                    ScheduleSummary(scheduleItems, dueOnly) { dueOnly = it }
                 }
 
                 // 3. Today's Schedule Section (Full Width)
                 item {
                     TodaysScheduleSection(
-                        scheduleItems = scheduleItems,
-                        doseOccurrencesByScheduleId = uiState.doseOccurrencesByScheduleId,
+                        scheduleItems = visibleItems,
+                        dueOnly = dueOnly && scheduleItems.isNotEmpty(),
+                        refreshing = uiState.isRefreshing || uiState.asNeededSubmitting,
+                        incomplete = uiState.failedOccurrenceScheduleIds?.isNotEmpty() != false,
                         takingScheduleId = uiState.takingScheduleId,
-                        onRecordDose = onRecordDose,
                         onOpenOutcomeDialog = { outcomeDialogItem = it },
                         pauseController = uiState.pauseController
                     )
+                }
+
+                if (uiState.asNeededUnavailable || uiState.visibleAsNeeded.isNotEmpty()) {
+                    item { AsNeededSection(uiState, onReviewAsNeeded, onConfirmAsNeeded) }
                 }
 
                 uiState.pauseController?.let { controller ->
@@ -218,7 +241,7 @@ fun DashboardScreen(
                             state = pauseState,
                             personId = dashboard.selectedPersonId,
                             controller = controller,
-                            displayedScheduleIds = scheduleItems.mapNotNull { it.schedule.portableId }.toSet()
+                            displayedScheduleIds = visibleItems.mapNotNull { it.schedule.portableId }.toSet()
                         )
                     }
                 }
@@ -626,178 +649,57 @@ private fun GreetingAndPersonHeader(
 }
 
 @Composable
-private fun MetricStatsCardsRow(
-    nextDueText: String,
-    dueNowCount: Int,
-    tasksLeftCount: Int
+private fun ScheduleSummary(
+    items: List<TodayDose>,
+    dueOnly: Boolean,
+    onFilter: (Boolean) -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // NEXT DUE Card
-        OutlinedCard(
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.outlinedCardColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "NEXT DUE",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Icon(
-                        imageVector = Icons.Default.Schedule,
-                        contentDescription = null,
-                        tint = StatWineRed,
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = nextDueText,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = StatWineRed,
-                    maxLines = 1
-                )
-            }
+    if (items.isEmpty()) return
+    val due = items.count { it.isDueNow }
+    val taken = items.count { it.status == DoseStatus.TAKEN }
+    val skipped = items.count { it.status == DoseStatus.NOT_TAKEN }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Today's schedule", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("$taken taken", style = MaterialTheme.typography.bodyMedium)
+            Text("$skipped not taken", style = MaterialTheme.typography.bodyMedium)
         }
-
-        // DUE NOW Card
-        OutlinedCard(
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.outlinedCardColors(
-                containerColor = MaterialTheme.colorScheme.surface
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !dueOnly,
+                onClick = { onFilter(false) },
+                label = { Text("All (${items.size})") }
             )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "DUE NOW",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Icon(
-                        imageVector = Icons.Default.DateRange,
-                        contentDescription = null,
-                        tint = StatEmeraldGreen,
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = dueNowCount.toString(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = StatEmeraldGreen
-                )
-            }
-        }
-
-        // TODAY'S TASKS Card
-        OutlinedCard(
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.outlinedCardColors(
-                containerColor = MaterialTheme.colorScheme.surface
+            FilterChip(
+                selected = dueOnly,
+                onClick = { onFilter(true) },
+                label = { Text("Due now ($due)") }
             )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "TASKS LEFT",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Icon(
-                        imageVector = Icons.Default.CheckCircleOutline,
-                        contentDescription = null,
-                        tint = StatRoyalBlue,
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = tasksLeftCount.toString(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = StatRoyalBlue
-                )
-            }
         }
     }
 }
 
+private fun TodayDose.amountLabel(): String {
+    val amount = schedule.doseAmount ?: medication?.doseAmount ?: return "Dose unspecified"
+    val unit = schedule.doseUnit ?: medication?.doseUnit ?: return "Dose unit unspecified"
+    return "${amount.toBigDecimal().stripTrailingZeros().toPlainString()} $unit"
+}
+
 @Composable
 private fun TodaysScheduleSection(
-    scheduleItems: List<DashboardScheduleItem>,
-    doseOccurrencesByScheduleId: Map<Long, DoseOccurrenceDto>,
+    scheduleItems: List<TodayDose>,
+    incomplete: Boolean,
     takingScheduleId: Long?,
-    onRecordDose: (ScheduleDto) -> Unit,
-    onOpenOutcomeDialog: (DashboardScheduleItem) -> Unit,
+    dueOnly: Boolean,
+    refreshing: Boolean,
+    onOpenOutcomeDialog: (TodayDose) -> Unit,
     pauseController: MedicationPauseController? = null
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Today's Schedule",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (scheduleItems.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = "${scheduleItems.size} doses",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MedTrackerPrimary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
+        if (incomplete) {
+            Text("Some doses could not be loaded. Pull down to retry.", color = MaterialTheme.colorScheme.error)
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (scheduleItems.isEmpty()) {
+        if (scheduleItems.isEmpty() && !incomplete) {
             OutlinedCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -817,13 +719,13 @@ private fun TodaysScheduleSection(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "All caught up for today!",
+                        text = if (dueOnly) "Nothing due now" else "No scheduled doses today",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "No pending medication doses scheduled.",
+                        text = if (dueOnly) "Choose All to see the full schedule." else "Pull down to refresh.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -831,16 +733,17 @@ private fun TodaysScheduleSection(
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val shown = mutableSetOf<Long?>()
                 scheduleItems.forEach { item ->
-                    val occurrence = item.schedule.id?.let { doseOccurrencesByScheduleId[it] }
                     ScheduleDoseCard(
                         item = item,
-                        occurrence = occurrence,
-                        isTaking = takingScheduleId == item.schedule.id,
-                        onTakeClick = { onRecordDose(item.schedule) },
+                        isTaking = takingScheduleId != null && takingScheduleId == item.schedule.id,
+                        enabled = item.canUpdate && !refreshing && takingScheduleId == null,
                         onOutcomeClick = { onOpenOutcomeDialog(item) }
                     )
-                    pauseController?.let { SchedulePauseActions(it, item.schedule.portableId) }
+                    if (shown.add(item.schedule.id)) {
+                        pauseController?.let { SchedulePauseActions(it, item.schedule.portableId) }
+                    }
                 }
             }
         }
@@ -849,25 +752,19 @@ private fun TodaysScheduleSection(
 
 @Composable
 private fun ScheduleDoseCard(
-    item: DashboardScheduleItem,
-    occurrence: DoseOccurrenceDto?,
+    item: TodayDose,
     isTaking: Boolean,
-    onTakeClick: () -> Unit,
+    enabled: Boolean,
     onOutcomeClick: () -> Unit
 ) {
     val schedule = item.schedule
     val med = item.medication
-    val statusLabel = when {
-        occurrence?.outcome == "taken" -> "Taken"
-        occurrence?.outcome == "not_taken" -> "Not Taken"
-        !item.isDueNow && item.lastTakenAt != null -> "Taken"
-        else -> null
-    }
+    val statusLabel = listOfNotNull(item.timeLabel, item.status.label).joinToString(" · ")
 
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOutcomeClick),
+            .then(if (enabled) Modifier.clickable(onClick = onOutcomeClick) else Modifier),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
@@ -907,7 +804,7 @@ private fun ScheduleDoseCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${schedule.doseAmount ?: med?.doseAmount ?: 1.0} ${schedule.doseUnit ?: med?.doseUnit ?: "tablet"} • ${schedule.frequency ?: "daily"}",
+                        text = listOfNotNull(item.amountLabel(), schedule.frequency).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -915,28 +812,26 @@ private fun ScheduleDoseCard(
                         Text(
                             text = "For $personName",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MedTrackerPrimary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    if (statusLabel != null) {
-                        Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = StatEmeraldGreen,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (item.status == DoseStatus.OVERDUE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (item.canUpdate) {
                 if (item.isDueNow) {
                     Button(
-                        onClick = onTakeClick,
-                        enabled = !isTaking,
+                        onClick = onOutcomeClick,
+                        enabled = enabled,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MedTrackerPrimary)
                     ) {
@@ -959,17 +854,11 @@ private fun ScheduleDoseCard(
                 } else {
                     OutlinedButton(
                         onClick = onOutcomeClick,
-                        enabled = !isTaking,
+                        enabled = enabled,
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text(text = statusLabel ?: "Update")
+                        Text(text = "Update")
                     }
-                }
-                IconButton(onClick = onOutcomeClick, enabled = !isTaking) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Record dose outcome"
-                    )
                 }
             }
         }

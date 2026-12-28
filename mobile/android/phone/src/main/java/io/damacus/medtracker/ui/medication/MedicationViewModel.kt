@@ -36,9 +36,11 @@ data class MedicationUiState(
         get() = if (searchQuery.isBlank()) {
             medications
         } else {
+            val query = searchQuery.trim()
             medications.filter {
-                it.name.contains(searchQuery, ignoreCase = true) ||
-                    it.category?.contains(searchQuery, ignoreCase = true) == true
+                it.displayName?.contains(query, ignoreCase = true) == true ||
+                    it.name.contains(query, ignoreCase = true) ||
+                    it.category?.contains(query, ignoreCase = true) == true
             }
         }
 }
