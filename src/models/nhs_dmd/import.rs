@@ -337,9 +337,7 @@ fn count_elements(
     let mut last_position = 0;
     loop {
         match reader.read_event_into(&mut buffer) {
-            Ok(Event::Start(event) | Event::Empty(event))
-                if event.name().as_ref() == element.as_bytes() =>
-            {
+            Ok(Event::Start(event) | Event::Empty(event)) if event.name().as_ref() == element => {
                 count += 1;
             }
             Ok(Event::Eof) => return Ok(count),
@@ -363,21 +361,14 @@ fn count_elements(
 fn text_fragment(event: Event<'_>) -> Result<String, ImportFailure> {
     match event {
         Event::Text(event) => {
-            let raw = event
-                .xml10_content()
-                .map_err(|error| ImportFailure::from(error.to_string()))?;
+            let raw = event.xml10_content();
             quick_xml::escape::unescape(&raw)
                 .map(|text| text.into_owned())
                 .map_err(|error| ImportFailure::from(error.to_string()))
         }
-        Event::CData(event) => event
-            .xml10_content()
-            .map(|text| text.into_owned())
-            .map_err(|error| ImportFailure::from(error.to_string())),
+        Event::CData(event) => Ok(event.xml10_content().into_owned()),
         Event::GeneralRef(event) => {
-            let name = event
-                .decode()
-                .map_err(|error| ImportFailure::from(error.to_string()))?;
+            let name = event.as_ref();
             quick_xml::escape::unescape(&format!("&{name};"))
                 .map(|text| text.into_owned())
                 .map_err(|error| ImportFailure::from(error.to_string()))
@@ -406,7 +397,7 @@ fn parse_ampp_names(
     loop {
         match reader.read_event_into(&mut buffer) {
             Ok(Event::Start(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).into_owned();
+                let tag = event.name().as_ref().to_owned();
                 if tag == "AMPP" {
                     if in_ampp {
                         return Err(ImportFailure::with_summary(
@@ -442,12 +433,12 @@ fn parse_ampp_names(
                     }
                 }
             }
-            Ok(Event::Empty(event)) if event.name().as_ref() == b"AMPP" => {
+            Ok(Event::Empty(event)) if event.name().as_ref() == "AMPP" => {
                 counts.processed += 1;
                 emit_progress(progress, counts, false);
             }
             Ok(Event::End(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).into_owned();
+                let tag = event.name().as_ref().to_owned();
                 if tag == "AMPP" {
                     in_ampp = false;
                     ampp_depth = 0;
@@ -511,7 +502,7 @@ fn parse_gtins(
     loop {
         match reader.read_event_into(&mut buffer) {
             Ok(Event::Start(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).into_owned();
+                let tag = event.name().as_ref().to_owned();
                 if tag == "AMPP" {
                     if in_ampp {
                         return Err(ImportFailure::with_summary(
@@ -568,13 +559,13 @@ fn parse_gtins(
                     }
                 }
             }
-            Ok(Event::Empty(event)) if event.name().as_ref() == b"GTINDATA" && in_ampp => {
+            Ok(Event::Empty(event)) if event.name().as_ref() == "GTINDATA" && in_ampp => {
                 counts.processed += 1;
                 records.push(GtinParsed::SkipInvalid);
                 emit_progress(progress, counts, false);
             }
             Ok(Event::End(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).into_owned();
+                let tag = event.name().as_ref().to_owned();
                 if tag == "AMPP" {
                     in_ampp = false;
                     ampp_depth = 0;
@@ -770,7 +761,7 @@ fn parse_code_names(
     loop {
         match reader.read_event_into(&mut buffer) {
             Ok(Event::Start(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).into_owned();
+                let tag = event.name().as_ref().to_owned();
                 if tag == element {
                     in_element = true;
                     code.clear();
@@ -790,7 +781,7 @@ fn parse_code_names(
                 }
             }
             Ok(Event::End(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).into_owned();
+                let tag = event.name().as_ref().to_owned();
                 if tag == element {
                     in_element = false;
                     if !code.trim().is_empty() && !name.trim().is_empty() {
@@ -828,7 +819,7 @@ fn parse_families(path: &Path) -> Result<Vec<(String, String, Option<String>)>, 
     loop {
         match reader.read_event_into(&mut buffer) {
             Ok(Event::Start(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).into_owned();
+                let tag = event.name().as_ref().to_owned();
                 if tag == "TRADE_FAMILY" {
                     in_element = true;
                     code.clear();
@@ -850,7 +841,7 @@ fn parse_families(path: &Path) -> Result<Vec<(String, String, Option<String>)>, 
                 }
             }
             Ok(Event::End(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).into_owned();
+                let tag = event.name().as_ref().to_owned();
                 if tag == "TRADE_FAMILY" {
                     in_element = false;
                     if !code.trim().is_empty() && !name.trim().is_empty() {
@@ -894,7 +885,7 @@ fn parse_memberships(path: &Path) -> Result<Vec<(String, String)>, ImportFailure
     loop {
         match reader.read_event_into(&mut buffer) {
             Ok(Event::Start(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).into_owned();
+                let tag = event.name().as_ref().to_owned();
                 if tag == "AMP_TRADE_FAMILY" {
                     in_element = true;
                     amp.clear();
@@ -918,7 +909,7 @@ fn parse_memberships(path: &Path) -> Result<Vec<(String, String)>, ImportFailure
                 }
             }
             Ok(Event::End(event)) => {
-                let tag = String::from_utf8_lossy(event.name().as_ref()).into_owned();
+                let tag = event.name().as_ref().to_owned();
                 if tag == "AMP_TRADE_FAMILY" {
                     in_element = false;
                     if membership_active(&startdt, &enddt, today)
