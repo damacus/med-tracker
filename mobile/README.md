@@ -1,43 +1,39 @@
 # Native mobile workspace
 
-`mobile/` is the only home for native MedTracker applications. Rails remains
-at the repository root; `app/`, the root Task interface, Docker configuration,
-and `docs/api/openapi.v1.yaml` remain Rails-owned.
+MedTracker uses [Rust and Loco](../docs/design.md#accepted-rust-direction)
+for the backend at the repository root. Native clients live under `mobile/`.
+Keep build output, caches, local SDK paths and test results out of Git.
 
-## Build roots
+## Android and Wear OS
 
-| Client | Build root | Status |
-| --- | --- | --- |
-| Android phone and Wear OS companion | `mobile/android` | Reserved for the verified Android relocation. |
-| iOS application | `mobile/ios` | Reserved for the verified full-history iOS import. |
+Open [mobile/android](android/) in Android Studio. The Gradle project contains
+the phone app, the Wear OS companion and their shared protocol. The companion
+gets its connection status from the phone and stores no backend credentials.
 
-Open Android from `mobile/android` and iOS from `mobile/ios` after those
-projects land. Do not open the repository root as an Android Gradle or Xcode
-project. Native caches, derived output, local SDK paths, and result bundles
-belong to their native build roots and remain untracked.
+Run these commands from the repository root.
 
-## API contracts
+| Command | Purpose |
+| --- | --- |
+| `task android:projects` | List the Gradle modules. |
+| `task android:ci` | Run Android tests, lint, builds, release checks and API verification. |
 
-`docs/api/openapi.v1.yaml` is the authoritative MedTracker API contract. A
-native client may retain a pinned OpenAPI copy with provenance, checksum, and
-generated artifacts. Each client adopts a new contract deliberately through
-its own update task; normal native builds use the checked-in pin.
+The paired phone and watch smoke test runs separately. See the
+[Android guide](android/README.md) for emulator setup and serial selection.
 
-## Delivery lanes
+## API contract
 
-1. This foundation records the boundaries only.
-2. Android relocates the phone application, then adds release hardening and
-   the connectivity-only Wear OS companion.
-3. iOS imports independently only after the source task verifies a clean,
-   pushed SHA and complete native checks.
+The backend publishes the [OpenAPI v1 contract](../docs/api/openapi.v1.yaml).
+Android builds use a checked-in copy. Run `task android:api:check` to check
+the generated client against that pin. To adopt a new contract, run
+`task android:api:update` and review the provenance, checksum and generated
+client changes together.
 
-Native workflows remain separate from Rails CI. Root Android or iOS Task
-commands are introduced only with their corresponding landed application.
+## iOS
 
-## Non-goals
+The iOS project has yet to be imported into `mobile/ios`. Before importing,
+verify that the source checkout is clean, its commit is pushed and native
+checks pass. Preserve the full Git history and the Forgejo repository.
+Keep integration changes separate from the import.
 
-- Moving Rails or changing its API, database, authorization, deployment, or
-  existing root build interface.
-- Treating Wear OS as a second Rails client or storing Rails credentials on it.
-- Importing unverified iOS work, archiving the Forgejo source repository, or
-  copying unrelated Android build output and local configuration.
+[Issue #2039](https://github.com/damacus/med-tracker/issues/2039) tracks the
+iOS import and paired Android emulator verification.

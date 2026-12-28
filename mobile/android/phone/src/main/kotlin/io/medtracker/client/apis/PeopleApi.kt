@@ -19,6 +19,7 @@ import java.io.IOException
 import okhttp3.Call
 import okhttp3.HttpUrl
 
+import io.medtracker.client.models.DoseSlotTimes
 import io.medtracker.client.models.ErrorEnvelope
 import io.medtracker.client.models.HouseholdProfileResponse
 import io.medtracker.client.models.MeResponse
@@ -352,6 +353,82 @@ open class PeopleApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
     }
 
     /**
+     * GET /households/{household_id}/people/{id}/dose_slots
+     * Read personal dose times for a person you can manage.
+     * 
+     * @param householdId 
+     * @param id 
+     * @return DoseSlotTimes
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun getDoseSlots(householdId: kotlin.Int, id: kotlin.Int) : DoseSlotTimes {
+        val localVarResponse = getDoseSlotsWithHttpInfo(householdId = householdId, id = id)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as DoseSlotTimes
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /households/{household_id}/people/{id}/dose_slots
+     * Read personal dose times for a person you can manage.
+     * 
+     * @param householdId 
+     * @param id 
+     * @return ApiResponse<DoseSlotTimes?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun getDoseSlotsWithHttpInfo(householdId: kotlin.Int, id: kotlin.Int) : ApiResponse<DoseSlotTimes?> {
+        val localVariableConfig = getDoseSlotsRequestConfig(householdId = householdId, id = id)
+
+        return request<Unit, DoseSlotTimes>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation getDoseSlots
+     *
+     * @param householdId 
+     * @param id 
+     * @return RequestConfig
+     */
+    fun getDoseSlotsRequestConfig(householdId: kotlin.Int, id: kotlin.Int) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/households/{household_id}/people/{id}/dose_slots".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
      * GET /households/{household_id}/profile
      * Read the current account preferences and household person profile.
      * 
@@ -586,6 +663,86 @@ open class PeopleApi(basePath: kotlin.String = defaultBasePath, client: Call.Fac
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/households/{household_id}/people".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * PUT /households/{household_id}/people/{id}/dose_slots
+     * Replace personal dose times and revise affected schedules atomically.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param doseSlotTimes 
+     * @return DoseSlotTimes
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun updateDoseSlots(householdId: kotlin.Int, id: kotlin.Int, doseSlotTimes: DoseSlotTimes) : DoseSlotTimes {
+        val localVarResponse = updateDoseSlotsWithHttpInfo(householdId = householdId, id = id, doseSlotTimes = doseSlotTimes)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as DoseSlotTimes
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * PUT /households/{household_id}/people/{id}/dose_slots
+     * Replace personal dose times and revise affected schedules atomically.
+     * 
+     * @param householdId 
+     * @param id 
+     * @param doseSlotTimes 
+     * @return ApiResponse<DoseSlotTimes?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun updateDoseSlotsWithHttpInfo(householdId: kotlin.Int, id: kotlin.Int, doseSlotTimes: DoseSlotTimes) : ApiResponse<DoseSlotTimes?> {
+        val localVariableConfig = updateDoseSlotsRequestConfig(householdId = householdId, id = id, doseSlotTimes = doseSlotTimes)
+
+        return request<DoseSlotTimes, DoseSlotTimes>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation updateDoseSlots
+     *
+     * @param householdId 
+     * @param id 
+     * @param doseSlotTimes 
+     * @return RequestConfig
+     */
+    fun updateDoseSlotsRequestConfig(householdId: kotlin.Int, id: kotlin.Int, doseSlotTimes: DoseSlotTimes) : RequestConfig<DoseSlotTimes> {
+        val localVariableBody = doseSlotTimes
+        val localVariableQuery: MultiValueMap = mutableMapOf()
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Content-Type"] = "application/json"
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.PUT,
+            path = "/households/{household_id}/people/{id}/dose_slots".replace("{"+"household_id"+"}", encodeURIComponent(householdId.toString())).replace("{"+"id"+"}", encodeURIComponent(id.toString())),
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,

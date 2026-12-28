@@ -63,7 +63,7 @@ fn stale() -> OperationError {
 
 pub async fn apply(
     tenant: &TenantTransaction,
-    mut submitted: Vec<SubmittedRow>,
+    submitted: Vec<SubmittedRow>,
     reason: &str,
     provenance: Option<&CredentialProvenance>,
 ) -> Result<(), OperationError> {
@@ -90,8 +90,8 @@ pub async fn apply(
         .collect::<HashMap<_, _>>();
     let mut seen = HashSet::new();
     let mut checked = Vec::new();
-    for item in submitted.drain(..) {
-        if !seen.insert(item.key.clone()) {
+    for item in &submitted {
+        if !seen.insert(item.key.as_str()) {
             return Err(invalid());
         }
         let row = visible.get(&item.key).ok_or(OperationError::NotFound)?;
@@ -110,10 +110,11 @@ pub async fn apply(
     checked.sort_by_key(|(medication_id, option_id, _)| (*medication_id, *option_id));
     for (medication_id, option_id, quantity) in checked {
         if let Some(option_id) = option_id {
-            let (_, etag) = dosages::read(tenant, &option_id.to_string()).await?;
+            let option_id = option_id.to_string();
+            let (_, etag) = dosages::read(tenant, &option_id).await?;
             dosages::update_stock_checked(
                 tenant,
-                &option_id.to_string(),
+                &option_id,
                 dosages::DosageInput::stock_quantity(quantity),
                 Some(&etag),
                 provenance,
@@ -121,12 +122,12 @@ pub async fn apply(
             )
             .await?;
         } else {
-            let snapshot =
-                medications::read_stock_snapshot(tenant, &medication_id.to_string()).await?;
+            let medication_id = medication_id.to_string();
+            let snapshot = medications::read_stock_snapshot(tenant, &medication_id).await?;
             medications::execute_with_options(
                 tenant,
                 medications::Command::AdjustStock(medications::AdjustStock {
-                    medication_id: medication_id.to_string(),
+                    medication_id,
                     new_quantity: quantity.normalize().to_string(),
                     reason: Some(reason.to_owned()),
                 }),

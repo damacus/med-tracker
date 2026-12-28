@@ -5,6 +5,7 @@ use loco_rs::model::TenantQueryExt;
 #[derive(Clone)]
 pub(super) struct Source {
     pub(super) kind: &'static str,
+    pub(super) as_needed: bool,
     pub(super) zone: Option<chrono_tz::Tz>,
     pub(super) person_schedule_id: Option<String>,
     pub(super) id: i64,
@@ -27,6 +28,8 @@ pub(super) struct Source {
 pub(super) fn source_from_assignment(value: person_medication::Model) -> Source {
     Source {
         kind: "person_medication",
+        as_needed: value.administration_kind
+            == crate::models::care::treatment_command::AdministrationKind::AsNeeded.database(),
         zone: None,
         person_schedule_id: None,
         id: value.id,
@@ -50,6 +53,7 @@ pub(super) fn source_from_assignment(value: person_medication::Model) -> Source 
 pub(super) fn source_from_schedule(value: schedule::Model) -> Source {
     Source {
         kind: "schedule",
+        as_needed: crate::models::care::dose_occurrences::schedule_as_needed(&value),
         zone: value
             .origin_time_zone
             .as_ref()
@@ -154,6 +158,7 @@ pub(super) async fn source(
     context: &DoseContext<'_>,
     household_id: i64,
     source: &DoseSource,
+    lock_for_review: bool,
 ) -> Result<Source, ApiError> {
     match source {
         DoseSource::Assignment(AssignmentId(id)) => {
@@ -164,6 +169,9 @@ pub(super) async fn source(
                     query.filter(person_medication::Column::PortableId.eq(id))
                 }
             };
+            if lock_for_review {
+                query = query.lock_exclusive();
+            }
             let value = query
                 .one(db)
                 .await
@@ -182,6 +190,9 @@ pub(super) async fn source(
                 SourceId::Database(id) => query.filter(schedule::Column::Id.eq(*id)),
                 SourceId::Portable(id) => query.filter(schedule::Column::PortableId.eq(id)),
             };
+            if lock_for_review {
+                query = query.lock_exclusive();
+            }
             let value = query
                 .one(db)
                 .await
@@ -203,6 +214,7 @@ mod tests {
     fn test_source() -> Source {
         Source {
             kind: "schedule",
+            as_needed: false,
             zone: None,
             person_schedule_id: None,
             id: 1,

@@ -32,6 +32,7 @@ import io.medtracker.client.models.GuardianDeclarationWithdrawalRequest
 import io.medtracker.client.models.InvitationAcceptanceRequest
 import io.medtracker.client.models.InvitationAcceptanceResponse
 import io.medtracker.client.models.ListPersonalSchedules200Response
+import io.medtracker.client.models.ListPersonalWithingsObservations200Response
 import io.medtracker.client.models.PersonalTakenDoseCollectionResponse
 import io.medtracker.client.models.RateLimitErrorEnvelope
 import io.medtracker.client.models.UpdateAccountProfileRequest
@@ -866,6 +867,90 @@ open class AccountApi(basePath: kotlin.String = defaultBasePath, client: Call.Fa
         return RequestConfig(
             method = RequestMethod.GET,
             path = "/auth/profile/history",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+            body = localVariableBody
+        )
+    }
+
+    /**
+     * GET /auth/profile/connected-services/withings/observations
+     * Read one page of the signed-in person&#39;s imported Withings history.
+     * Requires an account-bound first-party mobile OAuth token. Household sessions, personal keys, other integrations and household app tokens are excluded. Returns at most 25 items, newest first. Use both cursor fields together. Previous imports remain readable after disconnect until deleted. HEAD checks availability with the same authorization and no response body. It returns 200 for a connection including retained history, or 404 when the service is disabled or there is no connection. 
+     * @param beforeTime  (optional)
+     * @param beforeId  (optional)
+     * @return ListPersonalWithingsObservations200Response
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     * @throws UnsupportedOperationException If the API returns an informational or redirection response
+     * @throws ClientException If the API returns a client error response
+     * @throws ServerException If the API returns a server error response
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class, UnsupportedOperationException::class, ClientException::class, ServerException::class)
+    fun listPersonalWithingsObservations(beforeTime: java.time.OffsetDateTime? = null, beforeId: java.util.UUID? = null) : ListPersonalWithingsObservations200Response {
+        val localVarResponse = listPersonalWithingsObservationsWithHttpInfo(beforeTime = beforeTime, beforeId = beforeId)
+
+        return when (localVarResponse.responseType) {
+            ResponseType.Success -> (localVarResponse as Success<*>).data as ListPersonalWithingsObservations200Response
+            ResponseType.Informational -> throw UnsupportedOperationException("Client does not support Informational responses.")
+            ResponseType.Redirection -> throw UnsupportedOperationException("Client does not support Redirection responses.")
+            ResponseType.ClientError -> {
+                val localVarError = localVarResponse as ClientError<*>
+                throw ClientException("Client error : ${localVarError.statusCode} ${localVarError.message.orEmpty()}", localVarError.statusCode, localVarResponse)
+            }
+            ResponseType.ServerError -> {
+                val localVarError = localVarResponse as ServerError<*>
+                throw ServerException("Server error : ${localVarError.statusCode} ${localVarError.message.orEmpty()} ${localVarError.body}", localVarError.statusCode, localVarResponse)
+            }
+        }
+    }
+
+    /**
+     * GET /auth/profile/connected-services/withings/observations
+     * Read one page of the signed-in person&#39;s imported Withings history.
+     * Requires an account-bound first-party mobile OAuth token. Household sessions, personal keys, other integrations and household app tokens are excluded. Returns at most 25 items, newest first. Use both cursor fields together. Previous imports remain readable after disconnect until deleted. HEAD checks availability with the same authorization and no response body. It returns 200 for a connection including retained history, or 404 when the service is disabled or there is no connection. 
+     * @param beforeTime  (optional)
+     * @param beforeId  (optional)
+     * @return ApiResponse<ListPersonalWithingsObservations200Response?>
+     * @throws IllegalStateException If the request is not correctly configured
+     * @throws IOException Rethrows the OkHttp execute method exception
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Throws(IllegalStateException::class, IOException::class)
+    fun listPersonalWithingsObservationsWithHttpInfo(beforeTime: java.time.OffsetDateTime?, beforeId: java.util.UUID?) : ApiResponse<ListPersonalWithingsObservations200Response?> {
+        val localVariableConfig = listPersonalWithingsObservationsRequestConfig(beforeTime = beforeTime, beforeId = beforeId)
+
+        return request<Unit, ListPersonalWithingsObservations200Response>(
+            localVariableConfig
+        )
+    }
+
+    /**
+     * To obtain the request config of the operation listPersonalWithingsObservations
+     *
+     * @param beforeTime  (optional)
+     * @param beforeId  (optional)
+     * @return RequestConfig
+     */
+    fun listPersonalWithingsObservationsRequestConfig(beforeTime: java.time.OffsetDateTime?, beforeId: java.util.UUID?) : RequestConfig<Unit> {
+        val localVariableBody = null
+        val localVariableQuery: MultiValueMap = mutableMapOf<kotlin.String, kotlin.collections.List<kotlin.String>>()
+            .apply {
+                if (beforeTime != null) {
+                    put("before_time", listOf(parseDateToQueryString(beforeTime)))
+                }
+                if (beforeId != null) {
+                    put("before_id", listOf(beforeId.toString()))
+                }
+            }
+        val localVariableHeaders: MutableMap<String, String> = mutableMapOf()
+        localVariableHeaders["Accept"] = "application/json"
+
+        return RequestConfig(
+            method = RequestMethod.GET,
+            path = "/auth/profile/connected-services/withings/observations",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,

@@ -9,7 +9,7 @@ pub(super) async fn replay_matches(
     take: &medication_take::Model,
     command: &Take,
 ) -> Result<bool, ApiError> {
-    let (stored_kind, stored_id, stored_portable_id) =
+    let (stored_kind, stored_id, stored_portable_id, stored_person) =
         authorize_existing_take(db, context, household_id, take).await?;
     let source_matches = match (&command.source, stored_kind) {
         (DoseSource::Schedule(ScheduleId(id)), "schedule")
@@ -29,6 +29,27 @@ pub(super) async fn replay_matches(
     let stock_matches = command
         .taken_from_medication_id
         .is_none_or(|id| Some(id.0) == take.taken_from_medication_id);
+    if let Some(review) = &command.reviewed {
+        if !source_matches || stored_person != review.person_id.get() {
+            return Ok(false);
+        }
+        let original_matches = if let Some(alternate) = &take.recorded_alternate_stock {
+            let Some(portable_id) = alternate["source_medication_portable_id"].as_str() else {
+                return Ok(false);
+            };
+            medication::Entity::find_by_id(review.medication_id.0)
+                .in_tenant(household_id)
+                .filter(medication::Column::PortableId.eq(portable_id))
+                .one(db)
+                .await?
+                .is_some()
+        } else {
+            take.taken_from_medication_id == Some(review.medication_id.0)
+        };
+        if !original_matches {
+            return Ok(false);
+        }
+    }
     Ok(source_matches
         && time_matches
         && amount_matches
@@ -42,7 +63,7 @@ pub(super) async fn authorize_existing_take(
     context: &DoseContext<'_>,
     household_id: i64,
     take: &medication_take::Model,
-) -> Result<(&'static str, i64, String), ApiError> {
+) -> Result<(&'static str, i64, String, i64), ApiError> {
     let stored_source = if let Some(id) = take.schedule_id {
         schedule::Entity::find_by_id(id)
             .one(db)
@@ -72,7 +93,7 @@ pub(super) async fn authorize_existing_take(
     if !allowed_person(db, context, stored_person, true).await? {
         return Err(OperationError::Forbidden);
     }
-    Ok((stored_kind, stored_id, stored_portable_id))
+    Ok((stored_kind, stored_id, stored_portable_id, stored_person))
 }
 
 pub(super) async fn lock_client_uuid(

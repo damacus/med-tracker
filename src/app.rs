@@ -302,6 +302,9 @@ impl Hooks for App {
         let browser = |routes| crate::models::identity::browser::route_layers(ctx, routes);
         AppRoutes::with_default_routes()
             .add_route(crate::controllers::routes())
+            .add_route(
+                crate::controllers::profile::account_profile::connected_services::callbacks(),
+            )
             .add_route(crate::controllers::api::care::routes())
             .add_route(crate::controllers::api::account_sessions::routes())
             .add_route(crate::controllers::api::care::invitation_routes())
@@ -416,6 +419,9 @@ impl Hooks for App {
 
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         crate::telemetry::queue_metrics::start(ctx);
+        queue
+            .register(crate::models::connected_services::worker::SyncWorker::build(ctx))
+            .await?;
         queue
             .register(crate::models::care::data_exports::jobs::ExportWorker::build(ctx))
             .await?;

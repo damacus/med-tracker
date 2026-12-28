@@ -90,6 +90,8 @@ object SerializerHelper {
                 .withUnknownFallback(io.medtracker.client.models.Condition.Provenance.unknown_default_open_api).nullSafe())
             .add(io.medtracker.client.models.Condition.DiagnosticSource::class.java, EnumJsonAdapter.create(io.medtracker.client.models.Condition.DiagnosticSource::class.java)
                 .withUnknownFallback(io.medtracker.client.models.Condition.DiagnosticSource.unknown_default_open_api).nullSafe())
+            .add(io.medtracker.client.models.ConnectedHealthObservationContent.Type::class.java, EnumJsonAdapter.create(io.medtracker.client.models.ConnectedHealthObservationContent.Type::class.java)
+                .withUnknownFallback(io.medtracker.client.models.ConnectedHealthObservationContent.Type.unknown_default_open_api).nullSafe())
             .add(io.medtracker.client.models.DataExportResponseData.Format::class.java, EnumJsonAdapter.create(io.medtracker.client.models.DataExportResponseData.Format::class.java)
                 .withUnknownFallback(io.medtracker.client.models.DataExportResponseData.Format.unknown_default_open_api).nullSafe())
             .add(io.medtracker.client.models.DataExportResponseData.Scope::class.java, EnumJsonAdapter.create(io.medtracker.client.models.DataExportResponseData.Scope::class.java)

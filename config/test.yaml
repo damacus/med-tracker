@@ -4,6 +4,18 @@ logger:
   level: info
   format: compact
 settings:
+  withings:
+    simulator_port: <%= get_env(name="MEDTRACKER_WITHINGS_SIMULATOR_PORT", default="8788") %>
+    enabled: <%= get_env(name="MEDTRACKER_WITHINGS_ENABLED", default="false") %>
+    simulator: <%= get_env(name="MEDTRACKER_WITHINGS_SIMULATOR", default="false") %>
+    key: |-
+      <%= get_env(name="MEDTRACKER_WITHINGS_KEY", default="") | indent(width=6) %>
+    redirect_uri: |-
+      <%= get_env(name="MEDTRACKER_WITHINGS_REDIRECT_URI", default="") | indent(width=6) %>
+    client_id: |-
+      <%= get_env(name="MEDTRACKER_WITHINGS_CLIENT_ID", default="") | indent(width=6) %>
+    client_secret: |-
+      <%= get_env(name="MEDTRACKER_WITHINGS_CLIENT_SECRET", default="") | indent(width=6) %>
   care_jurisdiction: '<%= get_env(name="MEDTRACKER_CARE_JURISDICTION", default="neutral") %>'
   open_food_facts:
     enabled: false

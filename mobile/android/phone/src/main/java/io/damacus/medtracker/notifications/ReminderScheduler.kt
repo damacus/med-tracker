@@ -72,7 +72,10 @@ data class ScheduledReminder(
     val requestCode: Int = requestCodeFor(scheduleId),
     val occurrenceKey: String? = null,
     val owner: SessionOwner? = null,
-    val schedulePortableId: String? = null
+    val schedulePortableId: String? = null,
+    val actionToken: String = java.util.UUID.randomUUID().toString(),
+    val snoozedFrom: Long? = null,
+    val postedWithDetails: Boolean = medicationName != "Medication" || personName != null || doseSummary.isNotBlank()
 ) {
     companion object {
         fun requestCodeFor(scheduleId: Long): Int = (scheduleId xor (scheduleId ushr 32)).toInt()
@@ -152,6 +155,7 @@ class FileReminderOccurrenceStore(
 interface ReminderAlarmBackend {
     fun schedule(reminder: ScheduledReminder)
     fun cancel(requestCode: Int, scheduleId: Long)
+    fun dismiss(token: String) = Unit
 }
 
 class AndroidReminderAlarmBackend(
@@ -159,6 +163,10 @@ class AndroidReminderAlarmBackend(
 ) : ReminderAlarmBackend {
     private val alarmManager: AlarmManager?
         get() = context.getSystemService(AlarmManager::class.java)
+
+    override fun dismiss(token: String) {
+        context.getSystemService(android.app.NotificationManager::class.java)?.cancel(token, 0)
+    }
 
     override fun schedule(reminder: ScheduledReminder) {
         val manager = alarmManager ?: return
@@ -201,12 +209,14 @@ class AndroidReminderAlarmBackend(
 class ReminderScheduler(
     private val backend: ReminderAlarmBackend,
     private val clock: Clock = Clock.systemDefaultZone(),
-    private val store: ReminderOccurrenceStore = InMemoryReminderOccurrenceStore()
+    private val store: ReminderOccurrenceStore = InMemoryReminderOccurrenceStore(),
+    private val delivered: ReminderOccurrenceStore = InMemoryReminderOccurrenceStore()
 ) {
     constructor(context: Context) : this(
         backend = AndroidReminderAlarmBackend(context.applicationContext),
         clock = Clock.systemDefaultZone(),
-        store = FileReminderOccurrenceStore.forContext(context.applicationContext)
+        store = FileReminderOccurrenceStore.forContext(context.applicationContext),
+        delivered = FileReminderOccurrenceStore(File(context.noBackupFilesDir, "delivered_reminders.json"))
     )
 
     private val lock = Any()
@@ -240,7 +250,7 @@ class ReminderScheduler(
         val nowMillis = clock.millis()
 
         val upcomingReminders = occurrences.mapNotNull { occurrence ->
-            if (!occurrence.outcome.equals("open", ignoreCase = true)) return@mapNotNull null
+            if (!occurrence.expected || !occurrence.outcome.equals("open", ignoreCase = true)) return@mapNotNull null
             val schedule = eligibleSchedules[occurrence.scheduleId] ?: return@mapNotNull null
             val triggerAtMillis = resolveOccurrenceTriggerMillis(occurrence, schedule, customTimes)
                 ?: return@mapNotNull null
@@ -266,6 +276,24 @@ class ReminderScheduler(
             )
         }.sortedBy { it.triggerAtMillis }
 
+        val open = occurrences.filter { it.expected && it.outcome == "open" }.associateBy { it.scheduleId to it.key }
+        fun current(reminder: ScheduledReminder): Boolean {
+            if (owner != reminder.owner) return false
+            if (failedScheduleIds == null || reminder.scheduleId in failedScheduleIds) return true
+            val schedule = eligibleSchedules[reminder.scheduleId] ?: return false
+            val dose = open[reminder.scheduleId to reminder.occurrenceKey] ?: return false
+            return resolveOccurrenceTriggerMillis(dose, schedule, customTimes) ==
+                (reminder.snoozedFrom ?: reminder.triggerAtMillis)
+        }
+        discardActions { !current(it) }
+        if (privateText || !preferencesConfirmed) {
+            val visible = delivered.load()
+            if (visible.isNotEmpty()) delivered.save(visible.map {
+                if (preferencesConfirmed && it.postedWithDetails) backend.dismiss(it.actionToken)
+                it.copy(medicationName = "Medication", personName = null, doseSummary = "", doseCycle = "",
+                    postedWithDetails = it.postedWithDetails && !preferencesConfirmed)
+            })
+        }
         val previous = store.load()
         val eligiblePrevious = previous.filter { reminder ->
             val stillEnabled = if (reminder.scheduleId in knownSchedules) {
@@ -282,7 +310,8 @@ class ReminderScheduler(
             val openKeys = occurrences.filter { it.outcome == "open" }.map { it.key }.toSet()
             eligiblePrevious.filter { it.occurrenceKey in openKeys }
         }
-        val reminders = (retained + refreshed).map { reminder ->
+        val snoozes = eligiblePrevious.filter { it.snoozedFrom != null && current(it) }
+        val reminders = (snoozes + retained + refreshed).distinctBy { it.scheduleId to it.occurrenceKey }.map { reminder ->
             if (privateText || !preferencesConfirmed) reminder.copy(medicationName = "Medication", personName = null, doseSummary = "", doseCycle = "")
             else reminder
         }.sortedBy { it.triggerAtMillis }
@@ -306,6 +335,37 @@ class ReminderScheduler(
         armed
     }
 
+    private fun discardActions(remove: (ScheduledReminder) -> Boolean) {
+        val (stale, keep) = delivered.load().partition(remove)
+        if (stale.isEmpty()) return
+        delivered.save(keep)
+        stale.forEach { backend.dismiss(it.actionToken) }
+    }
+
+    fun takeAction(owner: SessionOwner, token: String, snooze: Boolean): ScheduledReminder? = synchronized(lock) {
+        val target = delivered.load().singleOrNull { it.owner == owner && it.actionToken == token }
+            ?: return@synchronized null
+        discardActions { it.actionToken == token }
+        if (target.occurrenceKey == null || clock.millis() - target.triggerAtMillis !in 0L..86_400_000L) {
+            return@synchronized null
+        }
+        if (snooze) {
+            val replacement = target.copy(
+                medicationName = "Medication", personName = null, doseSummary = "", doseCycle = "",
+                triggerAtMillis = clock.millis() + 600_000L,
+                snoozedFrom = target.snoozedFrom ?: target.triggerAtMillis,
+                actionToken = java.util.UUID.randomUUID().toString()
+            )
+            val reminders = (store.load().filterNot {
+                it.scheduleId == target.scheduleId && it.occurrenceKey == target.occurrenceKey
+            } + replacement).sortedBy { it.triggerAtMillis }
+            store.save(reminders)
+            backend.schedule(reminders.first { it.scheduleId == target.scheduleId })
+            scheduledIds.add(target.scheduleId)
+        }
+        target
+    }
+
     fun reminderForDelivery(owner: SessionOwner, id: Long, key: String?, trigger: Long?): ScheduledReminder? =
         synchronized(lock) {
             store.load().firstOrNull {
@@ -318,16 +378,19 @@ class ReminderScheduler(
         deliveredOccurrenceKey: String? = null,
         deliveredTriggerAtMillis: Long? = null
     ): ScheduledReminder? = synchronized(lock) {
-        val cutoffMillis = maxOf(clock.millis(), deliveredTriggerAtMillis ?: 0L)
-        val remaining = store.load()
-            .filterNot { reminder ->
-                val matchesDeliveredKey = deliveredOccurrenceKey != null && reminder.occurrenceKey == deliveredOccurrenceKey
-                val matchesDeliveredSlot = reminder.scheduleId == deliveredScheduleId && reminder.triggerAtMillis <= cutoffMillis
-                val isExpired = reminder.triggerAtMillis <= clock.millis()
-                matchesDeliveredKey || matchesDeliveredSlot || isExpired
-            }
-            .sortedBy { it.triggerAtMillis }
-
+        val pending = store.load()
+        val fired = pending.firstOrNull {
+            it.scheduleId == deliveredScheduleId && it.occurrenceKey == deliveredOccurrenceKey &&
+                (deliveredTriggerAtMillis == null || it.triggerAtMillis == deliveredTriggerAtMillis)
+        }
+        if (fired?.owner != null && fired.occurrenceKey != null) {
+            discardActions { it.owner != fired.owner || it.occurrenceKey == fired.occurrenceKey ||
+                clock.millis() - it.triggerAtMillis > 86_400_000L }
+            delivered.save(delivered.load() + fired.copy(
+                postedWithDetails = fired.medicationName != "Medication" || fired.personName != null || fired.doseSummary.isNotBlank()
+            ))
+        }
+        val remaining = pending.filterNot { it == fired }.sortedBy { it.triggerAtMillis }
         store.save(remaining)
 
         val nextForSchedule = remaining.firstOrNull { it.scheduleId == deliveredScheduleId }
@@ -394,6 +457,7 @@ class ReminderScheduler(
     }
 
     fun cancelSchedule(scheduleId: Long) = synchronized(lock) {
+        discardActions { it.scheduleId == scheduleId }
         backend.cancel(ScheduledReminder.requestCodeFor(scheduleId), scheduleId)
         scheduledIds.remove(scheduleId)
         store.save(store.load().filterNot { it.scheduleId == scheduleId })
@@ -404,6 +468,7 @@ class ReminderScheduler(
     }
 
     private fun cancelAllLocked() {
+        discardActions { true }
         val allIds = scheduledIds + store.load().map { it.scheduleId }
         allIds.forEach { scheduleId ->
             backend.cancel(ScheduledReminder.requestCodeFor(scheduleId), scheduleId)

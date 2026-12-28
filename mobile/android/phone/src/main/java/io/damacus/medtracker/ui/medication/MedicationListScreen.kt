@@ -17,6 +17,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +51,10 @@ fun MedicationListScreen(
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var stockOnly by rememberSaveable(uiState.sessionRevision) { mutableStateOf(false) }
+    val results = uiState.filteredMedications.filter {
+        !stockOnly || it.lowStock == true || it.outOfStock == true
+    }
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -53,12 +64,24 @@ fun MedicationListScreen(
             OutlinedTextField(
                 value = uiState.searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = { Text("Search medications...") },
+                label = { Text("Search medications") },
+                singleLine = true,
+                trailingIcon = {
+                    if (uiState.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                        }
+                    }
+                },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            FilterChip(
+                selected = stockOnly,
+                onClick = { stockOnly = !stockOnly },
+                label = { Text("Low or out of stock") }
+            )
 
             uiState.errorMessage?.let { error ->
                 Surface(
@@ -92,16 +115,16 @@ fun MedicationListScreen(
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            if (uiState.isLoading && uiState.filteredMedications.isEmpty()) {
+            if (uiState.isLoading && results.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(color = MedTrackerPrimary)
                 }
-            } else if (uiState.filteredMedications.isEmpty()) {
+            } else if (results.isEmpty()) {
                 Text(
-                    text = "No medications found",
+                    text = if (stockOnly) "No matching stock alerts" else "No medications found",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 24.dp)
@@ -111,7 +134,7 @@ fun MedicationListScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 80.dp)
                 ) {
-                    items(uiState.filteredMedications, key = { it.id ?: it.name }) { medication ->
+                    items(results, key = { it.id ?: it.name }) { medication ->
                         MedicationCard(
                             medication = medication,
                             onClick = { onMedicationClick(medication) }

@@ -24,7 +24,8 @@ data class MedicationDto(
     val reorderThreshold: Double? = null,
     val reorderStatus: String? = null,
     val lowStock: Boolean? = null,
-    val outOfStock: Boolean? = null
+    val outOfStock: Boolean? = null,
+    val locationId: Long? = null
 )
 
 data class ScheduleDto(
@@ -46,8 +47,33 @@ data class ScheduleDto(
     val maxDailyDoses: Int? = null,
     val minHoursBetweenDoses: Double? = null,
     val remindersEnabled: Boolean = true,
-    val usesNamedDoseSlots: Boolean = false
+    val usesNamedDoseSlots: Boolean = false,
+    val taperSteps: List<io.medtracker.client.models.ScheduleTaperStep> = emptyList(),
+    val canManage: Boolean = false,
+    val canRecord: Boolean? = null,
+    val executionZone: String? = null,
+    val isPrn: Boolean = false,
+    val exactAmount: String? = null,
+    val stockIds: List<Long>? = null
 )
+
+@kotlinx.serialization.Serializable
+data class AsNeededMedicine(
+    val id: Long,
+    val personId: Long,
+    val medicationId: Long,
+    val amount: String?,
+    val unit: String?,
+    val dailyLimit: Int?,
+    val intervalHours: String?,
+    val canRecord: Boolean,
+    val stockIds: List<Long>? = null,
+    val sourceType: String = "person_medication"
+) {
+    val key get() = if (sourceType == "schedule") -id else id
+    fun matches(take: MedicationTakeDto) =
+        if (sourceType == "schedule") take.scheduleId == id else take.personMedicationId == id
+}
 
 data class MedicationTakeDto(
     val id: Long? = null,
@@ -62,13 +88,18 @@ data class MedicationTakeDto(
     val takenAt: String? = null
 )
 
+@kotlinx.serialization.Serializable
 data class RecordDosePayload(
     val clientUuid: String,
     val sourceType: String, // "schedule" or "person_medication"
     val sourceId: String,
     val takenAt: String,
     val doseAmount: Double? = null,
-    val doseUnit: String? = null
+    val doseUnit: String? = null,
+    val stockId: Long? = null,
+    val expectedPersonId: Long? = null,
+    val expectedMedicationId: Long? = null,
+    val expectedAmount: String? = null
 )
 
 data class LocationDto(

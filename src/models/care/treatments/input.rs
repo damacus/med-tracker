@@ -249,7 +249,7 @@ pub(super) fn parse_input(attributes: &Map<String, Value>) -> Result<ScheduleInp
             let unit = value
                 .as_str()
                 .ok_or(InputFailure::Invalid("dose_unit", "must be a string"))?;
-            if !UNITS.contains(&unit) {
+            if !supported_unit(unit) {
                 return Err(InputFailure::Invalid("dose_unit", "is invalid"));
             }
             Ok(unit.to_owned())
@@ -368,5 +368,23 @@ mod slot_tests {
             &serde_json::json!({"dose_slots":["breakfast","breakfast"]})
         ));
         assert!(!valid_config(&serde_json::json!({"dose_slots":["coffee"]})));
+    }
+}
+
+#[test]
+fn intervals_require_whole_hours_in_range() {
+    assert!(matches!(
+        parse_interval(&json!("2147483647.0")),
+        Ok(Some(i32::MAX))
+    ));
+    assert!(matches!(
+        parse_interval(&json!("2147483648")),
+        Err(InputFailure::Invalid(_, "is out of range"))
+    ));
+    for invalid in ["0", "1.5", "10000000000"] {
+        assert!(matches!(
+            parse_interval(&json!(invalid)),
+            Err(InputFailure::Invalid(_, "must be a whole positive number"))
+        ));
     }
 }

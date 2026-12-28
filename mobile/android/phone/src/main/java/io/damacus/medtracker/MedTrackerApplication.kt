@@ -34,6 +34,7 @@ class MedTrackerApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         NotificationChannels.registerAll(this)
+        sessionManager.observeSession { TodayWidget.render(this, null) }
         MobileSessionAuthentication.install(this, sessionManager)
         weightTracking
         companionScope.launch {

@@ -45,7 +45,6 @@ use sea_orm::{
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, str::FromStr, sync::Arc};
 use uuid::Uuid;
 pub(super) use writing::browser_list_for_source;
@@ -663,14 +662,6 @@ mod database_diagnostic_tests {
 }
 fn parse_decimal(value: &Value) -> Option<sea_orm::prelude::Decimal> {
     sea_orm::prelude::Decimal::from_str(value.as_str()?).ok()
-}
-fn representation_etag(value: &Value) -> String {
-    let mut value = value.clone();
-    value.sort_all_objects();
-    format!(
-        "\"{}\"",
-        hex::encode(Sha256::digest(value.to_string().as_bytes()))
-    )
 }
 fn local_date(value: NaiveDateTime, settings: Option<&serde_json::Value>) -> NaiveDate {
     calendar::local_date(value, settings)
