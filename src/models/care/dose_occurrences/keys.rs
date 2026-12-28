@@ -1,4 +1,5 @@
 use super::*;
+use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
 

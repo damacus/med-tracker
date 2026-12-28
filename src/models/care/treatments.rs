@@ -9,7 +9,7 @@ use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
     care::{
         administration,
-        dosing::DOSE_UNITS,
+        dosing::{DOSE_UNITS, storage_decimal},
         medications,
         treatment_command::{DosageOptionId, DoseCycle, MedicationId, PersonId, ScheduleType},
         valid_identifier,
@@ -357,10 +357,6 @@ fn database_error(error: sea_orm::DbErr) -> OperationError {
 
 fn parse_decimal(value: &Value) -> Option<Decimal> {
     Decimal::from_str(value.as_str()?).ok()
-}
-fn storage_decimal(value: Decimal, integer: u32, fraction: u32) -> Option<Decimal> {
-    let limit = Decimal::from(10_i64.pow(integer));
-    (value.abs() < limit && value.normalize().scale() <= fraction).then_some(value)
 }
 pub(super) fn supported_unit(unit: &str) -> bool {
     DOSE_UNITS.contains(&unit)

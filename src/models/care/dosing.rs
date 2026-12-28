@@ -22,9 +22,30 @@ pub fn parse_decimal_text(text: &str) -> Option<Decimal> {
     Decimal::from_str_exact(text).ok()
 }
 
+pub(super) fn storage_decimal(value: Decimal, integer: u32, fraction: u32) -> Option<Decimal> {
+    let limit = Decimal::from(10_i64.pow(integer));
+    (value.abs() < limit && value.normalize().scale() <= fraction).then_some(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decimal_storage_limits_and_scale() {
+        for sign in [1, -1] {
+            let inside = Decimal::new(sign * 9_999_999_999, 2);
+            assert_eq!(storage_decimal(inside, 8, 2), Some(inside));
+            assert!(storage_decimal(Decimal::new(sign * 100_000_000, 0), 8, 2).is_none());
+        }
+        assert!(storage_decimal(Decimal::new(1231, 3), 8, 2).is_none());
+        assert_eq!(
+            storage_decimal(Decimal::new(12300, 4), 8, 2)
+                .unwrap()
+                .scale(),
+            4
+        );
+    }
 
     #[test]
     fn decimal_text_requires_plain_digits_and_preserves_scale() {

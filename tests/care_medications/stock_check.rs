@@ -118,3 +118,52 @@ async fn stock_check_updates_scalar_and_option_supply_with_aggregate_audit() {
     assert_eq!(changes - prior_changes, 3);
     fixture.close().await;
 }
+
+#[tokio::test]
+async fn stock_check_validates_duplicates_and_snapshots_in_order_before_writing() {
+    let fixture = Fixture::new().await;
+    let tenant = access::begin(&fixture.runtime, &fixture.scope, None)
+        .await
+        .unwrap();
+    let tx = tenant.transaction();
+    let row = stock_check::read(&tenant, None)
+        .await
+        .unwrap()
+        .rows
+        .into_iter()
+        .find(|row| row.medication_id == fixture.medication_id)
+        .unwrap();
+    let item = |snapshot: &str| stock_check::SubmittedRow {
+        key: row.key.clone(),
+        snapshot: snapshot.to_owned(),
+        quantity: "2".into(),
+    };
+    let audits = fixture.audits().count(tx).await.unwrap();
+    let changes = fixture.changes().count(tx).await.unwrap();
+    for stale_first in [false, true] {
+        let mut items = vec![item(&row.snapshot), item("stale")];
+        if stale_first {
+            items.reverse();
+        }
+        let error = stock_check::apply(&tenant, items, "house_stock_check", None)
+            .await
+            .unwrap_err();
+        if stale_first {
+            assert!(
+                matches!(error, OperationError::Conflict { code, .. } if code == "stale_stock_check")
+            );
+        } else {
+            assert!(matches!(error, OperationError::Validation { .. }));
+        }
+        let stored = medication::Entity::find_by_id(fixture.medication_id)
+            .one(tx)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.current_supply, Some(Decimal::from(10)));
+        assert_eq!(fixture.audits().count(tx).await.unwrap(), audits);
+        assert_eq!(fixture.changes().count(tx).await.unwrap(), changes);
+    }
+    tenant.rollback().await.unwrap();
+    fixture.close().await;
+}
