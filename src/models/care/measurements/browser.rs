@@ -21,7 +21,6 @@ use std::{collections::BTreeSet, sync::OnceLock};
 pub(in crate::models::care) async fn health_tiles(
     page: &BrowserPage,
     person: &crate::views::people::Person,
-    weight_tile: bool,
 ) -> Result<(Vec<super::Reading>, Expr), OperationError> {
     use measurement::Column;
     let tenant = &page.tenant;
@@ -38,11 +37,7 @@ pub(in crate::models::care) async fn health_tiles(
             .filter(Column::Kind.eq(kind.as_str()))
             .order_by_desc(Column::ObservedAt)
             .order_by_desc(Column::Id)
-            .limit(if kind == Kind::BodyWeight && !weight_tile {
-                1
-            } else {
-                8
-            })
+            .limit(if kind == Kind::BodyWeight { 1 } else { 8 })
             .into_query();
         Query::select()
             .column(Asterisk)
@@ -156,13 +151,30 @@ impl Read {
         first: chrono::NaiveDate,
         last: chrono::NaiveDate,
     ) -> Result<sea_orm::Select<measurement::Entity>, OperationError> {
+        Ok(self
+            .weight_query(person)?
+            .filter(measurement::Column::LocalDate.between(first, last)))
+    }
+
+    pub(super) fn weight_query(
+        &self,
+        person: &str,
+    ) -> Result<sea_orm::Select<measurement::Entity>, OperationError> {
         if person != self.subject.portable_id {
             return Err(OperationError::NotFound);
         }
         Ok(self
             .rows()
-            .filter(measurement::Column::Kind.eq(Kind::BodyWeight.as_str()))
-            .filter(measurement::Column::LocalDate.between(first, last)))
+            .filter(measurement::Column::Kind.eq(Kind::BodyWeight.as_str())))
+    }
+
+    pub(super) fn remember_trend(
+        &self,
+        rows: impl Iterator<Item = (i64, i64)>,
+    ) -> Result<(), OperationError> {
+        self.chart_revisions
+            .set(rows.collect())
+            .map_err(|_| OperationError::Unavailable)
     }
 
     fn remember(

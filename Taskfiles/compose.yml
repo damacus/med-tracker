@@ -86,7 +86,7 @@ tasks:
       - '{{if eq .ENV "prod"}}docker image inspect {{.LOCO_IMAGE | default (printf "%s-runtime" .PROJECT) | shellQuote}} >/dev/null{{else}}{{.COMPOSE}} build {{.TOOL}}{{end}}'
       - task: caches
       - '{{if eq .ENV "dev"}}{{.COMPOSE}} stop dev-frontend dev-builder{{else}}true{{end}}'
-      - '{{if eq .ENV "dev"}}{{.COMPOSE}} run --rm --no-deps dev-tool sh -ec ''./node_modules/.bin/tailwindcss --cwd assets -i static/css/app.css -o static/css/compiled.css --minify; cp node_modules/html5-qrcode/html5-qrcode.min.js assets/static/js/html5-qrcode.min.js; cargo install --path . --debug --locked --force --bin med-tracker --target-dir /app/target --root /app/run''{{else}}true{{end}}'
+      - '{{if eq .ENV "dev"}}{{.COMPOSE}} run --rm --no-deps dev-tool sh -ec ''./node_modules/.bin/tailwindcss --cwd assets -i static/css/app.css -o static/css/compiled.css --minify; cp node_modules/echarts/dist/echarts.min.js assets/static/js/echarts.min.js; cp node_modules/html5-qrcode/html5-qrcode.min.js assets/static/js/html5-qrcode.min.js; cargo install --path . --debug --locked --force --bin med-tracker --target-dir /app/target --root /app/run''{{else}}true{{end}}'
       - task: services
       - '{{.COMPOSE}} run --rm --no-deps -e DATABASE_URL=postgres://medtracker:medtracker_password@postgres/medtracker_loco {{if eq .ENV "prod"}}app{{else}}{{.TOOL}} {{.EXECUTABLE}}{{end}} db migrate --environment {{.LOCO_ENV}}'
       - task: provision

@@ -66,7 +66,11 @@
     </div>
   </a>
   {% for tile in health_tiles.tiles %}
+    {% if tile.key == "weight" %}
+    {% include "health_events/weight-tile.html" %}
+    {% else %}
     {% include "health_events/reading-tile.html" %}
+    {% endif %}
   {% endfor %}
   <a data-tile="conditions" aria-labelledby="tile-conditions" class="card card-sm sm:card-md shell-panel min-w-0 scroll-mb-24 no-underline hover:bg-base-200" href="{{ profile }}/conditions?locale={{ lang }}">
     <div class="card-body">
@@ -91,6 +95,8 @@
   {% include "health_events/layout-editor.html" %}
 </section>
 <script src="/assets/{{ asset_version }}/js/person-selector.js" defer></script>
+<script src="/assets/{{ asset_version }}/js/weight-personal.js" defer></script>
+<script src="/assets/{{ asset_version }}/js/weight-trend.js" defer></script>
 <script src="/assets/{{ asset_version }}/js/health-overview.js" defer></script>
 <script src="/assets/{{ asset_version }}/js/health-record.js" defer></script>
 {% endblock content %}

@@ -70,10 +70,7 @@ pub(in crate::models::care) fn show_dashboard_weight(
     saved.implicit_display || saved.choices.display == Display::ReadingsAndAverage
 }
 
-pub(in crate::models::care::measurements) fn read_from(
-    account: &account::Model,
-    person: &str,
-) -> Choices {
+pub(crate) fn read_from(account: &account::Model, person: &str) -> Choices {
     saved(account, person).choices
 }
 

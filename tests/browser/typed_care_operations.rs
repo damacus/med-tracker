@@ -27,6 +27,25 @@ use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
 async fn capture(page: &Page, name: &str) {
+    if name.starts_with("weight-widget-") || name.starts_with("weight-trend-readings-") {
+        page.wait_for_function(
+            r"async () => {
+                await document.fonts.ready;
+                await Promise.allSettled(document.getAnimations()
+                    .filter(animation => animation instanceof CSSTransition)
+                    .map(animation => animation.finished));
+                const plot = document.querySelector('[data-weight-plot]');
+                for (let frame = 0; frame < 2; frame++) {
+                    await new Promise(requestAnimationFrame);
+                    if (!plot?.clientWidth || plot.querySelector('svg')?.clientWidth !== plot.clientWidth) return false;
+                }
+                return document.documentElement.scrollWidth <= innerWidth;
+            }",
+            None,
+        )
+        .await
+        .unwrap();
+    }
     expect(page.locator("body[data-navigation-ready]"))
         .to_be_visible()
         .await
@@ -1083,6 +1102,14 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                     .to_contain_text("73.24")
                     .await
                     .unwrap();
+                expect(page.locator("[data-weight-plot] svg"))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(page.locator("[data-weight-plot]"))
+                    .to_have_count(1)
+                    .await
+                    .unwrap();
                 capture_trend(page, "readings").await;
                 assert_eq!(trend_requests(page).await, ["chart", "state"]);
                 let raw = page.locator("main details:has(> summary:text-is('Readings'))");
@@ -1104,14 +1131,25 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                     .await
                     .unwrap();
                 expect(page.locator("main"))
-                    .to_contain_text("74.56")
+                    .to_contain_text("73.97")
                     .await
                     .unwrap();
                 expect(raw.clone()).to_have_count(0).await.unwrap();
+                assert!(!page.content().await.unwrap().contains("73.24"));
                 page.get_by_role(AriaRole::Button, named("Calendar weeks"))
                     .press("Enter", None)
                     .await
                     .unwrap();
+                for mode in ["Readings + average", "Average only"] {
+                    page.get_by_role(AriaRole::Button, named(mode))
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    expect(page.locator("button[value=calendar_week][aria-pressed=true]"))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                }
                 page.get_by_role(AriaRole::Link, named("Previous period"))
                     .press("Enter", None)
                     .await
@@ -1450,12 +1488,47 @@ async fn measurements_show_latest_weight_once_when_changing_tiles() {
                 save.click(None).await.unwrap();
                 let tile = page.get_by_role(AriaRole::Link, named("Weight"));
                 expect(tile.clone()).to_contain_text("73.68 kg").await.unwrap();
+                expect(summary.locator("[data-summary-kind=weight]")).to_be_hidden().await.unwrap();
+                tile.press("Enter", None).await.unwrap();
+                page.get_by_role(AriaRole::Button, named("Readings + average")).press("Enter", None).await.unwrap();
+                expect(page.locator("[data-weight-plot] svg")).to_be_visible().await.unwrap();
+                page.goto(&overview, None).await.unwrap();
+                expect(tile.clone()).to_contain_text("73.68 kg").await.unwrap();
                 page.reload(None).await.unwrap();
                 expect(tile.clone()).to_be_visible().await.unwrap();
                 expect(summary.clone()).to_be_visible().await.unwrap();
                 expect(summary.locator("[data-summary-kind=weight]")).to_be_hidden().await.unwrap();
                 let reading = tile.inner_text().await.unwrap();
                 assert!(reading.contains("73.68 kg") && !reading.contains("72.35") && !reading.contains("09:30"));
+                assert!(!page.evaluate::<bool>("() => performance.getEntriesByType('resource').some(r => new URL(r.name).searchParams.has('part'))", None::<()>).await.unwrap());
+                edit.press("Enter", None).await.unwrap();
+                size.select_option("2", None).await.unwrap();
+                save.click(None).await.unwrap();
+                expect(page.locator("[data-weight-widget] [data-weight-plot] svg")).to_be_visible().await.unwrap();
+                assert_eq!(trend_requests(page).await, ["chart", "state"]);
+                let start = page.locator("[data-weight-zoom] [data-start]");
+                expect(start.clone()).to_have_value("2026-12-08").await.unwrap();
+                start.fill("2026-12-11", None).await.unwrap();
+                start.press("Tab", None).await.unwrap();
+                expect(start.clone()).to_have_value("2026-12-11").await.unwrap();
+                page.get_by_role(AriaRole::Button, named("All dates")).press("Enter", None).await.unwrap();
+                expect(start).to_have_value("2026-12-08").await.unwrap();
+                for theme in ["light", "dark"] {
+                    harness::device_appearance(page, theme).await;
+                    page.evaluate::<Value>("() => window.scrollTo(0, 0)", None::<()>).await.unwrap();
+                    capture_sizes(page, &format!("weight-widget-{theme}"), 1480).await;
+                }
+                tile.press("Enter", None).await.unwrap();
+                page.get_by_role(AriaRole::Button, named("Direction only")).press("Enter", None).await.unwrap();
+                expect(page.locator("#weight-trend-summary")).to_be_visible().await.unwrap();
+                page.goto(&overview, None).await.unwrap();
+                expect(page.locator("[data-weight-widget] #weight-trend-summary")).to_be_visible().await.unwrap();
+                assert!(!page.content().await.unwrap().contains("73.68"));
+                tile.press("Enter", None).await.unwrap();
+                page.get_by_role(AriaRole::Button, named("Readings + average")).press("Enter", None).await.unwrap();
+                expect(page.locator("[data-weight-plot] svg")).to_be_visible().await.unwrap();
+                page.goto(&overview, None).await.unwrap();
+                expect(page.locator("[data-weight-widget] [data-weight-plot] svg")).to_be_visible().await.unwrap();
                 edit.press("Enter", None).await.unwrap();
                 weight_choice.press("Space", None).await.unwrap();
                 save.click(None).await.unwrap();
@@ -1470,7 +1543,14 @@ async fn measurements_show_latest_weight_once_when_changing_tiles() {
                     .press("Enter", None)
                     .await
                     .unwrap();
-                show_weight_history(page).await;
+                page.get_by_role(AriaRole::Link, named("Reading history"))
+                    .press("Enter", None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(AriaRole::Heading, named("Weight history")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
                 for reading in ["72.35 kg", "73.68 kg"] {
                     expect(page.locator("section[aria-labelledby=readings] ol"))
                         .to_contain_text(reading)

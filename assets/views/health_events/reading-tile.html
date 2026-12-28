@@ -1,7 +1,6 @@
-{% set weight = tile.key == "weight" %}
 <a data-tile="{{ tile.key }}" aria-labelledby="tile-{{ tile.key }}" hidden
    class="card card-sm sm:card-md shell-panel min-w-0 scroll-mb-24 no-underline hover:bg-base-200"
-   href="{{ readings }}{% if weight %}/trend?{% else %}?catalogue=true&amp;kind={{ tile.key }}&amp;{% endif %}locale={{ lang }}">
+   href="{{ readings }}?catalogue=true&amp;kind={{ tile.key }}&amp;locale={{ lang }}">
   <div class="card-body wrap-anywhere">
     <div class="flex items-start justify-between gap-1 text-primary">
       <h2 class="font-semibold" id="tile-{{ tile.key }}">{{ tile.title }}</h2>
