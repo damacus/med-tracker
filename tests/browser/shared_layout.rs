@@ -6,6 +6,58 @@ use sea_orm::{ActiveModelTrait, ConnectionTrait, EntityTrait, IntoActiveModel, S
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn profile_connect_mobile_shows_the_proxy_origin() {
+    harness::proxy_journey(
+        Viewport { width: 1440, height: 1000 },
+        |journey| {
+            Box::pin(async move {
+                let page = &journey.page;
+                let request = page.context().unwrap().request().await.unwrap();
+                let login = request.post(&format!("{}/api/auth/sign-in/email", journey.origin),
+                    playwright_rs::protocol::FetchOptions::builder()
+                        .headers(std::collections::HashMap::from([
+                            ("Origin".into(), "https://medtracker.example.org:8443".into()),
+                            ("Content-Type".into(), "application/json".into()),
+                        ]))
+                        .post_data(serde_json::json!({"email":"persistence@example.test","password":"password"}).to_string())
+                        .build()).await.unwrap();
+                assert_eq!(login.status(), 200);
+                page.goto(&format!("{}/profile", journey.origin), None).await.unwrap();
+                let summary = page.locator("#profile-connect-mobile summary");
+                summary.focus().await.unwrap();
+                page.keyboard().press("Enter", None).await.unwrap();
+                let address = page.locator("#profile-connect-mobile code");
+                expect(address).to_have_text("https://medtracker.example.org:8443").await.unwrap();
+                expect(page.locator("#profile-connect-mobile svg")).to_be_visible().await.unwrap();
+                let expanded = page.evaluate::<bool>(r#"async () => {
+                    const panel = document.querySelector('#profile-connect-mobile');
+                    const deadline = performance.now() + 3000;
+                    while (performance.now() < deadline) {
+                        await new Promise(requestAnimationFrame);
+                        if (panel.open && panel.querySelector('code').getBoundingClientRect().bottom
+                            <= panel.getBoundingClientRect().bottom) return true;
+                    }
+                    return false;
+                }"#, None::<()>).await.unwrap();
+                assert!(expanded);
+                for (width, height) in [(1440, 1000), (390, 844)] {
+                    page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                    for mode in ["light", "dark"] {
+                        harness::device_appearance(page, mode).await;
+                        page.evaluate::<bool>(r#"() => {
+                          document.querySelector('#profile-connect-mobile').scrollIntoView({block:'center',behavior:'instant'});
+                          return true;
+                        }"#, None::<()>).await.unwrap();
+                        capture(page, &format!("connect-mobile-{width}-{mode}")).await;
+                    }
+                }
+            })
+        },
+    ).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn shared_layout_favicon_loads_on_login_and_dashboard() {
     harness::journey(
         Viewport {

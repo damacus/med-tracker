@@ -2473,6 +2473,11 @@ ga:
     paused: 'Ní féidir an leigheas a thógáil: ar sos'
     overlapping_prescription_restriction: 'Ní féidir an leigheas a thógáil: leagann oideas gníomhach eile don leigheas seo teorainn ama níos déine síos.'
   profiles:
+    connect_mobile:
+      title: "Ceangail an aip mhóibíleach"
+      description: "Socraigh MedTracker ar d’iPhone nó d’iPad."
+      instructions: "Oscail MedTracker, roghnaigh Scan cód QR agus scan an cód seo. Seiceáil seoladh an fhreastalaí sula síníonn tú isteach."
+      manual: "Is féidir leat an seoladh seo a chur isteach de láimh freisin."
     personal:
       full_name: "Ainm iomlán"
       use_display_name: "Úsáid ainm taispeána"

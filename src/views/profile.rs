@@ -1,6 +1,28 @@
 use serde::Serialize;
 
 #[derive(Serialize)]
+pub(crate) struct MobileConnection {
+    origin: String,
+    svg: String,
+}
+
+impl MobileConnection {
+    pub(crate) fn new(url: &url::Url) -> Option<Self> {
+        if url.scheme() != "https" || url.port() == Some(0) {
+            return None;
+        }
+        let origin = url.origin().ascii_serialization();
+        let code = qrcode::QrCode::new(origin.as_bytes()).ok()?;
+        let document = code.render::<qrcode::render::svg::Color>().build();
+        let (_, svg) = document.split_once("?>")?;
+        Some(Self {
+            origin,
+            svg: svg.to_owned(),
+        })
+    }
+}
+
+#[derive(Serialize)]
 pub(crate) struct Profile {
     pub person_id: String,
     pub account_id: String,

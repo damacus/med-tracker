@@ -43,6 +43,11 @@ settings:
     trace_sample_ratio: 1.0
     service_instance_id: ""
   public_origin: <%= get_env(name="MEDTRACKER_PUBLIC_ORIGIN", default="") %>
+  discovery:
+    enabled: |-
+      <%= get_env(name="MEDTRACKER_DISCOVERY_ENABLED", default="false") | indent(width=6) %>
+    name: |-
+      <%= get_env(name="MEDTRACKER_DISCOVERY_NAME", default="MedTracker") | indent(width=6) %>
   time_zone: <%= get_env(name="TZ", default="UTC") %>
   registration:
     invite_only: <%= get_env(name="INVITE_ONLY", default="") %>

@@ -1935,6 +1935,8 @@ async fn public_origin_auth_discovery_and_secure_session_use_proxy_origin() {
     let account_id = fixture.account.id;
     assert_ne!(boot.app_context.config.server.port, 1356);
     let request = server(&boot);
+    let anonymous = request.get("/profile").await;
+    assert!(!anonymous.text().contains("profile-connect-mobile"));
     let discovery = request.get("/.well-known/oauth-authorization-server").await;
     assert_eq!(discovery.status_code(), 200);
     let discovery = discovery.json::<Value>();
@@ -1966,6 +1968,14 @@ async fn public_origin_auth_discovery_and_secure_session_use_proxy_origin() {
             .any(|part| part.trim().eq_ignore_ascii_case("secure"))
     );
     let cookie = header.split(';').next().unwrap();
+    let profile = request.get("/profile").add_header("cookie", cookie).await;
+    assert_eq!(profile.status_code(), 200);
+    let html = profile.text();
+    assert!(html.contains("profile-connect-mobile"));
+    assert!(html.contains("https:&#x2F;&#x2F;mt-proof.localhost:1356") || html.contains(public));
+    let code = qrcode::QrCode::new(public).unwrap();
+    let svg = code.render::<qrcode::render::svg::Color>().build();
+    assert!(html.contains(svg.split_once("?>").unwrap().1));
     let session = request
         .get("/api/auth/get-session")
         .add_header("cookie", cookie)

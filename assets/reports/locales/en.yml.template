@@ -2833,6 +2833,11 @@ en:
         metric_label: Review
         metric_value: Schedule
   profiles:
+    connect_mobile:
+      title: "Connect mobile app"
+      description: "Set up MedTracker on your iPhone or iPad."
+      instructions: "Open MedTracker, choose Scan QR Code and scan this code. Check the server address before you sign in."
+      manual: "You can also enter this address manually."
     personal:
       full_name: "Full name"
       use_display_name: "Use a display name"

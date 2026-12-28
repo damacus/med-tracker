@@ -2825,6 +2825,11 @@ pt:
         metric_label: Rever
         metric_value: Horário
   profiles:
+    connect_mobile:
+      title: "Ligar a aplicação móvel"
+      description: "Configure o MedTracker no seu iPhone ou iPad."
+      instructions: "Abra o MedTracker, selecione Ler código QR e leia este código. Verifique o endereço do servidor antes de iniciar sessão."
+      manual: "Também pode introduzir este endereço manualmente."
     personal:
       full_name: "Nome completo"
       use_display_name: "Usar um nome de exibição"

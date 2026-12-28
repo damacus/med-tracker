@@ -32,6 +32,8 @@ controllers:
           PORT: "5150"
           MEDTRACKER_PUBLIC_HOST: https://med-tracker.example.org
           MEDTRACKER_PUBLIC_ORIGIN: https://med-tracker.example.org
+          MEDTRACKER_DISCOVERY_ENABLED: "false"
+          MEDTRACKER_DISCOVERY_NAME: MedTracker
           MEDTRACKER_COOKIE_SECURE: "true"
         securityContext: &containerSecurity
           allowPrivilegeEscalation: false
