@@ -247,54 +247,6 @@ pub async fn seed_care_doses(db: &DatabaseConnection) {
     .expect("seed person medication");
 }
 
-pub async fn seed_care_medications(db: &DatabaseConnection) {
-    seed_verified_user(db).await;
-
-    person_access_grants::Entity::insert(person_access_grants::ActiveModel {
-        id: Set(88001),
-        household_id: Set(72001),
-        household_membership_id: Set(74001),
-        person_id: Set(73001),
-        access_level: Set("manage".into()),
-        relationship_type: Set("self".into()),
-        created_at: Set(now()),
-        updated_at: Set(now()),
-        ..Default::default()
-    })
-    .exec(db)
-    .await
-    .expect("seed access grant");
-
-    locations::Entity::insert(locations::ActiveModel {
-        id: Set(89001),
-        household_id: Set(72001),
-        name: Set("Synthetic stock cabinet".into()),
-        created_at: Set(now()),
-        updated_at: Set(now()),
-        ..Default::default()
-    })
-    .exec(db)
-    .await
-    .expect("seed location");
-
-    medications::Entity::insert(medications::ActiveModel {
-        id: Set(90001),
-        household_id: Set(72001),
-        created_by_membership_id: Set(Some(74001)),
-        location_id: Set(89001),
-        name: Set(Some("Synthetic stock tablets".into())),
-        current_supply: Set(Some(Decimal::new(10, 0))),
-        dose_amount: Set(Some(2.0)),
-        dose_unit: Set(Some("tablet".into())),
-        created_at: Set(now()),
-        updated_at: Set(now()),
-        ..Default::default()
-    })
-    .exec(db)
-    .await
-    .expect("seed medication");
-}
-
 /// Seed native and SMART OAuth clients.
 #[allow(dead_code)]
 pub async fn seed_oauth_clients(db: &DatabaseConnection) {
