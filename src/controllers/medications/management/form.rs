@@ -151,10 +151,7 @@ pub(super) fn view(
     data["selected_location"] = json!(forms::field(draft, "location_id").parse::<i64>().ok());
     data["location_invalid"] = json!(errors.iter().any(|error| error["field"] == "location_id"));
     data["unit_invalid"] = json!(errors.iter().any(|error| error["field"] == "dose_unit"));
-    data["units"] = json!([
-        "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop", "sachet",
-        "pad"
-    ]);
+    data["units"] = json!(crate::models::care::dosing::DOSE_UNITS);
     for (group, names) in [
         ("identity_fields", &["name", "friendly_name"][..]),
         ("dose_fields", &["dose_amount"][..]),

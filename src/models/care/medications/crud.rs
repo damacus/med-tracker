@@ -5,10 +5,8 @@ mod input;
 mod persistence;
 mod validation;
 
-pub use input::{
-    CreateInput, Field, LocationId, MedicationCreate, MedicationInput, ScheduleType,
-    parse_decimal_text,
-};
+pub use crate::models::care::dosing::parse_decimal_text;
+pub use input::{CreateInput, Field, LocationId, MedicationCreate, MedicationInput, ScheduleType};
 
 use super::*;
 use crate::models::entities::{api_tombstone, person, person_medication, schedule};

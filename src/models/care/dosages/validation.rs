@@ -1,5 +1,5 @@
 use super::*;
-use crate::models::care::valid_identifier;
+use crate::models::care::{dosing::parse_decimal_text, valid_identifier};
 
 #[derive(Clone)]
 pub(super) struct MedicationId(String);
@@ -167,24 +167,6 @@ fn parse_optional_stock(raw: Option<Option<String>>) -> Option<Option<Option<Dec
             storage_decimal(parse_decimal_text(&value)?, 8, 2).map(|value| Some(Some(value)))
         }
     }
-}
-
-fn parse_decimal_text(text: &str) -> Option<Decimal> {
-    let unsigned = text.strip_prefix('-').unwrap_or(text);
-    let mut parts = unsigned.split('.');
-    let whole = parts.next()?;
-    if whole.is_empty() || !whole.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    if let Some(fraction) = parts.next()
-        && (fraction.is_empty() || !fraction.bytes().all(|byte| byte.is_ascii_digit()))
-    {
-        return None;
-    }
-    if parts.next().is_some() {
-        return None;
-    }
-    Decimal::from_str_exact(text).ok()
 }
 
 #[derive(Default)]
