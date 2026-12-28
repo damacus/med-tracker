@@ -93,6 +93,7 @@ import io.damacus.medtracker.ui.medication.MedicationListScreen
 import io.damacus.medtracker.ui.medication.MedicationViewModel
 import io.damacus.medtracker.ui.profile.ProfileScreen
 import io.damacus.medtracker.ui.profile.ProfileViewModel
+import io.damacus.medtracker.ui.profile.WithingsHistoryScreen
 import io.damacus.medtracker.ui.reports.ReportsScreen
 import io.damacus.medtracker.ui.reports.ReportsViewModel
 import io.damacus.medtracker.ui.schedule.ScheduleFormScreen
@@ -925,7 +926,13 @@ private fun MedTrackerApp(
                                     )
                                 }
                                 AppDestination.Profile -> {
-                                    ProfileScreen(
+                                    var showHistory by remember(sessionRevision, session.serverUrl, session.user?.id) {
+                                        mutableStateOf(false)
+                                    }
+                                    if (showHistory) {
+                                        BackHandler(enabled = !drawerState.isOpen) { showHistory = false }
+                                        WithingsHistoryScreen(session = session, onBack = { showHistory = false })
+                                    } else ProfileScreen(
                                         session = session,
                                         activePerson = dashboardUiState.dashboardData.selectedPerson,
                                         notificationPreferences = profileUiState.notificationPreferences,
@@ -943,6 +950,7 @@ private fun MedTrackerApp(
                                         onRetryLoadPreferences = {
                                             profileViewModel.loadNotificationPreferences()
                                         },
+                                        onOpenWithingsHistory = { showHistory = true },
                                         onLogoutClick = { mainViewModel.logout(sessionRevision) }
                                     )
                                 }

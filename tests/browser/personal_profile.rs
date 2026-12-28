@@ -16,6 +16,118 @@ use std::sync::{
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn connected_services_chooses_a_personal_import() {
+    harness::withings_journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                page.goto(&format!("{}/profile", journey.origin), None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Connected services"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                let connect = page.get_by_role(AriaRole::Button, named("Connect Withings"));
+                expect(connect.clone()).to_be_visible().await.unwrap();
+                let choice = page.locator("input[name=intraday]");
+                choice.focus().await.unwrap();
+                page.keyboard().press("Space", None).await.unwrap();
+                expect(choice).to_be_checked().await.unwrap();
+                let directory = std::path::Path::new("docs/screenshots/connected-services");
+                std::fs::create_dir_all(directory).unwrap();
+                for (size, width) in [("mobile", 390), ("desktop", 1440)] {
+                    page.set_viewport_size(Viewport { width, height: 900 })
+                        .await
+                        .unwrap();
+                    for theme in ["light", "dark"] {
+                        harness::device_appearance(page, theme).await;
+                        connect.focus().await.unwrap();
+                        expect(connect.clone()).to_be_focused().await.unwrap();
+                        page.screenshot_to_file(
+                            &directory.join(format!("connect-{size}-{theme}.png")),
+                            ScreenshotOptions::builder()
+                                .animations(Animations::Disabled)
+                                .full_page(true)
+                                .build(),
+                        )
+                        .await
+                        .unwrap();
+                    }
+                }
+                page.locator("input[name=intraday]")
+                    .uncheck(None)
+                    .await
+                    .unwrap();
+                page.locator("input[name=start]")
+                    .fill("2026-01-01", None)
+                    .await
+                    .unwrap();
+                connect.click(None).await.unwrap();
+                let confirm = page.get_by_role(AriaRole::Button, named("Confirm and import"));
+                expect(confirm.clone()).to_be_visible().await.unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("900001")
+                    .await
+                    .unwrap();
+                confirm.click(None).await.unwrap();
+                let stop =
+                    page.get_by_role(AriaRole::Button, named("Disconnect and keep readings"));
+                expect(stop.clone()).to_be_visible().await.unwrap();
+                let main = page.locator("main");
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                while !main.inner_text().await.unwrap().contains("weight · 72.4") {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "No reading arrived from the simulator"
+                    );
+                    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                    page.reload(None).await.unwrap();
+                }
+                let audit = med_tracker::models::_entities::versions::Entity::find()
+                    .filter(
+                        med_tracker::models::_entities::versions::Column::Event
+                            .eq("connected_service_import"),
+                    )
+                    .one(&journey.admin)
+                    .await
+                    .unwrap()
+                    .expect("audit import alongside the reading");
+                assert_eq!(audit.audit_context["changed"], 1);
+                assert!(!audit.audit_context.to_string().contains("72.4"));
+                stop.click(None).await.unwrap();
+                expect(page.locator("main"))
+                    .to_contain_text("Disconnected")
+                    .await
+                    .unwrap();
+                expect(main).to_contain_text("weight · 72.4").await.unwrap();
+                page.locator("main details summary")
+                    .click(None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Button, named("Delete all my Withings readings"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(connect).to_be_visible().await.unwrap();
+                expect(page.locator("main"))
+                    .not()
+                    .to_contain_text("Withings history")
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn push_status_waits_for_the_notifications_panel() {
     harness::journey(
         Viewport {

@@ -490,7 +490,7 @@ fn sql(query: &str, values: impl IntoIterator<Item = sea_orm::Value>) -> Stateme
     Statement::from_sql_and_values(DbBackend::Postgres, query, values)
 }
 
-pub(super) async fn transaction(
+pub(crate) async fn transaction(
     db: &DatabaseConnection,
 ) -> Result<DatabaseTransaction, AuthenticationError> {
     let transaction = db.begin().await.map_err(unavailable)?;

@@ -47,6 +47,7 @@
           <a class="btn btn-soft btn-primary" href="{{ profile_path }}?panel=plans{% if profile_context_query %}&amp;{{ profile_context_query }}{% endif %}#profile" data-profile-flow-entry="plans">{{ labels.profiles.personal.plans }}</a>
           <a class="btn btn-soft btn-primary" href="/profile/guardian-declarations">{{ labels.guardian_declarations.title }}</a>
           <a class="btn btn-soft btn-primary" href="/profile/care-sharing">{{ labels.care_sharing.title }}</a>
+          {% if connected_services_enabled | default(value=false) %}<a class="btn btn-soft btn-primary" href="/profile/connected-services">Connected services</a>{% endif %}
         </div>
       </section>
       <div class="profile-settings grid gap-3">

@@ -89,10 +89,15 @@ pub struct Journey {
 
 impl Journey {
     async fn start(viewport: Viewport, smtp_port: Option<u16>) -> Self {
-        Self::configured(viewport, smtp_port, None).await
+        Self::configured(viewport, smtp_port, None, None).await
     }
 
-    async fn configured(viewport: Viewport, smtp_port: Option<u16>, issuer: Option<&str>) -> Self {
+    async fn configured(
+        viewport: Viewport,
+        smtp_port: Option<u16>,
+        issuer: Option<&str>,
+        withings: Option<u16>,
+    ) -> Self {
         let uri = template::owned_database_url();
         template::prepare(&uri, "browser_template", |admin| async move {
             fixtures::seed_core(&admin).await;
@@ -102,9 +107,15 @@ impl Journey {
         .await;
         let db =
             OwnedDatabase::clone(&uri, "browser_template", "browser_", "browser_runtime_").await;
-        let booted = AssertUnwindSafe(Self::boot(&db.runtime_uri, viewport, smtp_port, issuer))
-            .catch_unwind()
-            .await;
+        let booted = AssertUnwindSafe(Self::boot(
+            &db.runtime_uri,
+            viewport,
+            smtp_port,
+            issuer,
+            withings,
+        ))
+        .catch_unwind()
+        .await;
         let (server, log, playwright, context, page, origin) = match booted {
             Ok(parts) => parts,
             Err(payload) => {
@@ -129,6 +140,7 @@ impl Journey {
         viewport: Viewport,
         smtp_port: Option<u16>,
         issuer: Option<&str>,
+        withings: Option<u16>,
     ) -> (
         KillOnDrop,
         Arc<Mutex<String>>,
@@ -144,8 +156,22 @@ impl Journey {
             .port();
         let origin = format!("http://localhost:{port}");
         let mut command = Command::new(env!("CARGO_BIN_EXE_med-tracker"));
+        if let Some(simulator_port) = withings {
+            command
+                .env(
+                    "MEDTRACKER_WITHINGS_SIMULATOR_PORT",
+                    simulator_port.to_string(),
+                )
+                .env("MEDTRACKER_WITHINGS_SIMULATOR", "true")
+                .env("MEDTRACKER_WITHINGS_KEY", "ab".repeat(32))
+                .env(
+                    "MEDTRACKER_WITHINGS_REDIRECT_URI",
+                    format!("{origin}/profile/connected-services/withings/callback"),
+                );
+        }
         command
             .args(["start", "--environment", "test"])
+            .args(withings.map(|_| "--server-and-worker"))
             .env("TZ", "UTC")
             .env("BINDING", "127.0.0.1")
             .env("PORT", port.to_string())
@@ -340,11 +366,52 @@ where
     run_journey(viewport, None, body).await;
 }
 
+pub async fn withings_journey<F>(viewport: Viewport, body: F)
+where
+    F: FnOnce(&mut Journey) -> std::pin::Pin<Box<dyn Future<Output = ()> + '_>>,
+{
+    let mut simulator = KillOnDrop(
+        Command::new("node")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["--input-type=module","-e",
+                "import { createSimulator } from './scripts/withings/server.mjs'; const s = createSimulator(); s.listen(0, '127.0.0.1', () => console.log(s.address().port));"])
+            .stdout(Stdio::piped()).spawn().unwrap()
+    );
+    let stdout = simulator.0.stdout.take().unwrap();
+    let port = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::task::spawn_blocking(move || {
+            std::io::BufReader::new(stdout)
+                .lines()
+                .next()
+                .unwrap()
+                .unwrap()
+                .parse::<u16>()
+                .unwrap()
+        }),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let response = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/sim/seed"))
+        .form(&[("family", "weight")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["status"],
+        0
+    );
+    let journey = Journey::configured(viewport, None, None, Some(port)).await;
+    run_started_journey(journey, None, Duration::from_secs(60), body).await;
+}
+
 pub async fn provider_journey<F>(viewport: Viewport, issuer: &str, body: F)
 where
     F: FnOnce(&mut Journey) -> std::pin::Pin<Box<dyn Future<Output = ()> + '_>>,
 {
-    let journey = Journey::configured(viewport, None, Some(issuer)).await;
+    let journey = Journey::configured(viewport, None, Some(issuer), None).await;
     run_started_journey(journey, None, Duration::from_secs(60), body).await;
 }
 

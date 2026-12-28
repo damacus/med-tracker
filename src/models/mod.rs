@@ -4,6 +4,7 @@ pub(crate) mod audit_context;
 pub(crate) mod authorization;
 pub mod care;
 pub mod clinical_transfer;
+pub mod connected_services;
 pub mod entities;
 pub mod errors;
 mod household_tenancy;

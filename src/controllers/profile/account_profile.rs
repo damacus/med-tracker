@@ -16,6 +16,7 @@ struct ProfileQuery {
 }
 
 mod avatar;
+pub(crate) mod connected_services;
 pub(crate) mod history;
 pub(crate) mod person_schedules;
 
@@ -24,6 +25,14 @@ pub fn routes() -> Routes {
         .prefix("/profile")
         .add("/", get(show).post(save))
         .add("/history", get(history::index))
+        .add(
+            "/connected-services",
+            get(connected_services::index).post(connected_services::save),
+        )
+        .add(
+            "/connected-services/withings/callback",
+            get(connected_services::callback),
+        )
         .add("/care-history/{person_id}", get(history::care_history))
         .add(
             "/care-history/{person_id}/referrals",
@@ -652,6 +661,9 @@ impl AccountPage<'_> {
         data["upload_error"] = json!(setting == Some("avatar_upload"));
         data["avatar_picker_open"] = json!(avatar_saved || setting == Some("avatar"));
         data["can_edit_profile"] = json!(true);
+        data["connected_services_enabled"] = json!(
+            crate::models::connected_services::service::enabled(self.ctx)
+        );
         data["gravatar_url"] = json!(gravatar_url);
         data["gravatar_enabled"] = json!(gravatar_enabled);
         data["selected_gravatar"] = json!(if setting == Some("gravatar") {

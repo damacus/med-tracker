@@ -36,6 +36,10 @@ Access](user-management.md#household-roles).
 - [Set performance budgets per request and fixture](adrs/0032-page-performance-evidence.md).
 - [Use DaisyUI defaults for web components](adrs/0033-daisyui-component-decisions.md).
 
+Proposed connected services decisions cover [personal connections](adrs/0034-connected-health-services.md),
+[source identity](adrs/0035-imported-health-data.md) and
+[disclosure and withdrawal](adrs/0036-connected-service-disclosure.md).
+
 An active minor who has no effective guardian in any household may have an
 eligible open local guardian link restored, or a household owner or administrator
 may appoint a currently eligible adult participant through the dedicated

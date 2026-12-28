@@ -26,6 +26,7 @@ use crate::views::{
 };
 
 mod avatar;
+mod connected_services;
 mod guardian_declarations;
 mod person_schedules;
 mod personal_history;
@@ -38,6 +39,10 @@ pub fn routes() -> Routes {
         .add("/households", get(households))
         .add("/profile", get(profile).patch(update_profile))
         .add("/profile/history", get(personal_history::index))
+        .add(
+            "/profile/connected-services/withings/observations",
+            get(connected_services::index),
+        )
         .add("/referrals", get(referrals::index).post(referrals::create))
         .add("/referrals/{id}", get(referrals::show))
         .add("/referrals/{id}/evidence", post(referrals::update))

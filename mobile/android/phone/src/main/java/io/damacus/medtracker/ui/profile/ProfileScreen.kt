@@ -79,6 +79,7 @@ fun ProfileScreen(
     onBiometricLockChange: (Boolean) -> Unit = {},
     onUpdateNotificationPreferences: (NotificationPreferencesDto) -> Unit = {},
     onRetryLoadPreferences: () -> Unit = {},
+    onOpenWithingsHistory: (() -> Unit)? = null,
     onLogoutClick: () -> Unit
 ) {
     val user = session.user
@@ -212,6 +213,12 @@ fun ProfileScreen(
                     label = "Active Household",
                     value = household?.name ?: "Default Household"
                 )
+            }
+
+            if (onOpenWithingsHistory != null) {
+                SectionCard(title = "Connected services") {
+                    TextButton(onClick = onOpenWithingsHistory) { Text("My Withings history") }
+                }
             }
 
             // Notification Preferences
