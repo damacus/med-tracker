@@ -1140,6 +1140,16 @@ async fn weight_trend_direction_only_survives_reading_history_and_back_navigatio
                     .press("Enter", None)
                     .await
                     .unwrap();
+                for mode in ["Readings + average", "Average only"] {
+                    page.get_by_role(AriaRole::Button, named(mode))
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    expect(page.locator("button[value=calendar_week][aria-pressed=true]"))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                }
                 page.get_by_role(AriaRole::Link, named("Previous period"))
                     .press("Enter", None)
                     .await

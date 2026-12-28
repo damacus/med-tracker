@@ -35,6 +35,7 @@
   {% else %}
   <form method="post" action="{{ trend_url }}" data-weight-trend-preference>
     {% include "people/weight-trend-context.html" %}
+    {% if weekly %}<input type="hidden" name="weekly" value="1">{% endif %}
     <div role="group" aria-label="{{ t.display }}" class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
       <button class="btn btn-soft col-span-2 {% if choices.display == 'readings_and_average' %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="display" value="readings_and_average" aria-pressed="{{ choices.display == 'readings_and_average' }}">{{ t.readings_average }}</button>
       <button class="btn btn-soft {% if choices.display == 'average_only' %}btn-primary inset-ring-2 inset-ring-primary{% endif %}" name="display" value="average_only" aria-pressed="{{ choices.display == 'average_only' }}">{{ t.average_only }}</button>

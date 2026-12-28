@@ -16,8 +16,8 @@
   {% if history.points | length > 1 %}
   <div data-weight-plot hidden class="h-64 min-w-0 w-full overflow-hidden sm:h-80"></div>
   <div data-weight-zoom hidden class="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
-    <label class="grid gap-1"><span class="label">{{ labels.measurements.from }}</span><input type="date" class="input input-sm w-full" data-start></label>
-    <label class="grid gap-1"><span class="label">{{ labels.measurements.through }}</span><input type="date" class="input input-sm w-full" data-end></label>
+    <label class="grid gap-1"><span class="label">{{ labels.measurements.from }} (UTC)</span><input type="date" class="input input-sm w-full" data-start></label>
+    <label class="grid gap-1"><span class="label">{{ labels.measurements.through }} (UTC)</span><input type="date" class="input input-sm w-full" data-end></label>
     <button type="button" class="btn btn-ghost btn-sm col-span-2" hidden>{{ t.reset }}</button>
   </div>
   {% endif %}

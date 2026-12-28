@@ -48,7 +48,8 @@ The large Health widget and Weight page default to a single person's
 full history when figures are enabled. The web projection orders current
 observations by instant and ID, averages the last three canonical kilogram
 values before rounding, and labels each point with its observation-local
-date. Zooming does not change the calculation. With individual readings
+date. The time axis and date controls use UTC so a clock change cannot
+reverse the order of observations. Zooming does not change the calculation. With individual readings
 enabled, the first two points use the available observations. Average only
 starts with the first complete window and omits individual weights.
 Direction only remains the default and uses the existing qualitative view.

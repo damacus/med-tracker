@@ -45,7 +45,7 @@ fn project(rows: &[Sample], individual: bool) -> Result<History, OperationError>
                 .checked_add_signed(Duration::seconds(row.offset_seconds.into()))
                 .ok_or(OperationError::Unavailable)?;
             points.push(Point {
-                at: local.and_utc().timestamp_millis(),
+                at: row.observed_at.and_utc().timestamp_millis(),
                 date: local.format("%Y-%m-%d %H:%M").to_string(),
                 average: format!("{:.2}", average.round_dp(2)),
                 weight: individual.then(|| format!("{:.2}", row.kg.round_dp(2))),
@@ -108,9 +108,7 @@ mod tests {
         assert_eq!(one.points[0].date, "2026-07-02 00:15");
         assert_eq!(
             one.points[0].at,
-            (sample.observed_at + Duration::hours(1))
-                .and_utc()
-                .timestamp_millis()
+            sample.observed_at.and_utc().timestamp_millis()
         );
         assert!(project(&[], true).unwrap().points.is_empty());
         assert!(
@@ -119,6 +117,24 @@ mod tests {
                 .points
                 .is_empty()
         );
+        let rollback = project(
+            &[
+                Sample {
+                    observed_at: "2026-10-25T00:45:00".parse().unwrap(),
+                    ..sample.clone()
+                },
+                Sample {
+                    observed_at: "2026-10-25T01:15:00".parse().unwrap(),
+                    offset_seconds: 0,
+                    ..sample.clone()
+                },
+            ],
+            true,
+        )
+        .unwrap();
+        assert_eq!(rollback.points[0].date, "2026-10-25 01:45");
+        assert_eq!(rollback.points[1].date, "2026-10-25 01:15");
+        assert_eq!(rollback.points[1].at - rollback.points[0].at, 1_800_000);
         let large = project(&vec![sample; 10_001], true).unwrap();
         assert!(large.dense && large.latest.is_none() && large.points.is_empty());
     }

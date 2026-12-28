@@ -42,6 +42,7 @@ pub(in crate::controllers::people) struct PreferenceForm {
     #[serde(default)]
     locale: String,
     point: Option<NaiveDate>,
+    weekly: Option<u8>,
     saved_display: Display,
     saved_period: Period,
     display: Option<Display>,
@@ -177,6 +178,7 @@ async fn open(
     if personal {
         trend.push_str("&personal=1");
     }
+    data["weekly"] = json!(location.weekly == Some(1));
     data["personal"] = json!(personal);
     let today = Utc::now()
         .with_timezone(&page.principal().time_zone())
@@ -301,7 +303,7 @@ async fn apply(page: &Page, form: PreferenceForm) -> DomainResult<String, Operat
         _ => return Err(crate::models::care::measurements::trends::invalid_range()),
     };
     preferences::write(page.tenant(), &form.person_id, expected, change).await?;
-    let weekly = if form.period.is_some() {
+    let weekly = if form.period.is_some() || form.weekly == Some(1) {
         "&weekly=1"
     } else {
         ""
