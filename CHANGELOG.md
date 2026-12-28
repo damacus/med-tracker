@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.23](https://github.com/damacus/med-tracker/compare/v0.6.22...v0.6.23) (2026-12-28)
+
+
+### Features
+
+* **health:** show personal weight trends on the dashboard and Weight page ([#3563](https://github.com/damacus/med-tracker/issues/3563)) ([4f4e92c](https://github.com/damacus/med-tracker/commit/4f4e92c52056d0829cff5c88d440e0d45218fcf1))
+
+
+### Bug Fixes
+
+* **health:** show weight without daily targets ([#3562](https://github.com/damacus/med-tracker/issues/3562)) ([015093f](https://github.com/damacus/med-tracker/commit/015093fcbb4828d89d6753e984a1f43f7a87b233))
+* **profile:** explain avatar and upload failures ([#3560](https://github.com/damacus/med-tracker/issues/3560)) ([75e1898](https://github.com/damacus/med-tracker/commit/75e1898725e52d9e804de6c9c36a4705e4d6fee4))
+* **profile:** explain provider linking failures ([#3559](https://github.com/damacus/med-tracker/issues/3559)) ([423e49e](https://github.com/damacus/med-tracker/commit/423e49edfab1c46d01f9a4e5598b54622e34ddd6))
+* **profile:** keep Gravatar saves working across requests ([#3564](https://github.com/damacus/med-tracker/issues/3564)) ([74e3929](https://github.com/damacus/med-tracker/commit/74e392997d4c98a363984ae52d731e9b163acbbd))
+
 ## [0.6.22](https://github.com/damacus/med-tracker/compare/v0.6.21...v0.6.22) (2026-12-27)
 
 
