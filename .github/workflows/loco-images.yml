@@ -79,7 +79,7 @@ jobs:
       - &ruby
         uses: ruby/setup-ruby@c04864c8440636611d91260c6d4f607989d5d39e # v1.351.0
         with:
-          ruby-version: "4.0.10"
+          ruby-version: "4.1.0"
       - name: Read the Docker Rust version
         id: rust_version
         run: |

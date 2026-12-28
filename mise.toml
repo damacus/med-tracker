@@ -6,4 +6,4 @@
 "cargo:cargo-deny" = "0.22.3"
 lefthook = "2.3.3"
 node = "26"
-ruby = "4.0.10"
+ruby = "4.1.0"
