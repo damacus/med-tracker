@@ -9,6 +9,7 @@ mod data_exports;
 mod dosages;
 mod dose_history;
 mod dose_occurrences;
+mod dose_slots;
 mod health_events;
 mod input;
 mod invitations;
@@ -491,6 +492,10 @@ pub fn routes() -> Routes {
         .add(
             "/{household_id}/people/{id}",
             get(people::show).patch(people::update).put(people::update),
+        )
+        .add(
+            "/{household_id}/people/{id}/dose_slots",
+            get(dose_slots::show).put(dose_slots::update),
         )
         .add(
             "/{household_id}/locations",

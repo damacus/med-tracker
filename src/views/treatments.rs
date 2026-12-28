@@ -8,6 +8,8 @@ pub struct Schedule {
     pub person_schedule_id: Option<String>,
     pub clinical_revision: Option<i64>,
     pub origin_time_zone: Option<String>,
+    pub execution_time_zone: String,
+    pub has_source_dosage_option: bool,
     pub frequency: Option<String>,
     pub start_date: Option<String>,
     pub end_date: Option<String>,

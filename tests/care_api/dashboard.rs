@@ -10,7 +10,7 @@ use sea_orm::{
     prelude::Decimal,
 };
 
-fn schedule(app: &Application, kind: i32, config: Value) -> schedules::ActiveModel {
+pub(super) fn schedule(app: &Application, kind: i32, config: Value) -> schedules::ActiveModel {
     let now = chrono::Utc::now().naive_utc();
     schedules::ActiveModel {
         household_id: Set(app.fixture.household.id),
@@ -1304,6 +1304,7 @@ async fn dashboard_stock_uses_the_selected_dosage_without_exposing_recording_opt
             .unwrap();
         let schedule = Application::assert_status(response, 200).await;
         assert!(schedule["data"].get("source_dosage_option_id").is_none());
+        assert_eq!(schedule["data"]["has_source_dosage_option"], true);
         let choices = &schedule["data"]["eligible_stock_medication_ids"];
         assert_eq!(
             choices,

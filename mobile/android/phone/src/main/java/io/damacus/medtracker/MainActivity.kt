@@ -75,6 +75,7 @@ import io.damacus.medtracker.ui.referrals.HealthRoute
 import io.damacus.medtracker.ui.admin.AdministrationScreen
 import io.damacus.medtracker.ui.admin.AdministrationViewModel
 import io.damacus.medtracker.ui.common.OfflineSyncBanner
+import io.damacus.medtracker.ui.dashboard.widgetSummary
 import io.damacus.medtracker.ui.dashboard.DashboardScreen
 import io.damacus.medtracker.ui.dashboard.DashboardViewModel
 import io.damacus.medtracker.ui.dashboard.SidebarNavigation
@@ -100,6 +101,8 @@ import io.damacus.medtracker.ui.reports.ReportsScreen
 import io.damacus.medtracker.ui.reports.ReportsViewModel
 import io.damacus.medtracker.ui.schedule.ScheduleFormScreen
 import io.damacus.medtracker.ui.schedule.ScheduleListScreen
+import io.damacus.medtracker.ui.schedule.ScheduleEditDialog
+import io.damacus.medtracker.ui.schedule.scheduleEditorTitle
 import io.damacus.medtracker.ui.schedule.ScheduleViewModel
 import io.damacus.medtracker.ui.theme.MedTrackerPrimary
 import io.damacus.medtracker.ui.theme.MedTrackerTheme
@@ -153,6 +156,18 @@ class MainActivity : FragmentActivity() {
     private var pendingRevision: String? = null
     private val sessionManager by lazy { (application as MedTrackerApplication).sessionManager }
     private lateinit var biometricLock: BiometricAppLock
+    private var pendingToday by mutableStateOf<Intent?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        acceptTodayIntent(intent)
+    }
+
+    private fun acceptTodayIntent(intent: Intent) {
+        if (intent.action == io.damacus.medtracker.notifications.ReminderBroadcastReceiver.ACTION_REVIEW ||
+            intent.action == TodayWidget.OPEN) pendingToday = intent
+    }
+
     private var foreground by mutableStateOf(false)
     private val offlineQueueRepository by lazy { (application as MedTrackerApplication).offlineQueueRepository }
     private val reminderScheduler by lazy { (application as MedTrackerApplication).reminderScheduler }
@@ -162,7 +177,8 @@ class MainActivity : FragmentActivity() {
         MainViewModel.Factory(sessionManager)
     }
     private val dashboardViewModel by viewModels<DashboardViewModel> {
-        DashboardViewModel.Factory(sessionManager, offlineQueueRepository)
+        DashboardViewModel.Factory(sessionManager, offlineQueueRepository,
+            io.damacus.medtracker.ui.dashboard.PendingTakeStore(noBackupFilesDir.resolve("pending-takes.json")))
     }
     private val medicationViewModel by viewModels<MedicationViewModel> {
         MedicationViewModel.Factory(sessionManager)
@@ -234,6 +250,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        acceptTodayIntent(intent)
         biometricLock = BiometricAppLock(this) {
             sessionManager.sessionState.value.revision
         }
@@ -286,6 +303,8 @@ class MainActivity : FragmentActivity() {
                             weightViewModel = weightViewModel,
                             measurementTracking = (application as MedTrackerApplication).weightTracking,
                             reminderScheduler = reminderScheduler,
+                            todayIntent = pendingToday.takeIf { foreground && !shielded },
+                            onTodayHandled = { pendingToday = null },
                             networkMonitor = networkMonitor,
                             offlineQueueRepository = offlineQueueRepository,
                             biometricLock = biometricLock,
@@ -316,6 +335,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onPause() {
         if (biometricLock.appLock.enabled && sessionManager.sessionState.value.isLoggedIn) {
+            TodayWidget.render(this, null)
             findViewById<android.view.View>(android.R.id.content).alpha = 0f
         }
         foreground = false
@@ -384,6 +404,8 @@ private fun MedTrackerApp(
     weightViewModel: WeightViewModel,
     measurementTracking: AndroidWeightTracking,
     reminderScheduler: ReminderScheduler,
+    todayIntent: Intent?,
+    onTodayHandled: () -> Unit,
     networkMonitor: NetworkMonitor,
     offlineQueueRepository: OfflineQueueRepository,
     biometricLock: BiometricAppLock,
@@ -418,6 +440,14 @@ private fun MedTrackerApp(
         if (isOnline && session.isLoggedIn && session.household != null) {
             dashboardViewModel.flushOfflineQueue(sessionRevision)
         }
+    }
+
+    val locked = io.damacus.medtracker.auth.LocalAppPrivacyShielded.current
+    LaunchedEffect(sessionRevision, dashboardUiState, locked) {
+        val summary = dashboardUiState.widgetSummary(
+            java.time.Instant.now(), java.time.ZoneId.systemDefault(), !locked && session.owner != null
+        )
+        TodayWidget.render(context, summary)
     }
 
     val reminderPreferences = profileUiState.forSession(session).confirmedPreferences
@@ -465,6 +495,19 @@ private fun MedTrackerApp(
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(todayIntent, sessionRevision) {
+        val launch = todayIntent ?: return@LaunchedEffect
+        onTodayHandled()
+        val owner = session.owner ?: return@LaunchedEffect
+        val target = if (launch.action == io.damacus.medtracker.notifications.ReminderBroadcastReceiver.ACTION_REVIEW) {
+            val token = launch.data?.schemeSpecificPart ?: return@LaunchedEffect
+            reminderScheduler.takeAction(owner, token, snooze = false) ?: return@LaunchedEffect
+        } else null
+        currentDestination = AppDestination.Dashboard
+        dashboardViewModel.openToday(sessionRevision, target)
+        drawerState.close()
+    }
 
     val hasActiveOverlay = drawerState.isOpen ||
         showStockRemovalDialog ||
@@ -695,8 +738,12 @@ private fun MedTrackerApp(
                                     DashboardScreen(
                                         session = session,
                                         uiState = dashboardUiState,
+                                        onRefresh = { dashboardViewModel.refresh(sessionRevision) },
                                         onSelectPerson = { personId -> dashboardViewModel.selectPerson(personId, sessionRevision) },
-                                        onRecordDose = { schedule -> dashboardViewModel.recordDose(schedule, sessionRevision) },
+                                        onReminderHandled = dashboardViewModel::consumeReminder,
+                                        onReviewAsNeeded = { dashboardViewModel.reviewAsNeeded(it, sessionRevision) },
+                                        onConfirmAsNeeded = { dashboardViewModel.confirmAsNeeded(sessionRevision, it) },
+                                        onRecordDose = { dose -> dashboardViewModel.recordDose(dose.schedule, sessionRevision, dose) },
                                         onAddPersonClick = {
                                             currentDestination = AppDestination.Household
                                             showInviteDialog = true
@@ -712,11 +759,11 @@ private fun MedTrackerApp(
                                             showAddMedicationForm = false
                                             selectedMedication = null
                                         },
-                                        onRecordNotTaken = { schedule, reason, notes ->
-                                            dashboardViewModel.recordDoseNotTaken(schedule, reason, notes, sessionRevision)
+                                        onRecordNotTaken = { dose, reason, notes ->
+                                            dashboardViewModel.recordDoseNotTaken(dose.schedule, reason, notes, sessionRevision, dose)
                                         },
-                                        onReopenDose = { schedule ->
-                                            dashboardViewModel.reopenDose(schedule, sessionRevision)
+                                        onReopenDose = { dose ->
+                                            dashboardViewModel.reopenDose(dose.schedule, sessionRevision, dose)
                                         },
                                         onRequestAiSuggestions = {
                                             dashboardViewModel.requestAiSuggestions(sessionRevision)
@@ -799,12 +846,50 @@ private fun MedTrackerApp(
                                             onBackClick = { showAddScheduleForm = false },
                                             onSubmit = { payload ->
                                                 scheduleViewModel.createSchedule(payload) {
+                                                    dashboardViewModel.refresh(sessionRevision)
                                                     showAddScheduleForm = false
                                                 }
                                             }
                                         )
                                     } else {
+                                        if (!locked) schedUiState.editor?.let { editor ->
+                                            val title = scheduleEditorTitle(
+                                                editor.target, dashboardUiState.dashboardData.people,
+                                                dashboardUiState.dashboardData.medications
+                                            )
+                                            if (title == null) {
+                                                androidx.compose.material3.AlertDialog(
+                                                    onDismissRequest = scheduleViewModel::closeEditor,
+                                                    title = { androidx.compose.material3.Text("Check schedule details") },
+                                                    text = { androidx.compose.material3.Text("Reload to verify the person and medicine before editing.") },
+                                                    confirmButton = {
+                                                        androidx.compose.material3.TextButton(onClick = {
+                                                            scheduleViewModel.closeEditor()
+                                                            dashboardViewModel.refresh(sessionRevision)
+                                                            scheduleViewModel.loadSchedules()
+                                                        }) { androidx.compose.material3.Text("Reload") }
+                                                    },
+                                                    dismissButton = {
+                                                        androidx.compose.material3.TextButton(onClick = scheduleViewModel::closeEditor) {
+                                                            androidx.compose.material3.Text("Cancel")
+                                                        }
+                                                    }
+                                                )
+                                            } else ScheduleEditDialog(
+                                                editor, title,
+                                                onClose = scheduleViewModel::closeEditor,
+                                                onReload = { scheduleViewModel.openEditor(editor.target, editor.personal, sessionRevision) },
+                                                onSave = { draft, times ->
+                                                    scheduleViewModel.saveEditor(editor, draft, times) {
+                                                        dashboardViewModel.refresh(sessionRevision)
+                                                    }
+                                                }
+                                            )
+                                        }
                                         ScheduleListScreen(
+                                            onEdit = { target, personal ->
+                                                scheduleViewModel.openEditor(target, personal, sessionRevision)
+                                            },
                                             uiState = schedUiState,
                                             people = dashboardUiState.dashboardData.people,
                                             medications = dashboardUiState.dashboardData.medications,

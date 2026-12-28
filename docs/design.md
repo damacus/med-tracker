@@ -40,6 +40,8 @@ Proposed connected services decisions cover [personal connections](adrs/0034-con
 [source identity](adrs/0035-imported-health-data.md) and
 [disclosure and withdrawal](adrs/0036-connected-service-disclosure.md).
 
+[ADR 0037](adrs/0037-reviewed-as-needed-doses.md) proposes how the phone and server preserve a reviewed as-needed dose across concurrent edits and retries.
+
 An active minor who has no effective guardian in any household may have an
 eligible open local guardian link restored, or a household owner or administrator
 may appoint a currently eligible adult participant through the dedicated

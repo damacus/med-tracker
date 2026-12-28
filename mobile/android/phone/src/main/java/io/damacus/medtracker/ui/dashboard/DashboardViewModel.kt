@@ -11,14 +11,15 @@ import io.damacus.medtracker.data.api.GeneratedMedTrackerApi
 import io.damacus.medtracker.data.api.GeneratedMedicationPauseGateway
 import io.damacus.medtracker.data.api.MedTrackerApi
 import io.damacus.medtracker.data.api.MedicationPauseGateway
+import io.damacus.medtracker.data.model.AsNeededMedicine
 import io.damacus.medtracker.data.model.DashboardData
-import io.damacus.medtracker.data.model.DashboardScheduleItem
 import io.damacus.medtracker.data.model.MedicationTakeDto
 import io.damacus.medtracker.data.model.RecordDosePayload
 import io.damacus.medtracker.data.model.ScheduleDto
 import io.damacus.medtracker.data.offline.MutationType
 import io.damacus.medtracker.data.offline.OfflineMutation
 import io.damacus.medtracker.data.offline.OfflineQueueRepository
+import io.damacus.medtracker.notifications.ScheduledReminder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -29,13 +30,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
@@ -52,9 +53,29 @@ private data class QueuedDoseMutation(
 
 private val offlineJson = Json { ignoreUnknownKeys = true }
 
+@Serializable
+data class UnconfirmedTake(
+    val assignment: AsNeededMedicine,
+    val request: RecordDosePayload
+) {
+    fun matches(current: AsNeededMedicine): Boolean =
+        assignment.key == current.key && assignment.personId == current.personId && assignment.medicationId == current.medicationId &&
+            assignment.amount == current.amount && assignment.unit == current.unit
+}
+
 data class DashboardUiState(
     val sessionRevision: String? = null,
+    val asNeeded: List<AsNeededMedicine> = emptyList(),
+    val reminderReview: TodayDose? = null,
+    val asNeededReview: AsNeededMedicine? = null,
+    val asNeededSubmitting: Boolean = false,
+    val uncertainTakes: Map<Long, UnconfirmedTake> = emptyMap(),
+    val stockLocations: Map<Long, String> = emptyMap(),
+    val pendingUnavailable: Boolean = false,
+    val asNeededUnavailable: Boolean = false,
     val isLoading: Boolean = false,
+    val widgetEligible: Boolean = false,
+    val timelineLoadedAt: Instant? = null,
     val isRefreshing: Boolean = false,
     val takingScheduleId: Long? = null,
     val dashboardData: DashboardData = DashboardData(),
@@ -67,30 +88,45 @@ data class DashboardUiState(
     val actionSuccessMessage: String? = null,
     val pauseController: MedicationPauseController? = null
 ) {
+    val visibleAsNeeded get() = (asNeeded + dashboardData.activeSchedules.mapNotNull {
+        it.asNeededAt(Instant.now())
+    }).filter {
+        dashboardData.selectedPersonId == null || it.personId == dashboardData.selectedPersonId
+    }
+
+    fun supplyLocation(id: Long): String? = dashboardData.medications.singleOrNull { it.id == id }
+        ?.locationId?.let(stockLocations::get)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun needsLocations(medicine: AsNeededMedicine): Boolean {
+        val ids = medicine.stockIds ?: return false
+        return ids.size > 1 && ids.mapNotNull(::supplyLocation).distinct().size != ids.size
+    }
+
+    fun canReview(medicine: AsNeededMedicine): Boolean {
+        val previous = uncertainTakes[medicine.key]
+        val amount = medicine.amount?.toDoubleOrNull() ?: return false
+        return !pendingUnavailable && (previous != null || (medicine.stockIds?.isEmpty() != true && !needsLocations(medicine))) &&
+            !isLoading && !isRefreshing && !asNeededSubmitting && takingScheduleId == null &&
+            medicine in visibleAsNeeded && medicine.canRecord && amount.isFinite() && amount > 0 &&
+            !medicine.unit.isNullOrBlank() &&
+            dashboardData.people.any { it.id == medicine.personId } &&
+            dashboardData.medications.any { it.id == medicine.medicationId } &&
+            (previous == null || previous.matches(medicine))
+    }
+
     fun forSession(session: AppSession): DashboardUiState =
         if (sessionRevision == session.revision) this else DashboardUiState(sessionRevision = session.revision)
 
-    val displayScheduleItems: List<DashboardScheduleItem>
-        get() {
-            val today = LocalDate.now().toString()
-            return dashboardData.displayScheduleItems.map { item ->
-                val occurrence = item.schedule.id?.let { doseOccurrencesByScheduleId[it] }
-                val isDueNow = if (occurrence != null) {
-                    occurrence.outcome == "open" && occurrence.due
-                } else {
-                    val takenToday = item.lastTakenAt?.startsWith(today) == true
-                    item.schedule.active && !item.schedule.paused && !takenToday
-                }
-                item.copy(isDueNow = isDueNow)
-            }
-        }
+    val displayScheduleItems: List<TodayDose>
+        get() = timeline(Instant.now())
 }
 
 class DashboardViewModel(
     private val sessionManager: SessionManager,
     private val apiClient: MedTrackerApi = GeneratedMedTrackerApi(),
     private val pauseGateway: MedicationPauseGateway? = if (apiClient is GeneratedMedTrackerApi) GeneratedMedicationPauseGateway(apiClient) else null,
-    private val offlineQueueRepository: OfflineQueueRepository? = null
+    private val offlineQueueRepository: OfflineQueueRepository? = null,
+    private val pendingStore: PendingTakeStore = PendingTakeStore()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
@@ -108,11 +144,23 @@ class DashboardViewModel(
                 if (pauseGateway != null) {
                     val work = sessionWork
                     val controller = MedicationPauseController(session, pauseGateway, CoroutineScope(viewModelScope.coroutineContext + work),
-                        { isCurrentSession(session, work) }, { loadDashboardData(session, isRefresh = true) })
+                        { isCurrentSession(session, work) }, {
+                            val live = sessionManager.sessionState.value
+                            if (live.revision == session.revision) loadDashboardData(live, isRefresh = true)
+                        })
                     _uiState.update { it.copy(pauseController = controller) }
                     controller.refresh()
                 }
                 loadDashboardData(session)
+                if (session.owner == null) {
+                    val work = sessionWork
+                    CoroutineScope(viewModelScope.coroutineContext + work).launch {
+                        val ready = sessionManager.sessionState.first {
+                            it.revision != session.revision || it.owner != null
+                        }
+                        if (isCurrentSession(session, work)) loadDashboardData(ready)
+                    }
+                }
             }
         }
     }
@@ -135,6 +183,7 @@ class DashboardViewModel(
         updateForSession(session, sessionWork) { current ->
             if (personId != null && current.dashboardData.people.none { it.id == personId }) return@updateForSession current
             current.copy(
+                asNeededReview = null,
                 dashboardData = current.dashboardData.copy(selectedPersonId = personId)
             )
         }
@@ -144,6 +193,79 @@ class DashboardViewModel(
         val session = sessionManager.sessionState.value
         if (sessionRevision != session.revision) return
         updateForSession(session, sessionWork) { it.copy(errorMessage = null, actionSuccessMessage = null) }
+    }
+
+    fun reviewAsNeeded(medicine: AsNeededMedicine?, sessionRevision: String) {
+        val session = sessionManager.sessionState.value
+        if (session.revision != sessionRevision) return
+        updateForSession(session, sessionWork) { state ->
+            state.copy(asNeededReview = medicine?.takeIf { state.canReview(it) })
+        }
+    }
+
+    fun confirmAsNeeded(sessionRevision: String, stockId: Long? = null) {
+        val session = sessionManager.sessionState.value
+        val household = session.household?.id ?: return
+        val token = session.accessToken ?: return
+        val state = _uiState.value
+        val medicine = state.asNeededReview ?: return
+        if (session.revision != sessionRevision || state.sessionRevision != sessionRevision || !state.canReview(medicine)) return
+        val owner = session.owner ?: return
+        val pending = state.uncertainTakes[medicine.key]
+        val supply = pending?.request?.stockId ?: medicine.stockIds?.singleOrNull() ?: stockId
+        if (pending == null && medicine.stockIds != null && supply !in medicine.stockIds) return
+        val request = pending?.request ?: RecordDosePayload(
+            UUID.randomUUID().toString(), medicine.sourceType, medicine.id.toString(),
+            Instant.now().toString(), medicine.amount?.toDoubleOrNull(), medicine.unit,
+            supply, medicine.personId, medicine.medicationId, medicine.amount
+        )
+        val work = sessionWork
+        val submitting = state.copy(
+            asNeededReview = null, asNeededSubmitting = true, errorMessage = null, actionSuccessMessage = null
+        )
+        if (!_uiState.compareAndSet(state, submitting)) return
+        CoroutineScope(viewModelScope.coroutineContext + work).launch {
+            if (!isCurrentSession(session, work)) return@launch
+            val marker = pending ?: UnconfirmedTake(medicine, request)
+            if (!runCatching { pendingStore.reserve(owner, marker) }.getOrDefault(false)) {
+                updateForSession(session, work) {
+                    it.copy(asNeededSubmitting = false, pendingUnavailable = true,
+                        errorMessage = "Could not verify pending records. Refresh before recording.")
+                }
+                return@launch
+            }
+            if (!isCurrentSession(session, work)) return@launch
+            val result = try {
+                apiClient.recordDose(session.serverUrl, token, household, request)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                ApiResult.NetworkError(error)
+            }
+            if (!isCurrentSession(session, work)) return@launch
+            val confirmed = result is ApiResult.Success
+            val uncertain = !confirmed && (pending != null || result is ApiResult.NetworkError ||
+                (result is ApiResult.Error && (result.statusCode == 408 || (result.statusCode ?: 500) >= 500)))
+            val conflict = result is ApiResult.Error && result.statusCode == 409
+            val cleared = uncertain || runCatching {
+                pendingStore.reconcile(owner, completed = request.clientUuid)
+            }.isSuccess
+            updateForSession(session, work) { current ->
+                current.copy(
+                    pendingUnavailable = !cleared || conflict,
+                    asNeededSubmitting = false,
+                    uncertainTakes = if (uncertain) current.uncertainTakes + (medicine.key to marker)
+                        else current.uncertainTakes - medicine.key,
+                    actionSuccessMessage = if (confirmed) "As-needed dose recorded" else null,
+                    errorMessage = when {
+                        confirmed -> null
+                        uncertain -> "Recording unconfirmed. Check the dose before retrying."
+                        else -> "Dose not recorded. Check access, stock and dose limits."
+                    }
+                )
+            }
+            if (confirmed || conflict) loadDashboardData(session, isRefresh = true, doseConflict = conflict)
+        }
     }
 
     fun requestAiSuggestions(sessionRevision: String = sessionManager.sessionState.value.revision) {
@@ -182,15 +304,28 @@ class DashboardViewModel(
         }
     }
 
-    fun recordDose(schedule: ScheduleDto, sessionRevision: String = sessionManager.sessionState.value.revision) {
+    private fun accepts(schedule: ScheduleDto, selection: TodayDose?): Boolean {
+        val state = _uiState.value
+        if (selection == null) return schedule in state.dashboardData.schedules
+        return !state.asNeededSubmitting && !state.isRefreshing && !state.isLoading && state.takingScheduleId == null &&
+            state.displayScheduleItems.any {
+                it.schedule == schedule && it.occurrence == selection.occurrence && it.canUpdate
+            }
+    }
+
+    fun recordDose(
+        schedule: ScheduleDto,
+        sessionRevision: String = sessionManager.sessionState.value.revision,
+        selection: TodayDose? = null
+    ) {
         val scheduleId = schedule.id ?: return
         val session = sessionManager.sessionState.value
         if (sessionRevision != session.revision || _uiState.value.sessionRevision != session.revision) return
-        if (schedule !in _uiState.value.dashboardData.schedules) return
+        if (!accepts(schedule, selection)) return
         val householdId = session.household?.id ?: return
         val token = session.accessToken ?: return
 
-        val occurrence = _uiState.value.doseOccurrencesByScheduleId[scheduleId]
+        val occurrence = selection?.occurrence ?: _uiState.value.doseOccurrencesByScheduleId[scheduleId]
         val work = sessionWork
         CoroutineScope(viewModelScope.coroutineContext + work).launch {
             if (!isCurrentSession(session, work)) return@launch
@@ -427,15 +562,16 @@ class DashboardViewModel(
         schedule: ScheduleDto,
         reason: String,
         notes: String,
-        sessionRevision: String = sessionManager.sessionState.value.revision
+        sessionRevision: String = sessionManager.sessionState.value.revision,
+        selection: TodayDose? = null
     ) {
         val scheduleId = schedule.id ?: return
         val session = sessionManager.sessionState.value
         if (sessionRevision != session.revision || _uiState.value.sessionRevision != session.revision) return
-        if (schedule !in _uiState.value.dashboardData.schedules) return
+        if (!accepts(schedule, selection)) return
         val householdId = session.household?.id ?: return
         val token = session.accessToken ?: return
-        val occurrence = _uiState.value.doseOccurrencesByScheduleId[scheduleId]
+        val occurrence = selection?.occurrence ?: _uiState.value.doseOccurrencesByScheduleId[scheduleId]
         if (occurrence == null) {
             updateForSession(session, sessionWork) {
                 it.copy(errorMessage = "No scheduled dose occurrence available to mark as not taken.")
@@ -484,15 +620,16 @@ class DashboardViewModel(
 
     fun reopenDose(
         schedule: ScheduleDto,
-        sessionRevision: String = sessionManager.sessionState.value.revision
+        sessionRevision: String = sessionManager.sessionState.value.revision,
+        selection: TodayDose? = null
     ) {
         val scheduleId = schedule.id ?: return
         val session = sessionManager.sessionState.value
         if (sessionRevision != session.revision || _uiState.value.sessionRevision != session.revision) return
-        if (schedule !in _uiState.value.dashboardData.schedules) return
+        if (!accepts(schedule, selection)) return
         val householdId = session.household?.id ?: return
         val token = session.accessToken ?: return
-        val occurrence = _uiState.value.doseOccurrencesByScheduleId[scheduleId]
+        val occurrence = selection?.occurrence ?: _uiState.value.doseOccurrencesByScheduleId[scheduleId]
         val etag = occurrence?.etag
         if (occurrence == null || etag.isNullOrBlank()) {
             updateForSession(session, sessionWork) {
@@ -539,7 +676,20 @@ class DashboardViewModel(
         }
     }
 
-    private fun loadDashboardData(session: AppSession = sessionManager.sessionState.value, isRefresh: Boolean = false) {
+    fun openToday(revision: String, target: ScheduledReminder?) {
+        val session = sessionManager.sessionState.value
+        if (revision != session.revision || (target != null && target.owner != session.owner)) return
+        loadDashboardData(session, isRefresh = true, target = target)
+    }
+
+    fun consumeReminder() = _uiState.update { it.copy(reminderReview = null) }
+
+    private fun loadDashboardData(
+        session: AppSession = sessionManager.sessionState.value,
+        isRefresh: Boolean = false,
+        target: ScheduledReminder? = null,
+        doseConflict: Boolean = false
+    ) {
         val work = sessionWork
         if (!isCurrentSession(session, work)) return
         val householdId = session.household?.id
@@ -554,21 +704,24 @@ class DashboardViewModel(
             val requestJob = coroutineContext[Job]!!
             if (!isCurrentSession(session, requestJob)) return@launch
             if (isRefresh) {
-                updateForSession(session, requestJob) { it.copy(isRefreshing = true, errorMessage = null) }
+                updateForSession(session, requestJob) { it.copy(isRefreshing = true, reminderReview = null, asNeededReview = null, errorMessage = null) }
             } else {
                 updateForSession(session, requestJob) { it.copy(isLoading = true, errorMessage = null) }
             }
 
             try {
                 coroutineScope {
+                    val requestedAt = Instant.now()
                     val peopleDeferred = async { apiClient.getPeople(session.serverUrl, token, householdId) }
                     val medsDeferred = async { apiClient.getMedications(session.serverUrl, token, householdId) }
+                    val asNeededDeferred = async { apiClient.getAsNeeded(session.serverUrl, token, householdId) }
                     val schedulesDeferred = async { apiClient.getSchedules(session.serverUrl, token, householdId) }
                     val takesDeferred = async { apiClient.getMedicationTakes(session.serverUrl, token, householdId) }
                     val capabilitiesDeferred = async { apiClient.getCapabilities(session.serverUrl) }
 
                     val peopleRes = peopleDeferred.await()
                     val medsRes = medsDeferred.await()
+                    val asNeededRes = asNeededDeferred.await()
                     val schedulesRes = schedulesDeferred.await()
                     val takesRes = takesDeferred.await()
                     val capabilitiesRes = capabilitiesDeferred.await()
@@ -599,28 +752,32 @@ class DashboardViewModel(
                     }
 
                     val capabilities = (capabilitiesRes as? ApiResult.Success)?.data
-                    val todayDate = LocalDate.now()
-                    val today = todayDate.toString()
-                    val windowEnd = todayDate.plusDays(7).toString()
+                    val entries = (asNeededRes as? ApiResult.Success)?.data.orEmpty()
+                    val locations = if (entries.any { it.stockIds.orEmpty().isNotEmpty() } ||
+                        schedulesList.any { it.isPrn && it.stockIds.orEmpty().isNotEmpty() }) {
+                        (apiClient.getLocations(session.serverUrl, token, householdId) as? ApiResult.Success)
+                            ?.data.orEmpty().mapNotNull { location -> location.id?.let { it to location.name } }.toMap()
+                    } else emptyMap()
                     val perScheduleOccurrences = schedulesList
-                        .filter { it.active && !it.paused && it.id != null }
+                        .filter { it.active && !it.paused && !it.isPrn && it.id != null }
                         .map { schedule ->
                             val scheduleId = schedule.id!!
+                            val localDay = schedule.dayAt(requestedAt)
                             async {
                                 val res = apiClient.getScheduleDoseOccurrences(
                                     session.serverUrl,
                                     token,
                                     householdId,
                                     scheduleId,
-                                    today,
-                                    windowEnd
+                                    localDay.toString(),
+                                    localDay.plusDays(7).toString()
                                 )
                                 val rows = when (res) {
                                     is ApiResult.Success -> res.data
                                     is ApiResult.NetworkError -> null
                                     is ApiResult.Error -> if (res.statusCode in setOf(401, 403, 404)) emptyList() else null
                                 }
-                                scheduleId to rows
+                                Triple(scheduleId, rows, res is ApiResult.Success)
                             }
                         }
                         .awaitAll()
@@ -631,10 +788,11 @@ class DashboardViewModel(
                     } else if (schedulesRes is ApiResult.Error && schedulesRes.statusCode in setOf(401, 403, 404)) {
                         emptySet()
                     } else null
+                    val days = schedulesList.associate { it.id to it.dayAt(requestedAt).toString() }
                     val occurrencesByScheduleId = perScheduleOccurrences.mapNotNull { (scheduleId, rows) ->
                         val list = rows ?: return@mapNotNull null
                         val todays = list.filter { occ ->
-                            occ.windowStartsOn == null || occ.windowStartsOn == today
+                            occ.windowStartsOn == null || occ.windowStartsOn == days[scheduleId]
                         }
                         val pool = todays.ifEmpty { list }
                         val selected = pool.firstOrNull { it.outcome == "open" && it.due }
@@ -643,6 +801,11 @@ class DashboardViewModel(
                         selected?.let { scheduleId to it }
                     }.toMap()
 
+                    if (doseConflict) errors.add("Recording conflict. Check the latest dose and history before continuing.")
+                    val markers = session.owner?.let { owner ->
+                        runCatching { pendingStore.reconcile(owner, takesList) }.getOrNull()
+                    }
+                    if (markers == null) errors.add("Could not verify pending doses. Refresh before recording.")
                     updateForSession(session, requestJob) { current ->
                         current.copy(
                             isLoading = false,
@@ -650,6 +813,14 @@ class DashboardViewModel(
                             errorMessage = if (errors.isNotEmpty()) errors.joinToString("\n") else null,
                             doseOccurrencesByScheduleId = occurrencesByScheduleId,
                             upcomingDoseOccurrences = allUpcoming,
+                            timelineLoadedAt = requestedAt,
+                            widgetEligible = schedulesRes is ApiResult.Success && peopleRes is ApiResult.Success &&
+                                medsRes is ApiResult.Success && perScheduleOccurrences.all { it.third },
+                            asNeeded = entries,
+                            stockLocations = locations,
+                            pendingUnavailable = markers == null,
+                            asNeededUnavailable = asNeededRes !is ApiResult.Success,
+                            uncertainTakes = markers ?: current.uncertainTakes,
                             failedOccurrenceScheduleIds = failedIds,
                             dashboardData = current.dashboardData.copy(
                                 people = peopleList,
@@ -658,7 +829,9 @@ class DashboardViewModel(
                                 recentTakes = takesList,
                                 capabilities = capabilities
                             )
-                        )
+                        ).let { loaded ->
+                            if (target == null) loaded else loaded.reviewReminder(target)
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -668,7 +841,11 @@ class DashboardViewModel(
                     it.copy(
                         isLoading = false,
                         isRefreshing = false,
-                        errorMessage = "Error loading dashboard: ${e.localizedMessage}"
+                        failedOccurrenceScheduleIds = null,
+                        timelineLoadedAt = null,
+                        asNeeded = emptyList(),
+                        asNeededUnavailable = true,
+                        errorMessage = "Unable to refresh the dashboard."
                     )
                 }
             }
@@ -686,11 +863,12 @@ class DashboardViewModel(
 
     class Factory(
         private val sessionManager: SessionManager,
-        private val offlineQueueRepository: OfflineQueueRepository? = null
+        private val offlineQueueRepository: OfflineQueueRepository? = null,
+        private val pendingStore: PendingTakeStore
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return DashboardViewModel(sessionManager, offlineQueueRepository = offlineQueueRepository) as T
+            return DashboardViewModel(sessionManager, offlineQueueRepository = offlineQueueRepository, pendingStore = pendingStore) as T
         }
     }
 }

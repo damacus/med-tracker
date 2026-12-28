@@ -1,5 +1,7 @@
 package io.damacus.medtracker.ui.dose
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +43,8 @@ enum class NotTakenReason(val apiValue: String, val label: String) {
 @Composable
 fun DoseOutcomeDialog(
     medicationName: String,
+    doseDetails: String,
+    correcting: Boolean,
     onDismiss: () -> Unit,
     onConfirmTaken: () -> Unit,
     onConfirmNotTaken: (reason: String, notes: String) -> Unit,
@@ -52,13 +56,16 @@ fun DoseOutcomeDialog(
 
     if (!LocalAppPrivacyShielded.current) AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = "Record Outcome: $medicationName") },
+        title = { Text(text = medicationName) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(doseDetails, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(12.dp))
                 Text(text = "Select outcome:", style = MaterialTheme.typography.labelLarge)
                 Spacer(modifier = Modifier.height(8.dp))
 
-                DoseOutcomeType.entries.forEach { outcomeType ->
+                val alternative = if (correcting) DoseOutcomeType.REOPEN else DoseOutcomeType.NOT_TAKEN
+                listOf(DoseOutcomeType.TAKEN, alternative).forEach { outcomeType ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -131,7 +138,7 @@ fun DoseOutcomeDialog(
                     }
                 }
             ) {
-                Text("Confirm")
+                Text(if (selectedOutcomeType == DoseOutcomeType.TAKEN) "Confirm taken" else "Confirm")
             }
         },
         dismissButton = {

@@ -1,6 +1,7 @@
 package io.damacus.medtracker.ui.schedule
 
 import androidx.lifecycle.ViewModelStore
+import io.medtracker.client.models.DoseSlotTimes
 import io.damacus.medtracker.data.CredentialStore
 import io.damacus.medtracker.data.SessionManager
 import io.damacus.medtracker.data.api.ApiResult
@@ -226,7 +227,30 @@ class ScheduleSessionTest {
         assertTrue(!isValidScheduleStartDate("2026-13-45"))
     }
 
+    @Test fun `time editor drops late loads and hides server errors`() = runTest(dispatcher) {
+        signIn()
+        val model = ScheduleViewModel(sessions, api).also { store.put("model", it) }
+        val target = ScheduleDto(id = 7, personId = 1, canManage = true)
+        val revision = sessions.sessionState.value.revision
+        model.openEditor(target, true, revision)
+        runCurrent()
+        api.slotLoad!!.resume(ApiResult.Error("denied", "private"))
+        runCurrent()
+        assertTrue(model.uiState.value.editor!!.failed)
+        assertNull(model.uiState.value.errorMessage)
+        model.openEditor(target, true, revision)
+        runCurrent()
+        signIn(2, 2)
+        api.slotLoad!!.resume(ApiResult.Success(DoseSlotTimes(9L, "08:00", "", "", "")))
+        runCurrent()
+        model.openEditor(target, true, revision)
+        assertNull(model.uiState.value.editor)
+    }
+
     private class ControlledApi : MedTrackerApi {
+        var slotLoad: Continuation<ApiResult<DoseSlotTimes>>? = null
+        override suspend fun readSlots(baseUrl: String, accessToken: String, householdId: Long, personId: Long) =
+            suspendCoroutine<ApiResult<DoseSlotTimes>> { slotLoad = it }
         var delayedOperation: String? = null
         var pending: Continuation<ApiResult<ScheduleDto>>? = null
         var pendingLoad: Continuation<ApiResult<List<ScheduleDto>>>? = null

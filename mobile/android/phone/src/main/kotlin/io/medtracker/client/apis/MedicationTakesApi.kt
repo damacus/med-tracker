@@ -52,7 +52,7 @@ open class MedicationTakesApi(basePath: kotlin.String = defaultBasePath, client:
     /**
      * POST /households/{household_id}/medication_takes
      * Record a medication take.
-     * 
+     * For a reviewed as-needed dose, send all four expected_* fields together. The server checks the current source kind, person, prescribed medication and effective dose before recording. A change returns 409 dose_changed. Optional dose_amount and dose_unit must agree with the reviewed dose. For reviewed doses, taken_from_medication_id defaults to expected_medication_id. A matching retry of a recorded client_uuid returns the original take. 
      * @param householdId 
      * @param medicationTakeCreateRequest 
      * @return MedicationTakeResponse
@@ -85,7 +85,7 @@ open class MedicationTakesApi(basePath: kotlin.String = defaultBasePath, client:
     /**
      * POST /households/{household_id}/medication_takes
      * Record a medication take.
-     * 
+     * For a reviewed as-needed dose, send all four expected_* fields together. The server checks the current source kind, person, prescribed medication and effective dose before recording. A change returns 409 dose_changed. Optional dose_amount and dose_unit must agree with the reviewed dose. For reviewed doses, taken_from_medication_id defaults to expected_medication_id. A matching retry of a recorded client_uuid returns the original take. 
      * @param householdId 
      * @param medicationTakeCreateRequest 
      * @return ApiResponse<MedicationTakeResponse?>

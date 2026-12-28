@@ -23,6 +23,7 @@ import com.squareup.moshi.JsonClass
 /**
  * 
  *
+ * @param taperingPlan 
  * @param remindersEnabled Default for due and missed reminders on this schedule. Each eligible recipient may override this setting for themselves.
  * @param doseSlots Named slots belonging to the person taking the medication. Valid for once-daily and multiple-times-daily schedules.
  * @param times 
@@ -34,6 +35,9 @@ import com.squareup.moshi.JsonClass
 
 
 data class ScheduleConfig (
+
+    @Json(name = "tapering_plan")
+    val taperingPlan: kotlin.String? = null,
 
     /* Default for due and missed reminders on this schedule. Each eligible recipient may override this setting for themselves. */
     @Json(name = "reminders_enabled")

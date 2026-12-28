@@ -32,6 +32,12 @@ preferences still control which categories they receive. If a dose moves to a
 future time after its original due reminder was sent, a reminder can go out at
 the new time.
 
+Household clients read and replace all four personal times at
+`/api/v1/households/{household_id}/people/{id}/dose_slots`. Both operations
+require current management access. A replacement supplies the revision read
+by the client. A stale revision returns HTTP 409. The same transaction and
+guardian checks as the browser apply to changes across schedules.
+
 ## Consequences
 
 Changing one named slot can change multiple schedules. Authorisation, schedule
