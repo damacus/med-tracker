@@ -51,6 +51,7 @@ pub(crate) enum AccessOutcome {
 }
 
 pub(crate) enum ReadScope {
+    ConnectedServices,
     Referrals {
         subject: Option<PersonId>,
         write: bool,
@@ -185,6 +186,9 @@ async fn write_scopes(
         let mut audit_context = json!({"actor_account_id":account_id,"actor_person_id":person_id,"household_id":null,"request_id":request_id,"outcome":outcome,"authentication_method":provenance.method.label(),"session_reference":format!("{}:{}",provenance.method.reference_prefix(),provenance.reference),"policy_class":"PersonalClinicalAccess","policy_query":"read_self_taken_doses"});
         match scope {
             ReadScope::SelfTakenDoses => {}
+            ReadScope::ConnectedServices => {
+                audit_context["policy_query"] = json!("personal_connected_services");
+            }
             ReadScope::Referrals { subject, write } => {
                 let subject = subject.map(PersonId::get).or(person_id);
                 audit_context["subject_person_id"] = json!(subject);

@@ -476,6 +476,66 @@ paths:
         "404": {description: Referral unavailable.}
         "422": {$ref: "#/components/responses/ValidationFailed"}
         "429": {$ref: "#/components/responses/RateLimited"}
+  /auth/profile/connected-services/withings/observations:
+    get:
+      operationId: listPersonalWithingsObservations
+      tags: [Account]
+      summary: Read one page of the signed-in person's imported Withings history.
+      description: |
+        Requires an account-bound first-party mobile OAuth token. Household sessions,
+        personal keys, other integrations and household app tokens are excluded.
+        Returns at most 25 items, newest first. Use both cursor fields together.
+        Previous imports remain readable after disconnect until deleted.
+        HEAD checks availability with the same authorization and no response body.
+        It returns 200 for a connection including retained history, or 404 when
+        the service is disabled or there is no connection.
+      parameters:
+        - name: before_time
+          in: query
+          schema: {type: string, format: date-time}
+        - name: before_id
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Private observation summaries. Access is audited before release.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/no_store"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 25
+                    items:
+                      $ref: "#/components/schemas/ConnectedHealthObservation"
+                  meta:
+                    type: object
+                    required: [next_cursor]
+                    properties:
+                      next_cursor:
+                        type: object
+                        nullable: true
+                        required: [before_time, before_id]
+                        properties:
+                          before_time: {type: string, format: date-time}
+                          before_id: {type: string, format: uuid}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountForbidden"
+        "404":
+          description: Service disabled or no connection for this person.
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: History or access audit unavailable.
   /auth/profile/history:
     get:
       operationId: listPersonalTakenDoses
@@ -7248,6 +7308,40 @@ components:
           schema:
             $ref: "#/components/schemas/RateLimitErrorEnvelope"
   schemas:
+    ConnectedHealthMetric:
+      type: object
+      required: [code, value, unit]
+      properties:
+        code: {type: string}
+        value: {type: string, description: Exact decimal value.}
+        unit: {type: string}
+    ConnectedHealthObservation:
+      type: object
+      required: [id, category, observed_at, content]
+      properties:
+        id: {type: string, format: uuid}
+        category: {type: string}
+        observed_at: {type: string, format: date-time}
+        content:
+          type: object
+          required: [type]
+          properties:
+            type: {type: string, enum: [measurement, summary, session, series, recording, annotation]}
+            observed_at: {type: string, format: date-time}
+            day: {type: string, format: date}
+            start: {type: string, format: date-time}
+            end: {type: string, format: date-time}
+            kind: {type: string}
+            unit: {type: string}
+            text: {type: string}
+            sample_count: {type: integer, format: int64}
+            missing_count: {type: integer, format: int64}
+            components:
+              type: array
+              items: {$ref: "#/components/schemas/ConnectedHealthMetric"}
+            metrics:
+              type: array
+              items: {$ref: "#/components/schemas/ConnectedHealthMetric"}
     ReferralStatus:
       type: string
       enum: [discussed, planned, sent, acknowledged, booked, attended, closed]

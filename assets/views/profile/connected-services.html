@@ -1,0 +1,88 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<section class="grid max-w-3xl gap-6" data-private-care-history>
+  <a href="/profile" class="link">My profile</a>
+  <h1 class="text-2xl font-bold">Connected services</h1>
+  <article class="card bg-base-100 border border-base-300">
+    <div class="card-body">
+      <h2 class="card-title">Withings</h2>
+      {% if pending %}
+      <p>Confirm that Withings profile <strong>{{ pending.profile }}</strong> belongs to you. Its readings will appear in your private history from {{ pending.start }}.</p>
+      <ul>{% for category in pending.categories %}<li>{{ category | replace(from="_", to=" ") | capitalize }}</li>{% endfor %}</ul>
+      <form method="post" action="/profile/connected-services" class="card-actions">
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="state" value="{{ pending.state }}">
+        <button class="btn btn-primary" name="action" value="confirm">Confirm and import</button>
+        <button class="btn" name="action" value="cancel">Cancel</button>
+      </form>
+      {% else %}
+      {% if connection %}
+      <p role="status">{% if connection.active %}Connected{% else %}Disconnected. Your previous imports are still available.{% endif %}</p>
+      {% if connection.active %}
+      <p>Importing from {{ connection.start }}</p>
+      {% if not progress %}<p>Waiting for first sync</p>{% endif %}
+      {% endif %}
+      {% for item in progress %}
+      <p>{{ item.category | replace(from="_", to=" ") | capitalize }} — {% if item.last_success %}last synced {{ item.last_success }}{% else %}waiting for first sync{% endif %}</p>
+      {% endfor %}
+      <form method="post" action="/profile/connected-services" class="card-actions">
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <input type="hidden" name="id" value="{{ connection.id }}">
+        <input type="hidden" name="generation" value="{{ connection.generation }}">
+        {% if connection.active %}
+        <button class="btn btn-soft btn-primary" name="action" value="sync">Sync now</button>
+        <button class="btn" name="action" value="disconnect">Disconnect and keep readings</button>
+        {% endif %}
+        <details class="w-full">
+          <summary class="cursor-pointer">Remove Withings data</summary>
+          <p>This disconnects Withings and deletes all your imported Withings readings from MedTracker. Manual readings stay in your history.</p>
+          <button class="btn btn-error" name="action" value="delete">Delete all my Withings readings</button>
+        </details>
+      </form>
+      {% endif %}
+      {% if not connection or not connection.active %}
+      <p>Connect your own profile. Your private history syncs even while you’re signed out.</p>
+      <p>Profile access lets MedTracker stop sync when you unlink Withings and erase imports when you delete your Withings account.</p>
+      <form method="post" action="/profile/connected-services" class="grid gap-4">
+        <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">Health data</legend>
+          {% for category in categories %}
+          <label class="flex items-center gap-3"><input class="checkbox" type="checkbox" name="{{ category }}" {% if category == "measurements" %}checked{% endif %}>
+            {% if category == "measurements" %}Body measurements and vital signs{% elif category == "intraday" %}Activity samples{% elif category == "heart" %}Heart recordings{% elif category == "stetho" %}Stethoscope recordings{% else %}{{ category | replace(from="_", to=" ") | capitalize }}{% endif %}
+          </label>
+          {% endfor %}
+        </fieldset>
+        <label class="grid gap-1">Import from<input class="input" type="date" name="start" value="{{ today }}" max="{{ today }}" required></label>
+        <button class="btn btn-primary justify-self-start" name="action" value="connect">Connect Withings</button>
+      </form>
+      {% endif %}
+      {% endif %}
+    </div>
+  </article>
+  {% if connection %}
+  <h2 class="text-xl font-semibold">Withings history</h2>
+  <ul class="list bg-base-100">
+  {% for entry in history.data %}
+    <li class="list-row"><div class="list-col-grow">
+      <strong>{{ entry.category | replace(from="_", to=" ") | capitalize }}</strong>
+      <p>{{ entry.observed_at }}</p>
+      {% set item = entry.content %}
+      {% if item.type == "measurement" %}
+      {% for metric in item.components %}<p>{{ metric.code | replace(from="_", to=" ") }} · {{ metric.value }} {{ metric.unit }}</p>{% endfor %}
+      {% elif item.type == "session" or item.type == "summary" %}
+      {% if item.type == "session" %}<p>{{ item.kind }} · {{ item.start }} – {{ item.end }}</p>{% endif %}
+      {% for metric in item.metrics %}<p>{{ metric.code | replace(from="_", to=" ") }} · {{ metric.value }} {{ metric.unit }}</p>{% endfor %}
+      {% elif item.type == "series" %}<p>{{ item.kind }} · {{ item.sample_count }} samples ({{ item.unit }}), {{ item.missing_count }} missing</p>
+      {% elif item.type == "recording" %}<p>{{ item.kind }} recording</p>
+      {% elif item.type == "annotation" %}<p>{{ item.text }}</p>{% endif %}
+    </div></li>
+  {% else %}
+    <li class="list-row">No readings imported yet.</li>
+  {% endfor %}
+  </ul>
+  {% if history.meta.next_cursor %}<a class="link" href="?before_id={{ history.meta.next_cursor.before_id }}&amp;before_time={{ history.meta.next_cursor.before_time }}">Earlier readings</a>{% endif %}
+  {% endif %}
+</section>
+<script src="/assets/{{ asset_version }}/js/care-history-restore.js" defer></script>
+{% endblock content %}
