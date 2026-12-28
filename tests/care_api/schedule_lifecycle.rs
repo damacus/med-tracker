@@ -927,3 +927,56 @@ async fn schedule_list_matches_documented_contract() {
     assert_eq!(foreign_body["error"]["code"], "forbidden");
     app.close().await;
 }
+
+#[tokio::test]
+async fn phone_dose_slots_require_live_scope_and_matching_revision() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let person = app.fixture.account.person_id;
+    let endpoint = |household| {
+        format!(
+            "{}/api/v1/households/{household}/people/{person}/dose_slots",
+            app.origin
+        )
+    };
+    let url = endpoint(app.fixture.household.id);
+    let read = || app.client.get(&url).bearer_auth(&token);
+    let initial = read().send().await.unwrap();
+    assert_eq!(initial.status().as_u16(), 200);
+    let mut settings = initial.json::<Value>().await.unwrap();
+    let old = settings["revision"].as_i64().unwrap();
+    let desired = if settings["breakfast"] == "07:32" {
+        "07:33"
+    } else {
+        "07:32"
+    };
+    settings["breakfast"] = json!(desired);
+    let write = |body: &Value| app.client.put(&url).bearer_auth(&token).json(body);
+    let mut invalid = settings.clone();
+    invalid["bedtime"] = json!("24:61");
+    let bad = write(&invalid).send().await.unwrap().status();
+    let saved = write(&settings).send().await.unwrap();
+    let status = saved.status();
+    let after = saved.json::<Value>().await.unwrap();
+    settings["breakfast"] = json!("09:20");
+    let stale = write(&settings).send().await.unwrap().status();
+    let current = read().send().await.unwrap().json::<Value>().await.unwrap();
+    let foreign = app.fixture.seed_foreign_household(0).await;
+    let denied = app
+        .client
+        .put(endpoint(foreign.id))
+        .bearer_auth(&token)
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+    app.close().await;
+    assert_eq!(bad.as_u16(), 422);
+    assert_eq!(status.as_u16(), 200);
+    assert_eq!(after["breakfast"], desired);
+    assert!(after["revision"].as_i64().unwrap() > old);
+    assert_eq!(stale.as_u16(), 409);
+    assert_eq!(current, after);
+    assert_eq!(denied.status().as_u16(), 403);
+    assert!(!denied.text().await.unwrap().contains(desired));
+}

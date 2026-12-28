@@ -61,15 +61,19 @@ pub struct PaginatedResponse<T> {
 pub(crate) fn canonical_etag(
     response: &impl serde::Serialize,
 ) -> Result<String, crate::models::errors::OperationError> {
+    let canonical = serde_json::to_value(response)
+        .map_err(|_| crate::models::errors::OperationError::Unavailable)?;
+    Ok(representation_etag(canonical))
+}
+
+pub(crate) fn representation_etag(mut value: serde_json::Value) -> String {
     use sha2::{Digest, Sha256};
 
-    let mut canonical = serde_json::to_value(response)
-        .map_err(|_| crate::models::errors::OperationError::Unavailable)?;
-    canonical.sort_all_objects();
-    Ok(format!(
-        "\"{}\"",
-        hex::encode(Sha256::digest(canonical.to_string().as_bytes()))
-    ))
+    value.sort_all_objects();
+    format!(
+        r#""{}""#,
+        hex::encode(Sha256::digest(value.to_string().as_bytes()))
+    )
 }
 
 pub(crate) fn local_date(date: chrono::NaiveDate, labels: &serde_json::Value) -> String {
@@ -85,4 +89,13 @@ pub(crate) fn local_date(date: chrono::NaiveDate, labels: &serde_json::Value) ->
         .replace("%{day}", &date.day().to_string())
         .replace("%{month}", month)
         .replace("%{year}", &date.year().to_string())
+}
+
+#[test]
+fn canonical_etag_sorts_nested_objects_and_preserves_quotes() {
+    let value = serde_json::json!({"z":3,"a":[{"c":2,"b":1}]});
+    assert_eq!(
+        representation_etag(value),
+        r#""945d079d5e366c4ec0d7c8edd27edc8ac923228a65433f8eaab38c6e35b97fae""#
+    );
 }

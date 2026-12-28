@@ -597,6 +597,38 @@ async fn nhs_dmd_synthetic_supplementary_release_publishes_trade_relationships()
 }
 
 #[tokio::test]
+async fn nhs_dmd_counts_repeated_barcodes_across_releases() {
+    crate::reference_fixture::clean_nhs_catalogue().await;
+    let app = Application::new().await;
+    let gtins = "<AMPPS><AMPP><AMPPID>777</AMPPID><GTINDATA><GTIN>5016298210989</GTIN></GTINDATA><GTINDATA><GTIN>5016298210989</GTIN></GTINDATA></AMPP></AMPPS>";
+    for (name, expected) in [
+        ("Tablets", (1, 0, 0)),
+        ("Tablets", (0, 1, 0)),
+        ("Updated tablets", (0, 0, 1)),
+    ] {
+        let ampp = format!("<AMPPS><AMPP><APPID>777</APPID><NM>{name}</NM></AMPP></AMPPS>");
+        let archive = release_with_xml(&ampp, gtins);
+        let id = med_tracker::models::nhs_dmd::upload(&app.context, "catalogue.zip", archive)
+            .await
+            .unwrap();
+        med_tracker::models::nhs_dmd::run(&app.context, id)
+            .await
+            .unwrap();
+        let row = rows::nhs_dmd_imports::Entity::find_by_id(id)
+            .one(&app.fixture.admin)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (row.created_count, row.unchanged_count, row.updated_count),
+            expected
+        );
+        assert_eq!(row.skipped_invalid_count, 1);
+    }
+    app.close().await;
+}
+
+#[tokio::test]
 async fn nhs_dmd_blank_amp_code_omits_relationship_but_preserves_barcode_value() {
     crate::reference_fixture::clean_nhs_catalogue().await;
     let app = Application::new().await;

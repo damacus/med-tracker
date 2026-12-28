@@ -16,6 +16,10 @@ pub(super) fn take(body: Value) -> std::result::Result<doses::TakeAttempt, respo
         "dose_amount",
         "dose_unit",
         "taken_from_medication_id",
+        "expected_person_id",
+        "expected_medication_id",
+        "expected_effective_amount",
+        "expected_effective_unit",
     ];
     if attributes
         .keys()
@@ -56,7 +60,7 @@ pub(super) fn take(body: Value) -> std::result::Result<doses::TakeAttempt, respo
                 response::Failure::validation("invalid taken_from_medication_id")
             })?),
         };
-    doses::TakeInput {
+    let input = doses::TakeInput {
         client_uuid,
         source_type: source_type.into(),
         source_id: source_id.into(),
@@ -66,8 +70,30 @@ pub(super) fn take(body: Value) -> std::result::Result<doses::TakeAttempt, respo
         taken_from_medication_id,
         expected_effective_amount: None,
         expected_effective_unit: None,
+    };
+    match (
+        attributes.get("expected_person_id"),
+        attributes.get("expected_medication_id"),
+        attributes.get("expected_effective_amount"),
+        attributes.get("expected_effective_unit"),
+    ) {
+        (None, None, None, None) => input.attempt(),
+        (
+            Some(person),
+            Some(medication),
+            Some(Value::String(amount)),
+            Some(Value::String(unit)),
+        ) => {
+            let invalid = || response::Failure::validation("Invalid reviewed dose");
+            input.reviewed_as_needed(
+                person.as_i64().ok_or_else(invalid)?,
+                medication.as_i64().ok_or_else(invalid)?,
+                amount,
+                unit,
+            )
+        }
+        _ => return Err(response::Failure::validation("Invalid reviewed dose")),
     }
-    .attempt()
     .map_err(response::operation)
 }
 

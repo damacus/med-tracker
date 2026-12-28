@@ -497,6 +497,7 @@ mod tests {
     fn test_source() -> Source {
         Source {
             kind: "schedule",
+            as_needed: false,
             zone: None,
             person_schedule_id: None,
             id: 1,

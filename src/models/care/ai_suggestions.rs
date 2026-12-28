@@ -554,12 +554,7 @@ fn validated_draft(content: &str, fetched: &[FetchedSource]) -> Suggestion {
             let dose = dose.as_object()?;
             let amount = decimal_string(dose.get("amount")?, true)?;
             let unit = dose.get("unit")?.as_str()?;
-            if ![
-                "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop",
-                "sachet", "pad",
-            ]
-            .contains(&unit)
-            {
+            if !crate::models::care::dosing::DOSE_UNITS.contains(&unit) {
                 return None;
             }
             let max_doses = positive_integer(dose.get("default_max_daily_doses")?)?;

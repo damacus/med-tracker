@@ -227,11 +227,7 @@ impl MedicationInput {
             }
         }
         if let Some(unit) = text(&self.dose_unit, "dose_unit")?
-            && ![
-                "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop",
-                "sachet", "pad",
-            ]
-            .contains(&unit)
+            && !crate::models::care::dosing::DOSE_UNITS.contains(&unit)
         {
             return Err(("dose_unit", "is not included in the list"));
         }
@@ -500,22 +496,4 @@ fn nullable_decimal(field: &Field<Decimal>) -> Option<Option<Decimal>> {
         Field::Value(value) => Some(Some(*value)),
         _ => None,
     }
-}
-
-pub fn parse_decimal_text(text: &str) -> Option<Decimal> {
-    let unsigned = text.strip_prefix('-').unwrap_or(text);
-    let mut parts = unsigned.split('.');
-    let whole = parts.next()?;
-    if whole.is_empty() || !whole.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    if let Some(fraction) = parts.next()
-        && (fraction.is_empty() || !fraction.bytes().all(|byte| byte.is_ascii_digit()))
-    {
-        return None;
-    }
-    if parts.next().is_some() {
-        return None;
-    }
-    Decimal::from_str_exact(text).ok()
 }

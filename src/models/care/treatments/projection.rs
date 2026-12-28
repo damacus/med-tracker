@@ -331,9 +331,7 @@ pub(in crate::models::care) async fn page_record(
     let mut associations = source_context(db, tenant, &[reference], kind, Some(subject)).await?;
     let treatment = match source {
         Source::Schedule(row) => {
-            let reference_date = Utc::now()
-                .with_timezone(&crate::models::care::doses::app_zone(tenant.settings()))
-                .date_naive();
+            let fallback = crate::models::care::doses::app_zone(tenant.settings());
             let pause_start = if let Some(plan) = row.person_schedule_id.as_ref() {
                 shared_schedule::Entity::find_by_id(plan)
                     .one(db)
@@ -343,7 +341,7 @@ pub(in crate::models::care) async fn page_record(
             } else {
                 None
             };
-            let data = schedule_row(row.clone(), &associations, reference_date, pause_start);
+            let data = schedule_row(row.clone(), &associations, fallback, pause_start);
             Treatment::Schedule(Box::new(DataResponse { data }))
         }
         Source::Assignment(row) => {
@@ -386,9 +384,7 @@ pub(crate) async fn serialize_schedules(
     context: &AuthContext,
     records: Vec<schedule::Model>,
 ) -> Result<Vec<Schedule>, ApiError> {
-    let reference_date = Utc::now()
-        .with_timezone(&crate::models::care::doses::app_zone(context.settings()))
-        .date_naive();
+    let fallback = crate::models::care::doses::app_zone(context.settings());
     let canonical_ids: Vec<_> = records
         .iter()
         .filter(|row| row.execution_ended_at.is_none())
@@ -414,7 +410,7 @@ pub(crate) async fn serialize_schedules(
                 .and_then(|id| pause_starts.get(id))
                 .copied()
                 .flatten();
-            schedule_row(record, &associations, reference_date, pause_start)
+            schedule_row(record, &associations, fallback, pause_start)
         })
         .collect())
 }
@@ -441,11 +437,14 @@ pub(in crate::models::care) fn schedule_active(
 fn schedule_row(
     record: schedule::Model,
     associations: &SourceContext,
-    reference_date: NaiveDate,
+    fallback: chrono_tz::Tz,
     pause_start: Option<chrono::NaiveDateTime>,
 ) -> Schedule {
-    let active = schedule_active(&record, reference_date);
+    let zone = crate::models::care::person_schedules::execution_zone(&record, fallback);
+    let active = schedule_active(&record, Utc::now().with_timezone(&zone).date_naive());
     Schedule {
+        execution_time_zone: zone.name().to_owned(),
+        has_source_dosage_option: record.source_dosage_option_id.is_some(),
         source: TreatmentSource {
             id: record.id,
             source_dosage_option_id: record.source_dosage_option_id,

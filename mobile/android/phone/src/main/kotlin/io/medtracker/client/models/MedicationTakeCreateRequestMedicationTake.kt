@@ -29,6 +29,10 @@ import com.squareup.moshi.JsonClass
  * @param doseAmount 
  * @param doseUnit 
  * @param takenFromMedicationId 
+ * @param expectedPersonId 
+ * @param expectedMedicationId 
+ * @param expectedEffectiveAmount 
+ * @param expectedEffectiveUnit 
  */
 
 
@@ -53,7 +57,19 @@ data class MedicationTakeCreateRequestMedicationTake (
     val doseUnit: kotlin.String? = null,
 
     @Json(name = "taken_from_medication_id")
-    val takenFromMedicationId: kotlin.Int? = null
+    val takenFromMedicationId: kotlin.Int? = null,
+
+    @Json(name = "expected_person_id")
+    val expectedPersonId: kotlin.Int? = null,
+
+    @Json(name = "expected_medication_id")
+    val expectedMedicationId: kotlin.Int? = null,
+
+    @Json(name = "expected_effective_amount")
+    val expectedEffectiveAmount: kotlin.String? = null,
+
+    @Json(name = "expected_effective_unit")
+    val expectedEffectiveUnit: kotlin.String? = null
 
 ) {
 

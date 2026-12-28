@@ -474,11 +474,7 @@ pub(super) fn validate_row(kind: &str, index: usize, row: &Value) -> Vec<String>
         }
     }
     if let Some(unit) = row["dose_unit"].as_str().filter(|value| !value.is_empty())
-        && ![
-            "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop", "sachet",
-            "pad",
-        ]
-        .contains(&unit)
+        && !crate::models::care::dosing::DOSE_UNITS.contains(&unit)
     {
         errors.push(format!("{label}.dose_unit is unsupported"));
     }

@@ -8,10 +8,10 @@ use crate::models::entities::{
     condition, health_event_condition, health_event_dose_link, health_event_entry,
     health_event_relation, location, membership, notification_preference,
 };
+use crate::views::representation_etag;
 use chrono::NaiveDateTime;
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{Condition, QueryTrait};
-use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PortableFormat {
@@ -68,14 +68,6 @@ impl PortableFormat {
     }
 }
 
-fn representation_etag(value: &Value) -> String {
-    let mut value = value.clone();
-    value.sort_all_objects();
-    format!(
-        "\"{}\"",
-        hex::encode(Sha256::digest(value.to_string().as_bytes()))
-    )
-}
 fn timestamp(value: NaiveDateTime) -> String {
     value
         .and_utc()
@@ -84,7 +76,7 @@ fn timestamp(value: NaiveDateTime) -> String {
 
 fn identity(portable_id: &str, updated_at: NaiveDateTime) -> Value {
     let mut value = json!({"portable_id": portable_id, "updated_at": timestamp(updated_at)});
-    value["etag"] = json!(representation_etag(&value));
+    value["etag"] = json!(representation_etag(value.clone()));
     value
 }
 
@@ -924,7 +916,7 @@ async fn scoped_payload(
         let dto = dosages::value(row, parent)?;
         etags.insert(
             row.portable_id.clone(),
-            representation_etag(&json!({"data":dto})),
+            representation_etag(json!({"data":dto})),
         );
     }
     for event in canonical_health {
@@ -961,7 +953,7 @@ async fn scoped_payload(
             data: crate::models::notification_preferences::response_data(row, owner),
         })
         .map_err(|_| OperationError::Unavailable)?;
-        etags.insert(row.portable_id.clone(), representation_etag(&canonical));
+        etags.insert(row.portable_id.clone(), representation_etag(canonical));
     }
     for row in &occurrences {
         etags.insert(row.portable_id.clone(), occurrence_etag(row));

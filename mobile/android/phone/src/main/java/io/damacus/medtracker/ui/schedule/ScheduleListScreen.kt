@@ -35,6 +35,16 @@ import io.damacus.medtracker.data.model.PersonDto
 import io.damacus.medtracker.data.model.ScheduleDto
 import io.damacus.medtracker.ui.theme.MedTrackerPrimary
 
+internal fun scheduleEditorTitle(
+    schedule: ScheduleDto, people: List<PersonDto>, medications: List<MedicationDto>
+): String? {
+    val person = people.singleOrNull { it.id != null && it.id == schedule.personId }
+        ?.name?.takeIf { it.isNotBlank() } ?: return null
+    val medicine = medications.singleOrNull { it.id != null && it.id == schedule.medicationId } ?: return null
+    val label = medicine.displayName?.takeIf { it.isNotBlank() } ?: medicine.name.takeIf { it.isNotBlank() } ?: return null
+    return "$person · $label"
+}
+
 fun resolveScheduleDisplayNames(
     schedule: ScheduleDto,
     people: List<PersonDto>,
@@ -56,7 +66,8 @@ fun ScheduleListScreen(
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
     people: List<PersonDto> = emptyList(),
-    medications: List<MedicationDto> = emptyList()
+    medications: List<MedicationDto> = emptyList(),
+    onEdit: (ScheduleDto, Boolean) -> Unit = { _, _ -> }
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -118,7 +129,8 @@ fun ScheduleListScreen(
                             schedule = schedule,
                             medicationName = medicationName,
                             personName = personName,
-                            onTogglePause = { onTogglePause(schedule) }
+                            onTogglePause = { onTogglePause(schedule) },
+                            onEdit = { onEdit(schedule, it) }
                         )
                     }
                 }
@@ -143,7 +155,8 @@ fun ScheduleCard(
     schedule: ScheduleDto,
     onTogglePause: () -> Unit,
     medicationName: String? = null,
-    personName: String? = null
+    personName: String? = null,
+    onEdit: (Boolean) -> Unit = {}
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -199,7 +212,15 @@ fun ScheduleCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedButton(
+            if (schedule.canManage) {
+                OutlinedButton(onClick = { onEdit(false) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Edit schedule")
+                }
+                androidx.compose.material3.TextButton(onClick = { onEdit(true) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Edit personal times")
+                }
+            }
+            if (schedule.canManage) OutlinedButton(
                 onClick = onTogglePause,
                 modifier = Modifier.align(Alignment.End)
             ) {

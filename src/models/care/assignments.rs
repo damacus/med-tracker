@@ -7,6 +7,7 @@ use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
     care::{
         administration,
+        dosing::{DOSE_UNITS, storage_decimal},
         treatment_command::{
             AdministrationKind, DosageOptionId, DoseCycle, MedicationId, PersonId,
         },
@@ -34,9 +35,6 @@ pub use writing::{authorize_create, authorize_update, create, update};
 pub(crate) use writing::{create_input, update_input};
 type AuthContext = TenantTransaction;
 type ApiError = OperationError;
-const DOSE_UNITS: &[&str] = &[
-    "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop", "sachet", "pad",
-];
 use input::{
     decimal, identifier, numeric_10_2, optional_string, positive_integer, required_string,
     whole_hours,
@@ -49,10 +47,6 @@ fn parse_decimal(value: &Value) -> Option<Decimal> {
     value
         .as_str()
         .and_then(|value| Decimal::from_str(value).ok())
-}
-fn storage_decimal(amount: Decimal, integer: u32, places: u32) -> Option<Decimal> {
-    (amount.abs() < Decimal::from(10_i64.pow(integer)) && amount.normalize().scale() <= places)
-        .then_some(amount)
 }
 fn invalid() -> OperationError {
     OperationError::Validation {

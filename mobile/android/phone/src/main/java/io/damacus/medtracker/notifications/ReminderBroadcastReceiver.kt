@@ -23,6 +23,12 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val application = context.applicationContext as MedTrackerApplication
         val owner = application.sessionManager.sessionState.value.owner ?: return
+        if (intent.action == ACTION_SNOOZE) {
+            val token = intent.getStringExtra(EXTRA_TOKEN) ?: return
+            application.reminderScheduler.takeAction(owner, token, snooze = true)
+            return
+        }
+        if (intent.action != ACTION_MEDICATION_REMINDER) return
         val scheduleId = intent.getLongExtra(EXTRA_SCHEDULE_ID, 0L)
         val occurrenceKey = intent.getStringExtra(EXTRA_OCCURRENCE_KEY)
         val triggerAtMillis = intent.getLongExtra(EXTRA_TRIGGER_AT_MILLIS, -1L).takeIf { it > 0L }
@@ -51,18 +57,19 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
             doseCycle = reminder.doseCycle
         )
 
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val review = Intent(context, io.damacus.medtracker.MainActivity::class.java).apply {
+            action = ACTION_REVIEW
+            data = android.net.Uri.fromParts("medtracker-reminder", reminder.actionToken, null)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
-        val contentPendingIntent = launchIntent?.let {
-            PendingIntent.getActivity(
-                context,
-                ScheduledReminder.requestCodeFor(scheduleId),
-                it,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+        val contentPendingIntent = PendingIntent.getActivity(context, 0, review, flags)
+        val snooze = Intent(context, ReminderBroadcastReceiver::class.java).apply {
+            action = ACTION_SNOOZE
+            data = review.data
+            putExtra(EXTRA_TOKEN, reminder.actionToken)
         }
-
+        val later = PendingIntent.getBroadcast(context, 0, snooze, flags)
         val notification = NotificationCompat.Builder(context, NotificationChannels.MEDICATION_REMINDERS_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(content.title)
@@ -71,20 +78,21 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
-            .apply {
-                if (contentPendingIntent != null) {
-                    setContentIntent(contentPendingIntent)
-                }
-            }
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(contentPendingIntent)
+            .addAction(0, "Review dose", contentPendingIntent)
+            .addAction(0, "Snooze 10 min", later)
             .build()
 
         NotificationManagerCompat.from(context).notify(
-            ScheduledReminder.requestCodeFor(scheduleId),
-            notification
+            reminder.actionToken, 0, notification
         )
     }
 
     companion object {
+        const val ACTION_REVIEW = "io.damacus.medtracker.action.REVIEW"
+        private const val ACTION_SNOOZE = "io.damacus.medtracker.action.SNOOZE"
+        private const val EXTRA_TOKEN = "action_token"
         const val ACTION_MEDICATION_REMINDER = "io.damacus.medtracker.action.MEDICATION_REMINDER"
         const val EXTRA_SCHEDULE_ID = "extra_schedule_id"
         const val EXTRA_OCCURRENCE_KEY = "extra_occurrence_key"

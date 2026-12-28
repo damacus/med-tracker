@@ -19,11 +19,11 @@ use crate::views::health_events::{
     HealthEvent, HealthEventEntry, HealthEventKind, HealthEventResponse, HealthEventSeverity,
     HealthEventSource,
 };
+use crate::views::representation_etag;
 use axum::http::StatusCode;
 use chrono::{NaiveDate, NaiveTime};
 use loco_rs::model::TenantQueryExt;
 use sea_orm::{Condition, DatabaseTransaction, PaginatorTrait, QuerySelect};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 struct AuthContext<'a> {
@@ -82,14 +82,6 @@ pub(crate) fn browser_etag(
 
 fn valid_identifier(value: &str) -> bool {
     doses::valid_identifier(value)
-}
-
-fn representation_etag(mut value: Value) -> String {
-    value.sort_all_objects();
-    format!(
-        "\"{}\"",
-        hex::encode(Sha256::digest(value.to_string().as_bytes()))
-    )
 }
 
 pub(crate) async fn apply(
