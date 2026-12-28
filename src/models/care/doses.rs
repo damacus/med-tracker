@@ -117,8 +117,15 @@ impl DoseSource {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MedicationId(i64);
 
+#[derive(Clone, Copy, Debug)]
+struct ReviewedSource {
+    person_id: crate::models::ids::PersonId,
+    medication_id: MedicationId,
+}
+
 #[derive(Clone, Debug)]
 pub struct Take {
+    reviewed: Option<Box<ReviewedSource>>,
     client_uuid: Option<Uuid>,
     source: DoseSource,
     taken_at: NaiveDateTime,
@@ -164,6 +171,41 @@ pub struct MalformedReplay {
 }
 
 impl TakeInput {
+    pub(crate) fn reviewed_as_needed(
+        self,
+        person_id: i64,
+        medication_id: i64,
+        amount: &str,
+        unit: &str,
+    ) -> Result<TakeAttempt, OperationError> {
+        let invalid = || error(ErrorKind::Validation, "Invalid reviewed dose");
+        let amount = parse_decimal_str(amount)
+            .filter(|value| input::valid_numeric_10_2(*value))
+            .ok_or_else(invalid)?;
+        if person_id <= 0 || medication_id <= 0 || unit.trim().is_empty() {
+            return Err(invalid());
+        }
+        let mut attempt = self.attempt()?;
+        if let TakeAttempt::Ready(take) = &mut attempt {
+            if take.dose_amount.is_some_and(|value| value != amount)
+                || take.dose_unit.as_deref().is_some_and(|value| value != unit)
+            {
+                return Err(invalid());
+            }
+            take.reviewed = Some(Box::new(ReviewedSource {
+                person_id: crate::models::ids::PersonId::from_database(person_id),
+                medication_id: MedicationId(medication_id),
+            }));
+            take.taken_from_medication_id
+                .get_or_insert(MedicationId(medication_id));
+            take.expected_effective_amount = Some(amount);
+            take.expected_effective_unit = Some(unit.to_owned());
+            take.dose_amount = Some(amount);
+            take.dose_unit = Some(unit.to_owned());
+        }
+        Ok(attempt)
+    }
+
     pub fn attempt(self) -> Result<TakeAttempt, OperationError> {
         let source = DoseSource::parse(&self.source_type, &self.source_id)?;
         let taken_at = input::parse_input_time(&self.taken_at);
@@ -229,6 +271,7 @@ impl TakeInput {
             .transpose()?;
         let expected_effective_amount = expected_effective_amount?;
         Ok(TakeAttempt::Ready(Take {
+            reviewed: None,
             client_uuid,
             source,
             taken_at,
@@ -292,6 +335,7 @@ pub async fn browser_preview(
         &context,
         tenant.scope().household_id,
         &requested_source,
+        false,
     )
     .await?;
     if source.medication_id != medication_id {

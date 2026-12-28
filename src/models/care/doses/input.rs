@@ -35,7 +35,14 @@ pub(super) async fn prepare(
     household_id: i64,
     command: &Take,
 ) -> Result<ProposedTake, TakeFailure> {
-    let mut source = source(db, context, household_id, &command.source).await?;
+    let mut source = source(
+        db,
+        context,
+        household_id,
+        &command.source,
+        command.reviewed.is_some(),
+    )
+    .await?;
     if source.retired {
         return Err(OperationError::NotFound.into());
     }
@@ -72,7 +79,14 @@ pub(super) async fn prepare(
     if command.expected_effective_amount.is_some() || command.expected_effective_unit.is_some() {
         let expected_amount = command.expected_effective_amount;
         let expected_unit = command.expected_effective_unit.as_deref();
-        if expected_amount != source.dose_amount || expected_unit != source.dose_unit.as_deref() {
+        if expected_amount != source.dose_amount
+            || expected_unit != source.dose_unit.as_deref()
+            || command.reviewed.as_ref().is_some_and(|review| {
+                !source.as_needed
+                    || review.person_id.get() != source.person_id
+                    || review.medication_id.0 != source.medication_id
+            })
+        {
             return Err(OperationError::Conflict {
                 code: "dose_changed".into(),
                 details: json!({"error":"Dose changed. Review the updated dose before recording."}),

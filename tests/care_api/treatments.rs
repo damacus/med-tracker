@@ -1,6 +1,129 @@
 use super::*;
 use sea_orm::sea_query::{Expr as QueryExpr, ExprTrait as _, Func as QueryFunc, Query};
 
+fn review(app: &Application, body: &mut Value) {
+    let take = &mut body["medication_take"];
+    take["expected_person_id"] = json!(app.fixture.account.person_id);
+    take["expected_medication_id"] = json!(app.fixture.medication.id);
+    take["expected_effective_amount"] = json!("2.00");
+    take["expected_effective_unit"] = json!("tablet");
+}
+
+async fn reviewed_post(app: &Application, token: &str, body: &Value, status: u16) -> Value {
+    let response = app
+        .client
+        .post(format!(
+            "{}/api/v1/households/{}/medication_takes",
+            app.origin, app.fixture.household.id
+        ))
+        .bearer_auth(token)
+        .json(body)
+        .send()
+        .await
+        .unwrap();
+    Application::assert_status(response, status).await
+}
+
+#[tokio::test]
+async fn reviewed_assignment_checks_identity_dose_kind_and_replay_before_deducting_stock() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let mut body = shared_take_body(&app.fixture);
+    review(&app, &mut body);
+    let before = app.fixture.effect().await;
+    let mut assignment = app.fixture.assignment.clone().into_active_model();
+    assignment.administration_kind = Set(1);
+    let assignment = assignment.update(&app.fixture.admin).await.unwrap();
+    let mut partial = body.clone();
+    partial["medication_take"]
+        .as_object_mut()
+        .unwrap()
+        .remove("expected_effective_unit");
+    reviewed_post(&app, &token, &partial, 422).await;
+    let mut override_amount = body.clone();
+    override_amount["medication_take"]["dose_amount"] = json!("3");
+    reviewed_post(&app, &token, &override_amount, 422).await;
+    let take = body["medication_take"].as_object_mut().unwrap();
+    take.remove("dose_amount");
+    take.remove("dose_unit");
+    let changed = [
+        ("expected_person_id", json!(app.fixture.minor.id)),
+        (
+            "expected_medication_id",
+            json!(app.fixture.medication.id + 1),
+        ),
+        ("expected_effective_amount", json!("1.99")),
+        ("expected_effective_unit", json!("mg")),
+    ];
+    for (key, value) in &changed {
+        let mut stale = body.clone();
+        stale["medication_take"][key] = value.clone();
+        let error = reviewed_post(&app, &token, &stale, 409).await;
+        assert_eq!(error["error"]["code"], "dose_changed");
+    }
+    assert_eq!(app.fixture.effect().await, before);
+    let recorded = reviewed_post(&app, &token, &body, 201).await;
+    let after = app.fixture.effect().await;
+    let mut routine = assignment.into_active_model();
+    routine.administration_kind = Set(0);
+    routine.update(&app.fixture.admin).await.unwrap();
+    let replay = reviewed_post(&app, &token, &body, 200).await;
+    assert_eq!(replay["data"]["id"], recorded["data"]["id"]);
+    for (key, value) in changed {
+        let mut altered = body.clone();
+        altered["medication_take"][key] = value;
+        reviewed_post(&app, &token, &altered, 409).await;
+    }
+    body["medication_take"]["client_uuid"] = json!(uuid::Uuid::new_v4());
+    let error = reviewed_post(&app, &token, &body, 409).await;
+    assert_eq!(error["error"]["code"], "dose_changed");
+    assert_eq!(app.fixture.effect().await, after);
+    app.close().await;
+}
+
+#[tokio::test]
+async fn reviewed_schedule_rejects_kind_change_and_projects_execution_defaults() {
+    let app = Application::new().await;
+    let token = app.token().await;
+    let source = super::dashboard::schedule(&app, 4, json!({}))
+        .insert(&app.fixture.admin)
+        .await
+        .unwrap();
+    let response = app
+        .client
+        .get(format!(
+            "{}/api/v1/households/{}/schedules/{}",
+            app.origin, app.fixture.household.id, source.id
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    let schedule = Application::assert_status(response, 200).await;
+    assert_eq!(schedule["data"]["has_source_dosage_option"], false);
+    assert_eq!(
+        schedule["data"]["execution_time_zone"],
+        app.context
+            .config
+            .settings
+            .as_ref()
+            .and_then(|v| v["time_zone"].as_str())
+            .unwrap_or("UTC")
+    );
+    let mut routine = source.clone().into_active_model();
+    routine.schedule_type = Set(0);
+    routine.update(&app.fixture.admin).await.unwrap();
+    let mut body = shared_take_body(&app.fixture);
+    body["medication_take"]["source_type"] = json!("schedule");
+    body["medication_take"]["source_id"] = json!(source.id.to_string());
+    review(&app, &mut body);
+    let before = app.fixture.effect().await;
+    let error = reviewed_post(&app, &token, &body, 409).await;
+    assert_eq!(error["error"]["code"], "dose_changed");
+    assert_eq!(app.fixture.effect().await, before);
+    app.close().await;
+}
+
 #[tokio::test]
 async fn exact_stock_choices_and_take_reject_different_product_without_mutation() {
     use med_tracker::models::_entities::{api_change_events, medications};
@@ -142,6 +265,7 @@ async fn exact_stock_choices_and_take_reject_different_product_without_mutation(
     assert!(eligible.contains(&json!(original.id)));
     assert!(eligible.contains(&json!(compatible.id)));
     body["medication_take"]["taken_from_medication_id"] = json!(compatible.id);
+    review(&app, &mut body);
     let accepted = app
         .client
         .post(&endpoint)
@@ -160,6 +284,8 @@ async fn exact_stock_choices_and_take_reject_different_product_without_mutation(
         .await
         .unwrap();
     assert_eq!(replayed.status().as_u16(), 200);
+    body["medication_take"]["expected_medication_id"] = json!(compatible.id);
+    reviewed_post(&app, &token, &body, 409).await;
     let compatible_after = medications::Entity::find_by_id(compatible.id)
         .one(&app.fixture.admin)
         .await

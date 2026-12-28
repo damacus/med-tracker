@@ -4,6 +4,9 @@ silent: true
 run: when_changed
 
 includes:
+  withings:
+    taskfile: Taskfiles/withings.yml
+    dir: .
   host:
     taskfile: Taskfiles/host.yml
     dir: .

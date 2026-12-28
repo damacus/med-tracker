@@ -409,6 +409,150 @@ class DashboardSessionTest {
         assertEquals(0, api.aiSuggestionRequests)
     }
 
+    @Test fun `owner arriving after household selection enables recording after reconciliation`() = runTest(dispatcher) {
+        api.assignments = listOf(asNeeded)
+        signIn(1)
+        val model = model()
+        runCurrent()
+        sessions.selectHousehold(sessions.sessionState.value.revision, HouseholdDto(id = 1))
+        runCurrent()
+        assertFalse(model.uiState.value.canReview(asNeeded))
+        val selected = sessions.sessionState.value
+        sessions.updatePayload(selected.revision, selected.sessionPayload!!.copy(me = UserDto(id = 1)))
+        runCurrent()
+        assertTrue(model.uiState.value.canReview(asNeeded))
+    }
+
+    @Test fun `pause after owner arrival cannot lose the active owner`() = runTest(dispatcher) {
+        api.assignments = listOf(asNeeded)
+        signIn(1)
+        val fixture = MedicationPauseControllerTest()
+        val gateway = fixture.FakeGateway(paused = true)
+        val model = DashboardViewModel(sessions, api, pauseGateway = gateway)
+        store.put("dashboard", model)
+        sessions.selectHousehold(sessions.sessionState.value.revision, HouseholdDto(id = 1))
+        runCurrent()
+        val selected = sessions.sessionState.value
+        sessions.updatePayload(selected.revision, selected.sessionPayload!!.copy(me = UserDto(id = 1)))
+        runCurrent()
+        assertTrue(model.uiState.value.canReview(asNeeded))
+        val controller = model.uiState.value.pauseController!!
+        val before = api.peopleRequests.size
+        controller.resume(controller.state.value.sources.single())
+        gateway.paused = false
+        gateway.result.complete(ApiResult.Success(fixture.period.copy(endedAt = "2026-09-08T13:00:00Z")))
+        runCurrent()
+        assertEquals(before + 1, api.peopleRequests.size)
+        assertTrue(model.uiState.value.canReview(asNeeded))
+    }
+
+    @Test fun `missing location labels prevent an ambiguous choice`() = runTest(dispatcher) {
+        val row = asNeeded.copy(stockIds = listOf(1L, 2L))
+        api.assignments = listOf(row)
+        signIn(1)
+        val model = model()
+        runCurrent()
+        assertFalse(model.uiState.value.canReview(row))
+    }
+
+    @Test fun `rejected prescription triggers fresh assignment load`() = runTest(dispatcher) {
+        api.assignments = listOf(asNeeded)
+        api.rejection = ApiResult.Error("dose_changed", "Private details", 409)
+        signIn(1)
+        val model = model()
+        runCurrent()
+        val revision = sessions.sessionState.value.revision
+        model.reviewAsNeeded(asNeeded, revision)
+        api.assignments = listOf(asNeeded.copy(amount = "1"))
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        assertEquals("1", model.uiState.value.asNeeded.single().amount)
+        assertFalse(model.uiState.value.canReview(asNeeded))
+    }
+
+    @Test fun `only history for the same owner and source clears a pending record`() = runTest(dispatcher) {
+        signIn(1)
+        val owner = sessions.sessionState.value.owner!!
+        val markers = PendingTakeStore()
+        val record = RecordDosePayload("id", "person_medication", "17", "time")
+        assertTrue(markers.reserve(owner, UnconfirmedTake(asNeeded, record)))
+        val take = MedicationTakeDto(clientUuid = "id", personMedicationId = 17)
+        assertTrue(markers.reconcile(owner.copy(accountId = 2), listOf(take)).isEmpty())
+        assertEquals(1, markers.reconcile(owner, listOf(take.copy(personMedicationId = 18))).size)
+        assertTrue(markers.reconcile(owner, listOf(take)).isEmpty())
+    }
+
+    @Test fun `failed marker write prevents transport`() = runTest(dispatcher) {
+        signIn(1)
+        val parent = java.io.File.createTempFile("take", ".json")
+        val file = parent.resolve("pending.json")
+        api.assignments = listOf(asNeeded)
+        val model = DashboardViewModel(sessions, api, pendingStore = PendingTakeStore(file, dispatcher))
+        store.put("dashboard", model)
+        runCurrent()
+        val revision = sessions.sessionState.value.revision
+        model.reviewAsNeeded(asNeeded, revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        assertTrue(api.requests.isEmpty())
+        assertTrue(model.uiState.value.pendingUnavailable)
+        parent.delete()
+    }
+
+    @Test fun `multiple supplies require a choice and restart preserves the exact request`() = runTest(dispatcher) {
+        val file = java.io.File.createTempFile("take", ".json").also { it.delete() }
+        val row = asNeeded.copy(stockIds = listOf(1L, 2L))
+        api.assignments = listOf(row)
+        api.failDoseWithNetworkError = true
+        api.extraSupply = true
+        signIn(1)
+        val revision = sessions.sessionState.value.revision
+        fun restart() = DashboardViewModel(sessions, api, pendingStore = PendingTakeStore(file, dispatcher))
+            .also { store.put("dashboard", it) }
+        val first = restart()
+        runCurrent()
+        first.reviewAsNeeded(row, revision)
+        for (choice in listOf(null, 3L)) {
+            first.confirmAsNeeded(revision, choice)
+            runCurrent()
+            assertTrue(api.requests.isEmpty())
+        }
+        first.confirmAsNeeded(revision, 2L)
+        runCurrent()
+        val sent = api.requests.single()
+        assertEquals(2L, sent.stockId)
+        assertEquals(1L, sent.expectedPersonId)
+        assertEquals(1L, sent.expectedMedicationId)
+        assertEquals("2", sent.expectedAmount)
+        val next = restart()
+        runCurrent()
+        assertEquals(sent, next.uiState.value.uncertainTakes[17L]?.request)
+        next.reviewAsNeeded(row, revision)
+        next.confirmAsNeeded(revision, 1L)
+        runCurrent()
+        assertEquals(listOf(sent, sent), api.requests)
+        signIn(2)
+        runCurrent()
+        assertTrue(next.uiState.value.uncertainTakes.isEmpty())
+        file.delete()
+    }
+
+    @Test fun `unreadable pending state prevents another dose`() = runTest(dispatcher) {
+        val file = java.io.File.createTempFile("take", ".json").also { it.writeText("broken") }
+        api.assignments = listOf(asNeeded)
+        signIn(1)
+        val model = DashboardViewModel(sessions, api, pendingStore = PendingTakeStore(file, dispatcher))
+        store.put("dashboard", model)
+        runCurrent()
+        val revision = sessions.sessionState.value.revision
+        model.reviewAsNeeded(asNeeded, revision)
+        model.confirmAsNeeded(revision)
+        runCurrent()
+        assertTrue(api.requests.isEmpty())
+        assertNotNull(model.uiState.value.errorMessage)
+        file.delete()
+    }
+
     private val asNeeded = AsNeededMedicine(17, 1, 1, "2", "drops", 3, "4", true)
 
     @Test fun `as needed confirms once with the assignment and reconciles after success`() = runTest(dispatcher) {
@@ -787,6 +931,7 @@ class DashboardSessionTest {
         override suspend fun getHouseholds(baseUrl: String, accessToken: String) = ApiResult.Success(households)
         val peopleRequests = mutableListOf<Pair<String, Long>>()
         var delayPeople = false
+        var extraSupply = false
         var assignments = emptyList<AsNeededMedicine>()
         val requests = mutableListOf<RecordDosePayload>()
         var rejection: ApiResult.Error? = null
@@ -908,7 +1053,7 @@ class DashboardSessionTest {
         }
 
         override suspend fun getMedications(baseUrl: String, accessToken: String, householdId: Long) =
-            ApiResult.Success(listOf(MedicationDto(id = householdId, name = "Medication $accessToken")))
+            ApiResult.Success(listOf(MedicationDto(id = householdId, name = "Medication $accessToken", locationId = if (extraSupply) 11 else null)) + if (extraSupply) listOf(MedicationDto(2, name = "Other", locationId = 12)) else emptyList())
         override suspend fun getSchedules(baseUrl: String, accessToken: String, householdId: Long) =
             ApiResult.Success(listOf(ScheduleDto(id = accessToken.substringAfter("token-").toLongOrNull() ?: 1L,
                 doseAmount = if (steps.isEmpty()) null else 1.0, taperSteps = steps)))
@@ -934,7 +1079,8 @@ class DashboardSessionTest {
         }
 
 
-        override suspend fun getLocations(baseUrl: String, accessToken: String, householdId: Long): ApiResult<List<LocationDto>> = ApiResult.Success(emptyList())
+        override suspend fun getLocations(baseUrl: String, accessToken: String, householdId: Long): ApiResult<List<LocationDto>> =
+            ApiResult.Success(if (extraSupply) listOf(LocationDto(11, "Home"), LocationDto(12, "School")) else emptyList())
         override suspend fun getInvitations(baseUrl: String, accessToken: String, householdId: Long): ApiResult<List<HouseholdInvitationDto>> = ApiResult.Success(emptyList())
         override suspend fun createInvitation(baseUrl: String, accessToken: String, householdId: Long, email: String, role: String): ApiResult<HouseholdInvitationDto> = ApiResult.Success(
 	        HouseholdInvitationDto(1, email, role)

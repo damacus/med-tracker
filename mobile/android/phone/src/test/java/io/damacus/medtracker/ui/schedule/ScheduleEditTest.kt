@@ -17,6 +17,23 @@ class ScheduleEditTest {
 
     private val dose = DoseFields("2026-12-01", "2026-12-31", "1", "mg", "2", "4", "08:00, 20:00")
 
+    @Test fun intervalValidationDistinguishesBaseFromSteps() {
+        for (bad in listOf("2.5", "2147483648", "0", "-1")) assertNotNull(dose.copy(interval = bad).error())
+        assertNull(dose.copy(interval = "2.0").error())
+        assertNull(dose.copy(interval = "2.5").error(step = true))
+    }
+
+    @Test fun optionMustMatchTheReviewedDose() {
+        val option = DoseChoice(55, "2.00", "mg", "Adult")
+        val draft = ScheduleDraft("daily", dose.copy(times = "08:00"), option = option)
+        assertNotNull(draft.error())
+        val edited = draft.copy(dose = draft.dose.copy(amount = "2"))
+        assertNull(edited.error())
+        assertEquals("55", edited.attributes(ScheduleConfig()).sourceDosageOptionId)
+        assertTrue(edited.review().contains("Adult"))
+        assertNotNull(edited.copy(dose = edited.dose.copy(unit = "ml")).error())
+    }
+
     @Test fun namedTimesAreResolvedOnServer() {
         val draft = ScheduleDraft("multiple_daily", dose, slots = setOf(breakfast, bedtime))
         assertNull(draft.error())

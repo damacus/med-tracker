@@ -63,6 +63,36 @@ The transactional workflow that coordinates responsibility and authority.
 - An independent manual grant is preserved and must be resolved explicitly
   when it conflicts with delegation changes.
 
+## Connected health services
+
+### Connected service
+
+An external service that supplies health information. A **health connector** translates between that service and MedTracker.
+
+### Connection
+
+An authorised link between a **Person** and an **external profile**, the identity representing that person in a connected service. The **authorising account** belongs to the individual who granted access.
+
+### Health observation
+
+A recorded health fact about a **Person**. An **imported observation** arrives from an external source. A **measurement group** contains readings taken together, such as systolic and diastolic pressure.
+
+### Provenance
+
+The origin and circumstances of an observation. The **originating source** first recorded it. A **delivering source** passed it to MedTracker. A **preferred source** supplies the chosen view where sources overlap.
+
+### Daily health summary
+
+Information about a person's health for one local calendar date.
+
+### Health session
+
+A period of activity or observation, such as a workout or sleep period. A **time series** is an ordered sequence of samples. A **health recording** captures a signal such as an electrocardiogram.
+
+### Historical import
+
+Retrieval of observations from before synchronisation began. **Reconciliation** identifies new, repeated, corrected or withdrawn observations.
+
 ## Household time zone
 
 The **household time zone** defines the local calendar day for everyone receiving

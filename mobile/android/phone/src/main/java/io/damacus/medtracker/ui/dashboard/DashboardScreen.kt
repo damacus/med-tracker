@@ -103,7 +103,7 @@ fun DashboardScreen(
     onRecordDose: (TodayDose) -> Unit,
     onReminderHandled: () -> Unit = {},
     onReviewAsNeeded: (AsNeededMedicine?) -> Unit = {},
-    onConfirmAsNeeded: () -> Unit = {},
+    onConfirmAsNeeded: (Long?) -> Unit = {},
     onAddPersonClick: () -> Unit = {},
     onAddMedicationClick: () -> Unit = {},
     onManageInventoryClick: () -> Unit = onAddMedicationClick,

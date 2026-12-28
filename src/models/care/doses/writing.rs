@@ -25,7 +25,7 @@ pub(crate) async fn create_with_failure(
     }
     access::recheck(context.tenant).await?;
     if !already_locked {
-        let before = source(db, context, household_id, &command.source).await?;
+        let before = source(db, context, household_id, &command.source, false).await?;
         if before.person_schedule_id.is_some() {
             crate::models::care::person_schedules::projection::refresh_one(
                 context.tenant,

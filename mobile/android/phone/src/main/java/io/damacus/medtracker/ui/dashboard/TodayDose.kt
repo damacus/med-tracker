@@ -3,6 +3,7 @@ package io.damacus.medtracker.ui.dashboard
 import io.damacus.medtracker.data.api.DoseOccurrenceDto
 import io.damacus.medtracker.data.model.DashboardScheduleItem
 import io.damacus.medtracker.data.model.ScheduleDto
+import io.damacus.medtracker.data.model.AsNeededMedicine
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -40,15 +41,34 @@ private fun ScheduleDto.forOccurrence(day: String): ScheduleDto {
 private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 private const val MISSED_DOSE_GRACE_SECONDS = 30L * 60
 
+internal fun ScheduleDto.calendarZone(fallback: ZoneId) =
+    executionZone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: fallback
+
+internal fun ScheduleDto.dayAt(now: Instant, fallback: ZoneId = ZoneId.systemDefault()) =
+    now.atZone(calendarZone(fallback)).toLocalDate()
+
+internal fun ScheduleDto.asNeededAt(now: Instant, fallback: ZoneId = ZoneId.systemDefault()): AsNeededMedicine? {
+    if (!isPrn || !active || paused) return null
+    val day = dayAt(now, fallback).toString()
+    if (startDate != null && day < startDate || endDate != null && day > endDate) return null
+    return AsNeededMedicine(
+        id ?: return null, personId ?: return null, medicationId ?: return null,
+        exactAmount ?: doseAmount?.toString(), doseUnit, maxDailyDoses, minHoursBetweenDoses?.toString(),
+        canRecord == true, stockIds, "schedule"
+    )
+}
+
 fun DashboardUiState.timeline(now: Instant, zone: ZoneId = ZoneId.systemDefault()): List<TodayDose> {
-    val today = now.atZone(zone).toLocalDate().toString()
     val bySchedule = upcomingDoseOccurrences.groupBy { it.scheduleId }
     return dashboardData.displayScheduleItems.flatMap { source ->
         val id = source.schedule.id ?: return@flatMap emptyList()
+        if (source.schedule.isPrn) return@flatMap emptyList()
+        val calendar = source.schedule.calendarZone(zone)
+        val today = source.schedule.dayAt(now, zone).toString()
         val slots = bySchedule[id] ?: listOfNotNull(doseOccurrencesByScheduleId[id])
         slots.distinctBy { it.key }.mapNotNull { dose ->
             val at = dose.scheduledAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() }
-            val start = dose.windowStartsOn ?: at?.atZone(zone)?.toLocalDate()?.toString() ?: today
+            val start = dose.windowStartsOn ?: at?.atZone(calendar)?.toLocalDate()?.toString() ?: today
             val end = dose.windowEndsOn ?: start
             if (today !in start..end || dose.scheduleId != id || dose.key.isBlank()) return@mapNotNull null
             if (!dose.expected && dose.outcome == "open") return@mapNotNull null
@@ -70,6 +90,7 @@ internal fun DashboardUiState.needsTimelineRefresh(now: Instant, zone: ZoneId): 
     val loaded = timelineLoadedAt ?: return false
     if (isLoading || isRefreshing || takingScheduleId != null) return false
     if (loaded.atZone(zone).toLocalDate() != now.atZone(zone).toLocalDate()) return true
+    if (dashboardData.schedules.any { it.dayAt(loaded, zone) != it.dayAt(now, zone) }) return true
     return timeline(now, zone).any {
         it.status == DoseStatus.UPCOMING && it.scheduled != null && it.scheduled > loaded && it.scheduled <= now
     }

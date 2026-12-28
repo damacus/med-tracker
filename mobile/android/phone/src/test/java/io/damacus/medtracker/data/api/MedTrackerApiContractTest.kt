@@ -58,11 +58,26 @@ class MedTrackerApiContractTest {
         assertTrue(put.body.readUtf8().contains("\"revision\":9"))
     }
 
+    @Test fun reviewedTakeCarriesExactDoseAndChosenSupply() = runBlocking {
+        for (type in listOf("person_medication", "schedule")) {
+            server.enqueue(MockResponse().setResponseCode(409))
+            val request = RecordDosePayload(UUID.randomUUID().toString(), type, "7", "2026-03-30T12:00:00Z",
+                2.0, "drops", 9, 1, 3, "2.00")
+            assertTrue(api.recordDose(server.url("/").toString(), "token", 42, request) is ApiResult.Error)
+            val body = server.takeRequest().body.readUtf8()
+            for (field in listOf(
+                """"expected_person_id":1""", """"expected_medication_id":3""",
+                """"expected_effective_amount":"2.00"""", """"expected_effective_unit":"drops"""",
+                """"taken_from_medication_id":9""", """"source_type":"$type""""
+            )) assertTrue(field, body.contains(field))
+        }
+    }
+
     @Test fun asNeededReadsAllPagesAndExcludesRoutinePausedAndInactive() = runBlocking {
         fun assignment(id: Int, kind: String, active: Boolean = true, paused: Boolean = false) = """
             {"id":$id,"portable_id":"${UUID.randomUUID()}","person_id":1,"person_portable_id":"${UUID.randomUUID()}",
              "medication_id":3,"medication_portable_id":"${UUID.randomUUID()}","active":$active,"paused":$paused,
-             "can_manage":false,"can_record":true,"administration_kind":"$kind","dose_amount":"2","dose_unit":"drops",
+             "eligible_stock_medication_ids":[3,9],"can_manage":false,"can_record":true,"administration_kind":"$kind","dose_amount":"2","dose_unit":"drops",
              "max_daily_doses":3,"min_hours_between_doses":"4","updated_at":"2026-12-01T12:00:00Z"}
         """.trimIndent()
         listOf(
@@ -75,6 +90,7 @@ class MedTrackerApiContractTest {
         }
         val result = api.getAsNeeded(server.url("/").toString(), "access-token", 42) as ApiResult.Success
         assertEquals(listOf(4L), result.data.map { it.id })
+        assertEquals(listOf(3L, 9L), result.data.single().stockIds)
         assertEquals(3, result.data.single().dailyLimit)
         assertEquals("4", result.data.single().intervalHours)
         assertTrue(server.takeRequest().path!!.contains("/households/42/person_medications"))

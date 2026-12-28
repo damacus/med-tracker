@@ -1,0 +1,38 @@
+---
+version: "3"
+
+tasks:
+  dev:
+    desc: Start the local Withings simulator on loopback
+    cmds:
+      - node "{{.ROOT_DIR}}/scripts/withings/server.mjs"
+
+  seed:
+    desc: Reset the synthetic provider data, optionally selecting one FAMILY
+    env:
+      WITHINGS_SIM_FAMILY: '{{.FAMILY | default "all"}}'
+      WITHINGS_SIM_USER: '{{.USERID | default "900001"}}'
+    cmds:
+      - node "{{.ROOT_DIR}}/scripts/withings/control.mjs" seed
+
+  measure:
+    desc: Add synthetic data for FAMILY and notify subscribers
+    env:
+      WITHINGS_SIM_FAMILY: '{{.FAMILY | default "weight"}}'
+      WITHINGS_SIM_VALUE: '{{.VALUE | default ""}}'
+      WITHINGS_SIM_USER: '{{.USERID | default "900001"}}'
+    cmds:
+      - node "{{.ROOT_DIR}}/scripts/withings/control.mjs" measure
+
+  scenario:
+    desc: Run a provider scenario such as correction, failure or pagination
+    env:
+      WITHINGS_SIM_SCENARIO: '{{.SCENARIO | default "correction"}}'
+      WITHINGS_SIM_USER: '{{.USERID | default "900001"}}'
+    cmds:
+      - node "{{.ROOT_DIR}}/scripts/withings/control.mjs" scenario
+
+  test:
+    desc: Test the local Withings simulator
+    cmds:
+      - node --test "{{.ROOT_DIR}}/scripts/withings/server.test.mjs"

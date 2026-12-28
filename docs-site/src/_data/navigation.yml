@@ -36,6 +36,8 @@
       path: operations/install-medtracker.md
     - title: "Testing"
       path: testing.md
+    - title: "Connected health services"
+      path: development/connected-services.md
     - title: "Bolt performance agent"
       path: development/bolt-agent.md
     - title: "Maintaining release notes"

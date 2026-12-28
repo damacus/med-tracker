@@ -27,7 +27,8 @@ data class ScheduleEditor(
     val source: ScheduleRevision? = null,
     val slots: DoseSlotTimes? = null,
     val saving: Boolean = false,
-    val failed: Boolean = false
+    val failed: Boolean = false,
+    val options: List<DoseChoice> = emptyList()
 )
 
 data class ScheduleUiState(
@@ -87,7 +88,13 @@ class ScheduleViewModel(
                 (result as? ApiResult.Success)?.data?.takeIf {
                     it.schedule.personId.toLong() == person && it.schedule.medicationId.toLong() == target.medicationId &&
                         it.schedule.canManage && it.schedule.scheduleType.value != "unknown_default_open_api"
-                }?.let { pending.copy(source = it) }
+                }?.let { source ->
+                    val choices = if (source.schedule.hasSourceDosageOption == true) {
+                        val options = apiClient.dosageOptions(session.serverUrl, token, household, source.schedule.medicationId)
+                        (options as? ApiResult.Success)?.data ?: return@let null
+                    } else emptyList()
+                    pending.copy(source = source, options = choices)
+                }
             }
             updateForSession(session, work) {
                 if (it.editor !== pending) it else it.copy(editor = ready ?: pending.copy(failed = true))
@@ -115,7 +122,8 @@ class ScheduleViewModel(
                 slots != null && validSlotTimes(times) -> apiClient.editSlots(session.serverUrl, token, household,
                     requireNotNull(editor.target.personId), slots.copy(
                         breakfast = times[0], lunch = times[1], teaTime = times[2], bedtime = times[3]))
-                source != null && draft != null && draft.error(source.schedule) == null ->
+                source != null && draft != null && draft.error(source.schedule) == null &&
+                    (draft.option == null || draft.option in editor.options) ->
                     apiClient.editSchedule(session.serverUrl, token, household, source.schedule.id.toLong(),
                         source.etag, draft.attributes(source.schedule.scheduleConfig))
                 else -> null

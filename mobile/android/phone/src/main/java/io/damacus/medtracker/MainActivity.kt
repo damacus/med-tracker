@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -94,6 +95,8 @@ import io.damacus.medtracker.ui.medication.MedicationListScreen
 import io.damacus.medtracker.ui.medication.MedicationViewModel
 import io.damacus.medtracker.ui.profile.ProfileScreen
 import io.damacus.medtracker.ui.profile.ProfileViewModel
+import io.damacus.medtracker.data.api.WithingsHistoryClient
+import io.damacus.medtracker.ui.profile.WithingsHistoryScreen
 import io.damacus.medtracker.ui.reports.ReportsScreen
 import io.damacus.medtracker.ui.reports.ReportsViewModel
 import io.damacus.medtracker.ui.schedule.ScheduleFormScreen
@@ -174,7 +177,8 @@ class MainActivity : FragmentActivity() {
         MainViewModel.Factory(sessionManager)
     }
     private val dashboardViewModel by viewModels<DashboardViewModel> {
-        DashboardViewModel.Factory(sessionManager, offlineQueueRepository)
+        DashboardViewModel.Factory(sessionManager, offlineQueueRepository,
+            io.damacus.medtracker.ui.dashboard.PendingTakeStore(noBackupFilesDir.resolve("pending-takes.json")))
     }
     private val medicationViewModel by viewModels<MedicationViewModel> {
         MedicationViewModel.Factory(sessionManager)
@@ -738,7 +742,7 @@ private fun MedTrackerApp(
                                         onSelectPerson = { personId -> dashboardViewModel.selectPerson(personId, sessionRevision) },
                                         onReminderHandled = dashboardViewModel::consumeReminder,
                                         onReviewAsNeeded = { dashboardViewModel.reviewAsNeeded(it, sessionRevision) },
-                                        onConfirmAsNeeded = { dashboardViewModel.confirmAsNeeded(sessionRevision) },
+                                        onConfirmAsNeeded = { dashboardViewModel.confirmAsNeeded(sessionRevision, it) },
                                         onRecordDose = { dose -> dashboardViewModel.recordDose(dose.schedule, sessionRevision, dose) },
                                         onAddPersonClick = {
                                             currentDestination = AppDestination.Household
@@ -1009,26 +1013,38 @@ private fun MedTrackerApp(
                                     )
                                 }
                                 AppDestination.Profile -> {
-                                    ProfileScreen(
-                                        session = session,
-                                        activePerson = dashboardUiState.dashboardData.selectedPerson,
-                                        notificationPreferences = profileUiState.notificationPreferences,
-                                        isLoadingPreferences = profileUiState.isLoading,
-                                        isSavingPreferences = profileUiState.isSaving,
-                                        preferencesError = profileUiState.errorMessage,
-                                        preferencesStatusMessage = profileUiState.statusMessage,
-                                        biometricLockEnabled = biometricLock.appLock.enabled,
-                                        biometricLockBusy = biometricLock.isAuthenticating,
-                                        biometricLockMessage = biometricLock.message,
-                                        onBiometricLockChange = biometricLock::setEnabled,
-                                        onUpdateNotificationPreferences = { updated ->
-                                            profileViewModel.updateNotificationPreferences(updated)
-                                        },
-                                        onRetryLoadPreferences = {
-                                            profileViewModel.loadNotificationPreferences()
-                                        },
-                                        onLogoutClick = { mainViewModel.logout(sessionRevision) }
-                                    )
+                                    var showHistory by remember(sessionRevision, session.serverUrl, session.user?.id) {
+                                        mutableStateOf(false)
+                                    }
+                                    if (showHistory) {
+                                        BackHandler(enabled = !drawerState.isOpen) { showHistory = false }
+                                        WithingsHistoryScreen(session = session, onBack = { showHistory = false })
+                                    } else {
+                                        val available by produceState(false, sessionRevision, session.serverUrl, session.user?.id) {
+                                            value = WithingsHistoryClient().available(session.serverUrl, session.accessToken)
+                                        }
+                                        ProfileScreen(
+                                            session = session,
+                                            activePerson = dashboardUiState.dashboardData.selectedPerson,
+                                            notificationPreferences = profileUiState.notificationPreferences,
+                                            isLoadingPreferences = profileUiState.isLoading,
+                                            isSavingPreferences = profileUiState.isSaving,
+                                            preferencesError = profileUiState.errorMessage,
+                                            preferencesStatusMessage = profileUiState.statusMessage,
+                                            biometricLockEnabled = biometricLock.appLock.enabled,
+                                            biometricLockBusy = biometricLock.isAuthenticating,
+                                            biometricLockMessage = biometricLock.message,
+                                            onBiometricLockChange = biometricLock::setEnabled,
+                                            onUpdateNotificationPreferences = { updated ->
+                                                profileViewModel.updateNotificationPreferences(updated)
+                                            },
+                                            onRetryLoadPreferences = {
+                                                profileViewModel.loadNotificationPreferences()
+                                            },
+                                            onOpenWithingsHistory = if (available) ({ showHistory = true }) else null,
+                                            onLogoutClick = { mainViewModel.logout(sessionRevision) }
+                                        )
+                                    }
                                 }
                             }
                         }

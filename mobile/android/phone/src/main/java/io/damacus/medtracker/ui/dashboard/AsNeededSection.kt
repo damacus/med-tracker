@@ -14,6 +14,10 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -32,7 +36,7 @@ private fun localTime(timestamp: String): String = Instant.parse(timestamp)
 internal fun AsNeededSection(
     state: DashboardUiState,
     onReview: (AsNeededMedicine?) -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: (Long?) -> Unit
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("As needed", style = MaterialTheme.typography.titleLarge)
@@ -43,15 +47,18 @@ internal fun AsNeededSection(
             val person = state.dashboardData.people.find { it.id == assignment.personId }?.name
             val medicine = state.dashboardData.medications.find { it.id == assignment.medicationId }
             val name = medicine?.displayName ?: medicine?.name
-            val pending = state.uncertainTakes[assignment.id]
+            val pending = state.uncertainTakes[assignment.key]
             val retry = pending?.takeIf { it.matches(assignment) }?.request
             val last = state.dashboardData.recentTakes.asSequence()
-                .filter { it.personMedicationId == assignment.id }
+                .filter(assignment::matches)
                 .mapNotNull { it.takenAt }
                 .mapNotNull { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() }
                 .maxOrNull()
             val details = buildList {
                 add(person ?: "Person unavailable")
+                if (assignment.sourceType == "schedule") add("As-needed schedule")
+                if (pending == null && state.needsLocations(assignment)) add("Stock locations unavailable. Pull down to retry.")
+                if (assignment.stockIds?.isEmpty() == true && pending == null) add("No eligible stock available")
                 if (assignment.amount != null && !assignment.unit.isNullOrBlank()) {
                     add("${assignment.amount} ${assignment.unit}")
                 } else {
@@ -78,12 +85,31 @@ internal fun AsNeededSection(
                 }
             }
             if (state.asNeededReview == assignment && state.canReview(assignment) && !LocalAppPrivacyShielded.current) {
+                val supplies = assignment.stockIds.orEmpty()
+                var selected by remember(assignment, retry) { mutableStateOf(retry?.stockId ?: supplies.singleOrNull()) }
+                fun label(id: Long): String {
+                    val source = state.dashboardData.medications.singleOrNull { it.id == id }
+                    val location = state.supplyLocation(id)
+                    return listOfNotNull(location ?: "Location unavailable", source?.displayName ?: source?.name).joinToString(" · ")
+                }
                 AlertDialog(
                     onDismissRequest = { onReview(null) },
                     title = { Text(name.orEmpty()) },
-                    text = { Text(details, Modifier.verticalScroll(rememberScrollState())) },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            Text(details)
+                            if (retry == null && supplies.size > 1) {
+                                Text("Choose stock location")
+                                supplies.forEach { id ->
+                                    TextButton(onClick = { selected = id }) {
+                                        Text(if (selected == id) "Selected · ${label(id)}" else label(id))
+                                    }
+                                }
+                            } else selected?.let { Text("Stock · ${label(it)}") }
+                        }
+                    },
                     confirmButton = {
-                        Button(onClick = onConfirm) {
+                        Button(onClick = { onConfirm(selected) }, enabled = supplies.size <= 1 || selected != null) {
                             Text(if (retry == null) "Confirm taken" else "Retry original record")
                         }
                     },

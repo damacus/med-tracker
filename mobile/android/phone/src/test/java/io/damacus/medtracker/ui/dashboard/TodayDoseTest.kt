@@ -21,6 +21,33 @@ class TodayDoseTest {
         upcomingDoseOccurrences = slots.toList()
     ).timeline(now, zone)
 
+    @Test fun scheduleDayControlsFetchDisplayAndRollover() {
+        val instant = Instant.parse("2026-06-24T04:30:00Z")
+        val phone = ZoneId.of("America/New_York")
+        val west = source.copy(executionZone = "America/Los_Angeles")
+        val east = source.copy(id = 2, executionZone = "Pacific/Kiritimati")
+        assertEquals("2026-06-23", west.dayAt(instant, phone).toString())
+        assertEquals("2026-06-24", east.dayAt(instant, phone).toString())
+        val state = DashboardUiState(
+            dashboardData = DashboardData(schedules = listOf(west, east)),
+            upcomingDoseOccurrences = listOf(slot.copy(windowStartsOn = "2026-06-23", scheduledAt = "2026-06-24T04:00Z")),
+            timelineLoadedAt = instant
+        )
+        assertTrue(state.timeline(instant, phone).single().isDueNow)
+        assertTrue(state.needsTimelineRefresh(instant.plusSeconds(10800), phone))
+    }
+
+    @Test fun prnIsReviewedWithoutAnOccurrenceAndUsesItsOwnSource() {
+        val prn = source.copy(isPrn = true, medicationId = 1, doseAmount = 1.0, doseUnit = "ml",
+            canRecord = true, startDate = "2026-06-24", endDate = "2026-06-24")
+        val entry = prn.asNeededAt(now, zone)!!
+        assertEquals("schedule", entry.sourceType)
+        assertNotEquals(entry.key, entry.copy(sourceType = "person_medication").key)
+        assertNull(prn.copy(paused = true).asNeededAt(now, zone))
+        assertNull(prn.asNeededAt(now.plusSeconds(86400), zone))
+        assertNull(source.asNeededAt(now, zone))
+    }
+
     @Test fun ordersVisibleDosesAndUsesTheThirtyMinuteBoundary() {
         val rows = today(
             slot.copy(key = "later", scheduledAt = "2026-06-24T13:00+01:00", due = false),

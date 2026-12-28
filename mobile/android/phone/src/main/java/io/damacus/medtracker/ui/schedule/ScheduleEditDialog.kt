@@ -52,7 +52,22 @@ internal fun ScheduleEditDialog(
                                     Text(requireNotNull(initial).review())
                                     Text("After saving", style = MaterialTheme.typography.titleSmall)
                                     Text(requireNotNull(draft).review())
-                                } else ScheduleForm(requireNotNull(draft)) { draft = it }
+                                } else {
+                                    val current = requireNotNull(draft)
+                                    if (original.hasSourceDosageOption == true) {
+                                        Text("Linked dosage", style = MaterialTheme.typography.titleSmall)
+                                        editor.options.forEach { option ->
+                                            TextButton(onClick = {
+                                                draft = current.copy(option = option, dose = current.dose.copy(
+                                                    amount = option.amount, unit = option.unit
+                                                ))
+                                            }) { Text("${option.label} · ${option.amount} ${option.unit}") }
+                                        }
+                                    }
+                                    ScheduleForm(current) {
+                                        draft = it.copy(option = it.option?.takeIf { option -> option.matches(it.dose) })
+                                    }
+                                }
                             }
                             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         }

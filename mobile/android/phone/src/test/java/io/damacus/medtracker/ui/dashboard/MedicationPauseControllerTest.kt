@@ -12,7 +12,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class MedicationPauseControllerTest {
     private val source = PauseSource("schedule", "portable-source", 1, "Medicine", false)
-    private val period = PausePeriod("period", "schedule", source.id, "other", null, "2026-09-08T12:00:00Z", null, false, "Alex", null)
+    internal val period = PausePeriod("period", "schedule", source.id, "other", null, "2026-09-08T12:00:00Z", null, false, "Alex", null)
 
     @Test fun `pause waits for server and network failure retains input without queueing`() = runTest {
         val gateway = FakeGateway()
@@ -163,7 +163,7 @@ class MedicationPauseControllerTest {
         assertEquals(0, gateway.requests)
     }
 
-    private inner class FakeGateway(supported: Boolean = true, var paused: Boolean = false, val sourceType: String = "schedule", val canManage: Boolean = true) : MedicationPauseGateway {
+    internal inner class FakeGateway(supported: Boolean = true, var paused: Boolean = false, val sourceType: String = "schedule", val canManage: Boolean = true) : MedicationPauseGateway {
         val result = CompletableDeferred<ApiResult<PausePeriod>>()
         var capability: ApiResult<Boolean> = ApiResult.Success(supported)
         var requests = 0

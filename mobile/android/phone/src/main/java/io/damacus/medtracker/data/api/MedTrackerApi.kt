@@ -19,6 +19,7 @@ import io.damacus.medtracker.data.model.MedicationLookupResultDto
 import io.damacus.medtracker.data.model.MedicationTakeDto
 import io.damacus.medtracker.data.model.PersonDto
 import io.damacus.medtracker.data.model.RecordDosePayload
+import io.damacus.medtracker.ui.schedule.DoseChoice
 import io.damacus.medtracker.data.model.RecordStockRemovalPayload
 import io.damacus.medtracker.data.model.ScheduleDto
 import io.damacus.medtracker.data.model.SessionPayload
@@ -192,6 +193,8 @@ interface MedTrackerApi {
     suspend fun getPeople(baseUrl: String, accessToken: String, householdId: Long): ApiResult<List<PersonDto>>
     suspend fun createPerson(baseUrl: String, accessToken: String, householdId: Long, request: CreatePersonPayload): ApiResult<PersonDto> = ApiResult.Error("not_implemented", "Not implemented")
     suspend fun getMedications(baseUrl: String, accessToken: String, householdId: Long): ApiResult<List<MedicationDto>>
+    suspend fun dosageOptions(baseUrl: String, accessToken: String, householdId: Long, medicine: Int): ApiResult<List<DoseChoice>> =
+        ApiResult.Error("unsupported", "Unavailable")
     suspend fun readSchedule(baseUrl: String, accessToken: String, householdId: Long, scheduleId: Long): ApiResult<ScheduleRevision> = ApiResult.Error("unsupported", "Unavailable")
     suspend fun editSchedule(baseUrl: String, accessToken: String, householdId: Long, scheduleId: Long, etag: String, attributes: ScheduleAttributes): ApiResult<ScheduleDto> = ApiResult.Error("unsupported", "Unavailable")
     suspend fun readSlots(baseUrl: String, accessToken: String, householdId: Long, personId: Long): ApiResult<DoseSlotTimes> = ApiResult.Error("unsupported", "Unavailable")
@@ -377,10 +380,24 @@ class GeneratedMedTrackerApi(
                     ) null else AsNeededMedicine(
                         row.id.toLong(), row.personId.toLong(), row.medicationId.toLong(),
                         row.doseAmount, row.doseUnit, row.maxDailyDoses, row.minHoursBetweenDoses,
-                        row.canRecord == true
+                        row.canRecord == true, row.eligibleStockMedicationIds?.map(Int::toLong)
                     )
                 }
             ).filterNotNull()
+        }
+
+    override suspend fun dosageOptions(baseUrl: String, accessToken: String, householdId: Long, medicine: Int) =
+        authenticated(accessToken) { calls ->
+            val client = io.medtracker.client.apis.DosageOptionsApi(apiBaseUrl(baseUrl), calls)
+            fetchAllPages(
+                fetchPage = { page, size ->
+                    val response = client.listDosageOptions(householdId.toInt(), page, size)
+                    response.data to response.meta
+                },
+                transform = { it }
+            ).filter { it.medicationId == medicine }.map {
+                DoseChoice(it.id, it.amount, it.unit, it.description?.takeIf(String::isNotBlank) ?: it.frequency)
+            }
         }
 
     override suspend fun readSchedule(baseUrl: String, accessToken: String, householdId: Long, scheduleId: Long) = authenticated(accessToken) { calls ->
@@ -438,7 +455,12 @@ class GeneratedMedTrackerApi(
                     "person_medication" -> MedicationTakeCreateRequestMedicationTake.SourceType.person_medication
                     else -> MedicationTakeCreateRequestMedicationTake.SourceType.unknown_default_open_api
                 }, request.sourceId, OffsetDateTime.parse(request.takenAt), UUID.fromString(request.clientUuid),
-                request.doseAmount?.toString(), request.doseUnit
+                doseAmount = request.expectedAmount ?: request.doseAmount?.toString(), doseUnit = request.doseUnit,
+                takenFromMedicationId = request.stockId?.toInt(),
+                expectedPersonId = request.expectedPersonId?.toInt(),
+                expectedMedicationId = request.expectedMedicationId?.toInt(),
+                expectedEffectiveAmount = request.expectedAmount,
+                expectedEffectiveUnit = request.doseUnit.takeIf { request.expectedAmount != null }
             )
         )).data.toDomain()
     }
@@ -969,7 +991,7 @@ private fun DoseOccurrence.toDomain() = DoseOccurrenceDto(
 )
 
 private fun Person.toDomain() = PersonDto(id.toLong(), portableId.toString(), name, email, dateOfBirth?.toString(), personType.value, age, hasCapacity)
-private fun Medication.toDomain() = MedicationDto(id.toLong(), portableId.toString(), name, displayName, category, description, doseAmount?.toDoubleOrNull(), doseUnit, currentSupply?.toDoubleOrNull(), reorderThreshold?.toDoubleOrNull(), reorderStatus?.value, lowStock, outOfStock)
+private fun Medication.toDomain() = MedicationDto(id.toLong(), portableId.toString(), name, displayName, category, description, doseAmount?.toDoubleOrNull(), doseUnit, currentSupply?.toDoubleOrNull(), reorderThreshold?.toDoubleOrNull(), reorderStatus?.value, lowStock, outOfStock, locationId.toLong())
 private fun Schedule.toDomain() = ScheduleDto(
     id = id.toLong(),
     portableId = portableId.toString(),
@@ -992,7 +1014,11 @@ private fun Schedule.toDomain() = ScheduleDto(
     usesNamedDoseSlots = !scheduleConfig.doseSlots.isNullOrEmpty(),
     taperSteps = if (scheduleType == Schedule.ScheduleType.tapering) scheduleConfig.taperSteps.orEmpty() else emptyList(),
     canManage = canManage,
-    canRecord = canRecord
+    canRecord = canRecord,
+    executionZone = executionTimeZone ?: originTimeZone,
+    isPrn = scheduleType == Schedule.ScheduleType.prn || scheduleConfig.asNeeded == true || frequency.equals("as needed", true),
+    exactAmount = doseAmount,
+    stockIds = eligibleStockMedicationIds?.map(Int::toLong)
 )
 private fun MedicationTake.toDomain() = MedicationTakeDto(id.toLong(), portableId.toString(), clientUuid?.toString(), scheduleId?.toLong(), personMedicationId?.toLong(), personId?.toLong(), medicationId?.toLong(), doseAmount?.toDoubleOrNull(), doseUnit, takenAt?.toString())
 private fun Location.toDomain() = LocationDto(id = id.toLong(), name = name, description = description)
