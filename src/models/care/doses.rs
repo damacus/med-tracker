@@ -178,7 +178,7 @@ impl TakeInput {
         unit: &str,
     ) -> Result<TakeAttempt, OperationError> {
         let invalid = || error(ErrorKind::Validation, "Invalid reviewed dose");
-        let amount = parse_decimal_str(amount)
+        let amount = parse_decimal_text(amount)
             .filter(|value| input::valid_numeric_10_2(*value))
             .ok_or_else(invalid)?;
         if person_id <= 0 || medication_id <= 0 || unit.trim().is_empty() {

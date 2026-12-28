@@ -82,15 +82,26 @@ pub(super) fn form(
         ),
         field("notes", "Notes", "textarea", draft, &errors),
     ];
-    fields[0]["options"] = json!(
-        options["medications"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|value| json!({"value":value["id"].to_string(),"label":value["name"]}))
-            .collect::<Vec<_>>()
-    );
-    fields[1]["options"] = json!(options["dosages"].as_array().into_iter().flatten().map(|value|json!({"value":value["id"].to_string(),"label":format!("{} · {} {}", options["medications"].as_array().into_iter().flatten().find(|row|row["id"]==value["medication_id"]).and_then(|row|row["name"].as_str()).unwrap_or("Medication"), value["amount"].as_str().unwrap_or(""),value["unit"].as_str().unwrap_or(""))})).collect::<Vec<_>>());
+    let mut names = HashMap::new();
+    let mut medications = Vec::new();
+    for row in options["medications"].as_array().into_iter().flatten() {
+        names.entry(&row["id"]).or_insert(&row["name"]);
+        medications.push(json!({"value": row["id"].to_string(), "label": row["name"]}));
+    }
+    fields[0]["options"] = Value::Array(medications);
+    let mut dosages = Vec::new();
+    for row in options["dosages"].as_array().into_iter().flatten() {
+        let name = names
+            .get(&row["medication_id"])
+            .and_then(|name| name.as_str())
+            .unwrap_or("Medication");
+        let amount = row["amount"].as_str().unwrap_or("");
+        let unit = row["unit"].as_str().unwrap_or("");
+        dosages.push(
+            json!({"value":row["id"].to_string(),"label":format!("{name} · {amount} {unit}")}),
+        );
+    }
+    fields[1]["options"] = Value::Array(dosages);
     fields[3]["options"] = choices(crate::models::care::dosing::DOSE_UNITS);
     fields[4]["options"] = choices(&["daily", "weekly", "monthly"]);
     if matches!(kind, Kind::Schedule) {
@@ -229,4 +240,27 @@ fn choices(values: &[&str]) -> Value {
             .map(|value| json!({"value":value,"label":value.replace('_'," ")}))
             .collect::<Vec<_>>()
     )
+}
+
+#[test]
+fn dosage_labels_follow_dosage_order_and_first_medication_match() {
+    let options = json!({
+        "medications":[{"id":1,"name":"Tablets"},{"id":2,"name":"Liquid"},{"id":3},{"id":3,"name":"Later"}],
+        "dosages":[
+            {"id":11,"medication_id":2,"amount":"2.5","unit":"ml"},
+            {"id":12,"medication_id":1,"amount":"1","unit":"tablet"},
+            {"id":13,"medication_id":3,"amount":"2","unit":"mg"},
+            {"id":14,"medication_id":4,"amount":"3","unit":"g"}
+        ]
+    });
+    let data = form(Kind::Assignment, options, None, &HashMap::new(), None);
+    assert_eq!(
+        data["dose_fields"][1]["options"],
+        json!([
+            {"value":"11","label":"Liquid · 2.5 ml"},
+            {"value":"12","label":"Tablets · 1 tablet"},
+            {"value":"13","label":"Medication · 2 mg"},
+            {"value":"14","label":"Medication · 3 g"}
+        ])
+    );
 }

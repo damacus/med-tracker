@@ -8,7 +8,7 @@ fn timestamp(value: NaiveDateTime) -> String {
 }
 
 pub(crate) fn record_etag(record: &dose_occurrence::Model) -> String {
-    representation_etag(&json!([
+    crate::views::representation_etag(json!([
         "MedicationDoseOccurrence",
         record.id,
         record.updated_at.and_utc().timestamp_micros(),

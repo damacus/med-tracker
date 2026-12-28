@@ -7,7 +7,7 @@ use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
     care::{
         administration,
-        dosing::DOSE_UNITS,
+        dosing::{DOSE_UNITS, storage_decimal},
         treatment_command::{
             AdministrationKind, DosageOptionId, DoseCycle, MedicationId, PersonId,
         },
@@ -47,10 +47,6 @@ fn parse_decimal(value: &Value) -> Option<Decimal> {
     value
         .as_str()
         .and_then(|value| Decimal::from_str(value).ok())
-}
-fn storage_decimal(amount: Decimal, integer: u32, places: u32) -> Option<Decimal> {
-    (amount.abs() < Decimal::from(10_i64.pow(integer)) && amount.normalize().scale() <= places)
-        .then_some(amount)
 }
 fn invalid() -> OperationError {
     OperationError::Validation {

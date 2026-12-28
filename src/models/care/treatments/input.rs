@@ -370,3 +370,21 @@ mod slot_tests {
         assert!(!valid_config(&serde_json::json!({"dose_slots":["coffee"]})));
     }
 }
+
+#[test]
+fn intervals_require_whole_hours_in_range() {
+    assert!(matches!(
+        parse_interval(&json!("2147483647.0")),
+        Ok(Some(i32::MAX))
+    ));
+    assert!(matches!(
+        parse_interval(&json!("2147483648")),
+        Err(InputFailure::Invalid(_, "is out of range"))
+    ));
+    for invalid in ["0", "1.5", "10000000000"] {
+        assert!(matches!(
+            parse_interval(&json!(invalid)),
+            Err(InputFailure::Invalid(_, "must be a whole positive number"))
+        ));
+    }
+}
