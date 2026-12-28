@@ -86,7 +86,7 @@ fn code(uri: &str) -> String {
         .1
         .into_owned();
     let secret = String::from_utf8(
-        base32::decode(base32::Alphabet::Rfc4648 { padding: false }, &secret).unwrap(),
+        base32::RFC4648_NOPAD.decode(&secret).unwrap(),
     )
     .unwrap();
     better_auth::plugins::TwoFactorPlugin::new()

@@ -117,7 +117,7 @@ async fn platform_administrator_can_open_first_owner_invitation() {
                     .await
                     .unwrap();
                 let secret = String::from_utf8(
-                    base32::decode(base32::Alphabet::Rfc4648 { padding: false }, &secret).unwrap(),
+                    base32::RFC4648_NOPAD.decode(&secret).unwrap(),
                 )
                 .unwrap();
                 let authenticator = better_auth::plugins::TwoFactorPlugin::new();
