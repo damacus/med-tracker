@@ -1,5 +1,5 @@
 use super::{
-    Category, Credentials, FetchRequest,
+    Category, ConnectorError, Credentials, FetchRequest,
     service::{self, Service},
     store,
 };
@@ -26,6 +26,26 @@ pub(crate) struct Job {
     register: bool,
     #[serde(default)]
     recovery: bool,
+    #[serde(default)]
+    pull: Pull,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+enum Pull {
+    #[default]
+    Full,
+    Notification(Vec<u8>),
+    Continue,
+}
+
+impl Pull {
+    fn next(&self, resumed: bool, more: bool) -> Option<Self> {
+        if resumed && !matches!(self, Self::Continue) {
+            Some(Self::Full)
+        } else {
+            more.then_some(Self::Continue)
+        }
+    }
 }
 
 pub(crate) struct SyncWorker(AppContext);
@@ -130,10 +150,11 @@ impl Target {
         category: Category,
         register: bool,
     ) -> Result<()> {
-        self.schedule(db, category, false, false).await?;
+        self.schedule(db, category, false, false, Pull::Full)
+            .await?;
         if register {
-            self.schedule(db, category, true, false).await?;
-            self.schedule(db, category, false, true).await?;
+            self.schedule(db, category, true, false, Pull::Full).await?;
+            self.schedule(db, category, false, true, Pull::Full).await?;
         }
         Ok(())
     }
@@ -144,12 +165,14 @@ impl Target {
         category: Category,
         register: bool,
         recovery: bool,
+        pull: Pull,
     ) -> Result<()> {
         let job = Job {
             target: self,
             category,
             register,
             recovery,
+            pull,
         };
         let delay = if recovery {
             Duration::hours(12)
@@ -162,6 +185,24 @@ impl Target {
             self.2,
             category.code()
         );
+        if !register && !recovery {
+            use sea_orm::sea_query::ExprTrait;
+            let full = serde_json::to_value(Job {
+                pull: Pull::Full,
+                ..job.clone()
+            })
+            .map_err(|_| OperationError::Unavailable)?;
+            let coalesce = Query::update()
+                .table("pg_loco_queue")
+                .value("task_data", full)
+                .and_where(Expr::col("name").eq(SyncWorker::class_name()))
+                .and_where(Expr::col("unique_key").eq(unique.clone()))
+                .and_where(Expr::col("status").eq("queued"))
+                .to_owned();
+            if db.execute(&coalesce).await?.rows_affected() > 0 {
+                return Ok(());
+            }
+        }
         let args = serde_json::to_value(job).map_err(|_| OperationError::Unavailable)?;
         let query = Query::insert()
             .into_table("pg_loco_queue")
@@ -194,6 +235,7 @@ pub(crate) async fn notify(
     user: &str,
     topic: u16,
     action: Option<&str>,
+    start: Option<i64>,
 ) -> Result<()> {
     let service = Service::load(ctx)?;
     let encoded = URL_SAFE_NO_PAD
@@ -253,7 +295,18 @@ pub(crate) async fn notify(
     let mut accepted = false;
     for category in selected(&service, &link) {
         if remote.topics(category).contains(&topic) {
-            target.queue(&db, category, false).await?;
+            let hint = start
+                .map(|v| service.seal(&format!("notification:{}", link.id), &v))
+                .transpose()?;
+            target
+                .schedule(
+                    &db,
+                    category,
+                    false,
+                    false,
+                    hint.map_or(Pull::Full, Pull::Notification),
+                )
+                .await?;
             accepted = true;
         }
     }
@@ -288,6 +341,32 @@ impl BackgroundWorker<Job> for SyncWorker {
 }
 
 impl Job {
+    async fn credentials(
+        service: &Service,
+        db: &DatabaseTransaction,
+        link: &store::Connection,
+        rejected: Option<&str>,
+    ) -> Result<Credentials> {
+        let mut credentials: Credentials = service.credentials(link)?;
+        if credentials.expires_at <= Utc::now() + Duration::minutes(5)
+            || rejected == Some(credentials.access_token.as_str())
+        {
+            credentials = service
+                .driver
+                .refresh(&credentials)
+                .await
+                .map_err(|_| OperationError::unavailable("health_refresh"))?;
+            if service::profile_hash(&credentials.external_user) != link.external_profile_hash {
+                return Err(OperationError::Forbidden);
+            }
+            let encrypted = service.seal(&format!("credentials:{}", link.id), &credentials)?;
+            if !store::update_credentials(db, link.id, encrypted).await? {
+                return Err(OperationError::Forbidden);
+            }
+        }
+        Ok(credentials)
+    }
+
     async fn run(&self, ctx: &AppContext) -> Result<()> {
         let service = Service::load(ctx)?;
         let target = self.target;
@@ -307,21 +386,7 @@ impl Job {
             return Err(OperationError::Forbidden);
         }
         let now = Utc::now();
-        let mut credentials: Credentials = service.credentials(&link)?;
-        if credentials.expires_at <= now + Duration::minutes(5) {
-            credentials = service
-                .driver
-                .refresh(&credentials)
-                .await
-                .map_err(|_| OperationError::unavailable("health_refresh"))?;
-            if service::profile_hash(&credentials.external_user) != link.external_profile_hash {
-                return Err(OperationError::Forbidden);
-            }
-            let encrypted = service.seal(&format!("credentials:{}", link.id), &credentials)?;
-            if !store::update_credentials(&db, link.id, encrypted).await? {
-                return Err(OperationError::Forbidden);
-            }
-        }
+        let credentials = Self::credentials(&service, &db, &link, None).await?;
         let state = store::get_sync_state(&db, link.id, category.code()).await?;
         if self.register {
             let mut state = state.unwrap_or_else(|| store::SyncState {
@@ -362,9 +427,17 @@ impl Job {
             .and_utc();
         let previous = state.as_ref().and_then(|s| s.last_success);
         let since = state.as_ref().and_then(|s| s.modified_since);
-        let start = match category {
-            Category::Intraday | Category::Sleep | Category::Heart | Category::Stetho => {
-                previous.map_or(consent_start, |d| consent_start.max(d - Duration::days(2)))
+        let cursor = state.as_ref().and_then(|s| s.cursor.clone());
+        let start = match (&self.pull, category) {
+            (
+                Pull::Notification(hint),
+                Category::Intraday | Category::Sleep | Category::Heart | Category::Stetho,
+            ) if cursor.is_none() && previous.is_some() => {
+                let hint = service.open::<i64>(&format!("notification:{}", link.id), hint)?;
+                DateTime::from_timestamp(hint, 0)
+                    .filter(|date| *date <= now)
+                    .unwrap_or(consent_start)
+                    .max(consent_start)
             }
             _ => consent_start,
         };
@@ -373,13 +446,20 @@ impl Job {
             start,
             end: state.as_ref().and_then(|s| s.window_end).unwrap_or(now),
             modified_since: since.map(|v| v - Duration::seconds(1)),
-            cursor: state.as_ref().and_then(|s| s.cursor.clone()),
+            cursor,
         };
-        let page = service
-            .driver
-            .fetch(&credentials, &request)
-            .await
-            .map_err(|_| OperationError::unavailable("health_fetch"))?;
+        let page = match service.driver.fetch(&credentials, &request).await {
+            Err(ConnectorError::InvalidAccessToken) => {
+                let (db, current) = target.current(ctx).await?;
+                let renewed =
+                    Self::credentials(&service, &db, &current, Some(&credentials.access_token))
+                        .await?;
+                db.commit().await?;
+                service.driver.fetch(&renewed, &request).await
+            }
+            result => result,
+        }
+        .map_err(|_| OperationError::unavailable("health_fetch"))?;
         if page.next.is_some() && page.next == request.cursor {
             return Err(OperationError::unavailable("health_pagination"));
         }
@@ -388,20 +468,23 @@ impl Job {
         if current.as_ref().and_then(|s| s.cursor.as_ref()) != request.cursor.as_ref()
             || current.as_ref().and_then(|s| s.last_success) != previous
         {
-            db.rollback().await?;
+            if !matches!(self.pull, Pull::Continue) {
+                target.queue(&db, category, false).await?;
+            }
+            db.commit().await?;
             return Ok(());
         }
         let mut modified = state.as_ref().and_then(|s| s.high_water).or(since);
         let mut changed = 0;
-        for mut observation in page.observations {
-            if category == Category::Intraday {
-                observation.modified = request.end;
-            }
-            let row = service.encode(link.id, category, observation)?;
+        for observation in page.observations {
+            let provider_modified = observation.modified;
+            let row = service.encode(link.id, category, observation, request.end)?;
             if row.observed_at.date_naive() < latest.start_date {
                 continue;
             }
-            modified = Some(modified.map_or(row.modified, |v: DateTime<Utc>| v.max(row.modified)));
+            if let Some(revision) = provider_modified {
+                modified = Some(modified.map_or(revision, |v: DateTime<Utc>| v.max(revision)));
+            }
             if store::upsert_observation(&db, link.id, row).await? {
                 changed += 1;
             }
@@ -422,8 +505,8 @@ impl Job {
             },
         )
         .await?;
-        if more {
-            target.queue(&db, category, false).await?
+        if let Some(pull) = self.pull.next(request.cursor.is_some(), more) {
+            target.schedule(&db, category, false, false, pull).await?;
         }
         target
             .audit(&db, &link, "connected_service_import", changed)
@@ -576,5 +659,23 @@ impl Withdrawal {
         if !matches!(results,Ok(items) if items.iter().all(std::result::Result::is_ok)) {
             tracing::warn!(error.type="health_revocation","Some remote subscriptions could not be removed");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Pull;
+
+    #[test]
+    fn connected_services_preserves_a_new_request_during_pagination() {
+        let continuation = Pull::Full.next(false, true).expect("next page");
+        assert!(matches!(continuation, Pull::Continue));
+        assert!(continuation.next(true, false).is_none());
+        let pending = Pull::Notification(vec![1])
+            .next(true, true)
+            .expect("continue with rescan pending");
+        let rescan = pending.next(true, false).expect("rescan after final page");
+        assert!(matches!(rescan, Pull::Full));
+        assert!(rescan.next(false, false).is_none());
     }
 }

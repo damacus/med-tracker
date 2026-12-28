@@ -190,6 +190,7 @@ impl Service {
         id: Uuid,
         category: Category,
         observation: Observation,
+        fetched_at: DateTime<Utc>,
     ) -> Result<store::Observation> {
         let at = match &observation.content {
             Content::Measurement { observed_at, .. }
@@ -213,7 +214,7 @@ impl Service {
             id: Uuid::new_v4(),
             category,
             external_id_hash: hash,
-            modified: observation.modified,
+            modified: observation.revision(fetched_at),
             observed_at: at,
             payload,
         })
@@ -223,17 +224,8 @@ impl Service {
         &self,
         db: &DatabaseTransaction,
         id: Uuid,
-        query: Pagination,
+        before: Option<store::HistoryCursor>,
     ) -> Result<History> {
-        let before = match (query.before_id, query.before_time) {
-            (Some(id), Some(observed_at)) => Some(store::HistoryCursor { id, observed_at }),
-            (None, None) => None,
-            _ => {
-                return Err(OperationError::Validation {
-                    details: serde_json::json!({"cursor":"incomplete"}),
-                });
-            }
-        };
         let mut rows = store::history(db, id, before, 26).await?;
         let more = rows.len() > 25;
         rows.truncate(25);
@@ -281,6 +273,17 @@ pub(crate) async fn owner(db: &DatabaseTransaction, account_id: i64) -> Result<P
 pub(crate) struct Pagination {
     before_id: Option<Uuid>,
     before_time: Option<DateTime<Utc>>,
+}
+impl Pagination {
+    pub(crate) fn cursor(&self) -> Result<Option<store::HistoryCursor>> {
+        match (self.before_id, self.before_time) {
+            (Some(id), Some(observed_at)) => Ok(Some(store::HistoryCursor { id, observed_at })),
+            (None, None) => Ok(None),
+            _ => Err(OperationError::Validation {
+                details: serde_json::json!({"cursor":"incomplete"}),
+            }),
+        }
+    }
 }
 #[derive(Serialize)]
 pub(crate) struct Entry {

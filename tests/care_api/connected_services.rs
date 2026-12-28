@@ -16,6 +16,7 @@ async fn connected_services_personal_routes_are_private() {
     app.context.config.settings.as_mut().unwrap()["withings"] = serde_json::json!({
         "simulator":true,"key": "a7".repeat(32), "redirect_uri":"http://127.0.0.1:5150/profile/connected-services/withings/callback"
     });
+    let token = app.token().await;
     let cookie = platform::fixture_session(&app, app.fixture.account.id).await;
     let (boot, server) = boot_page_server(&app).await;
     let path = "/profile/connected-services";
@@ -70,6 +71,34 @@ async fn connected_services_personal_routes_are_private() {
         .get("/api/v1/auth/profile/connected-services/withings/observations")
         .await;
     assert_eq!(denied.status_code().as_u16(), 401);
+    let unavailable = server
+        .method(
+            axum::http::Method::HEAD,
+            "/api/v1/auth/profile/connected-services/withings/observations",
+        )
+        .add_header("authorization", format!("Bearer {token}"))
+        .await;
+    assert_eq!(unavailable.status_code().as_u16(), 404);
+    assert!(unavailable.as_bytes().is_empty());
+    assert_eq!(unavailable.header("cache-control"), "no-store");
+    for query in [
+        "before_id=bad",
+        "before_time=bad",
+        "before_time=2026-01-01T00:00:00Z",
+        "before_id=00000000-0000-0000-0000-000000000001",
+    ] {
+        let invalid = server
+            .get(&format!(
+                "/api/v1/auth/profile/connected-services/withings/observations?{query}"
+            ))
+            .add_header("authorization", format!("Bearer {token}"))
+            .await;
+        assert_eq!(invalid.status_code().as_u16(), 422);
+        assert_eq!(
+            invalid.json::<serde_json::Value>()["error"]["code"],
+            "validation_failed"
+        );
+    }
     let denied = server
         .post(path)
         .add_header("cookie", cookie.as_str())

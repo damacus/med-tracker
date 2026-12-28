@@ -424,7 +424,8 @@ async fn send(request: reqwest::RequestBuilder) -> Result<Vec<u8>> {
         .await
         .map_err(|_| ConnectorError::Unavailable)?;
     match response.status() {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+        StatusCode::UNAUTHORIZED => return Err(ConnectorError::InvalidAccessToken),
+        StatusCode::FORBIDDEN => {
             return Err(ConnectorError::Unauthorized);
         }
         StatusCode::TOO_MANY_REQUESTS => return Err(ConnectorError::RateLimited),
@@ -577,14 +578,20 @@ impl PullConnector for Withings {
             .await?;
         let mut page = match request.category {
             Category::Heart | Category::Stetho => {
-                self.recordings(
-                    query.path,
-                    &credentials.access_token,
-                    request.category,
-                    &response,
-                    query.offset,
-                )
-                .await?
+                let mut page = self
+                    .recordings(
+                        query.path,
+                        &credentials.access_token,
+                        request.category,
+                        &response,
+                        query.offset,
+                    )
+                    .await?;
+                let (start, _) = range_cursor(request)?;
+                page.next = page
+                    .next
+                    .map(|offset| format!("{}:{offset}", start.timestamp()));
+                page
             }
             _ => decode_page(request, &response)?,
         };
@@ -670,7 +677,9 @@ fn range_cursor(request: &FetchRequest) -> Result<(DateTime<Utc>, Option<u64>)> 
     let Some(cursor) = &request.cursor else {
         return Ok((request.start, None));
     };
-    if matches!(request.category, Category::Sleep | Category::Intraday) {
+    if matches!(request.category, Category::Sleep | Category::Intraday)
+        || (matches!(request.category, Category::Heart | Category::Stetho) && cursor.contains(':'))
+    {
         let (start, offset) = cursor.split_once(':').ok_or(CONFIGURATION)?;
         let start = wire::stamp(start.parse().map_err(|_| CONFIGURATION)?)?;
         if start.timestamp() < request.start.timestamp() || start > request.end {
@@ -759,7 +768,10 @@ mod tests {
             panic!("expected one provider group");
         };
         assert_eq!(observation.external_id, "9001");
-        assert_eq!(observation.modified.timestamp(), 1_700_000_100);
+        assert_eq!(
+            observation.modified.expect("provider revision").timestamp(),
+            1_700_000_100
+        );
         let Content::Measurement {
             observed_at,
             components,
@@ -824,6 +836,27 @@ mod tests {
         let page = decode_page(&request, br#"{"status":0,"body":{"activities":[
             {"date":"2023-11-15","distance":123.456789012345678,"steps":320,"timezone":"Europe/London"}
         ]}}"#).expect("daily page");
+        assert_eq!(page.observations[0].modified, None);
+        assert_eq!(page.observations[0].revision(request.end), request.end);
+        let dated = decode_page(&request, br#"{"status":0,"body":{"activities":[{"date":"2023-11-15","steps":320,"modified":1700086500}]}}"#).expect("dated totals");
+        assert_eq!(
+            dated.observations[0].revision(request.end).timestamp(),
+            1_700_086_500
+        );
+        let mut later = request.clone();
+        later.end += TimeDelta::hours(1);
+        let update = decode_page(
+            &later,
+            br#"{"status":0,"body":{"activities":[{"date":"2023-11-15","steps":520}]}}"#,
+        )
+        .expect("updated totals");
+        assert_eq!(
+            update.observations[0].external_id,
+            page.observations[0].external_id
+        );
+        assert!(
+            update.observations[0].revision(later.end) > page.observations[0].revision(request.end)
+        );
         assert!(matches!(page.observations.as_slice(), [observation]
             if matches!(&observation.content, Content::Summary { metrics, .. }
                 if metrics[0].value == Decimal::new(123_456_789_012_345_678, 15)
@@ -834,6 +867,10 @@ mod tests {
         ));
         assert!(matches!(
             decode_page(&request, br#"{"status":401}"#),
+            Err(ConnectorError::InvalidAccessToken)
+        ));
+        assert!(matches!(
+            decode_page(&request, br#"{"status":403}"#),
             Err(ConnectorError::Unauthorized)
         ));
     }

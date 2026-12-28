@@ -46,6 +46,14 @@ class WithingsHistoryUiTest {
         compose.runOnIdle { assertEquals(listOf(null, cursor, null), requested) }
     }
 
+    @Test fun forbiddenHistoryDoesNotOfferRetry() {
+        compose.setContent {
+            WithingsHistoryScreen(onBack = {}) { ApiResult.Error(null, "Forbidden", 403) }
+        }
+        compose.onNodeWithText("Withings history is unavailable.").assertIsDisplayed()
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+    }
+
     @Test fun retryDisplaysSeriesWithoutCountingZeroAsMissing() {
         val observedAt = "2026-01-01T08:00:00Z"
         val observation = WithingsObservation("series", "intraday", observedAt, WithingsContent(
@@ -56,7 +64,7 @@ class WithingsHistoryUiTest {
         var returned = false
         compose.setContent {
             WithingsHistoryScreen(onBack = { returned = true }) {
-                if (loads++ == 0) ApiResult.Error(null, "Forbidden", 403)
+                if (loads++ == 0) ApiResult.Error(null, "Service unavailable", 503)
                 else ApiResult.Success(WithingsHistoryPage(listOf(observation), null))
             }
         }

@@ -82,7 +82,10 @@ internal fun WithingsHistoryScreen(
                     }
                     is ApiResult.Error, is ApiResult.NetworkError -> item {
                         Text("Withings history is unavailable.")
-                        TextButton(onClick = { attempt++ }) { Text("Retry") }
+                        val status = (current as? ApiResult.Error)?.statusCode
+                        if (current is ApiResult.NetworkError || status == 408 || status == 429 || (status ?: 0) >= 500) {
+                            TextButton(onClick = { attempt++ }) { Text("Retry") }
+                        }
                     }
                 }
                 val next = (current as? ApiResult.Success)?.data?.nextCursor

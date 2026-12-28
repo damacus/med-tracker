@@ -486,6 +486,9 @@ paths:
         personal keys, other integrations and household app tokens are excluded.
         Returns at most 25 items, newest first. Use both cursor fields together.
         Previous imports remain readable after disconnect until deleted.
+        HEAD checks availability with the same authorization and no response body.
+        It returns 200 for a connection including retained history, or 404 when
+        the service is disabled or there is no connection.
       parameters:
         - name: before_time
           in: query

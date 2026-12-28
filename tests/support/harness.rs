@@ -76,6 +76,7 @@ fn dropping_server_guard_reaps_child() {
 }
 
 pub struct Journey {
+    pub withings_port: Option<u16>,
     pub page: Page,
     context: BrowserContext,
     pub admin: DatabaseConnection,
@@ -126,6 +127,7 @@ impl Journey {
         Self {
             page,
             context,
+            withings_port: withings,
             admin: db.admin.clone(),
             origin,
             db,

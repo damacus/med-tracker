@@ -233,7 +233,7 @@ async fn withings_simulator_authorizes_fetches_all_families_and_delivers_updates
         .expect("register callback");
     control(&driver, "/sim/scenario", &[("name", "correction")]).await;
     let mut changes = request(Category::Measurements);
-    changes.modified_since = Some(before.modified);
+    changes.modified_since = before.modified;
     let page = driver
         .fetch(&credentials, &changes)
         .await

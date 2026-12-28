@@ -23,7 +23,18 @@ internal class WithingsHistoryClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun load(baseUrl: String, accessToken: String?, cursor: WithingsCursor? = null): ApiResult<WithingsHistoryPage> {
+    suspend fun available(baseUrl: String, accessToken: String?): Boolean =
+        request(baseUrl, accessToken, null, head = true) is ApiResult.Success
+
+    suspend fun load(baseUrl: String, accessToken: String?, cursor: WithingsCursor? = null): ApiResult<WithingsHistoryPage> =
+        request(baseUrl, accessToken, cursor, head = false)
+
+    private suspend fun request(
+        baseUrl: String,
+        accessToken: String?,
+        cursor: WithingsCursor?,
+        head: Boolean
+    ): ApiResult<WithingsHistoryPage> {
         if (accessToken.isNullOrBlank()) return ApiResult.Error(null, "Sign in required", 401)
         val base = baseUrl.toHttpUrlOrNull() ?: return ApiResult.Error(null, "Withings history is unavailable")
         val url = base.newBuilder()
@@ -36,6 +47,7 @@ internal class WithingsHistoryClient(
             }
             .build()
         val request = Request.Builder().url(url)
+            .apply { if (head) head() }
             .cacheControl(CacheControl.Builder().noCache().noStore().build())
             .header("Accept", "application/json")
             .build()
@@ -50,7 +62,9 @@ internal class WithingsHistoryClient(
 
                 override fun onResponse(call: Call, response: Response) {
                     val result = response.use {
-                        if (!response.isSuccessful) {
+                        if ((head && response.isSuccessful) || (!head && response.code == 404)) {
+                            ApiResult.Success(WithingsHistoryPage(emptyList(), null))
+                        } else if (!response.isSuccessful) {
                             ApiResult.Error(null, "Withings history is unavailable", response.code)
                         } else {
                             try {

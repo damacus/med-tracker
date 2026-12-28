@@ -68,6 +68,7 @@ async fn connected_services_chooses_a_personal_import() {
                     .fill("2026-01-01", None)
                     .await
                     .unwrap();
+                page.locator("input[name=heart]").check(None).await.unwrap();
                 connect.click(None).await.unwrap();
                 let confirm = page.get_by_role(AriaRole::Button, named("Confirm and import"));
                 expect(confirm.clone()).to_be_visible().await.unwrap();
@@ -81,7 +82,7 @@ async fn connected_services_chooses_a_personal_import() {
                 expect(stop.clone()).to_be_visible().await.unwrap();
                 let main = page.locator("main");
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-                while !main.inner_text().await.unwrap().contains("weight · 72.4") {
+                while !main.inner_text().await.unwrap().contains("weight · 72.4") || !main.inner_text().await.unwrap().contains("Heart — last synced") {
                     assert!(
                         std::time::Instant::now() < deadline,
                         "No reading arrived from the simulator"
@@ -94,18 +95,42 @@ async fn connected_services_chooses_a_personal_import() {
                         med_tracker::models::_entities::versions::Column::Event
                             .eq("connected_service_import"),
                     )
-                    .one(&journey.admin)
+                    .all(&journey.admin)
                     .await
                     .unwrap()
-                    .expect("audit import alongside the reading");
+                    .into_iter().find(|v| v.audit_context["changed"] == 1).expect("audit import alongside the reading");
                 assert_eq!(audit.audit_context["changed"], 1);
                 assert!(!audit.audit_context.to_string().contains("72.4"));
+                for scenario in ["expired-token", "correction", "ecg"] {
+                    let port = journey.withings_port.unwrap();
+                    let response = reqwest::Client::new()
+                        .post(format!("http://127.0.0.1:{port}/sim/scenario"))
+                        .form(&[("name", scenario)]).send().await.unwrap();
+                    assert_eq!(response.json::<serde_json::Value>().await.unwrap()["status"], 0);
+                }
+                page.get_by_role(AriaRole::Button, named("Sync now")).click(None).await.unwrap();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+                while !main.inner_text().await.unwrap().contains("weight · 72.7") || !main.inner_text().await.unwrap().contains("ecg_uv") {
+                    assert!(std::time::Instant::now() < deadline, "Missing correction or late ECG after token expiry");
+                    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                    page.reload(None).await.unwrap();
+                }
+                page.evaluate::<()>(
+                    "() => { dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })); }",
+                    None::<()>,
+                ).await.unwrap();
+                assert!(!main.inner_text().await.unwrap().contains("72.7"));
+                page.evaluate::<()>(
+                    "() => { dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); }",
+                    None::<()>,
+                ).await.unwrap();
+                expect(main.clone()).to_contain_text("weight · 72.7").await.unwrap();
                 stop.click(None).await.unwrap();
                 expect(page.locator("main"))
                     .to_contain_text("Disconnected")
                     .await
                     .unwrap();
-                expect(main).to_contain_text("weight · 72.4").await.unwrap();
+                expect(main).to_contain_text("weight · 72.7").await.unwrap();
                 page.locator("main details summary")
                     .click(None)
                     .await

@@ -877,7 +877,7 @@ open class AccountApi(basePath: kotlin.String = defaultBasePath, client: Call.Fa
     /**
      * GET /auth/profile/connected-services/withings/observations
      * Read one page of the signed-in person&#39;s imported Withings history.
-     * Requires an account-bound first-party mobile OAuth token. Household sessions, personal keys, other integrations and household app tokens are excluded. Returns at most 25 items, newest first. Use both cursor fields together. Previous imports remain readable after disconnect until deleted. 
+     * Requires an account-bound first-party mobile OAuth token. Household sessions, personal keys, other integrations and household app tokens are excluded. Returns at most 25 items, newest first. Use both cursor fields together. Previous imports remain readable after disconnect until deleted. HEAD checks availability with the same authorization and no response body. It returns 200 for a connection including retained history, or 404 when the service is disabled or there is no connection. 
      * @param beforeTime  (optional)
      * @param beforeId  (optional)
      * @return ListPersonalWithingsObservations200Response
@@ -910,7 +910,7 @@ open class AccountApi(basePath: kotlin.String = defaultBasePath, client: Call.Fa
     /**
      * GET /auth/profile/connected-services/withings/observations
      * Read one page of the signed-in person&#39;s imported Withings history.
-     * Requires an account-bound first-party mobile OAuth token. Household sessions, personal keys, other integrations and household app tokens are excluded. Returns at most 25 items, newest first. Use both cursor fields together. Previous imports remain readable after disconnect until deleted. 
+     * Requires an account-bound first-party mobile OAuth token. Household sessions, personal keys, other integrations and household app tokens are excluded. Returns at most 25 items, newest first. Use both cursor fields together. Previous imports remain readable after disconnect until deleted. HEAD checks availability with the same authorization and no response body. It returns 200 for a connection including retained history, or 404 when the service is disabled or there is no connection. 
      * @param beforeTime  (optional)
      * @param beforeId  (optional)
      * @return ApiResponse<ListPersonalWithingsObservations200Response?>

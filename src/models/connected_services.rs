@@ -72,8 +72,14 @@ pub enum Content {
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Observation {
     pub external_id: String,
-    pub modified: DateTime<Utc>,
+    pub modified: Option<DateTime<Utc>>,
     pub content: Content,
+}
+
+impl Observation {
+    pub(crate) fn revision(&self, fetched_at: DateTime<Utc>) -> DateTime<Utc> {
+        self.modified.unwrap_or(fetched_at)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -104,6 +110,7 @@ pub enum ConnectorError {
     InvalidResponse,
     Unavailable,
     Unauthorized,
+    InvalidAccessToken,
     RateLimited,
     InvalidConfiguration,
     Unsupported,

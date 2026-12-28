@@ -29,7 +29,8 @@ fn successful_envelope(bytes: &[u8]) -> Result<Envelope> {
     let envelope: Envelope = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
     match envelope.status {
         0 => (),
-        100..=102 | 200 | 250 | 277 | 283 | 304 | 401 | 403 => {
+        401 => return Err(ConnectorError::InvalidAccessToken),
+        100..=102 | 200 | 250 | 277 | 283 | 304 | 403 => {
             return Err(ConnectorError::Unauthorized);
         }
         429 | 601 => return Err(ConnectorError::RateLimited),
@@ -173,7 +174,7 @@ impl Group {
         }
         Ok(Some(Observation {
             external_id: self.grpid.as_string()?,
-            modified: stamp(self.modified.or(self.created).unwrap_or(self.date))?,
+            modified: Some(stamp(self.modified.or(self.created).unwrap_or(self.date))?),
             content: Content::Measurement {
                 observed_at: stamp(self.date)?,
                 components,
@@ -382,14 +383,9 @@ impl Activity {
         let mut fields: Fields = serde_json::from_str(row.get()).map_err(|_| INVALID)?;
         fields.append(&mut activity.data);
         let day = activity.date;
-        let midnight = day.and_hms_opt(0, 0, 0).ok_or(INVALID)?.and_utc();
         Ok(Observation {
             external_id: day.to_string(),
-            modified: activity
-                .modified
-                .map(stamp)
-                .transpose()?
-                .unwrap_or(midnight),
+            modified: activity.modified.map(stamp).transpose()?,
             content: Content::Summary {
                 day,
                 metrics: metrics(Category::DailyActivity, fields),
@@ -465,7 +461,7 @@ impl Session {
         };
         Ok([Observation {
             external_id,
-            modified,
+            modified: Some(modified),
             content: Content::Session {
                 start,
                 end,
@@ -489,7 +485,7 @@ fn sleep_observations(
 ) -> Result<Vec<Observation>> {
     let mut observations = vec![Observation {
         external_id: external_id.clone(),
-        modified,
+        modified: Some(modified),
         content: Content::Session {
             start,
             end,
@@ -520,7 +516,7 @@ fn sleep_observations(
             .collect::<Result<Vec<_>>>()?;
         observations.push(Observation {
             external_id: format!("{external_id}:{code}"),
-            modified,
+            modified: Some(modified),
             content: Content::Series {
                 kind: code.clone(),
                 unit: unit.into(),
@@ -560,7 +556,7 @@ fn sleep_events(
             let kind = format!("sleep_event.{id}");
             Ok(Observation {
                 external_id: format!("{external_id}:{kind}"),
-                modified,
+                modified: Some(modified),
                 content: Content::Series {
                     kind,
                     unit: "1".into(),
@@ -589,7 +585,7 @@ fn intraday(series: &RawValue) -> Result<Vec<Observation>> {
             }
             observations.push(Observation {
                 external_id: format!("{seconds}:{code}"),
-                modified: at,
+                modified: None,
                 content: Content::Series {
                     kind: code,
                     unit: unit.into(),
@@ -702,7 +698,7 @@ impl Recording {
         let data = serde_json::to_vec(signal).map_err(|_| INVALID)?;
         let mut observations = vec![Observation {
             external_id: format!("{}:signal", self.signal_id),
-            modified: self.modified,
+            modified: Some(self.modified),
             content: Content::Recording {
                 observed_at: self.observed_at,
                 kind: kind.into(),
@@ -712,7 +708,7 @@ impl Recording {
         if !self.metadata.is_empty() {
             observations.push(Observation {
                 external_id: format!("{}:measurements", self.signal_id),
-                modified: self.modified,
+                modified: Some(self.modified),
                 content: Content::Measurement {
                     observed_at: self.observed_at,
                     components: self.metadata,

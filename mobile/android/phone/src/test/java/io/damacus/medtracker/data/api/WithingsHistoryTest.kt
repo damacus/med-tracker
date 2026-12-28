@@ -41,6 +41,21 @@ class WithingsHistoryTest {
         }
     }
 
+    @Test fun checksAvailabilityWithoutLoadingReadings() = runBlocking {
+        MockWebServer().use { server ->
+            val history = WithingsHistoryClient(OkHttpClient())
+            val base = server.url("/").toString()
+            server.enqueue(MockResponse().setResponseCode(404))
+            assertFalse(history.available(base, "account-token"))
+            assertEquals("HEAD", server.takeRequest().method)
+            server.enqueue(MockResponse().setResponseCode(200))
+            assertTrue(history.available(base, "account-token"))
+            val probe = server.takeRequest()
+            assertEquals("HEAD", probe.method)
+            assertEquals("Bearer account-token", probe.getHeader("Authorization"))
+        }
+    }
+
     @Test fun errorsDiscardServerBodiesAndNeverRequestWithoutAnAccountToken() = runBlocking {
         MockWebServer().use { server ->
             val history = WithingsHistoryClient(OkHttpClient())
@@ -48,6 +63,10 @@ class WithingsHistoryTest {
             val signedOut = history.load(base, null) as ApiResult.Error
             assertEquals(401, signedOut.statusCode)
             assertEquals(0, server.requestCount)
+
+            server.enqueue(MockResponse().setResponseCode(404))
+            val absent = history.load(base, "account-token") as ApiResult.Success
+            assertEquals(emptyList<WithingsObservation>(), absent.data.observations)
 
             server.enqueue(MockResponse().setResponseCode(403).setBody("private server detail"))
             val denied = history.load(base, "account-token") as ApiResult.Error

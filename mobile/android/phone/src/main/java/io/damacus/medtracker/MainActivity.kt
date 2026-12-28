@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -93,6 +94,7 @@ import io.damacus.medtracker.ui.medication.MedicationListScreen
 import io.damacus.medtracker.ui.medication.MedicationViewModel
 import io.damacus.medtracker.ui.profile.ProfileScreen
 import io.damacus.medtracker.ui.profile.ProfileViewModel
+import io.damacus.medtracker.data.api.WithingsHistoryClient
 import io.damacus.medtracker.ui.profile.WithingsHistoryScreen
 import io.damacus.medtracker.ui.reports.ReportsScreen
 import io.damacus.medtracker.ui.reports.ReportsViewModel
@@ -932,27 +934,32 @@ private fun MedTrackerApp(
                                     if (showHistory) {
                                         BackHandler(enabled = !drawerState.isOpen) { showHistory = false }
                                         WithingsHistoryScreen(session = session, onBack = { showHistory = false })
-                                    } else ProfileScreen(
-                                        session = session,
-                                        activePerson = dashboardUiState.dashboardData.selectedPerson,
-                                        notificationPreferences = profileUiState.notificationPreferences,
-                                        isLoadingPreferences = profileUiState.isLoading,
-                                        isSavingPreferences = profileUiState.isSaving,
-                                        preferencesError = profileUiState.errorMessage,
-                                        preferencesStatusMessage = profileUiState.statusMessage,
-                                        biometricLockEnabled = biometricLock.appLock.enabled,
-                                        biometricLockBusy = biometricLock.isAuthenticating,
-                                        biometricLockMessage = biometricLock.message,
-                                        onBiometricLockChange = biometricLock::setEnabled,
-                                        onUpdateNotificationPreferences = { updated ->
-                                            profileViewModel.updateNotificationPreferences(updated)
-                                        },
-                                        onRetryLoadPreferences = {
-                                            profileViewModel.loadNotificationPreferences()
-                                        },
-                                        onOpenWithingsHistory = { showHistory = true },
-                                        onLogoutClick = { mainViewModel.logout(sessionRevision) }
-                                    )
+                                    } else {
+                                        val available by produceState(false, sessionRevision, session.serverUrl, session.user?.id) {
+                                            value = WithingsHistoryClient().available(session.serverUrl, session.accessToken)
+                                        }
+                                        ProfileScreen(
+                                            session = session,
+                                            activePerson = dashboardUiState.dashboardData.selectedPerson,
+                                            notificationPreferences = profileUiState.notificationPreferences,
+                                            isLoadingPreferences = profileUiState.isLoading,
+                                            isSavingPreferences = profileUiState.isSaving,
+                                            preferencesError = profileUiState.errorMessage,
+                                            preferencesStatusMessage = profileUiState.statusMessage,
+                                            biometricLockEnabled = biometricLock.appLock.enabled,
+                                            biometricLockBusy = biometricLock.isAuthenticating,
+                                            biometricLockMessage = biometricLock.message,
+                                            onBiometricLockChange = biometricLock::setEnabled,
+                                            onUpdateNotificationPreferences = { updated ->
+                                                profileViewModel.updateNotificationPreferences(updated)
+                                            },
+                                            onRetryLoadPreferences = {
+                                                profileViewModel.loadNotificationPreferences()
+                                            },
+                                            onOpenWithingsHistory = if (available) ({ showHistory = true }) else null,
+                                            onLogoutClick = { mainViewModel.logout(sessionRevision) }
+                                        )
+                                    }
                                 }
                             }
                         }

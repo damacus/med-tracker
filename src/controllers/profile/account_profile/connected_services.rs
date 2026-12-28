@@ -105,7 +105,7 @@ pub(super) async fn index(
                 "categories": link.categories,
                 "start": link.start_date,
             });
-            data["history"] = json!(service.history(&db, link.id, query).await?);
+            data["history"] = json!(service.history(&db, link.id, query.cursor()?).await?);
             data["progress"] = json!(store::progress(&db, link.id).await?);
         }
         personal_history::record_scoped_access(
@@ -404,6 +404,7 @@ struct CallbackToken {
 struct Event {
     userid: String,
     appli: u16,
+    startdate: Option<i64>,
     action: Option<String>,
 }
 async fn notify(
@@ -417,6 +418,7 @@ async fn notify(
         &event.userid,
         event.appli,
         event.action.as_deref(),
+        event.startdate,
     )
     .await
     {

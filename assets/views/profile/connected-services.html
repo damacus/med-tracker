@@ -84,4 +84,5 @@
   {% if history.meta.next_cursor %}<a class="link" href="?before_id={{ history.meta.next_cursor.before_id }}&amp;before_time={{ history.meta.next_cursor.before_time }}">Earlier readings</a>{% endif %}
   {% endif %}
 </section>
+<script src="/assets/{{ asset_version }}/js/care-history-restore.js" defer></script>
 {% endblock content %}
