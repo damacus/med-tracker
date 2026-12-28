@@ -232,7 +232,33 @@ cy:
       linked_to_health_event: eisoes wedi'i gysylltu â'r digwyddiad iechyd hwn
       on_or_after_start_date: rhaid iddo fod ar neu ar ôl y dyddiad dechrau
   measurements:
+    view_photo: "Gweld llun y monitor"
+    enlarge_photo: "Helaethu llun y monitor"
+    photo:
+      discarded: "Ni chafodd y llun ei gadw. Dewiswch y llun eto i'w gynnwys gyda'r darlleniad hwn."
+      take: "Tynnu llun"
+      context_changed: "Newidiodd y ffurflen ddarllen tra oedd y llun ar agor. Ail-lwythwch y dudalen cyn cadw."
+      label: "Llun o'r monitor pwysedd gwaed (dewisol)"
+      crop: "Tocio llun y monitor"
+      frame: "Addaswch y pedair ymyl fel mai sgrin y monitor yn unig sydd yn y ffrâm. Cadwch y rhifau ar i fyny."
+      frame_preview: "Rhagolwg o'r llun gyda'r ffrâm docio"
+      left: "Ymyl chwith"
+      right: "Ymyl dde"
+      top: "Ymyl uchaf"
+      bottom: "Ymyl isaf"
+      review: "Adolygu'r llun wedi'i docio"
+      adjust: "Addasu'r tocio"
+      remove: "Tynnu'r llun"
+      opening: "Wrthi'n agor y llun…"
+      open_error: "Doedd dim modd agor y llun. Dewiswch JPEG neu PNG sydd o dan 20 MB a 24 megapicsel, neu rhowch y darlleniad â llaw."
+      crop_error: "Doedd dim modd paratoi'r llun wedi'i docio. Addaswch yr ymylon neu tynnwch y llun."
+      check_values: "Gwiriwch bob gwerth yn erbyn y llun a'u cywiro os oes angen."
+      manual_values: "Rhowch unrhyw werthoedd coll â llaw a'u gwirio yn erbyn y llun."
+      finish_review: "Adolygwch y llun wedi'i docio neu tynnwch y llun cyn cadw."
+      confirm: "Rwyf wedi gwirio'r gwerthoedd yn erbyn y llun."
     report_labels:
+      include_photos: "Cynnwys lluniau pwysedd gwaed yn y PDF"
+      photo_appendix: "Lluniau pwysedd gwaed"
       person: "Person"
       from: "O"
       to: "Hyd at"
@@ -766,6 +792,15 @@ cy:
       schedule: "%{person} · %{frequency}"
       person_medication: "%{person} · meddyginiaeth heb amserlen"
       no_frequency: Dim amlder
+    record_measurement:
+      height: "Cofnodi taldra"
+      temperature: "Cofnodi tymheredd"
+      blood_pressure: "Cofnodi pwysedd gwaed"
+      pulse: "Cofnodi pwls"
+      oxygen_saturation: "Cofnodi dirlawnder ocsigen"
+      blood_glucose: "Cofnodi glwcos yn y gwaed"
+      pain: "Cofnodi poen"
+      body_measurement: "Cofnodi mesuriadau’r corff"
     commands:
       add_medication:
         title: Ychwanegu meddyginiaeth

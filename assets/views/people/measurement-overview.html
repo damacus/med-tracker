@@ -63,6 +63,7 @@
   {% else %}
   {% if saved %}<p role="status" class="alert alert-success">{{ m.saved }}</p>{% endif %}
   {% if error %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
+  {% if photo_discarded %}<p role="alert" class="alert alert-warning">{{ m.photo.discarded }}</p>{% endif %}
   {% set cancel_url = overview_url %}
   {% include "people/measurement-form.html" %}
   {% endif %}

@@ -1,6 +1,228 @@
 use super::*;
 use uuid::Uuid;
 
+async fn retained_photo(app: &Application, id: &str) -> bool {
+    use sea_orm::sea_query::{Expr, ExprTrait, Query};
+    let mut query = Query::select();
+    query
+        .column("measurement_id")
+        .from("measurement_photos")
+        .and_where(Expr::col("measurement_id").eq(Uuid::parse_str(id).unwrap()));
+    let admin = &app.fixture.admin;
+    admin
+        .query_one_raw(admin.get_database_backend().build(&query))
+        .await
+        .unwrap()
+        .is_some()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reading_photo_withdrawn_membership_rolls_back_the_save() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use std::sync::atomic::Ordering;
+    let app = Application::new().await;
+    let f = &app.fixture;
+    let path = format!(
+        "/households/{}/people/{}/measurements",
+        f.household.slug, f.adult.id
+    );
+    let session = platform::fixture_session(&app, f.account.id).await;
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .encode_image(&image::RgbImage::new(160, 120))
+        .unwrap();
+    let admin = f.admin.clone();
+    let membership = f.membership.clone();
+    let (server, armed) = crate::signed_in_page::change_after_matching_query(
+        &app,
+        |sql| sql.starts_with("INSERT INTO \"measurement_photos\""),
+        async move || {
+            let mut revoked = membership.clone().into_active_model();
+            revoked.revoked_at = Set(Some(chrono::Utc::now().naive_utc()));
+            revoked.permissions_version = Set(membership.permissions_version + 1);
+            revoked.update(&admin).await.unwrap();
+        },
+    )
+    .await;
+    let initial = server
+        .get(&format!("{path}?record=true&kind=blood_pressure"))
+        .add_header("cookie", session.as_str())
+        .await;
+    let cookie = format!(
+        "{session}; medtracker_csrf={}",
+        initial.cookie("medtracker_csrf").value()
+    );
+    let html = initial.text();
+    let field = |name| platform::hidden_field(&html, name);
+    let id = field("id");
+    armed.store(true, Ordering::SeqCst);
+    let response = server
+        .post(&path)
+        .add_header(
+            "origin",
+            app.context.config.server.full_url().trim_end_matches('/'),
+        )
+        .add_header(
+            "host",
+            url::Url::parse(&app.context.config.server.full_url())
+                .unwrap()
+                .authority(),
+        )
+        .add_header("sec-fetch-site", "same-origin")
+        .add_header("cookie", cookie.as_str())
+        .form(&[
+            ("authenticity_token", field("authenticity_token")),
+            ("id", id.clone()),
+            ("viewer_id", f.account.id.to_string()),
+            ("person_id", f.adult.portable_id.clone()),
+            ("standalone", "true".into()),
+            ("kind", "blood_pressure".into()),
+            ("local", "2025-12-09T10:30".into()),
+            ("zone", "Europe/London".into()),
+            ("systolic", "121".into()),
+            ("diastolic", "79".into()),
+            ("action", "create".into()),
+            ("reading_photo", STANDARD.encode(jpeg)),
+            ("photo_binding", field("photo_binding")),
+        ])
+        .await;
+    assert!(
+        !armed.load(Ordering::SeqCst),
+        "status {}",
+        response.status_code()
+    );
+    assert!(!retained_photo(&app, &id).await);
+    assert_eq!(response.status_code().as_u16(), 403);
+    drop(server);
+    app.close().await;
+}
+
+#[tokio::test]
+async fn reading_photo_follows_the_reviewed_observation() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let app = Application::new().await;
+    let f = &app.fixture;
+    let path = format!(
+        "/households/{}/people/{}/measurements",
+        f.household.slug, f.adult.id
+    );
+    let session = platform::fixture_session(&app, f.account.id).await;
+    let (cookie, html) = platform::form_page(
+        &app,
+        &session,
+        &format!("{path}?record=true&kind=blood_pressure"),
+    )
+    .await;
+    let field = |name| platform::hidden_field(&html, name);
+    let binding = field("photo_binding");
+    assert!(!binding.is_empty(), "expected a session-bound capture form");
+    let id = field("id");
+    let csrf = field("authenticity_token");
+    let viewer = f.account.id.to_string();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .encode_image(&image::RgbImage::new(160, 120))
+        .unwrap();
+    let photo = STANDARD.encode(jpeg);
+    let create = async |data: &str, signature: &str| {
+        let response = platform::post_form(
+            &app,
+            &cookie,
+            &path,
+            &[
+                ("authenticity_token", &csrf),
+                ("id", &id),
+                ("viewer_id", &viewer),
+                ("person_id", &f.adult.portable_id),
+                ("standalone", "true"),
+                ("kind", "blood_pressure"),
+                ("local", "2025-12-09T10:30"),
+                ("zone", "Europe/London"),
+                ("systolic", "121"),
+                ("diastolic", "79"),
+                ("action", "create"),
+                ("reading_photo", data),
+                ("photo_binding", signature),
+            ],
+        )
+        .await;
+        let status = response.status().as_u16();
+        if status == 422 {
+            let body = response.text().await.unwrap();
+            assert!(body.contains("Choose the photo again"));
+            assert!(!body.contains(data));
+        }
+        status
+    };
+    assert_eq!(create(&photo, "invalid").await, 403);
+    assert_eq!(create("not-an-image", &binding).await, 422);
+    assert_eq!(create(&photo, &binding).await, 200);
+    assert_eq!(create(&photo, &binding).await, 200);
+    assert_eq!(create("", &binding).await, 409);
+    assert!(retained_photo(&app, &id).await);
+    let get = async |base: &str, version: i64| {
+        app.client
+            .get(format!("{}{base}/{id}/photo/{version}", app.origin))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap()
+    };
+    let response = get(&path, 1).await;
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(response.headers()["content-type"], "image/jpeg");
+    assert!(image::load_from_memory(&response.bytes().await.unwrap()).is_ok());
+    let personal = format!("/profile/care-history/{}/measurements", f.adult.id);
+    assert_eq!(get(&personal, 1).await.status().as_u16(), 200);
+    for base in [&path, &personal] {
+        let history = app
+            .client
+            .get(format!(
+                "{}{base}?kind=blood_pressure&catalogue=true",
+                app.origin
+            ))
+            .header("cookie", &cookie)
+            .header("accept", "text/html")
+            .send()
+            .await
+            .unwrap();
+        let body = history.text().await.unwrap();
+        assert!(body.contains("data-reading-photo-view"));
+        assert!(!body.contains(&photo));
+    }
+    let other = format!(
+        "/households/{}/people/{}/measurements",
+        f.household.slug, f.minor.id
+    );
+    assert!(!get(&other, 1).await.status().is_success());
+    let api = format!("{}/{id}", endpoint(&app));
+    let token = app.token().await;
+    let corrected = app.client.patch(&api).bearer_auth(&token)
+        .header("if-match", format!("\"{id}:1\""))
+        .json(&json!({"measurement":{"kind":"blood_pressure","observed_at":"2025-12-09T10:30:00Z",
+            "time_zone":"Europe/London","components":[{"code":"systolic","value":"122","unit":"mm[Hg]"},
+            {"code":"diastolic","value":"79","unit":"mm[Hg]"}]}})).send().await.unwrap();
+    assert_eq!(corrected.status().as_u16(), 200);
+    assert!(!get(&path, 1).await.status().is_success());
+    assert!(get(&path, 2).await.status().is_success());
+    let deleted = app
+        .client
+        .delete(&api)
+        .bearer_auth(&token)
+        .header("if-match", format!("\"{id}:2\""))
+        .send()
+        .await
+        .unwrap();
+    assert!(deleted.status().is_success());
+    assert!(!retained_photo(&app, &id).await);
+    assert_eq!(create(&photo, &binding).await, 200);
+    assert!(!retained_photo(&app, &id).await);
+    assert!(!get(&path, 2).await.status().is_success());
+    assert!(!get(&personal, 2).await.status().is_success());
+    app.close().await;
+}
+
 fn reading(app: &Application) -> Value {
     json!({"portable_id":Uuid::new_v4(),"person_id":app.fixture.minor.portable_id,
         "kind":"body_weight","observed_at":"2026-10-25T01:30:00+01:00","time_zone":"Europe/London",

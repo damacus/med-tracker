@@ -46,6 +46,72 @@ async fn aliased(fixture: &Fixture, name: &str, alias: &str) -> medications::Mod
 }
 
 #[tokio::test]
+async fn health_shortcuts_open_the_signed_in_persons_readings() {
+    let app = Application::new().await;
+    let fixture = &app.fixture;
+    let cookie = platform::fixture_session(&app, fixture.account.id).await;
+    let (boot, server) = boot_page_server(&app).await;
+    let base = format!(
+        "/households/{}/people/{}",
+        fixture.household.slug, fixture.adult.id
+    );
+    let record = format!("{base}/measurements?record=true&kind=blood_pressure&locale=en");
+    for query in [
+        "blood pressure",
+        "BP",
+        "blood pressure recording",
+        "record bp",
+    ] {
+        let rows = results(&server, fixture, &cookie, query).await;
+        assert_eq!(rows[0]["title"], "Record blood pressure");
+        assert_eq!(rows[0]["path"], record);
+        assert!(
+            rows[0]["subtitle"]
+                .as_str()
+                .unwrap()
+                .contains("Synthetic adult")
+        );
+    }
+    let form = page_html(&server, &record, &cookie).await;
+    assert!(form.contains("data-reading-photo"));
+    let history = format!("/profile/care-history/{}", fixture.adult.id);
+    for (query, target) in [
+        ("care history", history.clone()),
+        (
+            "referrals",
+            format!(
+                "{history}/referrals?household={}&locale=en",
+                fixture.household.slug
+            ),
+        ),
+    ] {
+        let rows = results(&server, fixture, &cookie, query).await;
+        assert_eq!(rows[0]["path"], target);
+        page_html(&server, &target, &cookie).await;
+    }
+    for (query, target) in [
+        ("health", "health?locale=en"),
+        ("measurements", "measurements?overview=true&locale=en"),
+        ("conditions", "conditions?locale=en"),
+        ("health events", "health_events?locale=en"),
+        (
+            "record pulse",
+            "measurements?record=true&kind=pulse&locale=en",
+        ),
+        ("weight history", "measurements/trend?locale=en"),
+        (
+            "blood pressure history",
+            "measurements?catalogue=true&kind=blood_pressure&locale=en",
+        ),
+    ] {
+        let rows = results(&server, fixture, &cookie, query).await;
+        assert_eq!(rows[0]["path"], format!("{base}/{target}"), "{query}");
+        page_html(&server, rows[0]["path"].as_str().unwrap(), &cookie).await;
+    }
+    close_page_server(boot, server, app).await;
+}
+
+#[tokio::test]
 async fn exact_visible_strength_beats_a_raw_match_with_a_conflicting_display_name() {
     let app = Application::new().await;
     let fixture = &app.fixture;

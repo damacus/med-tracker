@@ -89,6 +89,7 @@ pub(super) async fn index(
                 start: today - Days::new(6),
                 end: today,
             },
+            has_photos: false,
         },
     );
     commit_render(tenant, response).await
@@ -122,6 +123,7 @@ struct Request {
     bmi: bool,
     weight_average: Option<trends::Period>,
     reveal_weight: bool,
+    include_photos: bool,
     locale: Option<String>,
 }
 
@@ -183,6 +185,16 @@ impl Request {
             _ => return Err(measurement::invalid()),
         };
         let person = number("person_id")?;
+        let include_photos = matches!(output, Output::Pdf) && choice("include_photos");
+        if include_photos
+            && (!choice("readings")
+                || !kinds.contains(&Kind::BloodPressure)
+                || number("photo_person_id").ok() != Some(person))
+        {
+            return Err(OperationError::Validation {
+                details: json!({"report": ["Preview the individual blood pressure readings to include their photos."]}),
+            });
+        }
         let history = Kind::ALL
             .into_iter()
             .find(|kind| {
@@ -212,6 +224,7 @@ impl Request {
             weight_average,
             reveal_weight: choice("reveal_weight")
                 && number("reveal_weight_person").ok() == Some(person),
+            include_photos,
             locale: values.get("locale").cloned(),
         })
     }
@@ -333,7 +346,7 @@ pub(super) async fn submit(
             }
         }
     }
-    let report = Report {
+    let mut report = Report {
         person: person.name.clone(),
         generated_at: Utc::now(),
         range: input.range,
@@ -347,9 +360,14 @@ pub(super) async fn submit(
         weight_average,
         weight_hidden: figures_hidden && (has_weight || input.bmi),
         reveal_weight: input.reveal_weight,
+        photos: Vec::new(),
     };
     match input.output {
         Output::Preview => {
+            let has_photos = match report.has_photos(&tenant).await {
+                Ok(available) => available,
+                Err(error) => return no_store(operation_error(error)),
+            };
             if let Err(error) =
                 access::require_person_access(&tenant, input.person, PersonAccess::View).await
             {
@@ -371,6 +389,7 @@ pub(super) async fn submit(
                     kinds: input.kinds,
                     range: input.range,
                     report: Some(report),
+                    has_photos,
                 },
             )
         }
@@ -392,6 +411,15 @@ pub(super) async fn submit(
         }
 
         Output::Pdf => {
+            if input.include_photos
+                && let Err(error) = report.include_photos(&tenant).await
+            {
+                return no_store(operation_error(error));
+            }
+            let mut metadata = json!({"person_id": input.person});
+            if !report.photos.is_empty() {
+                metadata["includes_photos"] = json!(true);
+            }
             let language = language(input.locale.as_deref(), &headers);
             download(
                 DownloadContext {
@@ -405,7 +433,7 @@ pub(super) async fn submit(
                     data: report_pdf::Document::Measurements(report),
                     filename: "measurements.pdf",
                     event_type: "measurement_report.downloaded",
-                    metadata: json!({"person_id":input.person}),
+                    metadata,
                     account: input.viewer,
                     level: PersonAccess::View,
                     people: vec![input.person],
@@ -536,6 +564,7 @@ struct Page<'a> {
     kinds: Vec<Kind>,
     range: Range,
     report: Option<Report>,
+    has_photos: bool,
 }
 
 fn render_page(view: &TeraView, token: &CsrfToken, mut page: Page<'_>) -> Response {
@@ -584,6 +613,7 @@ fn render_page(view: &TeraView, token: &CsrfToken, mut page: Page<'_>) -> Respon
     context["kinds"] = json!(Kind::ALL);
     context["chosen"] = json!(page.kinds);
     context["range"] = json!(page.range);
+    context["has_photos"] = json!(page.has_photos);
     context["report"] = json!(page.report);
     match format::render().view(view, "reports/measurements.html", context) {
         Ok(response) => no_store((token.clone(), response).into_response()),

@@ -9,6 +9,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+pub(crate) mod photo;
 mod portable;
 
 pub(crate) use portable::{Restore, current as restore_candidates, restore};
@@ -345,9 +346,49 @@ pub(crate) async fn create(
     input: &Input,
     provenance: &CredentialProvenance,
 ) -> Result<Option<measurement::Model>, OperationError> {
+    create_reading(tenant, person_portable_id, id, input, provenance, None).await
+}
+
+pub(crate) async fn create_with_photo(
+    tenant: &TenantTransaction,
+    person_portable_id: &str,
+    id: Uuid,
+    input: &Input,
+    provenance: &CredentialProvenance,
+    photo: &photo::Photo,
+) -> Result<Option<measurement::Model>, OperationError> {
+    if input.payload.kind() != Kind::BloodPressure {
+        return Err(super::invalid());
+    }
+    create_reading(
+        tenant,
+        person_portable_id,
+        id,
+        input,
+        provenance,
+        Some(photo),
+    )
+    .await
+}
+
+async fn create_reading(
+    tenant: &TenantTransaction,
+    person_portable_id: &str,
+    id: Uuid,
+    input: &Input,
+    provenance: &CredentialProvenance,
+    photo: Option<&photo::Photo>,
+) -> Result<Option<measurement::Model>, OperationError> {
     sync::lock(tenant).await?;
     let person = subject(tenant, person_portable_id, PersonAccess::Record).await?;
     let fingerprint = fingerprint(input)?;
+    let fingerprint = match photo {
+        Some(upload) => format!(
+            "reading-photo-v1:{fingerprint}:{}",
+            hex::encode(upload.digest)
+        ),
+        None => fingerprint,
+    };
     let writer = writer_name(tenant).await?;
     let now = Utc::now().naive_utc();
     let writer_id = tenant.scope().actor.account_id;
@@ -404,6 +445,9 @@ pub(crate) async fn create(
         }
         Err(error) => return Err(error.into()),
     };
+    if let Some(upload) = photo {
+        photo::insert(db, row.id, upload).await?;
+    }
     effects(tenant, &row, "create", provenance).await?;
     Ok(Some(row))
 }
@@ -453,6 +497,9 @@ pub(crate) async fn delete(
     provenance: &CredentialProvenance,
 ) -> Result<(), OperationError> {
     let mut active = prepare_change(tenant, id, expected_version).await?;
+    if active.kind.as_ref() == Kind::BloodPressure.as_str() {
+        photo::purge(tenant.transaction(), id).await?;
+    }
     active.deleted_at = Set(Some(*active.updated_at.as_ref()));
     active.observed_at = Set(None);
     active.original_observed_at = Set(None);

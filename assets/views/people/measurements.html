@@ -5,6 +5,7 @@
 {% set is_weight = kind == "body_weight" %}
 {% set base = "/households/" ~ slug ~ "/people/" ~ person.id %}
 {% set action = base ~ "/measurements" %}
+{% if kind == "blood_pressure" %}<script src="/assets/{{ asset_version }}/js/reading-photo-view.js" defer></script>{% endif %}
 <section class="mx-auto max-w-3xl space-y-6">
   {% if is_weight %}
   {{ <Breadcrumb
@@ -67,6 +68,12 @@
             {% if row.details %}<p class="text-sm break-words">{{ row.details }}</p>{% endif %}
             <p class="text-sm break-words">{{ w.by }} {{ row.author }}{% if row.edited %} · {{ w.edited }} {{ row.editor }}{% endif %}</p>
             {% if row.note %}<p class="whitespace-pre-wrap break-words">{{ row.note }}</p>{% endif %}
+            {% if row.photo_version %}
+              {% set photo_url = action ~ "/" ~ row.id ~ "/photo/" ~ row.photo_version %}
+              {% set observed = row.date %}
+              {% set photo_index = loop.index %}
+              {% include "people/reading-photo.html" %}
+            {% endif %}
           </div>
           {% if can_record %}
           <div class="flex flex-wrap gap-3">

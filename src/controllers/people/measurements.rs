@@ -1,4 +1,5 @@
 mod catalogue;
+pub(super) mod photo;
 pub(super) use catalogue::health_tiles;
 pub(super) mod entry;
 pub(super) mod trend;
@@ -169,6 +170,8 @@ enum Action {
 
 #[derive(Deserialize)]
 pub(super) struct Submission {
+    photo_binding: Option<String>,
+    reading_photo: Option<String>,
     #[serde(default, deserialize_with = "standalone_marker")]
     save_anyway: bool,
     authenticity_token: String,
@@ -183,6 +186,7 @@ pub(super) struct Submission {
 
 #[derive(Serialize)]
 struct HistoryRow {
+    photo_version: Option<i64>,
     id: Uuid,
     etag: String,
     date: String,
@@ -209,6 +213,7 @@ impl HistoryRow {
         }
         let details = catalogue::details(row.context.as_ref(), labels);
         Ok(Self {
+            photo_version: None,
             id: row.portable_id,
             etag: row.etag,
             date: format!(
@@ -512,6 +517,9 @@ impl Page {
         data["person"] = json!(self.person);
         data["viewer_id"] = json!(self.tenant().scope().actor.account_id);
         data["editing"] = json!(!draft.etag.is_empty());
+        if draft.etag.is_empty() {
+            data["photo_binding"] = json!(photo::binding(self, &draft.id)?);
+        }
         if let Ok(LocalResult::Ambiguous(first, second)) = local_time(&draft) {
             let offsets = [first, second].map(|time| time.offset().fix().to_string());
             data["offsets"] = json!(offsets);
@@ -574,10 +582,21 @@ impl Page {
             data["charts"] = json!(projection.charts);
             data["chart_dense"] = json!(projection.dense);
         }
+        let photos = if kind == Kind::BloodPressure && !history.data.is_empty() {
+            let ids: Vec<_> = history.data.iter().map(|row| row.portable_id).collect();
+            store::photo::available(self.tenant(), &ids).await?
+        } else {
+            Vec::new()
+        };
         let records = history
             .data
             .into_iter()
-            .map(|row| HistoryRow::project(row, &data["labels"], catalogue))
+            .map(|row| {
+                let version = photos.contains(&row.portable_id).then_some(row.version);
+                let mut projected = HistoryRow::project(row, &data["labels"], catalogue)?;
+                projected.photo_version = version;
+                Ok::<_, OperationError>(projected)
+            })
             .collect::<DomainResult<Vec<_>, _>>()?;
         data["rows"] = json!(records);
         data["next_cursor"] = json!(history.next_cursor);
@@ -615,6 +634,7 @@ impl Page {
             match notice {
                 EntryNotice::None => {}
                 EntryNotice::Saved => data["saved"] = json!(true),
+                EntryNotice::PhotoDiscarded => data["photo_discarded"] = json!(true),
                 EntryNotice::WeightCheck(check) => data["weight_check"] = json!(check),
             }
             self.attach_avatar(&mut data).await?;
@@ -673,6 +693,13 @@ impl Page {
         access::require_person_access(self.tenant(), self.person.id, PersonAccess::Record).await?;
         let id = Uuid::parse_str(&draft.id).map_err(|_| weight::invalid())?;
         let source = self.principal().provenance();
+        let crop = form
+            .reading_photo
+            .as_deref()
+            .filter(|value| !value.is_empty());
+        if crop.is_some() {
+            photo::verify(self, form)?;
+        }
         if matches!(form.action, Action::Create | Action::CreateAnother) {
             let input = observation(draft, None)?;
             if !form.save_anyway
@@ -680,7 +707,27 @@ impl Page {
             {
                 return Ok(Applied::Check(check));
             }
-            store::create(self.tenant(), &self.person.portable_id, id, &input, source).await?;
+            if let Some(encoded) = crop {
+                let photo = store::photo::decode(encoded).await?;
+                self.principal()
+                    .check_history_session(self.tenant().transaction())
+                    .await?;
+                store::create_with_photo(
+                    self.tenant(),
+                    &self.person.portable_id,
+                    id,
+                    &input,
+                    source,
+                    &photo,
+                )
+                .await?;
+                store::authorize_write(self.tenant(), &self.person.portable_id).await?;
+                self.principal()
+                    .check_history_session(self.tenant().transaction())
+                    .await?;
+            } else {
+                store::create(self.tenant(), &self.person.portable_id, id, &input, source).await?;
+            }
             return Ok(Applied::Saved);
         }
         let row = store::read(self.tenant(), id).await?;
@@ -790,6 +837,7 @@ enum Applied {
 }
 
 enum EntryNotice {
+    PhotoDiscarded,
     None,
     Saved,
     WeightCheck(catalogue::WeightCheck),
@@ -893,13 +941,13 @@ async fn save_submission(page: Page, fields: Submission, entry_only: bool) -> Re
             if entry_only {
                 entry::render(page, draft, Some(error)).await
             } else if recording {
-                page.render_manual(
-                    draft,
-                    HistoryPage::default(),
-                    Some(error),
-                    EntryNotice::None,
-                )
-                .await
+                let notice = if fields.reading_photo.is_some_and(|crop| !crop.is_empty()) {
+                    EntryNotice::PhotoDiscarded
+                } else {
+                    EntryNotice::None
+                };
+                page.render_manual(draft, HistoryPage::default(), Some(error), notice)
+                    .await
             } else {
                 page.render(HistoryPage::default(), draft, Some(error))
                     .await

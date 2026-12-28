@@ -1,6 +1,7 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 <script src="/assets/{{ asset_version }}/js/care-history-restore.js" defer></script>
+<script src="/assets/{{ asset_version }}/js/reading-photo-view.js" defer></script>
 {% set personal = labels.profiles.personal %}
 {% set history = personal.care_history %}
 {% set m = labels.measurements %}
@@ -48,6 +49,12 @@
         </div>
         {% endfor %}
       </dl>
+      {% if record.photo %}
+        {% set photo_url = care_history_url ~ "/measurements/" ~ row.portable_id ~ "/photo/" ~ row.version %}
+        {% set observed = record.observed %}
+        {% set photo_index = loop.index %}
+        {% include "people/reading-photo.html" %}
+      {% endif %}
       {% if row.context %}
       <ul class="flex flex-wrap gap-x-3 gap-y-1 text-sm">
         {% if row.context.site %}<li>{{ m.sites[row.context.site] }}</li>{% endif %}

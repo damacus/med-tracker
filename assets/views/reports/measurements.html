@@ -91,6 +91,10 @@
         {% endfor %}
       </fieldset>
       {% endif %}
+      {% if has_photos %}
+      <input type="hidden" name="photo_person_id" value="{{ person_id }}">
+      <label class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-sm" name="include_photos" value="1"> {{ r.include_photos }}</label>
+      {% endif %}
       <div class="flex flex-wrap gap-2">
         <button type="submit" name="output" value="preview" class="btn btn-primary">{{ r.preview }}</button>
         {% if report %}

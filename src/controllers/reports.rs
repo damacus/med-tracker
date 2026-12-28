@@ -861,6 +861,11 @@ struct DownloadContext<'a> {
     slug: &'a str,
 }
 
+enum DownloadSelection {
+    Review(crate::models::care::review_prompts::page::ReportSelection),
+    Measurements(report_data::measurement::PdfSelection),
+}
+
 async fn download(
     context: DownloadContext<'_>,
     tenant: TenantTransaction,
@@ -880,16 +885,13 @@ async fn download(
     } = payload;
     let kind = data.kind();
     let selection = match &data {
-        report_pdf::Document::Review(report) => {
-            Some(crate::models::care::review_prompts::page::ReportSelection::new(&tenant, report))
-        }
+        report_pdf::Document::Review(report) => Some(DownloadSelection::Review(
+            crate::models::care::review_prompts::page::ReportSelection::new(&tenant, report),
+        )),
+        report_pdf::Document::Measurements(report) => Some(DownloadSelection::Measurements(
+            report_data::measurement::PdfSelection::new(&tenant, report),
+        )),
         _ => None,
-    };
-    let (weight_access, selected_notes) = match &data {
-        report_pdf::Document::Measurements(report) => {
-            (report.weight_access(), report.selected_notes())
-        }
-        _ => (None, Vec::new()),
     };
     if tenant.commit().await.is_err() {
         return unavailable();
@@ -920,10 +922,10 @@ async fn download(
         .await
         {
             Ok(page) => page,
-            Err(response) => return *response,
+            Err(response) => return no_store(*response),
         };
         if page.principal.account_id() != account {
-            return operation_error(OperationError::Forbidden);
+            return no_store(operation_error(OperationError::Forbidden));
         }
         if report_data::record_download(&page.tenant, event_type, metadata)
             .await
@@ -931,8 +933,12 @@ async fn download(
         {
             return unavailable();
         }
-        if let Err(error) = selection.verify(&page, &people).await {
-            return operation_error(error);
+        let verified = match selection {
+            DownloadSelection::Review(selection) => selection.verify(&page, &people).await,
+            DownloadSelection::Measurements(selection) => selection.verify(&page, &people).await,
+        };
+        if let Err(error) = verified {
+            return no_store(operation_error(error));
         }
         if page.tenant.commit().await.is_err() {
             return unavailable();
@@ -946,19 +952,11 @@ async fn download(
         if principal.account_id() != account {
             return operation_error(OperationError::Forbidden);
         }
-        let zone = if matches!(kind, report_pdf::Kind::Measurements) {
-            match crate::models::care::weekly_recap::household_zone(&tenant).await {
-                Ok(zone) => zone,
-                Err(error) => return operation_error(error),
-            }
-        } else {
-            principal.time_zone()
-        };
-        let today = Utc::now().with_timezone(&zone).date_naive();
+        let today = Utc::now()
+            .with_timezone(&principal.time_zone())
+            .date_naive();
         let permitted = match kind {
-            report_pdf::Kind::GpHistory
-            | report_pdf::Kind::OrdinaryHistory
-            | report_pdf::Kind::Measurements => {
+            report_pdf::Kind::GpHistory | report_pdf::Kind::OrdinaryHistory => {
                 if access::can_manage_household(&tenant) {
                     true
                 } else {
@@ -968,7 +966,9 @@ async fn download(
                     }
                 }
             }
-            report_pdf::Kind::MedicationReview => return unavailable(),
+            report_pdf::Kind::MedicationReview | report_pdf::Kind::Measurements => {
+                return unavailable();
+            }
         };
         if !permitted {
             return operation_error(OperationError::Forbidden);
@@ -977,29 +977,6 @@ async fn download(
             Ok(people) => people,
             Err(error) => return operation_error(error),
         };
-        for person in accessible
-            .iter()
-            .filter(|person| people.contains(&person.id))
-        {
-            if let Err(error) = report_data::measurement::require_weight_access(
-                &tenant,
-                &person.portable_id,
-                weight_access,
-            )
-            .await
-            {
-                return operation_error(error);
-            }
-            if let Err(error) = report_data::measurement::require_current_notes(
-                &tenant,
-                &person.portable_id,
-                &selected_notes,
-            )
-            .await
-            {
-                return operation_error(error);
-            }
-        }
         let accessible: std::collections::HashSet<i64> =
             accessible.into_iter().map(|person| person.id).collect();
         if people.iter().any(|id| !accessible.contains(id)) {

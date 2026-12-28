@@ -351,6 +351,17 @@ state.
 
 ## Health and Medication Safety Terms
 
+### Blood pressure reading
+
+A person's systolic and diastolic pressure measured together, with an optional
+pulse and the time of the observation.
+
+### Reading photo
+
+The part of a monitor photograph the recorder keeps with a blood pressure
+reading. A person or carer can compare it with the recorded values, including
+after a correction.
+
 ### HealthEvent
 
 A recorded illness or suspected side-effect episode for a person.

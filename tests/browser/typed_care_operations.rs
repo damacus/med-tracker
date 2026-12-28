@@ -3989,7 +3989,7 @@ async fn standalone_vital_measurements_browser_journey() {
                 capture_vital_measurements(page, "med3-standalone-temperature-history").await;
                 page.go_back(None).await.unwrap();
 
-                record_blood_pressure_in_browser(page).await;
+                record_blood_pressure_in_browser(journey).await;
                 page.goto(&health, None).await.unwrap();
                 expect(page.get_by_role(AriaRole::Link, named("Measurements")))
                     .to_be_visible()
@@ -4013,7 +4013,7 @@ async fn standalone_vital_measurements_browser_journey() {
                     .press("Enter", None)
                     .await
                     .unwrap();
-                correct_and_delete_blood_pressure(page).await;
+                correct_and_delete_blood_pressure(journey).await;
             })
         },
     )
@@ -4142,26 +4142,144 @@ async fn record_temperature_in_browser(page: &Page) {
         .unwrap();
 }
 
-async fn record_blood_pressure_in_browser(page: &Page) {
-    open_vital_entry(page, "blood_pressure").await;
+fn monitor_photo() -> playwright_rs::protocol::FilePayload {
+    let mut pixels = image::GrayImage::from_pixel(270, 420, image::Luma([196]));
+    let segments = [
+        (4, 0, 12, 3),
+        (16, 4, 4, 10),
+        (16, 18, 4, 10),
+        (4, 29, 12, 3),
+        (0, 18, 4, 10),
+        (0, 4, 4, 10),
+        (4, 14, 12, 4),
+    ];
+    for (row, digits) in [
+        (0, ["bc", "abged", "abc"].as_slice()),
+        (1, &["abcdefg", "abgcd"]),
+        (2, &["afgecd", "abc"]),
+    ] {
+        for (column, strokes) in (0..).zip(digits) {
+            for stroke in strokes.bytes() {
+                let (x, y, w, h) = segments[usize::from(stroke - b'a')];
+                let left = (6 + 27 * column + x) * 3;
+                let top = (8 + 46 * row + y) * 3;
+                for i in left..left + w * 3 {
+                    for j in top..top + h * 3 {
+                        pixels.put_pixel(i, j, image::Luma([30]));
+                    }
+                }
+            }
+        }
+    }
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    pixels
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    playwright_rs::protocol::FilePayload::new("monitor.png", "image/png", bytes.into_inner())
+}
+
+async fn capture_reading_photo(page: &Page, state: &str) {
+    for theme in ["light", "dark"] {
+        harness::device_appearance(page, theme).await;
+        for (size, width, height) in [("desktop", 1440, 1650), ("mobile", 390, 2050)] {
+            page.set_viewport_size(Viewport { width, height })
+                .await
+                .unwrap();
+            capture(page, &format!("reading-photo-{state}-{theme}-{size}")).await;
+        }
+    }
+    page.set_viewport_size(Viewport {
+        width: 390,
+        height: 844,
+    })
+    .await
+    .unwrap();
+}
+
+async fn record_blood_pressure_in_browser(journey: &harness::Journey) {
+    let page = &journey.page;
+    page.locator("[data-global-search-trigger][aria-keyshortcuts]:visible")
+        .click(None)
+        .await
+        .unwrap();
+    page.locator("#global_search_query")
+        .fill("blood pressure", None)
+        .await
+        .unwrap();
+    let shortcut =
+        page.locator("[data-global-search-result][href*='record=true&kind=blood_pressure']");
+    expect(shortcut.clone())
+        .to_contain_text("Record blood pressure")
+        .await
+        .unwrap();
+    shortcut.press("Enter", None).await.unwrap();
+    assert_vital_person_context(page).await;
+    expect(page.get_by_label("Measurement type", true))
+        .to_have_value("blood_pressure")
+        .await
+        .unwrap();
     expect(page.get_by_label("Temperature", true))
         .to_be_hidden()
         .await
         .unwrap();
+    page.locator("#reading-photo-file")
+        .set_input_files_payload(monitor_photo(), None)
+        .await
+        .unwrap();
+    expect(page.get_by_label("Systolic", true))
+        .to_have_value("127")
+        .await
+        .unwrap();
+    expect(page.locator("[data-photo-crop]"))
+        .to_be_hidden()
+        .await
+        .unwrap();
+    page.locator("[data-photo-review] button")
+        .press("Enter", None)
+        .await
+        .unwrap();
+    expect(page.locator("[data-photo-crop] button"))
+        .to_be_visible()
+        .await
+        .unwrap();
+    let left = page.locator("[data-photo-crop] input").first();
+    left.press("ArrowRight", None).await.unwrap();
+    left.press("ArrowLeft", None).await.unwrap();
+    capture_reading_photo(page, "crop").await;
+    page.locator("[data-photo-crop] button")
+        .press("Enter", None)
+        .await
+        .unwrap();
+    for (label, value) in [
+        ("Systolic", "127"),
+        ("Diastolic", "83"),
+        ("Pulse (optional)", "67"),
+    ] {
+        expect(page.get_by_label(label, true))
+            .to_have_value(value)
+            .await
+            .unwrap();
+    }
+    let confirmation = page.locator("[data-photo-confirmation] input");
+    confirmation.check(None).await.unwrap();
+    let diastolic = page.get_by_label("Diastolic", true);
+    diastolic.fill("84", None).await.unwrap();
+    assert!(!confirmation.is_checked().await.unwrap());
+    diastolic.fill("83", None).await.unwrap();
+    confirmation.check(None).await.unwrap();
     fill_vital_reading_fields(
         page,
         &[
-            ("Systolic", "127"),
-            ("Diastolic", "83"),
-            ("Pulse (optional)", "67"),
             ("Date and time", "2025-12-09T08:42"),
             ("Time zone", "America/New_York"),
             ("Notes (optional)", "Synthetic blood pressure note"),
         ],
     )
     .await;
-    capture_vital_measurements(page, "med3-standalone-vital-entry").await;
+    capture_reading_photo(page, "review").await;
     assert_no_violations(&[audit(page, "med3-standalone-vital-entry").await]);
+    let mut budget = crate::interaction::Interaction::observe(journey).await;
+    budget.begin();
     page.get_by_role(AriaRole::Button, named("Save reading"))
         .press("Enter", None)
         .await
@@ -4179,6 +4297,14 @@ async fn record_blood_pressure_in_browser(page: &Page) {
         .to_contain_text("America/New_York")
         .await
         .unwrap();
+    budget
+        .assert_requests(
+            journey,
+            "record blood pressure with a photo",
+            &[("POST", true), ("GET", true)],
+            166,
+        )
+        .await;
 }
 
 async fn fill_vital_reading_fields(page: &Page, fields: &[(&str, &str)]) {
@@ -4287,7 +4413,8 @@ async fn capture_vital_measurements(page: &Page, state: &str) {
     }
 }
 
-async fn correct_and_delete_blood_pressure(page: &Page) {
+async fn correct_and_delete_blood_pressure(journey: &harness::Journey) {
+    let page = &journey.page;
     let main = page.locator("main");
     expect(main.clone())
         .to_contain_text("127/83 mmHg")
@@ -4298,7 +4425,25 @@ async fn correct_and_delete_blood_pressure(page: &Page) {
         .await
         .unwrap();
     assert_vital_history_context(page).await;
-    capture_vital_measurements(page, "med3-standalone-blood-pressure-history").await;
+    let summary = page.locator("[data-reading-photo-view] summary");
+    let summary_text = summary.text_content().await.unwrap().unwrap();
+    let reading = summary_text.strip_prefix("View monitor photo ").unwrap();
+    let name = format!("Enlarge monitor photo {reading}");
+    let mut budget = crate::interaction::Interaction::observe_with_images(journey).await;
+    budget.begin();
+    summary.press("Enter", None).await.unwrap();
+    expect(page.locator("[data-reading-photo-view] img"))
+        .to_be_visible()
+        .await
+        .unwrap();
+    expect(page.get_by_role(AriaRole::Link, named(&name)))
+        .to_be_visible()
+        .await
+        .unwrap();
+    budget
+        .assert_requests(journey, "view monitor photo", &[("GET", false)], 25)
+        .await;
+    capture_reading_photo(page, "history").await;
     let correct = main.get_by_role(
         AriaRole::Button,
         Some(

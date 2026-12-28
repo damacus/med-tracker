@@ -232,7 +232,33 @@ ga:
       linked_to_health_event: ceangailte leis an imeacht sláinte seo cheana
       on_or_after_start_date: caithfidh sé a bheith ar an dáta tosaithe nó ina dhiaidh
   measurements:
+    view_photo: "Féach ar ghrianghraf an mhonatóra"
+    enlarge_photo: "Méadaigh grianghraf an mhonatóra"
+    photo:
+      discarded: "Níor sábháladh an grianghraf. Roghnaigh arís é chun é a chur leis an léamh seo."
+      take: "Tóg grianghraf"
+      context_changed: "D’athraigh foirm an léimh agus an grianghraf oscailte. Athlódáil an leathanach sula sábhálann tú."
+      label: "Grianghraf den mhonatóir brú fola (roghnach)"
+      crop: "Bearr grianghraf an mhonatóra"
+      frame: "Coigeartaigh na ceithre imeall ionas nach mbeidh ach scáileán an mhonatóra sa fhráma. Coinnigh na huimhreacha ina seasamh."
+      frame_preview: "Réamhamharc ar an ngrianghraf leis an bhfráma bearrtha"
+      left: "Imeall clé"
+      right: "Imeall deas"
+      top: "Imeall uachtair"
+      bottom: "Imeall íochtair"
+      review: "Seiceáil an grianghraf bearrtha"
+      adjust: "Coigeartaigh an bearradh"
+      remove: "Bain an grianghraf"
+      opening: "Grianghraf á oscailt…"
+      open_error: "Níorbh fhéidir an grianghraf a oscailt. Roghnaigh JPEG nó PNG faoi bhun 20 MB agus 24 meigiphicteilín, nó cuir isteach an léamh de láimh."
+      crop_error: "Níorbh fhéidir an grianghraf bearrtha a ullmhú. Coigeartaigh na himill nó bain an grianghraf."
+      check_values: "Seiceáil na luachanna ar fad leis an ngrianghraf agus ceartaigh iad más gá."
+      manual_values: "Cuir isteach aon luach atá in easnamh de láimh agus seiceáil leis an ngrianghraf é."
+      finish_review: "Seiceáil an grianghraf bearrtha nó bain an grianghraf sula sábhálann tú."
+      confirm: "Sheiceáil mé na luachanna leis an ngrianghraf."
     report_labels:
+      include_photos: "Cuir grianghraif bhrú fola san áireamh sa PDF"
+      photo_appendix: "Grianghraif bhrú fola"
       person: "Duine"
       from: "Ó"
       to: "Go dtí"
@@ -766,6 +792,15 @@ ga:
       schedule: "%{person} · %{frequency}"
       person_medication: "%{person} · cógas gan sceideal"
       no_frequency: Gan minicíocht
+    record_measurement:
+      height: "Taifead airde"
+      temperature: "Taifead teocht"
+      blood_pressure: "Taifead brú fola"
+      pulse: "Taifead cuisle"
+      oxygen_saturation: "Taifead sáithiú ocsaigine"
+      blood_glucose: "Taifead glúcós fola"
+      pain: "Taifead pian"
+      body_measurement: "Taifead tomhais choirp"
     commands:
       add_medication:
         title: Cuir cógas leis
