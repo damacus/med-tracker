@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::Instant;
 use tokio::sync::mpsc;
 
@@ -1173,20 +1173,14 @@ async fn import_extracted(
     counting.complete();
     let parsing_ampp = ImportPhaseTimer::new(run_id, "parse_ampp");
     let (progress_tx, progress_rx) = mpsc::unbounded_channel::<Counts>();
-    let ampp_parse = ampp_file.clone();
     let names_task = tokio::task::spawn_blocking(move || {
-        let mut counts = Counts {
-            ampp_total,
-            gtin_total,
-            ..Default::default()
-        };
-        let names = parse_ampp_names(&ampp_parse, &mut counts, &progress_tx)?;
+        let mut counts = counts;
+        let names = parse_ampp_names(&ampp_file, &mut counts, &progress_tx)?;
         emit_progress(&progress_tx, &counts, true);
         Ok::<_, ImportFailure>((names, counts))
     });
     let drain = drain_progress(db, run_id, progress_rx);
     let (names, counts) = finish_work(run_id, "parse_ampp", names_task, drain).await?;
-    let names = Arc::new(names);
     apply_progress(db, run_id, &counts, 3).await?;
     parsing_ampp.complete();
     let parsing_supplementary = ImportPhaseTimer::new(run_id, "parse_supplementary");
@@ -1206,17 +1200,15 @@ async fn import_extracted(
     parsing_supplementary.complete();
     let parsing_gtin = ImportPhaseTimer::new(run_id, "parse_gtin");
     let (gtin_tx, gtin_rx) = mpsc::unbounded_channel::<Counts>();
-    let gtin_parse = gtin_file.clone();
-    let names_for_parse = Arc::clone(&names);
     let gtin_task = tokio::task::spawn_blocking(move || {
         let today = Utc::now().date_naive();
         let mut counts = counts;
-        let records = parse_gtins(&gtin_parse, &names_for_parse, today, &mut counts, &gtin_tx)?;
+        let records = parse_gtins(&gtin_file, &names, today, &mut counts, &gtin_tx)?;
         emit_progress(&gtin_tx, &counts, true);
-        Ok::<_, ImportFailure>((records, counts))
+        Ok::<_, ImportFailure>((names, records, counts))
     });
     let drain = drain_progress(db, run_id, gtin_rx);
-    let (records, mut counts) = finish_work(run_id, "parse_gtin", gtin_task, drain).await?;
+    let (names, records, mut counts) = finish_work(run_id, "parse_gtin", gtin_task, drain).await?;
     parsing_gtin.complete();
     let persisting = ImportPhaseTimer::new(run_id, "persist");
     let transaction = db
@@ -1306,9 +1298,9 @@ async fn persist_gtins(
         .all(transaction)
         .await
         .map_err(ImportFailure::database(ImportStage::Persist))?;
-    let by_gtin: HashMap<String, nhs_dmd_barcode::Model> = existing
-        .into_iter()
-        .map(|row| (row.gtin.clone(), row))
+    let by_gtin: HashMap<_, _> = existing
+        .iter()
+        .map(|row| (row.gtin.as_str(), row))
         .collect();
     let now = Utc::now().naive_utc();
     let mut seen = HashSet::new();
@@ -1325,21 +1317,21 @@ async fn persist_gtins(
                 display,
                 vmp_name,
             } => {
-                if !seen.insert(gtin.clone()) {
+                if !seen.insert(gtin.as_str()) {
                     counts.skipped_invalid += 1;
                 } else {
-                    let identical = by_gtin.get(gtin).is_some_and(|row| {
+                    let current = by_gtin.get(gtin.as_str());
+                    if current.is_some_and(|row| {
                         row.code == *code
                             && row.display == *display
                             && row.amp_code == *amp_code
                             && row.vmp_name == *vmp_name
                             && row.system == "https://dmd.nhs.uk"
                             && row.concept_class.as_deref() == Some("AMPP")
-                    });
-                    if by_gtin.contains_key(gtin) && identical {
+                    }) {
                         counts.unchanged += 1;
                     } else {
-                        if by_gtin.contains_key(gtin) {
+                        if current.is_some() {
                             counts.updated += 1;
                         } else {
                             counts.created += 1;
@@ -1417,12 +1409,12 @@ async fn persist_supplementary(
             .await
             .map_err(ImportFailure::database(ImportStage::Persist))?,
         };
-        group_ids.insert(code.clone(), row.id);
+        group_ids.insert(code.as_str(), row.id);
     }
     let mut family_ids = HashMap::new();
     for (code, name, group_code) in &data.families {
         let group_id = group_code
-            .as_ref()
+            .as_deref()
             .and_then(|code| group_ids.get(code))
             .copied();
         let existing = nhs_dmd_trade_family::Entity::find()
@@ -1458,14 +1450,14 @@ async fn persist_supplementary(
             .await
             .map_err(ImportFailure::database(ImportStage::Persist))?,
         };
-        family_ids.insert(code.clone(), row.id);
+        family_ids.insert(code.as_str(), row.id);
     }
     nhs_dmd_amp_trade_family::Entity::delete_many()
         .exec(transaction)
         .await
         .map_err(ImportFailure::database(ImportStage::Persist))?;
     for (amp_code, family_code) in &data.memberships {
-        let Some(family_id) = family_ids.get(family_code) else {
+        let Some(family_id) = family_ids.get(family_code.as_str()) else {
             continue;
         };
         nhs_dmd_amp_trade_family::ActiveModel {
