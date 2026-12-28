@@ -91,10 +91,7 @@ pub(super) fn form(
             .collect::<Vec<_>>()
     );
     fields[1]["options"] = json!(options["dosages"].as_array().into_iter().flatten().map(|value|json!({"value":value["id"].to_string(),"label":format!("{} · {} {}", options["medications"].as_array().into_iter().flatten().find(|row|row["id"]==value["medication_id"]).and_then(|row|row["name"].as_str()).unwrap_or("Medication"), value["amount"].as_str().unwrap_or(""),value["unit"].as_str().unwrap_or(""))})).collect::<Vec<_>>());
-    fields[3]["options"] = choices(&[
-        "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop", "sachet",
-        "pad",
-    ]);
+    fields[3]["options"] = choices(crate::models::care::dosing::DOSE_UNITS);
     fields[4]["options"] = choices(&["daily", "weekly", "monthly"]);
     if matches!(kind, Kind::Schedule) {
         let mut schedule_type = field("schedule_type", "Schedule type", "select", draft, &errors);

@@ -217,10 +217,7 @@ pub(super) async fn open(
     }
     data["errors"] = json!(field_errors);
     data["wizard_variant"] = json!(wizard_variant);
-    data["units"] = json!([
-        "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop", "sachet",
-        "pad"
-    ]);
+    data["units"] = json!(crate::models::care::dosing::DOSE_UNITS);
     let response = match format::render().view(&*view, "medications/wizard.html", data) {
         Ok(response) => (
             error.map(forms::status).unwrap_or(StatusCode::OK),

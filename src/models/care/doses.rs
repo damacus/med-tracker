@@ -9,9 +9,9 @@ mod replay;
 mod source;
 mod stock;
 mod timing;
-mod validation;
 mod writing;
 
+use super::dosing::parse_decimal_text;
 pub(crate) use crate::models::care::valid_identifier;
 use crate::models::{
     access::{self, HouseholdScope, PersonAccess, TenantTransaction},
@@ -47,7 +47,6 @@ use stock::decrement_stock;
 pub(crate) use timing::{TimingBlock, dashboard_timing};
 use timing::{applies_on, timing_allowed};
 use uuid::Uuid;
-use validation::parse_decimal_str;
 
 type ApiError = OperationError;
 
@@ -177,7 +176,7 @@ impl TakeInput {
             .dose_amount
             .as_deref()
             .map(|value| {
-                let amount = parse_decimal_str(value)
+                let amount = parse_decimal_text(value)
                     .ok_or_else(|| error(ErrorKind::Validation, "Invalid dose configured"))?;
                 if !input::valid_numeric_10_2(amount) {
                     return Err(error(ErrorKind::Validation, "Invalid dose configured"));

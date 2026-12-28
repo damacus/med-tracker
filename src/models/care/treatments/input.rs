@@ -249,7 +249,7 @@ pub(super) fn parse_input(attributes: &Map<String, Value>) -> Result<ScheduleInp
             let unit = value
                 .as_str()
                 .ok_or(InputFailure::Invalid("dose_unit", "must be a string"))?;
-            if !UNITS.contains(&unit) {
+            if !supported_unit(unit) {
                 return Err(InputFailure::Invalid("dose_unit", "is invalid"));
             }
             Ok(unit.to_owned())

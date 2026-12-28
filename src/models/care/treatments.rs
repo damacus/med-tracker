@@ -8,7 +8,9 @@ mod source_stock;
 use crate::models::{
     access::{self, PersonAccess, TenantTransaction},
     care::{
-        administration, medications,
+        administration,
+        dosing::DOSE_UNITS,
+        medications,
         treatment_command::{DosageOptionId, DoseCycle, MedicationId, PersonId, ScheduleType},
         valid_identifier,
     },
@@ -360,11 +362,8 @@ fn storage_decimal(value: Decimal, integer: u32, fraction: u32) -> Option<Decima
     let limit = Decimal::from(10_i64.pow(integer));
     (value.abs() < limit && value.normalize().scale() <= fraction).then_some(value)
 }
-const UNITS: &[&str] = &[
-    "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop", "sachet", "pad",
-];
 pub(super) fn supported_unit(unit: &str) -> bool {
-    UNITS.contains(&unit)
+    DOSE_UNITS.contains(&unit)
 }
 const FIELDS: &[&str] = &[
     "origin_time_zone",
@@ -588,7 +587,7 @@ impl ScheduleInput {
         if self
             .dose_unit
             .as_ref()
-            .is_some_and(|unit| !UNITS.contains(&unit.as_str()))
+            .is_some_and(|unit| !DOSE_UNITS.contains(&unit.as_str()))
         {
             return Err(failure(InputFailure::Invalid("dose_unit", "is invalid")));
         }

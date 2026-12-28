@@ -638,10 +638,14 @@ fn classify_gtin(
     let Some(ampp) = names.get(amppid) else {
         return Ok(GtinParsed::SkipMissingName);
     };
+    let gtin = normalize_gtin(gtin);
+    if gtin.is_empty() {
+        return Ok(GtinParsed::SkipInvalid);
+    }
     let display = ampp.name.clone();
     let stripped = strip_trailing_parens(&display);
     Ok(GtinParsed::Record {
-        gtin: normalize_gtin(gtin),
+        gtin,
         code: amppid.to_owned(),
         amp_code: ampp.amp_code.clone(),
         vmp_name: (stripped != display).then_some(stripped),
@@ -688,7 +692,7 @@ fn optional_glob(dir: &Path, pattern: &str) -> Option<PathBuf> {
 fn release_date_from_filename(path: &Path) -> Option<Date> {
     let name = path.file_name()?.to_str()?;
     let stem = name.strip_suffix(".xml")?;
-    let suffix = &stem[stem.len().checked_sub(6)?..];
+    let suffix = stem.get(stem.len().checked_sub(6)?..)?;
     if !suffix.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -946,14 +950,9 @@ fn parse_memberships(path: &Path) -> Result<Vec<(String, String)>, ImportFailure
 }
 
 fn membership_active(startdt: &str, enddt: &str, today: NaiveDate) -> bool {
-    let parse = |value: &str| NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d").ok();
-    if !startdt.is_empty() && parse(startdt).is_none() {
-        return false;
-    }
-    if !enddt.is_empty() && parse(enddt).is_none() {
-        return false;
-    }
-    parse(startdt).is_none_or(|date| date <= today) && parse(enddt).is_none_or(|date| date > today)
+    let parse = |value: &str| NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d");
+    (startdt.is_empty() || parse(startdt).is_ok_and(|date| date <= today))
+        && (enddt.is_empty() || parse(enddt).is_ok_and(|date| date > today))
 }
 
 async fn drain_activity(
@@ -1640,6 +1639,57 @@ mod tests {
             .unwrap_err();
         assert_eq!(activity.category.name(), "activity_unreported");
         assert_eq!(activity.stage.name(), "activity");
+    }
+
+    #[test]
+    fn dmd_input_skips_barcodes_without_digits() {
+        let names = HashMap::from([(
+            "777".into(),
+            AmppName {
+                name: "Tablets".into(),
+                amp_code: None,
+            },
+        )]);
+        let today = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        assert!(matches!(
+            classify_gtin("777", "---", "", &names, today).unwrap(),
+            GtinParsed::SkipInvalid
+        ));
+    }
+
+    #[test]
+    fn dmd_input_barcode_without_digits_preserves_invalid_expiry_error() {
+        let failure = classify_gtin(
+            "777",
+            "---",
+            "not-a-date",
+            &HashMap::new(),
+            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+        )
+        .err()
+        .expect("invalid expiry must fail the import");
+        assert_eq!(failure.stage.name(), "parse_gtin");
+        assert_eq!(failure.category.name(), "record_invalid");
+    }
+
+    #[test]
+    fn dmd_input_reads_only_complete_date_suffixes() {
+        assert_eq!(release_date_from_filename(Path::new("é12345.xml")), None);
+        assert_eq!(
+            release_date_from_filename(Path::new("é311226.xml")),
+            NaiveDate::from_ymd_opt(2026, 12, 31)
+        );
+    }
+
+    #[test]
+    fn dmd_input_membership_includes_start_and_excludes_end() {
+        let today = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        assert!(membership_active("", "", today));
+        assert!(membership_active(" 2026-01-01 ", "2026-01-02", today));
+        assert!(!membership_active("", "2026-01-01", today));
+        assert!(!membership_active("2026-01-02", "", today));
+        assert!(!membership_active("invalid", "", today));
+        assert!(!membership_active("", " ", today));
     }
 
     #[test]

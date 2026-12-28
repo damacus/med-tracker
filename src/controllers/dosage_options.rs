@@ -150,10 +150,7 @@ impl Page<'_> {
             return unavailable();
         };
         data["authenticity_token"] = json!(token);
-        data["units"] = json!([
-            "tablet", "capsule", "gummy", "mg", "ml", "g", "mcg", "IU", "spray", "drop", "sachet",
-            "pad"
-        ]);
+        data["units"] = json!(crate::models::care::dosing::DOSE_UNITS);
         data["cycles"] = json!(["daily", "weekly", "monthly"]);
         if !listing {
             data["dose_fields"] =
