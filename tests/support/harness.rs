@@ -90,7 +90,7 @@ pub struct Journey {
 
 impl Journey {
     async fn start(viewport: Viewport, smtp_port: Option<u16>) -> Self {
-        Self::configured(viewport, smtp_port, None, None).await
+        Self::configured(viewport, smtp_port, None, None, None).await
     }
 
     async fn configured(
@@ -98,6 +98,7 @@ impl Journey {
         smtp_port: Option<u16>,
         issuer: Option<&str>,
         withings: Option<u16>,
+        public_origin: Option<&str>,
     ) -> Self {
         let uri = template::owned_database_url();
         template::prepare(&uri, "browser_template", |admin| async move {
@@ -114,6 +115,7 @@ impl Journey {
             smtp_port,
             issuer,
             withings,
+            public_origin,
         ))
         .catch_unwind()
         .await;
@@ -143,6 +145,7 @@ impl Journey {
         smtp_port: Option<u16>,
         issuer: Option<&str>,
         withings: Option<u16>,
+        public_origin: Option<&str>,
     ) -> (
         KillOnDrop,
         Arc<Mutex<String>>,
@@ -202,6 +205,9 @@ impl Journey {
             .env_remove("INVITE_ONLY")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(origin) = public_origin {
+            command.env("MEDTRACKER_PUBLIC_ORIGIN", origin);
+        }
         if smtp_port.is_some() {
             command
                 .arg("--server-and-worker")
@@ -368,6 +374,21 @@ where
     run_journey(viewport, None, body).await;
 }
 
+pub async fn proxy_journey<F>(viewport: Viewport, body: F)
+where
+    F: FnOnce(&mut Journey) -> std::pin::Pin<Box<dyn Future<Output = ()> + '_>>,
+{
+    let journey = Journey::configured(
+        viewport,
+        None,
+        None,
+        None,
+        Some("https://medtracker.example.org:8443"),
+    )
+    .await;
+    run_started_journey(journey, None, Duration::from_secs(60), body).await;
+}
+
 pub async fn withings_journey<F>(viewport: Viewport, body: F)
 where
     F: FnOnce(&mut Journey) -> std::pin::Pin<Box<dyn Future<Output = ()> + '_>>,
@@ -405,7 +426,7 @@ where
         response.json::<serde_json::Value>().await.unwrap()["status"],
         0
     );
-    let journey = Journey::configured(viewport, None, None, Some(port)).await;
+    let journey = Journey::configured(viewport, None, None, Some(port), None).await;
     run_started_journey(journey, None, Duration::from_secs(60), body).await;
 }
 
@@ -413,7 +434,7 @@ pub async fn provider_journey<F>(viewport: Viewport, issuer: &str, body: F)
 where
     F: FnOnce(&mut Journey) -> std::pin::Pin<Box<dyn Future<Output = ()> + '_>>,
 {
-    let journey = Journey::configured(viewport, None, Some(issuer), None).await;
+    let journey = Journey::configured(viewport, None, Some(issuer), None, None).await;
     run_started_journey(journey, None, Duration::from_secs(60), body).await;
 }
 

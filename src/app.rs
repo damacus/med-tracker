@@ -291,7 +291,9 @@ impl Hooks for App {
             }
             return Err(error);
         }
-        run_app::<Self>(&mode, ctx).await
+        let boot = run_app::<Self>(&mode, ctx).await?;
+        crate::discovery::start(&boot).await;
+        Ok(boot)
     }
 
     async fn initializers(_ctx: &AppContext) -> Result<Vec<Box<dyn Initializer>>> {
@@ -508,6 +510,7 @@ impl Hooks for App {
     }
 
     async fn on_shutdown(ctx: &AppContext) {
+        crate::discovery::stop(ctx).await;
         crate::telemetry::queue_metrics::stop(ctx);
         crate::telemetry::shutdown().await;
     }

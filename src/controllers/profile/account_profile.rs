@@ -783,6 +783,11 @@ impl AccountPage<'_> {
             &labels,
             chrono::Utc::now()
         ));
+        data["mobile_connection"] = json!(
+            crate::models::settings::public_origin(self.ctx)
+                .ok()
+                .and_then(|origin| crate::views::profile::MobileConnection::new(&origin))
+        );
         data["labels"] = labels;
         data["system_info"] = json!({"development":self.ctx.environment == loco_rs::environment::Environment::Development,"version":env!("CARGO_PKG_VERSION"),"worktree":env!("MEDTRACKER_BUILD_WORKTREE"),"commit":env!("MEDTRACKER_BUILD_COMMIT")});
         match format::render().view(view, "profile/show.html", data) {

@@ -2472,6 +2472,11 @@ es:
     paused: 'No se puede tomar el medicamento: está en pausa'
     overlapping_prescription_restriction: 'No se puede tomar el medicamento: otra receta activa para este medicamento establece un límite de tiempo más estricto.'
   profiles:
+    connect_mobile:
+      title: "Conectar la aplicación móvil"
+      description: "Configura MedTracker en tu iPhone o iPad."
+      instructions: "Abre MedTracker, elige Escanear código QR y escanea este código. Comprueba la dirección del servidor antes de iniciar sesión."
+      manual: "También puedes introducir esta dirección manualmente."
     personal:
       full_name: "Nombre completo"
       use_display_name: "Usar un nombre visible"

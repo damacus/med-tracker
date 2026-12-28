@@ -2500,6 +2500,11 @@ cy:
     paused: 'Methu cymryd meddyginiaeth: wedi''i hoedi'
     overlapping_prescription_restriction: 'Methu cymryd meddyginiaeth: mae presgripsiwn gweithredol arall ar gyfer y feddyginiaeth hon yn gosod terfyn amser llymach.'
   profiles:
+    connect_mobile:
+      title: "Cysylltu’r ap symudol"
+      description: "Gosodwch MedTracker ar eich iPhone neu iPad."
+      instructions: "Agorwch MedTracker, dewiswch Sganio cod QR a sganiwch y cod hwn. Gwiriwch gyfeiriad y gweinydd cyn mewngofnodi."
+      manual: "Gallwch hefyd roi’r cyfeiriad hwn â llaw."
     personal:
       full_name: "Enw llawn"
       use_display_name: "Defnyddio enw arddangos"

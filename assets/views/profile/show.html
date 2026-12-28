@@ -51,6 +51,17 @@
         </div>
       </section>
       <div class="profile-settings grid gap-3">
+        {% if mobile_connection | default(value=false) %}
+        <details id="profile-connect-mobile" name="profile-settings" class="profile-setting collapse collapse-arrow bg-base-100 border border-base-300">
+          <summary class="collapse-title"><strong>{{ labels.profiles.connect_mobile.title }}</strong><span>{{ labels.profiles.connect_mobile.description }}</span></summary>
+          <div class="collapse-content">
+            <p class="pt-3">{{ labels.profiles.connect_mobile.instructions }}</p>
+            <div aria-hidden="true" class="mx-auto my-4 w-full max-w-64 [&_svg]:w-full [&_svg]:h-auto">{{ mobile_connection.svg | safe }}</div>
+            <p class="text-sm">{{ labels.profiles.connect_mobile.manual }}</p>
+            <code class="select-all break-all text-sm">{{ mobile_connection.origin }}</code>
+          </div>
+        </details>
+        {% endif %}
 <details id="profile-avatar" name="profile-settings" class="profile-setting collapse collapse-arrow bg-base-100 border border-base-300" {% if avatar_error or gravatar_error or avatar_saved %}open{% endif %}><summary class="collapse-title"><strong>{{ labels.profiles.avatar.title }}</strong><span>{{ labels.profiles.avatar.description }}</span>{% include "profile/avatar-image.html" %}</summary>  <div class="collapse-content">
     <p class="mb-3" role="status" data-avatar-save-status>{% if avatar_saved %}{{ labels.profiles.avatar.saved }}{% endif %}</p>
     <div id="profile-avatar-controls" data-profile-form-region>
