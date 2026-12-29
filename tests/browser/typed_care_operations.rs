@@ -1848,6 +1848,47 @@ async fn typed_occurrence_browser_reference() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn health_overview_back_rejects_the_wrong_person_on_a_direct_url() {
+    harness::journey(Viewport { width: 390, height: 844 }, |journey| {
+        Box::pin(async move {
+            harness::sign_in(journey).await;
+            let page = &journey.page;
+            let url = format!("{}/households/persistence-fixture/people/73001/health", journey.origin);
+            page.goto(&url, None).await.unwrap();
+            expect(page.locator("[data-health-overview='73001']")).to_be_visible().await.unwrap();
+            assert!(page.evaluate::<bool>(r##"async () => {
+                const root = document.querySelector('[data-health-overview]');
+                let switches = 0;
+                document.addEventListener('health-person-changing', () => switches++);
+                const traverse = action => new Promise(resolve => {
+                    window.addEventListener('popstate', () => resolve(), { once: true });
+                    action();
+                });
+                await traverse(() => document.querySelector('a[href="#main"]').click());
+                if (location.hash !== '#main' || root.querySelector('[data-health-tiles]').hidden) return false;
+                await traverse(() => history.back());
+                return !location.hash && root.isConnected && switches === 0;
+            }"##, None::<()>).await.unwrap());
+            page.locator("[data-health-overview] [data-dashboard-selector] summary").press("ArrowDown", None).await.unwrap();
+            page.locator("[data-person-id='73002']").press("Enter", None).await.unwrap();
+            expect(page.locator("[data-health-overview='73002']")).to_be_visible().await.unwrap();
+            page.evaluate::<bool>(r#"() => {
+                const wrong = document.querySelector('[data-health-overview]').outerHTML;
+                const original = window.fetch;
+                window.fetch = (url, options) => String(url).endsWith('/73001/health')
+                    ? Promise.resolve(new Response(wrong, { headers: { 'Content-Type': 'text/html' } }))
+                    : original(url, options);
+                return true;
+            }"#, None::<()>).await.unwrap();
+            page.go_back(None).await.unwrap();
+            expect(page.locator("[data-health-overview='73001']")).to_be_visible().await.unwrap();
+            assert_eq!(page.url(), url);
+        })
+    }).await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn typed_health_event_browser_reference() {
     harness::journey(
         Viewport {
@@ -1896,6 +1937,13 @@ async fn typed_health_event_browser_reference() {
                     harness::device_appearance(page, theme).await;
                     capture_both(page, &format!("health-selector-{theme}")).await;
                 }
+                let (send, mut switched) = tokio::sync::mpsc::unbounded_channel();
+                page.on_response(move |response| {
+                    if response.url().contains("/people/73002/health?") {
+                        let _ = send.send(response);
+                    }
+                    async { Ok(()) }
+                }).await.unwrap();
                 budget.begin();
                 page.evaluate::<bool>("() => { window.sameHealthDocument = true; return true; }", None::<()>).await.unwrap();
                 page.locator("[data-person-id='73002']").press("Enter", None).await.unwrap();
@@ -1903,6 +1951,12 @@ async fn typed_health_event_browser_reference() {
                 assert!(page.url().contains("/people/73002/health"));
                 assert!(page.evaluate::<bool>("() => !!window.sameHealthDocument", None::<()>).await.unwrap());
                 budget.assert_requests(journey, "switch person", &[("GET", false)], 25).await;
+                let response = tokio::time::timeout(std::time::Duration::from_secs(3), switched.recv()).await.unwrap().unwrap();
+                let panel = String::from_utf8(response.body().await.unwrap()).unwrap();
+                println!("Health switch response: {} bytes", panel.len());
+                assert!(panel.contains("data-health-overview=\"73002\""));
+                assert!(!panel.contains("<html") && !panel.contains("<main") && !panel.contains("<script"));
+                assert!(panel.len() <= 18 * 1024);
                 expect(weight.clone()).to_be_hidden().await.unwrap();
                 expect(temperature.clone()).to_be_hidden().await.unwrap();
                 page.go_back(None).await.unwrap();

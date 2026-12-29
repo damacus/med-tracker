@@ -562,14 +562,21 @@ pub(super) async fn index<const OVERVIEW: bool>(
         }
         Err(error) => return operation_error(error),
     };
+    let fragment = OVERVIEW
+        && headers
+            .get("x-medtracker-health-overview")
+            .is_some_and(|value| value == "section");
     let (tenant, layout) = ShellData::from_page(page, identity);
-    if let Some(shell) = deferred
+    if !fragment
+        && let Some(shell) = deferred
         && let Err(response) = shell.attach(&mut view, &slug, &token, layout)
     {
         return *response;
     }
-    let template = if OVERVIEW {
+    let template = if fragment {
         "health_events/overview.html"
+    } else if OVERVIEW {
+        "health_events/overview_page.html"
     } else {
         "health_events/index.html"
     };
