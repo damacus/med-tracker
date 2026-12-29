@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.6.24](https://github.com/damacus/med-tracker/compare/v0.6.23...v0.6.24) (2026-12-29)
+
+
+### Features
+
+* **android:** manage daily doses and schedules ([#3574](https://github.com/damacus/med-tracker/issues/3574)) ([331ff93](https://github.com/damacus/med-tracker/commit/331ff9339df1da0dc3a22989d458a57519128ad9))
+* import health readings from photos ([#3582](https://github.com/damacus/med-tracker/issues/3582)) ([722b28f](https://github.com/damacus/med-tracker/commit/722b28f0f7710d04f1e6eb17e8f82b0e0e5a1f67))
+* support Bonjour discovery and desktop QR setup ([#3578](https://github.com/damacus/med-tracker/issues/3578)) ([5a24072](https://github.com/damacus/med-tracker/commit/5a24072cabf908e87e2f9e9b887ee98cf54e32f3))
+* sync personal Withings health readings ([#3572](https://github.com/damacus/med-tracker/issues/3572)) ([3df5d6b](https://github.com/damacus/med-tracker/commit/3df5d6bbccd6ee8b2cf860e1062f982b7d87d303))
+
+
+### Bug Fixes
+
+* confirm monitor units before suggesting pressure and explain photo PDF limits ([#3585](https://github.com/damacus/med-tracker/issues/3585)) ([46aef08](https://github.com/damacus/med-tracker/commit/46aef0863581cdfb41bfdb243db5f508cfbd1b19))
+* **dashboard:** keep dose and stock controls usable ([#3586](https://github.com/damacus/med-tracker/issues/3586)) ([3ed36eb](https://github.com/damacus/med-tracker/commit/3ed36eb67d7045cd179d48c180215e92fb064268))
+* **deps:** update rust crate quick-xml to v0.43.0 ([#3487](https://github.com/damacus/med-tracker/issues/3487)) ([94c2812](https://github.com/damacus/med-tracker/commit/94c2812e57a11e9318ce2f0151f0fdcd0c64c3ee))
+* **ui:** correct form feedback and mobile layouts ([#3588](https://github.com/damacus/med-tracker/issues/3588)) ([63c4e54](https://github.com/damacus/med-tracker/commit/63c4e54fb0fd7ce0fe4c47cf876d87883dc44408))
+
+
+### Performance Improvements
+
+* return a Health overview fragment when switching people ([#3589](https://github.com/damacus/med-tracker/issues/3589)) ([5a0b69e](https://github.com/damacus/med-tracker/commit/5a0b69eebd031d7b1f53ac6b940938002999659b))
+
 ## [0.6.23](https://github.com/damacus/med-tracker/compare/v0.6.22...v0.6.23) (2026-12-28)
 
 
