@@ -7,8 +7,15 @@ The application SHALL let a recorder check a cropped monitor photo against edita
 #### Scenario: Recognised display
 
 - **WHEN** a recorder chooses a photo with a recognisable display
-- **THEN** the reviewed crop and suggested values appear together without an extra crop step
+- **THEN** the reviewed crop appears without an extra crop step
+- **AND** pressure suggestions appear only after the recorder selects mmHg as the unit displayed on the monitor
 - **AND** the recorder can adjust the crop or edit values before confirmation
+
+#### Scenario: kPa or unknown display unit
+
+- **WHEN** the monitor's pressure unit is unknown or the recorder selects kPa
+- **THEN** the application leaves pressure values for manual entry in mmHg
+- **AND** the recorder can still attach the reviewed crop
 
 #### Scenario: Unclear display
 

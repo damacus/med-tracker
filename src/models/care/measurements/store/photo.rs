@@ -166,7 +166,7 @@ pub(crate) async fn load(
         || photos.iter().map(|(_, size)| i64::from(*size)).sum::<i64>() > MAX_PDF_BYTES
     {
         return Err(OperationError::Validation {
-            details: json!({"reading_photos":["Choose a date range with at most 30 photos and 15 MiB of photo data."]}),
+            details: json!({"error":"Choose a date range with at most 30 photos and 15 MiB of photo data."}),
         });
     }
     if photos.is_empty() {

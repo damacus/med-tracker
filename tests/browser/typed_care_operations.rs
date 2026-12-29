@@ -4196,7 +4196,7 @@ async fn record_temperature_in_browser(page: &Page) {
         .unwrap();
 }
 
-fn monitor_photo() -> playwright_rs::protocol::FilePayload {
+fn monitor_photo(decimal: bool) -> playwright_rs::protocol::FilePayload {
     let mut pixels = image::GrayImage::from_pixel(270, 420, image::Luma([196]));
     let segments = [
         (4, 0, 12, 3),
@@ -4207,11 +4207,20 @@ fn monitor_photo() -> playwright_rs::protocol::FilePayload {
         (0, 4, 4, 10),
         (4, 14, 12, 4),
     ];
-    for (row, digits) in [
-        (0, ["bc", "abged", "abc"].as_slice()),
-        (1, &["abcdefg", "abgcd"]),
-        (2, &["afgecd", "abc"]),
-    ] {
+    let rows: [&[&str]; 3] = if decimal {
+        [
+            &["bc", "afgecd", "abcdef"],
+            &["bc", "abcdef", "abcdef"],
+            &["afgecd", "abc"],
+        ]
+    } else {
+        [
+            &["bc", "abged", "abc"],
+            &["abcdefg", "abgcd"],
+            &["afgecd", "abc"],
+        ]
+    };
+    for (row, digits) in (0..).zip(rows) {
         for (column, strokes) in (0..).zip(digits) {
             for stroke in strokes.bytes() {
                 let (x, y, w, h) = segments[usize::from(stroke - b'a')];
@@ -4221,6 +4230,14 @@ fn monitor_photo() -> playwright_rs::protocol::FilePayload {
                     for j in top..top + h * 3 {
                         pixels.put_pixel(i, j, image::Luma([30]));
                     }
+                }
+            }
+        }
+        if decimal && row < 2 {
+            let top = (38 + 46 * row) * 3;
+            for x in 165..169 {
+                for y in top..top + 4 {
+                    pixels.put_pixel(x, y, image::Luma([30]));
                 }
             }
         }
@@ -4276,10 +4293,49 @@ async fn record_blood_pressure_in_browser(journey: &harness::Journey) {
         .to_be_hidden()
         .await
         .unwrap();
-    page.locator("#reading-photo-file")
-        .set_input_files_payload(monitor_photo(), None)
+    let picker = page.locator("#reading-photo-file");
+    let reviewed_photo = page.locator("[data-photo-reviewed-image]");
+    let monitor_unit = page.get_by_label("Pressure unit on the monitor", true);
+    picker
+        .set_input_files_payload(monitor_photo(true), None)
         .await
         .unwrap();
+    expect(reviewed_photo.clone())
+        .to_be_visible()
+        .await
+        .unwrap();
+    expect(monitor_unit.clone())
+        .to_have_value("unknown")
+        .await
+        .unwrap();
+    for unit in ["unknown", "kPa"] {
+        monitor_unit.select_option(unit, None).await.unwrap();
+        for label in ["Systolic", "Diastolic"] {
+            expect(page.get_by_label(label, true))
+                .to_have_value("")
+                .await
+                .unwrap();
+        }
+        expect(page.get_by_label("Pulse (optional)", true))
+            .to_have_value("67")
+            .await
+            .unwrap();
+        expect(reviewed_photo.clone())
+            .to_be_visible()
+            .await
+            .unwrap();
+    }
+    picker
+        .set_input_files_payload(monitor_photo(false), None)
+        .await
+        .unwrap();
+    expect(reviewed_photo).to_be_visible().await.unwrap();
+    expect(monitor_unit.clone())
+        .to_have_value("unknown")
+        .await
+        .unwrap();
+    capture_reading_photo(page, "unit").await;
+    monitor_unit.select_option("mmHg", None).await.unwrap();
     expect(page.get_by_label("Systolic", true))
         .to_have_value("127")
         .await
@@ -4319,6 +4375,15 @@ async fn record_blood_pressure_in_browser(journey: &harness::Journey) {
     let diastolic = page.get_by_label("Diastolic", true);
     diastolic.fill("84", None).await.unwrap();
     assert!(!confirmation.is_checked().await.unwrap());
+    confirmation.check(None).await.unwrap();
+    monitor_unit.select_option("unknown", None).await.unwrap();
+    assert!(!confirmation.is_checked().await.unwrap());
+    expect(page.get_by_label("Systolic", true))
+        .to_have_value("")
+        .await
+        .unwrap();
+    expect(diastolic.clone()).to_have_value("84").await.unwrap();
+    monitor_unit.select_option("mmHg", None).await.unwrap();
     diastolic.fill("83", None).await.unwrap();
     confirmation.check(None).await.unwrap();
     fill_vital_reading_fields(
