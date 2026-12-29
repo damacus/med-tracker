@@ -59,11 +59,16 @@ function profileSaveHarness(slug) {
   const shortcuts = [];
   const listeners = new Map();
   const regions = new Map();
+  const notifications = { id: 'profile-notification-summary', value: 'initial', replaceWith(next) { this.value = next.value; } };
+  regions.set(notifications.id, notifications);
   const pending = new Map();
   const displayedAvatars = [];
   const avatarStatus = { textContent: '', classList: { toggle() {} } };
   const avatarInlineStatus = { textContent: '' };
   const profileStatus = { textContent: '', dataset: { savedLabel: 'Profile saved', avatarUncertain: 'Check your current avatar.' } };
+  const focusHistory = [];
+  const personalCard = { replaceWith() { regions.delete('profile-identity-form'); } };
+  const personalDetails = { replaceWith(details) { this.value = details.value; } };
   let errorNotice;
   let reloads = 0;
   const avatar = { replaceChildren(...nodes) { displayedAvatars.push(...nodes); } };
@@ -75,6 +80,8 @@ function profileSaveHarness(slug) {
     querySelector(selector) {
       if (selector === '[data-avatar-save-status]') return avatarStatus;
       if (selector === '[data-profile-status]') return profileStatus;
+      if (selector === '[data-testid="profile-personal-info-card"]') return personalCard;
+      if (selector === '[data-testid="profile-personal-info-card"] dl') return personalDetails;
       return selector === '[data-avatar-profile-session]' ? { dataset: { avatarProfileSession: 'first-session' } } : null;
     },
     querySelectorAll(selector) { return selector.includes('[data-sidebar-avatar]') ? [avatar] : []; },
@@ -96,9 +103,13 @@ function profileSaveHarness(slug) {
               if (selector === '[data-avatar-profile-session]') return { dataset: { avatarProfileSession: session, profileHousehold: slug || '', profileLanguage: 'en' } };
               if (selector === '[data-mobile-shortcuts]') return { getAttribute: () => displayedAvatar, children: [] };
               if (selector === '[data-avatar-save-status]') return { textContent: displayedAvatar === 'rocket' ? 'Avatar saved' : '' };
+              if (selector === '[data-testid="profile-personal-info-card"]') return personalCard;
+              if (selector === '[data-testid="profile-personal-info-card"] dl') return { value: displayedAvatar };
               return selector === 'main [data-profile-avatar]' ? { cloneNode: () => ({ childNodes: [displayedAvatar] }) } : null;
             },
-            querySelectorAll() { return []; },
+            querySelectorAll(selector) {
+              return selector === '[data-profile-summary][id]' ? [{ id: notifications.id, value: displayedAvatar }] : [];
+            },
           };
         },
       };
@@ -107,7 +118,12 @@ function profileSaveHarness(slug) {
   function region(id) {
     return {
       id, dataset: {},
-      querySelector(selector) { return selector === '[data-avatar-inline-status]' ? avatarInlineStatus : null; },
+      querySelector(selector) {
+        if (selector === '[data-dialog-error-focus]' || selector === '[type="submit"]') {
+          return { focus() { focusHistory.push(id); } };
+        }
+        return selector === '[data-avatar-inline-status]' ? avatarInlineStatus : null;
+      },
       querySelectorAll() { return []; },
       replaceWith(replacement) { regions.set(id, replacement); },
     };
@@ -141,7 +157,7 @@ function profileSaveHarness(slug) {
       return Promise.resolve(success('refresh,current,first-session'));
     },
   });
-  return { submit, respond, displayedAvatars, avatarStatus, avatarInlineStatus, profileStatus,
+  return { submit, respond, displayedAvatars, avatarStatus, avatarInlineStatus, profileStatus, focusHistory, regions, personalDetails,
     listeners, pending, origin, refreshes, shortcuts, get reloads() { return reloads; }, get errorNotice() { return errorNotice; } };
 }
 
@@ -156,9 +172,44 @@ test('overlapping saves finishing in reverse order refresh the dock once after b
   state.respond('/profile', 'profile-timezone-controls', 'stale');
   await first;
   await settle();
+  assert.equal(state.personalDetails.value, 'current');
   assert.deepEqual(state.refreshes, ['/profile?household=home']);
   assert.deepEqual(state.shortcuts, ['current']);
   assert.equal(state.reloads, 0);
+});
+
+test('a failed profile save clears the previous success announcement', async () => {
+  const state = profileSaveHarness();
+  const saved = state.submit('profile-timezone-form', '/profile');
+  state.respond('/profile', 'profile-timezone-form', 'current');
+  await saved;
+  assert.equal(state.profileStatus.textContent, 'Profile saved');
+
+  const retry = state.submit('profile-timezone-form', '/profile');
+  state.pending.get(`${state.origin}/profile`)({ url: `${state.origin}/profile`, ok: false, status: 503 });
+  await retry;
+  assert.equal(state.profileStatus.textContent, '');
+});
+
+test('an earlier save preserves the newer validation error, focus and status', async () => {
+  const state = profileSaveHarness('home');
+  const notifications = '/profile/households/home/notifications';
+  const earlier = state.submit('profile-notification-controls', notifications);
+  const invalid = state.submit('profile-identity-form', '/profile');
+  state.pending.get(`${state.origin}/profile`)({
+    url: `${state.origin}/profile`, ok: false, status: 422,
+    text: async () => 'profile-identity-form,current,first-session',
+  });
+  await invalid;
+  const rejected = state.regions.get('profile-identity-form');
+  state.respond(notifications, 'profile-notification-controls', 'current');
+  await earlier;
+  await settle();
+  assert.equal(state.regions.get('profile-notification-summary').value, 'current');
+  assert.ok(rejected);
+  assert.equal(state.regions.get('profile-identity-form'), rejected);
+  assert.deepEqual(state.focusHistory, ['profile-identity-form']);
+  assert.equal(state.profileStatus.textContent, '');
 });
 
 test('account-only saves stay on the page and a delayed response cannot replace the confirmed avatar', async () => {
@@ -867,6 +918,7 @@ test('profile shortcut replies must be private, current and scoped to this profi
       querySelector: () => ({ getAttribute: () => '/static/profile-icons.svg#dashboard' }),
     };
     return {
+      querySelectorAll: () => [],
       querySelector: selector => selector === '[data-mobile-shortcuts]'
         ? { getAttribute: () => 'Shortcuts', children: [anchor] }
         : { dataset: { ...dataset, ...fields } },

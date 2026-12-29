@@ -794,7 +794,7 @@ fn render(
     }
 }
 
-pub(super) fn unit_label(unit: &str, amount: &str) -> String {
+pub(in crate::controllers) fn unit_label(unit: &str, amount: &str) -> String {
     if amount != "1" && matches!(unit, "tablet" | "capsule" | "puff" | "drop") {
         format!("{unit}s")
     } else {

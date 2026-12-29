@@ -53,11 +53,13 @@ pub(super) fn index(
             .choices
             .into_iter()
             .map(|choice| {
+                let unit = &choice.medication.unit;
+                let quantity = choice.medication.quantity.as_deref();
                 json!({
                     "id": choice.medication.id.to_string(),
                     "name": choice.medication.name,
-                    "quantity": choice.medication.quantity,
-                    "unit": choice.medication.unit,
+                    "quantity": quantity,
+                    "unit": quantity.map(|amount| browser::rendering::unit_label(unit, amount)),
                     "location": choice.location_name,
                 })
             })
@@ -123,6 +125,10 @@ pub(super) fn index(
                 let matches =
                     draft.is_some_and(|draft| browser_forms::field(draft, "key") == occurrence.key);
                 let mut rendered = json!(row);
+                if let (Some(amount), Some(unit)) = (&row.prescribed_amount, &row.prescribed_unit) {
+                    rendered["prescribed_unit"] =
+                        json!(browser::rendering::unit_label(unit, amount));
+                }
                 rendered["scheduled_at_display"] =
                     json!(display_time(occurrence.scheduled_at.as_deref()));
                 rendered["resolved_at_display"] =

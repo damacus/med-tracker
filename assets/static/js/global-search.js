@@ -49,7 +49,7 @@
         shortcutHints();
         panel.setAttribute('aria-label', translated.dialog_label);
         panel.querySelector('label[for="global_search_query"]').textContent = translated.input_label;
-        input.placeholder = translated.placeholder;
+        input.placeholder = translated.open_short;
         keyboardHint.textContent = translated.keyboard_hint;
         panel.querySelectorAll('[data-global-search-close]').forEach(button => button.setAttribute('aria-label', translated.close));
         Object.assign(panel.dataset, {

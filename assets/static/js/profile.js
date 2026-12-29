@@ -96,6 +96,15 @@ function profileShortcuts(response, result, slug) {
   return { links, label };
 }
 
+function updateProfileSummaries(result) {
+  for (const summary of result.querySelectorAll('[data-profile-summary][id]')) {
+    document.getElementById(summary.id)?.replaceWith(summary);
+  }
+  const personalDetails = '[data-testid="profile-personal-info-card"] dl';
+  const details = result.querySelector(personalDetails);
+  if (details) document.querySelector(personalDetails)?.replaceWith(details);
+}
+
 async function refreshProfileDock(slug, revision) {
   try {
     const response = await fetch(`/profile?household=${encodeURIComponent(slug)}`, {
@@ -106,6 +115,7 @@ async function refreshProfileDock(slug, revision) {
     if (revision !== profileRevision || document.body.dataset.navigationHousehold !== slug) return;
     const detail = profileShortcuts(response, template.content, slug);
     if (!detail) return location.reload();
+    updateProfileSummaries(template.content);
     needsDockRefresh = false;
     document.dispatchEvent(new CustomEvent('profile-saved', { detail }));
   } catch {
@@ -152,8 +162,9 @@ document.addEventListener('submit', async event => {
   const profileSession = document.querySelector('[data-avatar-profile-session]')?.dataset.avatarProfileSession;
   const pendingRegion = region || form;
   if (pendingRegion.dataset.submitting === 'true') return;
+  if (profileStatus) profileStatus.textContent = '';
   if (avatarForm) {
-    for (const notice of [profileStatus, document.querySelector('[data-avatar-save-status]'), region.querySelector('[data-avatar-inline-status]')]) {
+    for (const notice of [document.querySelector('[data-avatar-save-status]'), region.querySelector('[data-avatar-inline-status]')]) {
       if (notice) notice.textContent = '';
     }
   }
@@ -215,25 +226,22 @@ document.addEventListener('submit', async event => {
     const expanded = [...(region || form).querySelectorAll('details[open][id]')].map(element => element.id);
     (region || form).replaceWith(replacement);
     for (const id of expanded) replacement.querySelector(`#${CSS.escape(id)}`)?.setAttribute('open', '');
-    if (response.status === 422) {
+    const latest = revision === profileRevision;
+    if (region?.id === 'profile-identity-form') {
       const toggle = document.getElementById('use-display-name');
       if (toggle) updateDisplayName(toggle);
-      (dialog || replacement).querySelector('[data-dialog-error-focus]')?.focus();
+    }
+    if (response.status === 422) {
+      if (latest) (dialog || replacement).querySelector('[data-dialog-error-focus]')?.focus();
       return;
     }
-    const personal = documentResult.querySelector('[data-testid="profile-personal-info-card"]');
-    for (const summary of documentResult.querySelectorAll('[data-profile-summary][id]')) document.getElementById(summary.id)?.replaceWith(summary);
-    if (personal) {
-      document.querySelector('[data-testid="profile-personal-info-card"]')?.replaceWith(personal);
-      const toggle = document.getElementById('use-display-name');
-      if (toggle) updateDisplayName(toggle);
-    }
+    if (latest || (!slug && !avatarForm)) updateProfileSummaries(documentResult);
     let avatarNotice = '';
     if (avatarForm) {
       const avatar = documentResult.querySelector('main [data-profile-avatar]');
       if (avatar) for (const current of document.querySelectorAll('[data-profile-avatar], [data-sidebar-avatar]')) current.replaceChildren(...avatar.cloneNode(true).childNodes);
       const submit = form.id && replacement.querySelector(`#${CSS.escape(form.id)} [type="submit"]`);
-      (submit || replacement.querySelector('.avatar-picker > summary'))?.focus();
+      if (latest) (submit || replacement.querySelector('.avatar-picker > summary'))?.focus();
       avatarNotice = documentResult.querySelector('[data-avatar-save-status]')?.textContent.trim() || '';
       const inlineStatus = form.id === 'profile-avatar-picker-form' && replacement.querySelector('[data-avatar-inline-status]');
       if (inlineStatus) inlineStatus.textContent = avatarNotice;
@@ -243,10 +251,10 @@ document.addEventListener('submit', async event => {
         avatarStatus.textContent = avatarNotice;
       }
     } else if (dialog) dialog.close();
-    else (region ? document.getElementById(region.id) : replacement)?.querySelector('[type="submit"]')?.focus();
-    if (profileStatus) profileStatus.textContent = avatarNotice ? '' : profileStatus.dataset.savedLabel;
+    else if (latest) replacement.querySelector('[type="submit"]')?.focus();
+    if (profileStatus && latest && !avatarNotice) profileStatus.textContent = profileStatus.dataset.savedLabel;
     if (slug) {
-      const detail = pendingProfileSaves === 1 && revision === profileRevision && !needsDockRefresh
+      const detail = pendingProfileSaves === 1 && latest && !needsDockRefresh
         && profileShortcuts(response, documentResult, slug);
       if (detail) document.dispatchEvent(new CustomEvent('profile-saved', { detail }));
       else needsDockRefresh = true;
@@ -263,7 +271,7 @@ document.addEventListener('submit', async event => {
     }
     const labels = profileStatus?.dataset;
     error.textContent = (avatarForm ? avatarError || uploadLabels?.uncertain || labels?.avatarUncertain : labels?.failureLabel) || '';
-    error.focus();
+    if (revision === profileRevision) error.focus();
   } finally {
     pendingProfileSaves--;
     if (!pendingProfileSaves && needsDockRefresh && slug === document.body?.dataset.navigationHousehold) {

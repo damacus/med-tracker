@@ -171,6 +171,10 @@ fn page(
     if let Some(key) = data["error_key"].as_str() {
         data["error"] = labels["reports"][key].clone();
     }
+    if data["selector"]["selected"].is_null() {
+        data["selector"]["selected_name"] =
+            labels["dashboard"]["person_selector"]["all_family"].clone();
+    }
     let mut context = appearance_context();
     context["slug"] = json!(slug);
     context["title"] = json!(labels["reports"]["index"]["title"]);

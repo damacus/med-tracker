@@ -1,8 +1,26 @@
-function announceDoseReady(form) {
+function updateDoseReadiness(form) {
+  if (form.dataset.doseCurrentAvailable !== 'true' || form.querySelector('[data-dose-confirm-current]') ||
+      form.getAttribute('aria-busy') === 'true') return;
+  const submit = form.querySelector('[type="submit"]');
+  if (submit.hidden) return;
+  const amount = form.querySelector('[name="actual_dose_amount"]');
+  const unitNotice = form.querySelector('[data-dose-unit-changed]');
+  if (!amount.validity.valueMissing || amount.validity.badInput) unitNotice.hidden = true;
+  const offset = form.querySelector('[name="taken_at_offset"]');
+  const ready = amount.validity.valid && form.querySelector('[name="taken_at"]').validity.valid &&
+    (offset.disabled || offset.validity.valid);
   const status = form.querySelector('[data-dose-availability]');
-  status.hidden = false;
-  status.textContent = status.dataset.readyLabel;
+  submit.disabled = !ready;
+  const reason = unitNotice.hidden ? amount.validationMessage : '';
+  const message = ready ? status.dataset.readyLabel : reason;
+  status.hidden = !message;
+  if (status.textContent !== message) status.textContent = message;
 }
+
+document.addEventListener('input', event => {
+  const actual = event.target.closest('form[data-dose-preview-url] input[name="actual_dose_amount"]');
+  if (actual) updateDoseReadiness(actual.form);
+});
 
 document.addEventListener('click', event => {
   const opener = event.target.closest('[data-dialog-open]');
@@ -22,17 +40,17 @@ document.addEventListener('click', event => {
     const unitChanged = form.querySelector('[name="dose_unit"]').value !== updatedDose.dataset.doseUnit;
     if (unitChanged) actual.value = '';
     else if (actual.value === previous) actual.value = updatedDose.dataset.doseAmount;
-    form.querySelector('[data-dose-unit-changed]').hidden = !unitChanged;
+    if (unitChanged) form.querySelector('[data-dose-unit-changed]').hidden = false;
     form.querySelector('[data-actual-dose-unit]').textContent = updatedDose.dataset.doseUnit;
     form.querySelector('[name="dose_amount"]').value = updatedDose.dataset.doseAmount;
     form.querySelector('[name="expected_dose_amount"]').value = updatedDose.dataset.doseAmount;
     form.querySelector('[name="dose_unit"]').value = updatedDose.dataset.doseUnit;
     updatedDose.remove();
     form.querySelector('[data-dose-stale-alert]')?.setAttribute('hidden', '');
-    announceDoseReady(form);
+    updateDoseReadiness(form);
     const submit = form.querySelector('[type="submit"]');
-    submit.disabled = form.dataset.doseCurrentAvailable !== 'true';
-    if (!submit.disabled) submit.focus();
+    if (!actual.validity.valid) actual.focus();
+    else if (!submit.disabled) submit.focus();
   }
   if (opener) {
     const dialog = document.getElementById(opener.dataset.dialogOpen);
@@ -59,6 +77,7 @@ document.addEventListener('change', async event => {
   const updatedDose = form.querySelector('[data-dose-confirm-current]');
   const sequence = Number(form.dataset.dosePreviewSequence || 0) + 1;
   form.dataset.dosePreviewSequence = String(sequence);
+  form.dataset.doseCurrentAvailable = 'false';
   submit.disabled = true;
   if (updatedDose) updatedDose.disabled = true;
   form.querySelector('[data-dose-stale-alert]')?.setAttribute('hidden', '');
@@ -85,7 +104,6 @@ document.addEventListener('change', async event => {
       return;
     }
     if (!preview.available || !preview.amount || !preview.unit || !preview.label) {
-      form.dataset.doseCurrentAvailable = 'false';
       updatedDose?.remove();
       status.textContent = status.dataset.notScheduledLabel;
       return;
@@ -97,14 +115,13 @@ document.addEventListener('change', async event => {
     const unitChanged = form.querySelector('[name="dose_unit"]').value !== preview.unit;
     if (unitChanged) actual.value = '';
     else if (actual.value === previous) actual.value = preview.amount;
-    form.querySelector('[data-dose-unit-changed]').hidden = !unitChanged;
+    if (unitChanged) form.querySelector('[data-dose-unit-changed]').hidden = false;
     form.querySelector('[data-actual-dose-unit]').textContent = preview.unit;
     form.querySelector('[name="dose_amount"]').value = preview.amount;
     form.querySelector('[name="expected_dose_amount"]').value = preview.amount;
     form.querySelector('[name="dose_unit"]').value = preview.unit;
     form.querySelector('[data-dose-label]').textContent = preview.label;
-    announceDoseReady(form);
-    submit.disabled = false;
+    updateDoseReadiness(form);
   } catch {
     if (form.dataset.dosePreviewSequence !== String(sequence)) return;
     status.textContent = status.dataset.unavailableLabel;
