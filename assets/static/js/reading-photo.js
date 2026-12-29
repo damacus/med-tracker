@@ -34,6 +34,7 @@ export function mountReadingPhoto(panel, loadPhoto = openPhoto) {
   const review = panel.querySelector('[data-photo-review]');
   const canvas = panel.querySelector('[data-photo-preview]');
   const image = panel.querySelector('[data-photo-reviewed-image]');
+  const unit = panel.querySelector('[data-photo-unit]');
   const edges = Array.from(controls.querySelectorAll('input[type="range"]'));
   const reviewButton = controls.querySelector('button');
   const adjustButton = review.querySelector('button');
@@ -48,6 +49,7 @@ export function mountReadingPhoto(panel, loadPhoto = openPhoto) {
   let draftContext;
   let bitmap;
   let jpeg;
+  let recognised;
   let queued;
   let decoding = false;
   let staleContext = false;
@@ -62,11 +64,16 @@ export function mountReadingPhoto(panel, loadPhoto = openPhoto) {
 
   const announce = key => { status.textContent = key ? status.dataset[key] : ''; };
 
-  function clearReview() {
+  function clearSuggestions() {
     for (const [input, value] of suggestions) {
       if (input.value === value) input.value = '';
     }
     suggestions.clear();
+  }
+
+  function clearReview() {
+    clearSuggestions();
+    recognised = null;
     jpeg = '';
     upload.value = '';
     image.removeAttribute('src');
@@ -82,6 +89,7 @@ export function mountReadingPhoto(panel, loadPhoto = openPhoto) {
     bitmap?.close();
     bitmap = null;
     clearReview();
+    unit.value = 'unknown';
     if (keptPicker !== picker) picker.value = '';
     if (keptPicker !== camera) camera.value = '';
     controls.hidden = true;
@@ -191,6 +199,25 @@ export function mountReadingPhoto(panel, loadPhoto = openPhoto) {
   controls.addEventListener('input', () => {
     if (draftContext && current(draftContext)) drawSelection();
   });
+  function updateSuggestions() {
+    clearSuggestions();
+    confirm.checked = false;
+    const pressureIsMmhg = unit.value === 'mmHg';
+    for (const [name, input] of readings) {
+      if (!pressureIsMmhg && name !== 'pulse') continue;
+      if (!manual.has(input) && !input.value && recognised[name]) {
+        input.value = recognised[name];
+        suggestions.set(input, input.value);
+      }
+    }
+    if (!pressureIsMmhg) announce('manualPressure');
+    else announce(recognised.systolic && recognised.diastolic ? 'checkValues' : 'manualValues');
+  }
+
+  unit.addEventListener('change', () => {
+    if (draftContext && current(draftContext) && !review.hidden) updateSuggestions();
+  });
+
   function showReview(moveFocus) {
     if (!draftContext || !current(draftContext)) return invalidate();
     const box = crop();
@@ -198,26 +225,19 @@ export function mountReadingPhoto(panel, loadPhoto = openPhoto) {
     const work = document.createElement('canvas');
     const monitor = draftContext.monitor;
     const automatic = monitor?.frame.every((edge, i) => edge === edges[i].valueAsNumber);
-    let suggested;
     try {
       if (automatic) {
         jpeg = encodeDisplay(work, bitmap, box, monitor.quad);
-        suggested = monitor.readings;
+        recognised = monitor.readings;
       } else {
         jpeg = encodeCrop(work, bitmap, box);
         const drawing = paintCrop(work, bitmap, box, 512);
-        suggested = suggestReadings(drawing.getImageData(0, 0, work.width, work.height));
+        recognised = suggestReadings(drawing.getImageData(0, 0, work.width, work.height));
       }
     } catch {
       adjustCrop(moveFocus);
       announce('cropError');
       return;
-    }
-    for (const [name, input] of readings) {
-      if (!manual.has(input) && !input.value && suggested[name]) {
-        input.value = suggested[name];
-        suggestions.set(input, input.value);
-      }
     }
     image.src = 'data:image/jpeg;base64,' + jpeg;
     controls.hidden = true;
@@ -226,12 +246,12 @@ export function mountReadingPhoto(panel, loadPhoto = openPhoto) {
     review.hidden = false;
     confirmation.hidden = false;
     confirm.disabled = false;
-    announce(suggested.systolic && suggested.diastolic ? 'checkValues' : 'manualValues');
-    if (moveFocus) status.focus({ preventScroll: true });
+    updateSuggestions();
+    if (moveFocus) unit.focus({ preventScroll: true });
   }
   image.addEventListener('load', () => {
-    if (!review.hidden && document.activeElement === status) {
-      adjustButton.scrollIntoView({ block: 'center' });
+    if (!review.hidden && document.activeElement === unit) {
+      unit.scrollIntoView({ block: 'center' });
     }
   });
 

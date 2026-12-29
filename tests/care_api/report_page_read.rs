@@ -197,6 +197,47 @@ async fn record_pressure_photo(
     (id.parse().unwrap(), photo.bytes().await.unwrap().to_vec())
 }
 
+#[tokio::test]
+async fn reading_photo_report_explains_how_to_recover_from_the_pdf_photo_limit() {
+    let app = Application::new().await;
+    let fixture = &app.fixture;
+    let session = platform::fixture_session(&app, fixture.account.id).await;
+    for minute in 0..31 {
+        let observed_at = format!("2025-01-08T10:{minute:02}");
+        record_pressure_photo(&app, &session, &fixture.adult, &observed_at, 64).await;
+    }
+    let path = format!("{}/measurements", base(fixture));
+    let (cookies, page) = platform::form_page(&app, &session, &path).await;
+    let csrf = platform::hidden_field(&page, "authenticity_token");
+    let person_id = fixture.adult.id.to_string();
+    let response = platform::post_form(
+        &app,
+        &cookies,
+        &path,
+        &[
+            ("authenticity_token", &csrf),
+            ("viewer_id", &fixture.account.id.to_string()),
+            ("person_id", &person_id),
+            ("start_date", START),
+            ("end_date", END),
+            ("blood_pressure", "1"),
+            ("readings", "1"),
+            ("photo_person_id", &person_id),
+            ("include_photos", "1"),
+            ("output", "pdf"),
+        ],
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let body = response.text().await.unwrap();
+    assert!(
+        body.contains("Choose a date range with at most 30 photos and 15 MiB of photo data."),
+        "{body}"
+    );
+    app.close().await;
+}
+
 #[derive(Clone, Copy, Debug)]
 enum PhotoReportRace {
     CorrectAfterLoad,

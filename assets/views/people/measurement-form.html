@@ -107,12 +107,21 @@
         </fieldset>
         <div data-photo-review class="space-y-3" hidden>
           <img data-photo-reviewed-image class="mx-auto block max-h-72 max-w-full object-contain" alt="{{ m.photo.crop }}">
+          <div class="grid gap-2">
+            <label for="reading-photo-unit" class="font-semibold">{{ m.photo.pressure_unit }}</label>
+            <select id="reading-photo-unit" class="select w-full sm:w-auto" data-photo-unit>
+              <option value="unknown">{{ m.photo.unknown_unit }}</option>
+              <option value="mmHg">mmHg</option>
+              <option value="kPa">kPa</option>
+            </select>
+          </div>
           <button type="button" class="btn btn-soft btn-primary">{{ m.photo.adjust }}</button>
         </div>
         <button type="button" class="btn btn-soft btn-error" data-photo-remove hidden>{{ m.photo.remove }}</button>
         <p tabindex="-1" role="status" data-photo-status
            data-opening="{{ m.photo.opening }}" data-open-error="{{ m.photo.open_error }}"
            data-crop-error="{{ m.photo.crop_error }}" data-check-values="{{ m.photo.check_values }}"
+           data-manual-pressure="{{ m.photo.manual_pressure }}"
            data-manual-values="{{ m.photo.manual_values }}" data-finish-review="{{ m.photo.finish_review }}"
            data-context-changed="{{ m.photo.context_changed }}"></p>
         <input type="hidden" name="reading_photo">

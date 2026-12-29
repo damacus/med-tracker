@@ -11,8 +11,12 @@ A plausible digit recognition error can change the recorded observation.
 ## Decision
 
 Process the image in the browser. When the display is recognised, show the
-suggested crop alongside editable readings immediately. Offer **Adjust crop**
-for corrections. If no display is found, ask the recorder to frame it first.
+suggested crop alongside editable readings immediately. Ask the recorder to
+identify the monitor's pressure unit before suggesting systolic or diastolic
+values. Suggest pressure only when the recorder selects mmHg. For kPa or an
+unknown unit, keep the crop available and leave pressure entry to the recorder.
+Offer **Adjust crop** for corrections. If no display is found, ask the recorder
+to frame it first.
 For angled three-row displays with smaller pulse digits, locate the four
 corners and straighten the display. Compare each segment with its surroundings
 to account for shadows. Require agreement across detection passes before
