@@ -2,6 +2,7 @@
   let root = document.querySelector('[data-health-overview]');
   if (!root) return;
   history.replaceState({ ...history.state, healthPerson: root.dataset.healthOverview }, '');
+  let renderedUrl = new URL(location.href);
   let pending;
   let weightRevision = 0;
 
@@ -235,6 +236,7 @@
         return;
       }
       if (push && location.href !== url) history.pushState({ healthPerson: id }, '', url);
+      renderedUrl = new URL(location.href);
       root.replaceWith(next);
       root = next;
       bind();
@@ -307,6 +309,15 @@
   });
   window.addEventListener('popstate', event => {
     const id = event.state?.healthPerson;
+    // Fragment jumps can create entries with no history state.
+    const current = new URL(location.href);
+    if (!pending && (!id || id === root.dataset.healthOverview) &&
+        current.pathname === renderedUrl.pathname && current.search === renderedUrl.search &&
+        current.hash !== renderedUrl.hash) {
+      renderedUrl = current;
+      if (!id) history.replaceState({ ...event.state, healthPerson: root.dataset.healthOverview }, '');
+      return;
+    }
     if (!id) {
       conceal();
       location.reload();

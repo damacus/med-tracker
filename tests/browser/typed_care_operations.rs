@@ -1856,6 +1856,19 @@ async fn health_overview_back_rejects_the_wrong_person_on_a_direct_url() {
             let url = format!("{}/households/persistence-fixture/people/73001/health", journey.origin);
             page.goto(&url, None).await.unwrap();
             expect(page.locator("[data-health-overview='73001']")).to_be_visible().await.unwrap();
+            assert!(page.evaluate::<bool>(r##"async () => {
+                const root = document.querySelector('[data-health-overview]');
+                let switches = 0;
+                document.addEventListener('health-person-changing', () => switches++);
+                const traverse = action => new Promise(resolve => {
+                    window.addEventListener('popstate', () => resolve(), { once: true });
+                    action();
+                });
+                await traverse(() => document.querySelector('a[href="#main"]').click());
+                if (location.hash !== '#main' || root.querySelector('[data-health-tiles]').hidden) return false;
+                await traverse(() => history.back());
+                return !location.hash && root.isConnected && switches === 0;
+            }"##, None::<()>).await.unwrap());
             page.locator("[data-health-overview] [data-dashboard-selector] summary").press("ArrowDown", None).await.unwrap();
             page.locator("[data-person-id='73002']").press("Enter", None).await.unwrap();
             expect(page.locator("[data-health-overview='73002']")).to_be_visible().await.unwrap();
