@@ -3,15 +3,17 @@ function updateDoseReadiness(form) {
       form.getAttribute('aria-busy') === 'true') return;
   const submit = form.querySelector('[type="submit"]');
   if (submit.hidden) return;
-  const valid = form.querySelector('[name="actual_dose_amount"]').validity.valid;
-  if (valid) form.querySelector('[data-dose-unit-changed]').hidden = true;
+  const amount = form.querySelector('[name="actual_dose_amount"]');
+  const unitNotice = form.querySelector('[data-dose-unit-changed]');
+  if (!amount.validity.valueMissing || amount.validity.badInput) unitNotice.hidden = true;
   const offset = form.querySelector('[name="taken_at_offset"]');
-  const ready = valid && form.querySelector('[name="taken_at"]').validity.valid &&
+  const ready = amount.validity.valid && form.querySelector('[name="taken_at"]').validity.valid &&
     (offset.disabled || offset.validity.valid);
   const status = form.querySelector('[data-dose-availability]');
   submit.disabled = !ready;
-  status.hidden = !ready;
-  const message = ready ? status.dataset.readyLabel : '';
+  const reason = unitNotice.hidden ? amount.validationMessage : '';
+  const message = ready ? status.dataset.readyLabel : reason;
+  status.hidden = !message;
   if (status.textContent !== message) status.textContent = message;
 }
 

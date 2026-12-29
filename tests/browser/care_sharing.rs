@@ -1147,6 +1147,17 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                     .unwrap();
                 }
                 let amount = dose_form.locator("[name=actual_dose_amount]");
+                for invalid in ["0", "0.015"] {
+                    amount.fill(invalid, None).await.unwrap();
+                    let reason = amount.evaluate::<String>("input => input.validationMessage", None::<()>).await.unwrap();
+                    assert!(!reason.is_empty());
+                    expect(dose_form.get_by_text(&reason, true)).to_be_visible().await.unwrap();
+                    expect(changed.clone()).to_be_hidden().await.unwrap();
+                    expect(submit.clone()).to_be_disabled().await.unwrap();
+                    if invalid == "0.015" {
+                        harness::capture(page, "dose-step-error-mobile").await;
+                    }
+                }
                 amount.fill("3", None).await.unwrap();
                 expect(changed).to_be_hidden().await.unwrap();
                 expect(ready.clone()).to_be_visible().await.unwrap();
