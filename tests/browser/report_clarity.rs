@@ -625,6 +625,112 @@ async fn report_clarity_distinguishes_empty_days_from_completed_days() {
 
 #[tokio::test]
 #[ignore = "browser journeys run through task test:browser"]
+async fn reports_as_needed_only_shows_the_logged_count_without_compliance() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                let taken_at = chrono::NaiveDate::from_ymd_opt(2026, 7, 2)
+                    .unwrap()
+                    .and_hms_opt(12, 0, 0)
+                    .unwrap();
+                medication_takes::ActiveModel {
+                    household_id: Set(72001),
+                    person_medication_id: Set(Some(81001)),
+                    dose_amount: Set(Some(sea_orm::prelude::Decimal::new(2, 0))),
+                    dose_unit: Set(Some("tablet".into())),
+                    taken_at: Set(Some(taken_at)),
+                    taken_from_medication_id: Set(Some(80001)),
+                    portable_id: Set(uuid::Uuid::new_v4().to_string()),
+                    created_at: Set(taken_at),
+                    updated_at: Set(taken_at),
+                    ..Default::default()
+                }
+                .insert(&journey.admin)
+                .await
+                .unwrap();
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let url = format!(
+                    "{}/households/persistence-fixture/reports?person_id=73001&start_date=2026-07-02&end_date=2026-07-02",
+                    journey.origin
+                );
+                page.goto(&url, None).await.unwrap();
+                let summary = page.locator("section[aria-label='Report summary']");
+                expect(summary.get_by_text("No doses expected", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(summary.get_by_text("1", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                expect(summary).not().to_contain_text("%").await.unwrap();
+                expect(page.locator("#timeline-description"))
+                    .to_contain_text("2026-07-02: No doses expected")
+                    .await
+                    .unwrap();
+                expect(page.locator("[data-testid='report-compliance-bar']"))
+                    .to_have_count(0)
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
+async fn reports_everyone_is_named_on_load_and_after_switching_back_in_place() {
+    harness::journey(
+        Viewport {
+            width: 390,
+            height: 844,
+        },
+        |journey| {
+            Box::pin(async move {
+                harness::sign_in(journey).await;
+                let page = &journey.page;
+                let base = format!("{}/households/persistence-fixture/reports", journey.origin);
+                page.goto(&base, None).await.unwrap();
+                let selector = page.locator("[data-dashboard-selector]");
+                let trigger = selector.locator("summary");
+                expect(trigger.get_by_text("Everyone", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                let gp = page.locator("[data-reports-gp] select[name='person_id']");
+                gp.select_option("73001", None).await.unwrap();
+                for (id, name) in [("73002", "Synthetic minor"), ("all", "Everyone")] {
+                    trigger.press("ArrowDown", None).await.unwrap();
+                    selector
+                        .locator(format!("a[data-person-id='{id}']"))
+                        .press("Enter", None)
+                        .await
+                        .unwrap();
+                    expect(trigger.get_by_text(name, true))
+                        .to_be_visible()
+                        .await
+                        .unwrap();
+                    expect(trigger.clone()).to_be_focused().await.unwrap();
+                    expect(gp.clone()).to_have_value("73001").await.unwrap();
+                }
+                expect(page.locator("[data-reports-dates] [name='person_id']"))
+                    .to_have_value("")
+                    .await
+                    .unwrap();
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser"]
 async fn reports_person_switch_keeps_applied_dates_and_explicit_gp_person() {
     use crate::dashboard_timeline::{seed_medication, seed_schedule};
     use playwright_rs::expect_page;
@@ -681,7 +787,9 @@ async fn reports_person_switch_keeps_applied_dates_and_explicit_gp_person() {
             expect(trigger.clone()).to_contain_text("Synthetic minor").await.unwrap();
             expect(trigger.locator("[data-avatar-key='rocket']")).to_be_visible().await.unwrap();
             expect(trigger.clone()).to_be_focused().await.unwrap();
-            expect(summary.clone()).to_contain_text("0/0").await.unwrap();
+            expect(summary.get_by_text("No doses expected", true)).to_be_visible().await.unwrap();
+            expect(summary.get_by_text("0", true)).to_be_visible().await.unwrap();
+            expect(summary.clone()).not().to_contain_text("%").await.unwrap();
             let form_state: Value = page.evaluate(r#"() => {
                 const dates = document.querySelector("form[action$='/reports']");
                 const exportForm = document.querySelector("form[action$='/reports/health-history']");

@@ -69,10 +69,13 @@ for (const [platform, hint, shortcut] of [['MacIntel', '⌘K', 'Meta+K'], ['Win3
 }
 
 test('search retains fetched descriptive names after shortcut hints refresh', async () => {
-  const translated = { open: 'Abrir búsqueda global', open_short: 'Buscar', keyboard_hint: '↑/↓ para seleccionar', results: {}, types: {} };
+  const translated = { open: 'Abrir búsqueda global', open_short: 'Buscar', input_label: 'Buscar en el hogar',
+    placeholder: 'Buscar personas, medicamentos y ubicaciones', keyboard_hint: '↑/↓ para seleccionar', results: {}, types: {} };
   const { triggers, panel, fields } = searchControls('MacIntel', translated);
   await new Promise(setImmediate);
   assert.equal(panel.dataset.labelsReady, 'true');
+  assert.equal(fields.get('#global_search_query').placeholder, translated.open_short);
+  assert.equal(fields.get('label[for="global_search_query"]').textContent, translated.input_label);
   assert.equal(fields.get('#global_search_keyboard_hint').textContent, translated.keyboard_hint);
   for (const trigger of triggers) {
     assert.equal(trigger.attributes['aria-label'], `${translated.open} — Buscar ⌘K`);

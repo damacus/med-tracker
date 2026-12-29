@@ -43,7 +43,7 @@
 .platform-panel h2 { font-size: 1.125rem; font-weight: 750; letter-spacing: -.02em; }
 .platform-panel-description { margin-block: .5rem 1.5rem; color: var(--on-surface-variant); font-size: .875rem; line-height: 1.6; }
 .platform-panel .fieldset { margin-top: 1.25rem; padding: 0; gap: .625rem; }
-.platform-panel :is(.input, .select, .textarea) { width: 100%; background: var(--surface-container-lowest); border-radius: .75rem; }
+.platform-panel :is(.input, .select, .textarea) { width: 100%; background-color: var(--surface-container-lowest); border-radius: .75rem; }
 .platform-panel .label { font-weight: 650; color: var(--foreground); white-space: normal; }
 .platform-settings-form { display: grid; gap: 1.5rem; max-width: 46rem; }
 .platform-form-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .5rem; }

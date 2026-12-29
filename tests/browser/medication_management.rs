@@ -899,6 +899,22 @@ async fn medication_wizard_recovers_keyboard_focus_after_rejected_save() {
                         .await
                         .unwrap();
                     capture(page, "wizard-error-keyboard", variant).await;
+                    if variant == "slideover" {
+                        harness::device_appearance(page, "dark").await;
+                        for width in [1440, 320] {
+                            page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                            wizard.locator("#end_date").evaluate::<bool>("el => { el.scrollIntoView({block:'center',behavior:'instant'}); return true; }", None::<()>).await.unwrap();
+                            capture(page, "wizard-error-keyboard", &format!("{variant}-{width}-dark")).await;
+                            if width == 320 {
+                                for (selector, name) in [("ol.steps", "progress"), ("[data-person-slots]:visible", "slots")] {
+                                    wizard.locator(selector).evaluate::<bool>("el => { el.scrollIntoView({block:'start',behavior:'instant'}); return true; }", None::<()>).await.unwrap();
+                                    capture(page, "wizard-error-keyboard", &format!("{name}-{width}-dark")).await;
+                                }
+                            }
+                        }
+                        page.set_viewport_size(Viewport { width, height }).await.unwrap();
+                        harness::device_appearance(page, "light").await;
+                    }
                 }
 
                 for (query, name, message) in [

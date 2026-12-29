@@ -34,9 +34,9 @@
           {% for field in timing_fields %}{% if field.name != "frequency" %}{% include "dosage_options/input.html" %}{% endif %}{% endfor %}
         </div>
       </fieldset>
-      <fieldset class="grid gap-4 border-b border-base-300 pb-6">
+      <fieldset class="@container grid gap-4 border-b border-base-300 pb-6">
         <legend class="text-lg font-semibold mb-3">Stock</legend>
-        <div class="grid grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 gap-4 @xs:grid-cols-2">
           {% for field in stock_fields %}{% include "dosage_options/input.html" %}{% endfor %}
         </div>
       </fieldset>

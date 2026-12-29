@@ -748,7 +748,7 @@ async fn dependent_sharing_consent_approval_and_manager_stock_binding() {
                 reports.push(audit(page, "dependent-consent").await);
                 let directory = std::path::Path::new(DIRECTORY);
                 std::fs::create_dir_all(directory).unwrap();
-                for (name, width, height) in [("desktop", 1440, 1000), ("mobile", 390, 844)] {
+                for (name, width, height) in [("desktop", 1440, 1000), ("narrow", 320, 844), ("mobile", 390, 844)] {
                     page.set_viewport_size(Viewport { width, height })
                         .await
                         .unwrap();
@@ -1082,12 +1082,16 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                         const status = form.querySelector('[data-dose-availability]');
                         const timeout = setTimeout(() => { observer.disconnect(); reject(new Error('preview timed out')); }, 5000);
                         const observer = new MutationObserver(() => {
-                            if (!form.querySelector('[type=submit]').disabled) {
+                            if (status.hidden || status.textContent !== status.dataset.checkingLabel) {
                                 clearTimeout(timeout); observer.disconnect(); resolve();
                             }
                         });
                         observer.observe(status, {childList:true, characterData:true, subtree:true});
                         time.dispatchEvent(new Event('change', {bubbles:true}));
+                        actual.dispatchEvent(new Event('input', {bubbles:true}));
+                        if (!form.querySelector('[type=submit]').disabled || status.textContent !== status.dataset.checkingLabel) {
+                            reject(new Error('Editing the amount bypassed the pending dose check'));
+                        }
                     });
                     actual.value = '1.5';
                     await preview();
@@ -1095,11 +1099,19 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                     const ready = form.querySelector('[data-dose-availability]').textContent;
                     unit = 'ml';
                     await preview();
+                    await preview();
                     const result = [kept, actual.value, form.querySelector('[data-actual-dose-unit]').textContent, String(actual.validity.valueMissing), ready];
                     window.fetch = originalFetch;
                     return result;
                 }"#, None::<()>).await.unwrap();
                 assert_eq!(preview_checks, ["1.5", "", "ml", "true", "Ready to record. Check the amount given."]);
+                let dose_form = page.locator("#record-dose-dialog form[data-dose-form]");
+                let ready = dose_form.get_by_text("Ready to record. Check the amount given.", true);
+                let changed = dose_form.get_by_text("The unit changed. Enter the amount again.", true);
+                let submit = dose_form.locator("button[type=submit]");
+                expect(changed.clone()).to_be_visible().await.unwrap();
+                expect(ready.clone()).to_be_hidden().await.unwrap();
+                expect(submit.clone()).to_be_disabled().await.unwrap();
                 expect(page.locator(format!("label[for=stock-source-schedule-{bound_id}]")))
                     .to_contain_text("Stock source")
                     .await
@@ -1134,6 +1146,14 @@ async fn foreign_bound_schedule_hides_private_data_and_keeps_stock_local() {
                     .await
                     .unwrap();
                 }
+                let amount = dose_form.locator("[name=actual_dose_amount]");
+                amount.fill("3", None).await.unwrap();
+                expect(changed).to_be_hidden().await.unwrap();
+                expect(ready.clone()).to_be_visible().await.unwrap();
+                expect(submit.clone()).to_be_enabled().await.unwrap();
+                amount.fill("", None).await.unwrap();
+                expect(ready).to_be_hidden().await.unwrap();
+                expect(submit).to_be_disabled().await.unwrap();
                 // Keyboard dialog handling: Escape dismisses the modal; the
                 // close handler strips the record_* params and returns focus.
                 page.keyboard().press("Escape", None).await.unwrap();

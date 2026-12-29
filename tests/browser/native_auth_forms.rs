@@ -179,11 +179,12 @@ async fn native_auth_reset_key_mfa_backup_and_email_forms_complete() {
                     .unwrap();
                 capture_sizes_at(page, "profile-security", Some("#security h2")).await;
                 add_key.click(None).await.unwrap();
-                let dialog = page.locator("dialog.profile-flow-dialog[open]");
+                let dialog = page.get_by_role(AriaRole::Dialog, named("Create an API key"));
                 expect(dialog.get_by_role(AriaRole::Heading, named("Create an API key")))
                     .to_be_visible()
                     .await
                     .unwrap();
+                assert_eq!(dialog.inner_text().await.unwrap().matches("Create an API key").count(), 1);
                 expect(dialog.get_by_role(AriaRole::Heading, named("Existing keys")))
                     .to_have_count(0)
                     .await

@@ -1,7 +1,7 @@
 {% extends "layouts/base.html" %}
 {% block content %}
 {% if wizard_variant != "fullpage" %}<dialog id="medication-wizard-dialog" class="modal" aria-labelledby="medication-wizard-heading" data-wizard-variant="{{ wizard_variant }}" data-dialog-auto-open><div class="modal-box w-11/12 max-w-3xl {% if wizard_variant == "slideover" %}!fixed !inset-y-0 !right-0 !left-auto !m-0 !h-[100dvh] !max-h-[100dvh] !max-w-xl !rounded-none{% endif %}">{% endif %}
-<section class="max-w-3xl mx-auto" data-medication-wizard data-wizard-variant="{{ wizard_variant }}" data-review-required="{{ labels.forms.medications.wizard.dose.review_placeholder }}" data-frequency-weekly="{{ labels.forms.medications.wizard.browser.frequency_weekly }}" data-date-range="{{ labels.forms.medications.wizard.browser.date_range }}" data-extra-option-label="{{ labels.forms.medications.wizard.browser.dose_option }}" data-remove-dose-option="{{ labels.forms.medications.wizard.browser.remove_dose_option }}" data-extra-amount="{{ labels.forms.medications.wizard.dose.amount }}" data-extra-unit="{{ labels.forms.medications.unit }}" data-extra-frequency="{{ labels.forms.medications.wizard.browser.frequency }}" data-extra-current-supply="{{ labels.forms.medications.starting_supply }}" data-extra-reorder-threshold="{{ labels.forms.medications.reorder_threshold }}" data-as-directed="{{ labels.forms.medications.wizard.browser.as_directed }}">
+<section class="@container max-w-3xl mx-auto" data-medication-wizard data-wizard-variant="{{ wizard_variant }}" data-review-required="{{ labels.forms.medications.wizard.dose.review_placeholder }}" data-frequency-weekly="{{ labels.forms.medications.wizard.browser.frequency_weekly }}" data-date-range="{{ labels.forms.medications.wizard.browser.date_range }}" data-extra-option-label="{{ labels.forms.medications.wizard.browser.dose_option }}" data-remove-dose-option="{{ labels.forms.medications.wizard.browser.remove_dose_option }}" data-extra-amount="{{ labels.forms.medications.wizard.dose.amount }}" data-extra-unit="{{ labels.forms.medications.unit }}" data-extra-frequency="{{ labels.forms.medications.wizard.browser.frequency }}" data-extra-current-supply="{{ labels.forms.medications.starting_supply }}" data-extra-reorder-threshold="{{ labels.forms.medications.reorder_threshold }}" data-as-directed="{{ labels.forms.medications.wizard.browser.as_directed }}">
   {% if wizard_variant == "fullpage" %}
   {{ <Breadcrumb
     parent={ {"label": labels.layouts.sidebar.inventory, "href": "/households/" ~ slug ~ "/medications"} }
@@ -14,7 +14,7 @@
   {% set form_error_focus = true %}<div class="mt-4">{% include "components/form_errors.html" %}</div>
   {% if error %}<div role="alert" tabindex="-1" data-dialog-error-focus class="alert alert-error mt-4">{{ error }}</div>{% endif %}
   {% if duplicate_choices %}<section aria-label="{{ labels.forms.medications.wizard.browser.matching_medicines }}" class="card card-body border border-base-300 mt-4"><h2 class="card-title">{{ labels.forms.medications.wizard.browser.choose_medicine_location }}</h2>{% for choice in duplicate_choices %}<a class="btn btn-soft btn-primary w-fit" href="{{ choice.path }}">{{ labels.forms.medications.wizard.browser.refill_at | replace(from="%{name}", to=choice.name) | replace(from="%{location}", to=choice.location) }}</a>{% endfor %}</section>{% endif %}
-  <ol class="steps w-full my-6" aria-label="{{ labels.forms.medications.wizard.progress_label }}"><li class="step step-primary">{{ labels.forms.medications.wizard.steps.details }}</li><li class="step">{{ labels.forms.medications.wizard.steps.dose }}</li><li class="step">{{ labels.forms.medications.wizard.steps.supply }}</li><li class="step">{{ labels.forms.medications.wizard.steps.warnings }}</li></ol>
+  <ol class="steps steps-vertical @2xs:steps-horizontal w-full my-6" aria-label="{{ labels.forms.medications.wizard.progress_label }}"><li class="step step-primary">{{ labels.forms.medications.wizard.steps.details }}</li><li class="step">{{ labels.forms.medications.wizard.steps.dose }}</li><li class="step">{{ labels.forms.medications.wizard.steps.supply }}</li><li class="step">{{ labels.forms.medications.wizard.steps.warnings }}</li></ol>
   <form action="/households/{{ slug }}/medications/wizard" method="post" class="card card-body border border-base-300 bg-base-100" novalidate>
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
     <input type="hidden" name="wizard_step" value="{{ draft.wizard_step | default(value="0") }}">
@@ -28,7 +28,7 @@
       <label for="description">{{ labels.forms.medications.description }}</label><textarea id="description" name="description" class="textarea w-full" {% if invalid_description %}aria-invalid="true" aria-describedby="form-error-description"{% endif %}>{{ draft.description }}</textarea>
       <label for="location_id">{{ labels.medications.index.location }}</label><select id="location_id" name="location_id" class="select w-full" required {% if invalid_location_id %}aria-invalid="true" aria-describedby="form-error-location_id"{% endif %}>{% for location in locations %}<option value="{{ location.id }}" {% if selected_location == location.id %}selected{% endif %}>{{ location.name }}</option>{% endfor %}</select>
     </div>
-    <div data-stage="1" class="mx-auto flex w-full max-w-xl flex-col gap-5" hidden>
+    <div data-stage="1" class="@container mx-auto flex w-full max-w-xl flex-col gap-5" hidden>
       <h2 class="card-title" tabindex="-1">{{ labels.forms.medications.wizard.dose.title }}</h2>
       <div class="grid w-full max-w-lg grid-cols-2 gap-3">
         <div class="col-span-2 grid min-w-0 gap-2 sm:col-span-1">
@@ -70,7 +70,7 @@
         <span class="sr-only" id="slot-time-label-{{ profile.id }}">{{ labels.dose_slots.time }}</span>
         <div class="grid w-full max-w-sm gap-2">
           {% for slot in profile.choices %}
-          <div class="group grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-3" data-dose-slot-row data-selected="{{ slot.checked }}">
+          <div class="group grid grid-cols-1 items-center gap-1 @3xs:grid-cols-[minmax(0,1fr)_8rem] @3xs:gap-3" data-dose-slot-row data-selected="{{ slot.checked }}">
             <label class="flex min-h-11 min-w-0 cursor-pointer items-center gap-3">
               <input type="checkbox" class="checkbox shrink-0" name="slot_{{ slot.name }}" data-dose-slot="{{ slot.name }}" {% if slot.checked %}checked{% endif %}>
               <span id="slot-label-{{ profile.id }}-{{ slot.name }}" class="group-data-[selected=false]:text-base-content/70">{{ labels.dose_slots[slot.name] }}</span>
@@ -85,14 +85,14 @@
       {% endfor %}
       <input type="hidden" name="dates" value="{{ draft.dates }}">
       {% for day in ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"] %}<input type="checkbox" name="weekday_{{ day }}" class="hidden" {% if draft["weekday_" ~ day] | default(value="") == "on" %}checked{% endif %}>{% endfor %}
-      <div data-schedule-panel="multiple_daily" class="grid w-full max-w-lg grid-cols-2 gap-3">
+      <div data-schedule-panel="multiple_daily" class="grid w-full max-w-lg grid-cols-1 gap-3 @xs:grid-cols-2">
         <label class="grid min-w-0 gap-2" for="daily-count">{{ labels.forms.medications.wizard.dose.doses_per_day }}<input id="daily-count" name="multiple_daily_count" data-plan-input="count" type="number" min="1" max="12" step="1" value="{{ draft.multiple_daily_count | default(value="2") }}" class="input w-full"></label>
         <label class="grid min-w-0 gap-2" for="daily-hours">{{ labels.forms.medications.wizard.dose.hours_apart }}<input id="daily-hours" name="multiple_daily_hours" data-plan-input="hours" type="number" min="1" max="24" step="1" value="{{ draft.multiple_daily_hours | default(value="12") }}" class="input w-full"></label>
         <label class="grid min-w-0 gap-2" for="first-dose-time">{{ labels.forms.medications.wizard.browser.first_dose_time }}<input id="first-dose-time" name="multiple_daily_first_time" data-plan-input="first" type="time" value="{{ draft.multiple_daily_first_time | default(value="08:00") }}" class="input w-full"></label>
         <label class="grid min-w-0 gap-2" for="second-dose-time">{{ labels.forms.medications.wizard.browser.second_dose_time }}<input id="second-dose-time" name="multiple_daily_second_time" data-plan-input="second" type="time" value="{{ draft.multiple_daily_second_time | default(value="20:00") }}" class="input w-full"></label>
       </div>
       <div data-schedule-panel="daily" class="grid w-40 max-w-full gap-2" hidden><label for="daily-time">{{ labels.forms.medications.wizard.dose.dose_time }}</label><input id="daily-time" name="daily_time" data-plan-input="daily-time" type="time" value="{{ draft.daily_time | default(value="08:00") }}" class="input w-full"></div>
-      <div data-schedule-panel="weekly" class="grid w-full max-w-lg grid-cols-2 gap-3" hidden>
+      <div data-schedule-panel="weekly" class="grid w-full max-w-lg grid-cols-1 gap-3 @xs:grid-cols-2" hidden>
         <div class="grid min-w-0 gap-2"><label for="weekly-day">{{ labels.forms.medications.wizard.browser.weekly_day }}</label><select id="weekly-day" name="weekly_day" data-plan-input="weekly-day" class="select w-full">{% for day in ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"] %}<option value="{{ day }}" {% if draft.weekly_day | default(value="monday") == day %}selected{% endif %}>{{ labels.treatments.weekdays[day] }}</option>{% endfor %}</select></div>
         <label class="grid min-w-0 gap-2" for="weekly-time">{{ labels.forms.medications.wizard.browser.weekly_time }}<input id="weekly-time" name="weekly_time" data-plan-input="weekly-time" type="time" value="{{ draft.weekly_time | default(value="08:00") }}" class="input w-full"></label>
       </div>
@@ -102,7 +102,7 @@
         <label for="prn-hours">{{ labels.forms.medications.wizard.dose.min_hours_between }}</label><input id="prn-hours" name="prn_hours" data-plan-input="prn-hours" type="number" min="1" step="1" value="{{ draft.prn_hours | default(value="4") }}" class="input w-full">
       </div>
       <div data-schedule-panel="tapering" class="grid gap-3" hidden><label for="tapering_plan">{{ labels.forms.medications.wizard.dose.tapering_plan }}</label><textarea id="tapering_plan" name="tapering_plan" class="textarea w-full" {% if invalid_tapering_plan %}aria-invalid="true" aria-describedby="form-error-tapering_plan"{% endif %}>{{ draft.tapering_plan | default(value="") }}</textarea></div>
-      <div class="grid w-full max-w-sm grid-cols-2 gap-3">
+      <div class="grid w-full max-w-sm grid-cols-1 gap-3 @xs:grid-cols-2">
         <label class="grid min-w-0 gap-2" for="start_date">{{ labels.forms.medications.wizard.dose.start_date }}<input id="start_date" name="start_date" type="date" class="input w-full min-w-0" value="{{ draft.start_date }}" {% if invalid_start_date %}aria-invalid="true" aria-describedby="form-error-start_date"{% endif %}></label>
         <label class="grid min-w-0 gap-2" for="end_date">{{ labels.forms.medications.wizard.dose.end_date }}<input id="end_date" name="end_date" type="date" class="input w-full min-w-0" value="{{ draft.end_date }}" data-finite-default="{{ finite_schedule_default_end }}" {% if invalid_end_date %}aria-invalid="true" aria-describedby="form-error-end_date"{% endif %}></label>
       </div>

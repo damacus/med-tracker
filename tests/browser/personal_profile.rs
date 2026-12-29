@@ -885,6 +885,7 @@ async fn household_free_profile_preserves_editing_and_personal_history_breadcrum
                 page.locator("#profile-timezone-form button[type=submit]").click(None).await.unwrap();
                 expect(page.locator("#profile-timezone-form [role=alert]")).to_be_visible().await.unwrap();
                 expect(page.locator("#profile-timezone-form [role=alert]")).to_be_focused().await.unwrap();
+                expect(page.locator("[data-profile-status]")).to_have_text("").await.unwrap();
                 page.screenshot_to_file(&directory.join("invalid-timezone-mobile.png"), ScreenshotOptions::builder().full_page(true).build()).await.unwrap();
                 page.locator("#profile-timezone-select")
                     .select_option("America/New_York", None)

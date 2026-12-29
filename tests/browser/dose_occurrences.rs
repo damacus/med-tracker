@@ -249,6 +249,14 @@ async fn dose_occurrence_stock_shows_product_strength_separately_from_dose() {
                 .unwrap();
             let amount = dialog.get_by_label("Dose amount", true);
             expect(amount.clone()).to_have_value("2").await.unwrap();
+            expect(dialog.get_by_text("2 tablets", true))
+                .to_be_visible()
+                .await
+                .unwrap();
+            expect(stock.clone())
+                .to_contain_text("Remaining stock: 10 tablets")
+                .await
+                .unwrap();
             amount.fill("4", None).await.unwrap();
             expect(stock).to_contain_text("500 mg").await.unwrap();
             expect(dialog.get_by_text(MEDICATION, true))
