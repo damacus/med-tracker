@@ -93,7 +93,6 @@
 .shell-form { display:grid; gap:1.25rem; max-width:42rem; }
 .app-household .shell-main .label { white-space:normal; }
 .shell-table { width:100%; font-size:.8125rem; }
-.app-household .dashboard-page { padding:0; }
 @media (min-width:1024px) { .app-household .shell-header:not(:has(.app-header)) { padding-right:1rem; } }
 @media (max-width:1023px) {
   [data-sidebar-expanded] { display:none; }

@@ -8,7 +8,7 @@
           {% else %}
             {{ <PersonAvatar key="everyone" initials={labels.dashboard.person_selector.all_family_initials} photo="" gravatar="" /> }}
           {% endif %}
-          <strong class="whitespace-normal break-words">{{ person_selector.selected_name | default(value=labels.dashboard.person_selector.all_family) }}</strong>
+          <strong class="min-w-0 whitespace-normal wrap-anywhere">{{ person_selector.selected_name | default(value=labels.dashboard.person_selector.all_family) }}</strong>
         </div>
         <span class="dashboard-selector-chevron shrink-0" aria-hidden="true"></span>
         <span class="sr-only">{{ labels.dashboard.person_selector.change_person }}</span>

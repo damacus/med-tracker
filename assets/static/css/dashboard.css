@@ -1,4 +1,4 @@
-.dashboard-page { max-width:72rem; min-width:0; padding:1rem 0 2rem; }
+.dashboard-page { max-width:72rem; min-width:0; }
 .dashboard-page :is(a, button, summary, input, select) { scroll-margin-block:6rem calc(var(--dashboard-tray-height, 0px) + var(--dashboard-dock-height, 4rem) + 1.5rem); }
 .dashboard-dose-fallback { position:fixed; top:calc(var(--dashboard-header-height, 0px) + .75rem); inset-inline:1rem; width:fit-content; max-width:calc(100vw - 2rem); margin-inline:auto; z-index:26; pointer-events:none; }
 .dashboard-dose-fallback a { pointer-events:auto; }
@@ -136,8 +136,6 @@
 .dashboard-timeline-card > .card-body { padding-block:.75rem; }
 .dashboard-prn-card > .card-body { row-gap:.875rem; }
 .dashboard-row-content h3 + p { color:var(--on-surface-variant); }
-.dashboard-as-needed > .collapse-title, .dashboard-as-needed > .collapse-content { padding-inline-start:0; }
-.dashboard-as-needed > .collapse-content { padding-inline-end:0; }
 .dashboard-row-actions { flex:1 0 auto; min-width:0; max-width:100%; }
 .dashboard-row-actions .btn { overflow-wrap:anywhere; }
 .dashboard-row-actions a[inert] { opacity:.55; }

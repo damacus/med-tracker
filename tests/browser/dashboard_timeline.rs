@@ -229,6 +229,20 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 assert!(clear, "tray must remain visible above the dock at the page end ({width}px)");
                 let (file, options) = screenshot(&format!("mobile-next-action-{size}.png"));
                 page.screenshot_to_file(&file, options).await.unwrap();
+                let stock = page.locator("[data-dashboard-disclosure=stock]");
+                let reachable = r#"el => {
+                    const rect = el.getBoundingClientRect();
+                    const tray = document.querySelector('[data-dashboard-next-action]').getBoundingClientRect();
+                    return rect.bottom <= tray.top &&
+                        el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+                }"#;
+                let summary = stock.locator("summary");
+                assert!(summary.evaluate::<bool>(reachable, None::<&()>).await.unwrap(), "stock summary must be reachable above the next dose at {width}px");
+                summary.press("Enter", None).await.unwrap();
+                stock.evaluate::<()>("async el => { await Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished)); window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'}); }", None::<()>).await.unwrap();
+                let inventory = stock.get_by_role(AriaRole::Link, harness::named("Inventory"));
+                assert!(inventory.evaluate::<bool>(reachable, None::<&()>).await.unwrap(), "inventory link must be reachable above the next dose at {width}px");
+                summary.press("Enter", None).await.unwrap();
                 for cancel in ["escape", "button"] {
                     let opener = tray.locator("button[data-dose-form-url*='record_occurrence_key=']");
                     opener.press("Enter", None).await.unwrap();
@@ -262,7 +276,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                     let (file, options) = screenshot(&format!("next-dose-{size}-200-percent-{theme}.png"));
                     page.screenshot_to_file(&file, options).await.unwrap();
                 }
-                for selector in ["[data-dashboard-skip]", "[data-dashboard-action]"] {
+                for selector in ["[data-dashboard-action]", "[data-dashboard-skip]"] {
                     page.keyboard().press("Tab", None).await.unwrap();
                     let action = row.locator(selector);
                     expect(action.clone()).to_be_focused().await.unwrap();
@@ -274,7 +288,7 @@ async fn dashboard_mobile_next_action_stays_above_dock_and_preserves_dose_flow()
                 page.evaluate::<()>("async () => { document.documentElement.style.fontSize = ''; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }", None::<()>).await.unwrap();
                 expect(tray.clone()).to_be_visible().await.unwrap();
                 expect(row.locator("[data-dashboard-action]")).to_be_hidden().await.unwrap();
-                expect(tray.locator("[data-dashboard-action]")).to_be_focused().await.unwrap();
+                expect(tray.locator("[data-dashboard-skip]")).to_be_focused().await.unwrap();
             }
             page.set_viewport_size(Viewport { width: 390, height: 654 }).await.unwrap();
             page.goto(&path, None).await.unwrap();
@@ -1242,6 +1256,16 @@ async fn dashboard_timeline_as_needed_dialog_selects_source_and_stock_without_an
                     section.evaluate::<bool>("section => { section.scrollIntoView({block: 'center', behavior: 'instant'}); return true; }", None::<()>).await.unwrap();
                     let (path, options) = screenshot(&format!("as-needed-controls-{size}.png"));
                     page.screenshot_to_file(&path, options).await.unwrap();
+                    harness::device_appearance(page, "dark").await;
+                    let toggle = section.locator("summary");
+                    toggle.press("Enter", None).await.unwrap();
+                    expect(card.clone()).to_be_hidden().await.unwrap();
+                    section.evaluate::<()>("async el => { await Promise.all(el.getAnimations({subtree:true}).map(a => a.finished)); el.scrollIntoView({block:'center', behavior:'instant'}); }", None::<()>).await.unwrap();
+                    let (path, options) = screenshot(&format!("as-needed-collapsed-{size}.png"));
+                    page.screenshot_to_file(&path, options).await.unwrap();
+                    toggle.press("Enter", None).await.unwrap();
+                    expect(card.clone()).to_be_visible().await.unwrap();
+                    harness::device_appearance(page, "light").await;
                 }
                 let scheduled = page.locator(".dashboard-timeline-row:has(time:text-is('23:59')):has(h3 a:text-is('Synthetic as-needed medicine on cooldown'))");
                 assert!(scheduled.evaluate::<bool>(r"row => {
@@ -1259,6 +1283,7 @@ async fn dashboard_timeline_as_needed_dialog_selects_source_and_stock_without_an
                     .unwrap();
                 let form = page.locator("#record-dose-dialog form[data-dose-form]");
                 expect(form.clone()).to_be_visible().await.unwrap();
+                expect(form.get_by_text("As-needed medication", true)).to_be_visible().await.unwrap();
                 expect(form.locator("[name=source_id]"))
                     .to_have_value(&source.id.to_string())
                     .await
