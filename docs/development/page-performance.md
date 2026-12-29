@@ -52,6 +52,8 @@ budget.begin();
 budget.assert_save(journey, "create option", false, 77).await;
 ```
 
+Wait for the usable result before calling the assertion. Once the expected trace records arrive, the observer waits another 150 ms for extra navigations, fetches, XHRs or explicitly tracked images. Any such request fails the current interaction. The wait counts towards the three-second evidence timeout and adds no application delay. If a feature schedules work later, wait for that work explicitly before asserting. Calling `begin()` starts a fresh observation and clears earlier events.
+
 The boolean indicates whether the GET navigates the document. The helper checks the observed request sequence, correlates response trace IDs with the isolated server's structured request records and sums database callbacks. Missing, duplicate or failed evidence fails the test. The helper reports the action and counts. The existing browser harness also prints a test server log tail on panic, which can contain trace IDs. Use disposable fixtures and keep raw logs out of PRs. Static assets and unrelated server records do not contribute to the sum.
 
 | Fixture action | Maximum callbacks | Document navigations |

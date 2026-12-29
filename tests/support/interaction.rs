@@ -137,18 +137,39 @@ impl Interaction {
                 .unwrap_or_else(|| panic!("{action}: missing trace header"));
             ids.push(header.value);
         }
-        let count = loop {
-            assert!(
-                self.requests.is_empty(),
-                "{action}: unexpected follow-up request"
-            );
-            match check(&journey.log_tail(), &ids, limit) {
-                Ok(count) => break count,
-                Err(EvidenceError::Pending) => tokio::time::sleep(Duration::from_millis(10)).await,
-                Err(EvidenceError::Invalid(error)) => panic!("{action}: {error}"),
-            }
-        };
+        let count = complete(&mut self.requests, || {
+            check(&journey.log_tail(), &ids, limit)
+        })
+        .await
+        .unwrap_or_else(|error| panic!("{action}: {error:?}"));
         println!("{action}: {observed:?}, {count}/{limit} database callbacks");
+    }
+}
+
+async fn complete(
+    requests: &mut UnboundedReceiver<(String, bool, String)>,
+    evidence: impl Fn() -> Result<u64, EvidenceError>,
+) -> Result<u64, EvidenceError> {
+    let count = loop {
+        if !requests.is_empty() {
+            return Err("unexpected follow-up request".into());
+        }
+        match evidence() {
+            Err(EvidenceError::Pending) => tokio::time::sleep(Duration::from_millis(10)).await,
+            result => break result?,
+        }
+    };
+    expect_no_follow_up(requests).await?;
+    Ok(count)
+}
+
+pub(super) async fn expect_no_follow_up<T>(
+    requests: &mut UnboundedReceiver<T>,
+) -> Result<(), &'static str> {
+    match tokio::time::timeout(Duration::from_millis(150), requests.recv()).await {
+        Err(_) => Ok(()),
+        Ok(Some(_)) => Err("unexpected follow-up request"),
+        Ok(None) => Err("request observer closed"),
     }
 }
 
@@ -228,4 +249,34 @@ fn interaction_budget_rejects_regressions_and_missing_evidence() {
     );
     assert!(check(&format!("{log}\n{log}"), &ids, 77).is_err());
     assert!(check(log, &[ids[0].clone(), ids[0].clone()], 104).is_err());
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task host:test:browser"]
+async fn interaction_budget_rejects_a_late_duplicate_after_trace_completion() {
+    let (send, mut requests) = unbounded_channel();
+    let ready = tokio::sync::Notify::new();
+    let evidence = || {
+        ready.notify_one();
+        Ok(25)
+    };
+    let extra = async {
+        ready.notified().await;
+        send.send(("GET".to_owned(), false, "/overview".to_owned()))
+            .unwrap();
+    };
+    let (result, ()) = tokio::join!(biased; complete(&mut requests, evidence), extra);
+    assert_eq!(
+        result,
+        Err(EvidenceError::Invalid(
+            "unexpected follow-up request".into()
+        ))
+    );
+}
+
+#[tokio::test]
+#[ignore = "browser journeys run through task host:test:browser"]
+async fn interaction_budget_accepts_a_clean_completion() {
+    let (_send, mut requests) = unbounded_channel();
+    assert_eq!(complete(&mut requests, || Ok(25)).await, Ok(25));
 }
