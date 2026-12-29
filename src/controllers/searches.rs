@@ -76,7 +76,7 @@ async fn show(
             .with_timezone(&page.principal.time_zone())
             .date_naive();
         let (results, identity) =
-            match global_search::html_page(&page, &slug, &query, labels, today).await {
+            match global_search::html_page(&page, &slug, &query, labels, locale, today).await {
                 Ok(value) => value,
                 Err(error) => return operation_error(error),
             };
@@ -96,7 +96,7 @@ async fn show(
         let results = if query.is_empty() {
             Vec::new()
         } else {
-            match global_search::query(&tenant, &slug, &query, labels, today).await {
+            match global_search::query(&tenant, &slug, &query, labels, locale, today).await {
                 Ok(value) => value,
                 Err(error) => return operation_error(error),
             }
@@ -129,7 +129,7 @@ async fn json_results(
     Query(input): Query<SearchQuery>,
 ) -> Response {
     let id = request_id(request);
-    let Some((_, labels)) = translations(&headers) else {
+    let Some((locale, labels)) = translations(&headers) else {
         return unavailable();
     };
     let query = input.q.unwrap_or_default();
@@ -141,7 +141,7 @@ async fn json_results(
         let today = Utc::now()
             .with_timezone(&page.principal.time_zone())
             .date_naive();
-        let read = global_search::json_page(&page, &slug, &query, labels, today).await;
+        let read = global_search::json_page(&page, &slug, &query, labels, locale, today).await;
         (page.tenant, read)
     } else {
         let (principal, tenant) = match begin(&ctx, &session, &slug, &id).await {
@@ -151,7 +151,7 @@ async fn json_results(
         let today = Utc::now()
             .with_timezone(&principal.time_zone())
             .date_naive();
-        let read = global_search::query(&tenant, &slug, &query, labels, today).await;
+        let read = global_search::query(&tenant, &slug, &query, labels, locale, today).await;
         (tenant, read)
     };
     let results = match read {

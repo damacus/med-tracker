@@ -3,18 +3,27 @@ use std::{
     io::{Cursor, Write},
 };
 
-use chrono::{Days, NaiveDate};
-use sea_orm::prelude::Decimal;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use chrono::{Days, NaiveDate, Utc};
+use sea_orm::{
+    ColumnTrait, QueryFilter, QuerySelect, QueryTrait, prelude::Decimal, sea_query::Expr,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::models::{
-    access::TenantTransaction,
-    care::measurements::{
-        Activity, Arm, Component, HistoryQuery, Kind, MealContext, Reading, bmi, store, trends,
+    access::{self, TenantTransaction},
+    care::{
+        measurements::{
+            Activity, Arm, Component, HistoryQuery, Kind, MealContext, Reading, bmi, store, trends,
+        },
+        review_prompts::page::adult,
+        weekly_recap::household_zone,
     },
+    entities::person,
     errors::OperationError,
+    identity::browser::BrowserPage,
 };
 
 #[derive(Clone, Copy, Serialize)]
@@ -38,6 +47,7 @@ pub struct Report {
     pub(crate) weight_average: Option<WeightAverage>,
     pub(crate) weight_hidden: bool,
     pub(crate) reveal_weight: bool,
+    pub(crate) photos: Vec<Photo>,
 }
 
 impl Report {
@@ -74,6 +84,135 @@ impl Report {
         self.weight_average
             .as_ref()
             .map(|_| trends::Display::AverageOnly)
+    }
+
+    fn pressure_readings(&self) -> &[ReportReading] {
+        self.series
+            .iter()
+            .find(|series| self.show_readings && series.kind == Kind::BloodPressure)
+            .map_or(&[], |series| series.readings.as_slice())
+    }
+
+    pub(crate) async fn has_photos(
+        &self,
+        tenant: &TenantTransaction,
+    ) -> Result<bool, OperationError> {
+        let ids: Vec<_> = self
+            .pressure_readings()
+            .iter()
+            .map(|row| row.reading.portable_id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(false);
+        }
+        Ok(!store::photo::available(tenant, &ids).await?.is_empty())
+    }
+
+    pub(crate) async fn include_photos(
+        &mut self,
+        tenant: &TenantTransaction,
+    ) -> Result<(), OperationError> {
+        let rows = self.pressure_readings();
+        let ids: Vec<_> = rows.iter().map(|row| row.reading.portable_id).collect();
+        let mut saved: HashMap<_, _> = store::photo::load(tenant, &ids)
+            .await?
+            .into_iter()
+            .collect();
+        self.photos = rows
+            .iter()
+            .filter_map(|row| {
+                let reading = &row.reading;
+                Some(Photo {
+                    revision: (reading.portable_id, reading.version),
+                    observed_at: reading.observed_at,
+                    time_zone: reading.time_zone.clone(),
+                    components: row.display_components.clone(),
+                    jpeg: saved.remove(&reading.portable_id)?,
+                })
+            })
+            .collect();
+        Ok(())
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct Photo {
+    #[serde(skip)]
+    revision: (Uuid, i64),
+    observed_at: chrono::DateTime<chrono::FixedOffset>,
+    time_zone: String,
+    components: Vec<Component>,
+    #[serde(serialize_with = "photo_source")]
+    jpeg: Vec<u8>,
+}
+
+fn photo_source<S: serde::Serializer>(jpeg: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg)))
+}
+
+pub(crate) struct PdfSelection {
+    membership: (i64, i64, i32),
+    weight: Option<trends::Display>,
+    notes: Vec<(Uuid, i64)>,
+    photos: Vec<(Uuid, i64)>,
+}
+
+impl PdfSelection {
+    pub(crate) fn new(tenant: &TenantTransaction, report: &Report) -> Self {
+        Self {
+            membership: Self::membership(tenant),
+            weight: report.weight_access(),
+            notes: report.selected_notes(),
+            photos: report.photos.iter().map(|photo| photo.revision).collect(),
+        }
+    }
+
+    fn membership(tenant: &TenantTransaction) -> (i64, i64, i32) {
+        (
+            tenant.scope().household_id,
+            tenant.membership().id,
+            tenant.membership().permissions_version,
+        )
+    }
+
+    pub(crate) async fn verify(
+        &self,
+        page: &BrowserPage,
+        people: &[i64],
+    ) -> Result<(), OperationError> {
+        let tenant = &page.tenant;
+        use sea_orm::sea_query::ExprTrait;
+        let [person_id] = *people else {
+            return Err(OperationError::Forbidden);
+        };
+        if Self::membership(tenant) != self.membership {
+            return Err(OperationError::Forbidden);
+        }
+        let subject = access::person_queries::household_people(tenant.scope())
+            .filter(person::Column::Id.eq(person_id));
+        if self.weight.is_some() || !self.notes.is_empty() {
+            let current = subject
+                .clone()
+                .one(tenant.transaction())
+                .await?
+                .ok_or(OperationError::Forbidden)?;
+            require_weight_access(tenant, &current.portable_id, self.weight).await?;
+            require_current_notes(tenant, &current.portable_id, &self.notes).await?;
+        }
+        let mut allowed = Expr::exists(
+            subject
+                .select_only()
+                .column(person::Column::Id)
+                .into_query(),
+        )
+        .and(store::photo::current(tenant, person_id, &self.photos)?);
+        if !access::can_manage_household(tenant) {
+            let today = Utc::now()
+                .with_timezone(&household_zone(tenant).await?)
+                .date_naive();
+            allowed = allowed.and(adult(tenant, today)?);
+        }
+        page.finish_query(allowed).await
     }
 }
 

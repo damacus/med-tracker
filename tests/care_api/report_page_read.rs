@@ -1,9 +1,11 @@
 use super::*;
 use crate::people_read::authority::guarded_child;
 use crate::signed_in_page::{
-    PageQueryBudget, boot_page_server, change_after_query, close_page_server, wait_for_share,
+    PageQueryBudget, boot_page_server, change_after_matching_query, change_after_query,
+    close_page_server, wait_for_share,
 };
 use axum::http::{StatusCode, header};
+use chrono::Utc;
 use med_tracker::models::_entities::{households, people};
 use sea_orm::{
     QuerySelect, TransactionTrait,
@@ -70,6 +72,279 @@ async fn measurement_report_returns_to_the_originating_history_only_from_health(
         assert_eq!(links, expected);
     }
     close_page_server(boot, server, app).await;
+}
+
+#[tokio::test]
+async fn reading_photo_report_rejects_stale_selection() {
+    let app = Application::new().await;
+    let fixture = &app.fixture;
+    let session = platform::fixture_session(&app, fixture.account.id).await;
+    let path = format!("{}/measurements", base(fixture));
+    let (boot, server) = boot_page_server(&app).await;
+    let page = server
+        .get(&path)
+        .add_header(header::COOKIE, session.as_str())
+        .await;
+    assert_eq!(page.status_code(), StatusCode::OK, "{}", page.text());
+    let cookies = format!(
+        "{session}; medtracker_csrf={}",
+        page.cookie("medtracker_csrf").value()
+    );
+    let html = scraper::Html::parse_document(&page.text());
+    let csrf_selector = scraper::Selector::parse(
+        "form[action$='/reports/measurements'] input[name=authenticity_token]",
+    )
+    .unwrap();
+    let csrf = html
+        .select(&csrf_selector)
+        .next()
+        .unwrap()
+        .attr("value")
+        .unwrap();
+    let viewer_id = fixture.account.id.to_string();
+    let person_id = fixture.adult.id.to_string();
+    let response = server
+        .post(&path)
+        .add_header("sec-fetch-site", "same-origin")
+        .add_header(header::COOKIE, cookies.as_str())
+        .form(&[
+            ("authenticity_token", csrf),
+            ("viewer_id", &viewer_id),
+            ("person_id", &person_id),
+            ("start_date", START),
+            ("end_date", END),
+            ("pulse", "1"),
+            ("readings", "1"),
+            ("photo_person_id", &person_id),
+            ("include_photos", "1"),
+            ("output", "pdf"),
+        ])
+        .await;
+    assert_eq!(response.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(response.header(header::CACHE_CONTROL), "no-store");
+    assert!(!response.as_bytes().starts_with(b"%PDF"));
+    let audits = security_audit_events::Entity::find()
+        .filter(security_audit_events::Column::HouseholdId.eq(fixture.household.id))
+        .filter(security_audit_events::Column::EventType.eq("measurement_report.downloaded"))
+        .all(&fixture.admin)
+        .await
+        .unwrap();
+    assert!(audits.is_empty());
+    close_page_server(boot, server, app).await;
+}
+
+async fn record_pressure_photo(
+    app: &Application,
+    session: &str,
+    person: &people::Model,
+    observed_at: &str,
+    brightness: u8,
+) -> (uuid::Uuid, Vec<u8>) {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    let fixture = &app.fixture;
+    let path = format!(
+        "/households/{}/people/{}/measurements",
+        fixture.household.slug, person.id
+    );
+    let (cookie, html) = platform::form_page(
+        app,
+        session,
+        &format!("{path}?record=true&kind=blood_pressure"),
+    )
+    .await;
+    let field = |name| platform::hidden_field(&html, name);
+    let id = field("id");
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .encode_image(&image::RgbImage::from_pixel(
+            160,
+            120,
+            image::Rgb([brightness; 3]),
+        ))
+        .unwrap();
+    let encoded = STANDARD.encode(jpeg);
+    let response = platform::post_form(
+        app,
+        &cookie,
+        &path,
+        &[
+            ("authenticity_token", &field("authenticity_token")),
+            ("id", &id),
+            ("viewer_id", &fixture.account.id.to_string()),
+            ("person_id", &person.portable_id),
+            ("standalone", "true"),
+            ("kind", "blood_pressure"),
+            ("local", observed_at),
+            ("zone", "Europe/London"),
+            ("systolic", "121"),
+            ("diastolic", "79"),
+            ("action", "create"),
+            ("reading_photo", &encoded),
+            ("photo_binding", &field("photo_binding")),
+        ],
+    )
+    .await;
+    assert_eq!(response.status().as_u16(), 200);
+    let photo = app
+        .client
+        .get(format!("{}{path}/{id}/photo/1", app.origin))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert!(photo.status().is_success());
+    (id.parse().unwrap(), photo.bytes().await.unwrap().to_vec())
+}
+
+#[derive(Clone, Copy, Debug)]
+enum PhotoReportRace {
+    CorrectAfterLoad,
+    CorrectAtAudit,
+    DeleteAtAudit,
+    RevokeAtAudit,
+    UnrelatedEdit,
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reading_photo_report_checks_visible_revisions_after_render_and_audit() {
+    use PhotoReportRace::*;
+
+    for race in [
+        CorrectAfterLoad,
+        CorrectAtAudit,
+        DeleteAtAudit,
+        RevokeAtAudit,
+        UnrelatedEdit,
+    ] {
+        let app = Application::new().await;
+        let fixture = &app.fixture;
+        let session = platform::fixture_session(&app, fixture.account.id).await;
+        let (id, jpeg) =
+            record_pressure_photo(&app, &session, &fixture.adult, "2025-01-08T10:30", 64).await;
+        let (unrelated, excluded) = if matches!(race, UnrelatedEdit) {
+            record_pressure_photo(&app, &session, &fixture.adult, "2025-01-15T10:30", 128).await
+        } else {
+            (id, Vec::new())
+        };
+        let path = format!("{}/measurements", base(fixture));
+        let viewer_id = fixture.account.id.to_string();
+        let person_id = fixture.adult.id.to_string();
+        let fields = [
+            ("viewer_id", viewer_id.as_str()),
+            ("person_id", person_id.as_str()),
+            ("start_date", START),
+            ("end_date", END),
+            ("blood_pressure", "1"),
+            ("readings", "1"),
+        ];
+        let admin = fixture.admin.clone();
+        let membership = fixture.membership.clone();
+        let (server, armed) = change_after_matching_query(
+            &app,
+            move |sql| match race {
+                CorrectAfterLoad => {
+                    sql.starts_with("SELECT") && sql.contains("\", \"measurement_photos\".\"jpeg\"")
+                }
+                _ => sql.starts_with("INSERT INTO \"security_audit_events\""),
+            },
+            async move || {
+                if matches!(race, RevokeAtAudit) {
+                    let mut current = membership.clone().into_active_model();
+                    current.revoked_at = Set(Some(Utc::now().naive_utc()));
+                    current.permissions_version = Set(membership.permissions_version + 1);
+                    current.update(&admin).await.unwrap();
+                    return;
+                }
+                let target = if matches!(race, UnrelatedEdit) {
+                    unrelated
+                } else {
+                    id
+                };
+                let mut change = Query::update();
+                change
+                    .table("measurements")
+                    .value("version", 2_i64)
+                    .and_where(Expr::col("id").eq(target));
+                if matches!(race, DeleteAtAudit) {
+                    change.value("deleted_at", Utc::now().naive_utc());
+                }
+                let changed = admin
+                    .execute_raw(admin.get_database_backend().build(&change))
+                    .await
+                    .unwrap();
+                assert_eq!(changed.rows_affected(), 1);
+            },
+        )
+        .await;
+        let submit = async |parameters: &[(&str, &str)]| {
+            let initial = server
+                .get(&path)
+                .add_header(header::COOKIE, session.as_str())
+                .await;
+            let cookie = format!(
+                "{session}; medtracker_csrf={}",
+                initial.cookie("medtracker_csrf").value()
+            );
+            let csrf = platform::hidden_field(&initial.text(), "authenticity_token");
+            server
+                .post(&path)
+                .add_header("sec-fetch-site", "same-origin")
+                .add_header(header::COOKIE, cookie.as_str())
+                .form(&[parameters, &[("authenticity_token", csrf.as_str())]].concat())
+                .await
+        };
+        let contains_photo =
+            |pdf: &[u8], photo: &[u8]| pdf.windows(photo.len()).any(|part| part == photo);
+        if matches!(race, UnrelatedEdit) {
+            let preview = submit(&[fields.as_slice(), &[("output", "preview")]].concat()).await;
+            assert_eq!(preview.status_code(), 200, "{}", preview.text());
+            let document = scraper::Html::parse_document(&preview.text());
+            let selector = scraper::Selector::parse("input[name=include_photos]").unwrap();
+            let opt_in = document.select(&selector).next().unwrap();
+            assert!(opt_in.attr("checked").is_none());
+            assert!(!preview.text().contains("data:image/jpeg"));
+            let ordinary = submit(&[fields.as_slice(), &[("output", "pdf")]].concat()).await;
+            assert_eq!(ordinary.status_code(), 200);
+            assert!(!contains_photo(ordinary.as_bytes(), &jpeg));
+        }
+        armed.store(true, Ordering::SeqCst);
+        let response = submit(
+            &[
+                fields.as_slice(),
+                &[
+                    ("output", "pdf"),
+                    ("include_photos", "1"),
+                    ("photo_person_id", &person_id),
+                ],
+            ]
+            .concat(),
+        )
+        .await;
+        assert!(!armed.load(Ordering::SeqCst), "{race:?}");
+        assert_eq!(response.header(header::CACHE_CONTROL), "no-store");
+        let audits = security_audit_events::Entity::find()
+            .filter(security_audit_events::Column::HouseholdId.eq(fixture.household.id))
+            .filter(security_audit_events::Column::EventType.eq("measurement_report.downloaded"))
+            .all(&fixture.admin)
+            .await
+            .unwrap();
+        if matches!(race, UnrelatedEdit) {
+            assert_eq!(response.status_code(), 200, "{race:?}");
+            assert!(contains_photo(response.as_bytes(), &jpeg));
+            assert!(!contains_photo(response.as_bytes(), &excluded));
+            assert_eq!(audits.len(), 2);
+            assert!(audits.iter().any(|audit| audit.metadata == json!({
+                "person_id": fixture.adult.id, "format": "pdf", "outcome": "success", "includes_photos": true,
+            })));
+        } else {
+            assert_eq!(response.status_code(), StatusCode::FORBIDDEN, "{race:?}");
+            assert!(!response.as_bytes().starts_with(b"%PDF"));
+            assert!(audits.is_empty(), "{race:?}");
+        }
+        drop(server);
+        app.close().await;
+    }
 }
 
 #[tokio::test]

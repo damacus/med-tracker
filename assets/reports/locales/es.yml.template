@@ -232,7 +232,33 @@ es:
       linked_to_health_event: ya se ha vinculado a este evento de salud
       on_or_after_start_date: debe ser igual o posterior a la fecha de inicio
   measurements:
+    view_photo: "Ver foto del tensiómetro"
+    enlarge_photo: "Ampliar foto del tensiómetro"
+    photo:
+      discarded: "No se ha guardado la foto. Elige la foto de nuevo para incluirla con esta lectura."
+      take: "Tomar una foto"
+      context_changed: "El formulario de la lectura cambió mientras la foto estaba abierta. Vuelve a cargar la página antes de guardar."
+      label: "Foto del tensiómetro (opcional)"
+      crop: "Recortar foto del tensiómetro"
+      frame: "Ajusta los cuatro bordes para encuadrar solo la pantalla del tensiómetro. Mantén los números en posición vertical."
+      frame_preview: "Vista previa de la foto con el marco de recorte"
+      left: "Borde izquierdo"
+      right: "Borde derecho"
+      top: "Borde superior"
+      bottom: "Borde inferior"
+      review: "Revisar el recorte"
+      adjust: "Ajustar el recorte"
+      remove: "Quitar la foto"
+      opening: "Abriendo la foto…"
+      open_error: "No se pudo abrir la foto. Elige un JPEG o PNG de menos de 20 MB y 24 megapíxeles, o introduce la lectura manualmente."
+      crop_error: "No se pudo preparar el recorte. Ajusta los bordes o quita la foto."
+      check_values: "Comprueba todos los valores con la foto y corrígelos si es necesario."
+      manual_values: "Introduce manualmente los valores que falten y compruébalos con la foto."
+      finish_review: "Revisa el recorte o quita la foto antes de guardar."
+      confirm: "He comprobado los valores con la foto."
     report_labels:
+      include_photos: "Incluir fotos de la presión arterial en el PDF"
+      photo_appendix: "Fotos de la presión arterial"
       person: "Persona"
       from: "Desde"
       to: "Hasta"
@@ -766,6 +792,15 @@ es:
       schedule: "%{person} · %{frequency}"
       person_medication: "%{person} · medicamento sin horario"
       no_frequency: Sin frecuencia
+    record_measurement:
+      height: "Registrar altura"
+      temperature: "Registrar temperatura"
+      blood_pressure: "Registrar presión arterial"
+      pulse: "Registrar pulso"
+      oxygen_saturation: "Registrar saturación de oxígeno"
+      blood_glucose: "Registrar glucosa en sangre"
+      pain: "Registrar dolor"
+      body_measurement: "Registrar medidas corporales"
     commands:
       add_medication:
         title: Añadir medicamento

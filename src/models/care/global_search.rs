@@ -19,6 +19,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 mod disclosure;
+mod health;
 mod sources;
 
 const LIMIT: usize = 12;
@@ -110,12 +111,13 @@ pub(crate) async fn html_page(
     slug: &str,
     query: &str,
     labels: &Value,
+    locale: &str,
     today: NaiveDate,
 ) -> Result<(Vec<SearchResult>, ShellIdentity), OperationError> {
     if query.trim().is_empty() {
         return Ok((Vec::new(), page.finish_layout().await?));
     }
-    let (results, current) = search(&page.tenant, slug, query, labels, today).await?;
+    let (results, current) = search(&page.tenant, slug, query, labels, locale, today).await?;
     Ok((results, page.finish_actor(current).await?))
 }
 
@@ -124,9 +126,10 @@ pub(crate) async fn json_page(
     slug: &str,
     query: &str,
     labels: &Value,
+    locale: &str,
     today: NaiveDate,
 ) -> Result<Vec<SearchResult>, OperationError> {
-    let (results, current) = search(&page.tenant, slug, query, labels, today).await?;
+    let (results, current) = search(&page.tenant, slug, query, labels, locale, today).await?;
     page.finish_query(current).await?;
     Ok(results)
 }
@@ -136,10 +139,11 @@ pub async fn query(
     slug: &str,
     query: &str,
     labels: &Value,
+    locale: &str,
     today: NaiveDate,
 ) -> Result<Vec<SearchResult>, OperationError> {
     access::recheck(tenant).await?;
-    let (results, current) = search(tenant, slug, query, labels, today).await?;
+    let (results, current) = search(tenant, slug, query, labels, locale, today).await?;
     access::person_queries::household_people(tenant.scope())
         .filter(person::Column::Id.eq(tenant.membership().person_id))
         .filter(current)
@@ -158,6 +162,7 @@ async fn search(
     slug: &str,
     query: &str,
     labels: &Value,
+    locale: &str,
     today: NaiveDate,
 ) -> Result<(Vec<SearchResult>, Expr), OperationError> {
     let query = query.trim();
@@ -178,6 +183,9 @@ async fn search(
         }
     }
     if query.chars().count() >= 2 {
+        results.extend(health::shortcuts(
+            tenant, &actor, slug, query, labels, locale,
+        ));
         results.extend(records(tenant, slug, query, labels).await?);
     }
     results.retain(|result| result.score > 0);

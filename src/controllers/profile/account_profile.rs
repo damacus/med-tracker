@@ -63,6 +63,10 @@ pub fn routes() -> Routes {
             get(history::measurements::index),
         )
         .add(
+            "/care-history/{person_id}/measurements/{reading}/photo/{version}",
+            get(history::measurements::photo),
+        )
+        .add(
             "/care-history/{person_id}/measurements/export",
             get(history::measurements::export),
         )

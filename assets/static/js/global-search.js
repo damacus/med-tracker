@@ -151,7 +151,11 @@
   }
 
   function addResult(result, group) {
-    if (typeof result.path !== 'string' || !result.path.startsWith(`/households/${panel.dataset.household}/`) || result.path.startsWith('//')) return;
+    if (typeof result.path !== 'string') return;
+    if (!result.path.startsWith(`/households/${panel.dataset.household}/`)) {
+      const personal = /^\/profile\/care-history\/\d+(?:\/referrals\?household=([^&]+)&locale=[a-z]{2})?$/.exec(result.path);
+      if (result.type !== 'command' || !personal || (personal[1] && personal[1] !== panel.dataset.household)) return;
+    }
     const link = document.createElement('a');
     link.href = result.path;
     link.className = 'block rounded-lg border border-transparent p-3 hover:border-primary hover:bg-base-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary';

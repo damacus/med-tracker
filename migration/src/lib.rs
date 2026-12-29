@@ -69,6 +69,7 @@ mod m20261221_000063_condition_consultation;
 mod m20261221_000064_care_action_snapshot;
 mod m20261221_000065_recorded_medication_name;
 mod m20261228_000066_connected_services;
+mod m20261228_000067_measurement_photos;
 mod native_authentication;
 pub mod provision;
 pub use m20261006_000003_canonical_take_identity::CANONICAL_CLIENT_UUID_SQL;
@@ -147,6 +148,7 @@ impl MigratorTrait for StandardMigrator {
             Box::new(m20261221_000064_care_action_snapshot::Migration),
             Box::new(m20261221_000065_recorded_medication_name::Migration),
             Box::new(m20261228_000066_connected_services::Migration),
+            Box::new(m20261228_000067_measurement_photos::Migration),
         ]
     }
 }

@@ -8,6 +8,7 @@ function fixture({ native = true, enhanced = true, fetchResult, timers = { setTi
   const queued = [];
   const searches = [];
   class Element {
+    dataset = {};
     constructor() { this.children = []; this.attributes = new Map(); this.listeners = new Map(); this.textContent = ''; }
     setAttribute(name, value) { this.attributes.set(name, String(value)); }
     getAttribute(name) { return this.attributes.get(name) ?? null; }
@@ -89,6 +90,17 @@ function fixture({ native = true, enhanced = true, fetchResult, timers = { setTi
     navigationCloses() { return navigationCloses; },
   };
 }
+
+test('Health commands reach personal history and referrals for this household', async () => {
+  const paths = ['/profile/care-history/123', '/profile/care-history/123/referrals?household=synthetic-household&locale=en'];
+  const results = [...paths, '/profile/care-history/123/referrals?household=other&locale=en', '/profile/security']
+    .map(path => ({ type: 'command', path }));
+  const ui = fixture({ fetchResult: () => ({ ok: true, json: async () => ({ results }) }) });
+  ui.panel.dataset.typeCommand = 'Commands';
+  ui.openSearch();
+  await new Promise(setImmediate);
+  assert.deepEqual(ui.results.children[0].children.slice(1).map(link => link.href), paths);
+});
 
 test('Ctrl+K closes a native household disclosure before its queued toggle updates mirrored state', () => {
   const ui = fixture();

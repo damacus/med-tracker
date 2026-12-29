@@ -46,6 +46,12 @@ pub fn routes() -> Routes {
             get(measurements::index).post(measurements::submit),
         )
         .add(
+            "/{slug}/people/{id}/measurements/{reading}/photo/{version}",
+            get(measurements::photo::show).layer(axum::middleware::map_response(
+                measurements::trend::no_store,
+            )),
+        )
+        .add(
             "/{slug}/people/{id}/measurements/trend",
             get(measurements::trend::index)
                 .post(measurements::trend::save)

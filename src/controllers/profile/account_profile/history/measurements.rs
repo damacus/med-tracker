@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
 struct ResponseBody {
+    #[serde(skip)]
+    photos: Vec<uuid::Uuid>,
     #[serde(flatten)]
     history: History,
     #[serde(skip)]
@@ -281,6 +283,7 @@ fn render_catalogue(
         .map(|reading| {
             json!({
                 "reading": reading,
+                "photo": body.photos.contains(&reading.portable_id),
                 "observed": observed(reading, &labels),
             })
         })
@@ -428,14 +431,22 @@ async fn read(
             } else {
                 store::personal_list(transaction, person_id, &query).await?
             };
+            let history = measurements::history_projected(
+                rows,
+                &query,
+                &scope,
+                query.kind != Kind::BodyWeight
+                    || (!html && selection.display.measurement_catalogue),
+            )?;
+            let photos = if html && query.kind == Kind::BloodPressure && !history.data.is_empty() {
+                let ids: Vec<_> = history.data.iter().map(|row| row.portable_id).collect();
+                store::photo::personal_available(transaction, person_id, &ids).await?
+            } else {
+                Vec::new()
+            };
             Ok(ResponseBody {
-                history: measurements::history_projected(
-                    rows,
-                    &query,
-                    &scope,
-                    query.kind != Kind::BodyWeight
-                        || (!html && selection.display.measurement_catalogue),
-                )?,
+                photos,
+                history,
                 subject_name,
             })
         },
@@ -472,6 +483,7 @@ fn stale_note() -> OperationError {
 }
 
 enum Disclosure<'a> {
+    Photo(uuid::Uuid, i64),
     View(&'a TeraView),
     Export(Option<(uuid::Uuid, i64)>),
 }
@@ -498,9 +510,14 @@ async fn for_subject<T>(
         .await?;
         match disclosure {
             Disclosure::View(view) => view.check_history(principal, &transaction).await?,
-            Disclosure::Export(_) => principal.check_history_session(&transaction).await?,
+            Disclosure::Export(_) | Disclosure::Photo(..) => {
+                principal.check_history_session(&transaction).await?
+            }
         }
         history::authorize_subject(&transaction, actor, subject).await?;
+        if let Disclosure::Photo(id, version) = disclosure {
+            store::photo::personal_verify(&transaction, subject.get(), id, version).await?;
+        }
         if let Disclosure::Export(Some((id, version))) = disclosure {
             store::verify_personal_note(&transaction, subject.get(), id, version)
                 .await?
@@ -537,4 +554,46 @@ async fn for_subject<T>(
         )
         .await),
     }
+}
+
+pub(in crate::controllers::profile::account_profile) async fn photo(
+    State(ctx): State<AppContext>,
+    Path((person, id, version)): Path<(i64, uuid::Uuid, i64)>,
+    session: Session<SessionPgPool>,
+    request: Option<Extension<LocoRequestId>>,
+) -> Response {
+    let trace = request_id(request);
+    let response = async {
+        if person <= 0 {
+            return Err(StatusCode::BAD_REQUEST.into_response());
+        }
+        let subject = PersonId::from_database(person);
+        let (principal, actor, transaction) =
+            authenticate(&ctx, &session, &trace, Some(subject)).await?;
+        for_subject(
+            &ctx,
+            (transaction, Disclosure::Photo(id, version)),
+            &principal,
+            &actor,
+            &trace,
+            subject,
+            async |db| store::photo::personal_load(db, person, id, version).await,
+        )
+        .await
+    }
+    .await;
+    no_store(
+        match response {
+            Ok(jpeg) => (
+                [
+                    (header::CONTENT_TYPE, "image/jpeg"),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                ],
+                jpeg,
+            )
+                .into_response(),
+            Err(response) => response,
+        },
+        &trace,
+    )
 }

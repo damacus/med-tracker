@@ -7,6 +7,10 @@
     <input type="hidden" name="etag" value="{{ draft.etag }}">
     <input type="hidden" name="standalone" value="true">
     <input type="hidden" name="kind" value="{{ draft.kind }}" data-measurement-kind>
+    {% if photo_binding %}
+    <input type="hidden" name="photo_binding" value="{{ photo_binding }}">
+    <script type="module" src="/assets/{{ asset_version }}/js/reading-photo.js"></script>
+    {% endif %}
     {% if not editing %}
     <div data-measurement-picker hidden>
       <div class="grid gap-2">
@@ -71,6 +75,49 @@
       </div>
     </fieldset>
     <fieldset data-measurement-fields="blood_pressure"{% if draft.kind != "blood_pressure" %} disabled hidden{% endif %}>
+      {% if photo_binding %}
+      <div data-reading-photo class="mb-4 space-y-3" hidden>
+        <div class="grid gap-1">
+          <label for="reading-photo-file" class="font-semibold">{{ m.photo.label }}</label>
+          <div class="flex flex-wrap gap-2">
+            <input id="reading-photo-file" type="file" accept="image/jpeg,image/png" class="file-input w-full min-w-0 basis-56 grow" data-photo-file>
+            <input type="file" accept="image/jpeg,image/png" capture="environment" data-photo-camera hidden>
+            <button type="button" class="btn btn-soft btn-primary" data-photo-take hidden>{{ m.photo.take }}</button>
+          </div>
+        </div>
+        <fieldset data-photo-crop class="space-y-3" hidden>
+          <legend class="font-semibold">{{ m.photo.crop }}</legend>
+          <p class="text-sm">{{ m.photo.frame }}</p>
+          <canvas class="mx-auto block max-h-72 max-w-full object-contain" width="1" height="1" role="img" aria-label="{{ m.photo.frame_preview }}" data-photo-preview></canvas>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="grid gap-1">{{ m.photo.left }}
+              <input type="range" min="0" max="100" value="0" class="range w-full">
+            </label>
+            <label class="grid gap-1">{{ m.photo.right }}
+              <input type="range" min="0" max="100" value="100" class="range w-full">
+            </label>
+            <label class="grid gap-1">{{ m.photo.top }}
+              <input type="range" min="0" max="100" value="0" class="range w-full">
+            </label>
+            <label class="grid gap-1">{{ m.photo.bottom }}
+              <input type="range" min="0" max="100" value="100" class="range w-full">
+            </label>
+          </div>
+          <button type="button" class="btn btn-soft btn-primary">{{ m.photo.review }}</button>
+        </fieldset>
+        <div data-photo-review class="space-y-3" hidden>
+          <img data-photo-reviewed-image class="mx-auto block max-h-72 max-w-full object-contain" alt="{{ m.photo.crop }}">
+          <button type="button" class="btn btn-soft btn-primary">{{ m.photo.adjust }}</button>
+        </div>
+        <button type="button" class="btn btn-soft btn-error" data-photo-remove hidden>{{ m.photo.remove }}</button>
+        <p tabindex="-1" role="status" data-photo-status
+           data-opening="{{ m.photo.opening }}" data-open-error="{{ m.photo.open_error }}"
+           data-crop-error="{{ m.photo.crop_error }}" data-check-values="{{ m.photo.check_values }}"
+           data-manual-values="{{ m.photo.manual_values }}" data-finish-review="{{ m.photo.finish_review }}"
+           data-context-changed="{{ m.photo.context_changed }}"></p>
+        <input type="hidden" name="reading_photo">
+      </div>
+      {% endif %}
       <div class="grid gap-4 sm:grid-cols-2">
         <div>
           <label for="reading-systolic" class="font-semibold">{{ m.systolic }}</label>
@@ -108,13 +155,21 @@
           </select>
         </label>
       </div>
+      {% if photo_binding %}
+      <div data-photo-confirmation class="mt-4" hidden>
+        <label class="flex items-start gap-2">
+          <input type="checkbox" class="checkbox" required disabled>
+          <span>{{ m.photo.confirm }}</span>
+        </label>
+      </div>
+      {% endif %}
     </fieldset>
 <fieldset class="space-y-3" data-measurement-fields="pulse"{% if draft.kind != "pulse" %} disabled hidden{% endif %}>
   <div class="flex flex-wrap items-end gap-3">
     <label class="grid min-w-36 grow gap-2"><span class="font-semibold">{{ m.pulse }}</span>
-      <input name="value" inputmode="decimal" class="input w-full min-w-0" required value="{% if draft.kind == "pulse" %}{{ draft.value }}{% endif %}" aria-describedby="reading-pulse-unit">
+      <input name="value" inputmode="decimal" class="input w-full min-w-0" required value="{% if draft.kind == "pulse" %}{{ draft.value }}{% endif %}" aria-describedby="reading-pulse-only-unit">
     </label>
-    <span id="reading-pulse-unit" class="self-end pb-3">bpm</span>
+    <span id="reading-pulse-only-unit" class="self-end pb-3">bpm</span>
   </div>
   <label class="grid gap-2"><span class="font-semibold">{{ m.activity_optional }}</span>
   <select name="activity" class="select w-full">

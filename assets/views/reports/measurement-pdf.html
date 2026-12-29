@@ -1,9 +1,24 @@
 {% extends "reports/pdf_base.html" %}
 {% block context %}{{ report.person }} · {{ report.range.start }} – {{ report.range.end }}{% endblock context %}
-{% block content %}
-<style>
+{% block document_style %}
 .measurement-report, .measurement-report section { break-inside: auto; page-break-inside: auto; }
 .measurement-report figure { break-inside: avoid; page-break-inside: avoid; }
-</style>
+.measurement-photo-appendix { break-inside: auto; page-break-inside: auto; }
+.measurement-photo-appendix figure { margin: 0 0 5mm; break-inside: avoid; page-break-inside: avoid; }
+.measurement-photo-appendix img { display: block; max-width: 100%; max-height: 85mm; }
+{% endblock document_style %}
+{% block content %}
 {% include "reports/measurement-content.html" %}
+{% if report.photos %}
+{% set m = labels.measurements %}
+<section class="pdf-appendix measurement-photo-appendix">
+  <h2>{{ labels.measurements.report_labels.photo_appendix }}</h2>
+  {% for photo in report.photos %}
+  <figure>
+    <img src="{{ photo.jpeg }}" alt="{{ labels.measurements.blood_pressure }}">
+    <figcaption>{{ photo.observed_at }} ({{ photo.time_zone }}){% for component in photo.components %} · {{ m[component.code] | default(value=component.code) }} {{ component.value }} {{ component.unit }}{% endfor %}</figcaption>
+  </figure>
+  {% endfor %}
+</section>
+{% endif %}
 {% endblock content %}

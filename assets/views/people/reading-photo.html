@@ -1,0 +1,7 @@
+<details data-reading-photo-view>
+  <summary class="link">{{ m.view_photo }}<span class="sr-only"> {{ observed }} ({{ photo_index }})</span></summary>
+  <a class="link" href="{{ photo_url }}" aria-label="{{ m.enlarge_photo }} {{ observed }} ({{ photo_index }})">
+    <img hidden class="my-2 max-h-80 max-w-full object-contain" alt="{{ m.view_photo }} · {{ observed }}">
+    {{ m.enlarge_photo }}
+  </a>
+</details>

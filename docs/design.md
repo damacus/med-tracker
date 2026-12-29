@@ -35,6 +35,7 @@ Access](user-management.md#household-roles).
 - [Share signed-in page reads within one request](adrs/0031-authenticated-page-reads.md).
 - [Set performance budgets per request and fixture](adrs/0032-page-performance-evidence.md).
 - [Use DaisyUI defaults for web components](adrs/0033-daisyui-component-decisions.md).
+- [Keep a reviewed monitor photo with a blood pressure reading](adrs/0038-reading-photos.md).
 
 Proposed connected services decisions cover [personal connections](adrs/0034-connected-health-services.md),
 [source identity](adrs/0035-imported-health-data.md) and

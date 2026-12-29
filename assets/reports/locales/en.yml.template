@@ -212,6 +212,15 @@ en:
       schedule: "%{person} · %{frequency}"
       person_medication: "%{person} · non-scheduled medication"
       no_frequency: No frequency
+    record_measurement:
+      height: "Record height"
+      temperature: "Record temperature"
+      blood_pressure: "Record blood pressure"
+      pulse: "Record pulse"
+      oxygen_saturation: "Record oxygen saturation"
+      blood_glucose: "Record blood glucose"
+      pain: "Record pain"
+      body_measurement: "Record body measurements"
     commands:
       add_medication:
         title: Add medication
@@ -2005,7 +2014,33 @@ en:
     updated: Notification settings saved.
     update_failed: Failed to save notification settings.
   measurements:
+    view_photo: "View monitor photo"
+    enlarge_photo: "Enlarge monitor photo"
+    photo:
+      discarded: "The photo was not saved. Choose the photo again to include it with this reading."
+      take: "Take photo"
+      context_changed: "The reading form changed while the photo was open. Reload the page before saving."
+      label: "Blood pressure monitor photo (optional)"
+      crop: "Crop monitor photo"
+      frame: "Adjust the four edges so the frame includes only the monitor display. Keep the numbers upright."
+      frame_preview: "Photo preview with crop frame"
+      left: "Left edge"
+      right: "Right edge"
+      top: "Top edge"
+      bottom: "Bottom edge"
+      review: "Review crop"
+      adjust: "Adjust crop"
+      remove: "Remove photo"
+      opening: "Opening photo…"
+      open_error: "Could not open the photo. Choose a JPEG or PNG under 20 MB and 24 megapixels, or enter the reading by hand."
+      crop_error: "Could not prepare the crop. Adjust the edges or remove the photo."
+      check_values: "Check all values against the photo and correct them if needed."
+      manual_values: "Enter any missing values by hand and check them against the photo."
+      finish_review: "Review the crop or remove the photo before saving."
+      confirm: "I checked the values against the photo."
     report_labels:
+      include_photos: "Include blood pressure photos in the PDF"
+      photo_appendix: "Blood pressure photos"
       person: "Person"
       from: "From"
       to: "To"

@@ -11,12 +11,21 @@ pub struct Interaction {
 
 impl Interaction {
     pub async fn observe(journey: &Journey) -> Self {
+        Self::observe_requests(journey, false).await
+    }
+
+    pub async fn observe_with_images(journey: &Journey) -> Self {
+        Self::observe_requests(journey, true).await
+    }
+
+    async fn observe_requests(journey: &Journey, include_images: bool) -> Self {
         let (send, requests) = unbounded_channel();
         journey
             .page
             .on_request(move |request| {
                 if request.is_navigation_request()
                     || matches!(request.resource_type(), "xhr" | "fetch")
+                    || (include_images && request.resource_type() == "image")
                 {
                     let _ = send.send((
                         request.method(),
