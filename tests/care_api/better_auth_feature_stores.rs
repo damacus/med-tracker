@@ -85,10 +85,7 @@ fn code(uri: &str) -> String {
         .unwrap()
         .1
         .into_owned();
-    let secret = String::from_utf8(
-        base32::decode(base32::Alphabet::Rfc4648 { padding: false }, &secret).unwrap(),
-    )
-    .unwrap();
+    let secret = String::from_utf8(base32::RFC4648_NOPAD.decode(&secret).unwrap()).unwrap();
     better_auth::plugins::TwoFactorPlugin::new()
         .generate_totp(&secret)
         .unwrap()
