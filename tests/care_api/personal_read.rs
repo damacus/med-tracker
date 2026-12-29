@@ -622,15 +622,16 @@ async fn measurement_history_withholds_readings_on_mid_request_suspension() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn overview_withholds_weight_when_display_is_hidden_during_load() {
-    check_weight_visibility_change(false).await;
+    check_weight_visibility_change(false, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn health_tiles_withhold_weight_when_display_is_hidden_during_load() {
-    check_weight_visibility_change(true).await;
+    check_weight_visibility_change(true, false).await;
+    check_weight_visibility_change(true, true).await;
 }
 
-async fn check_weight_visibility_change(health: bool) {
+async fn check_weight_visibility_change(health: bool, fragment: bool) {
     let app = Application::new().await;
     let fixture = &app.fixture;
     weight(&app, &app.token().await, 0).await;
@@ -660,10 +661,18 @@ async fn check_weight_visibility_change(health: bool) {
     let first = page_html(&server, &path, &cookie).await;
     assert!(first.contains("53.72"));
     armed.store(true, Ordering::SeqCst);
-    let changed = server
-        .get(&path)
-        .add_header("cookie", cookie.as_str())
-        .await;
+    let request = server.get(&path).add_header("cookie", cookie.as_str());
+    let changed = if fragment {
+        request
+            .add_header("x-medtracker-health-overview", "section")
+            .await
+    } else {
+        request.await
+    };
+    if fragment {
+        assert!(changed.text().contains("data-health-overview"));
+        assert!(!changed.text().contains("<html"));
+    }
     assert!(!armed.load(Ordering::SeqCst));
     assert_eq!(
         changed.status_code(),

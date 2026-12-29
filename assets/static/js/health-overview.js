@@ -1,6 +1,7 @@
 (() => {
   let root = document.querySelector('[data-health-overview]');
   if (!root) return;
+  history.replaceState({ ...history.state, healthPerson: root.dataset.healthOverview }, '');
   let pending;
   let weightRevision = 0;
 
@@ -216,17 +217,24 @@
     root.querySelector('[data-edit-layout]').disabled = true;
     for (const child of root.children) child.inert = !child.contains(feedback);
     try {
-      const response = await fetch(url, { cache: 'no-store', signal: request.signal });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        mode: 'same-origin',
+        redirect: 'manual',
+        headers: { 'X-MedTracker-Health-Overview': 'section' },
+        signal: request.signal,
+      });
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
       if (pending !== request) return;
       if (revision !== weightRevision) return select(url, id, push);
       const next = page.querySelector('[data-health-overview]');
-      if (!response.ok || response.redirected || !next || (id && next.dataset.healthOverview !== id) ||
-          next.dataset.layoutScope.split(':')[0] !== root.dataset.layoutScope.split(':')[0]) {
+      const [viewer, household] = root.dataset.layoutScope.split(':');
+      if (!response.ok || response.redirected || !id || next?.dataset.healthOverview !== id ||
+          next.dataset.layoutScope !== `${viewer}:${household}:${id}`) {
         location.replace(url);
         return;
       }
-      if (push && location.href !== url) history.pushState(null, '', url);
+      if (push && location.href !== url) history.pushState({ healthPerson: id }, '', url);
       root.replaceWith(next);
       root = next;
       bind();
@@ -297,9 +305,14 @@
     root = document.querySelector('[data-health-overview]');
     bind();
   });
-  window.addEventListener('popstate', () => {
-    const option = [...root.querySelectorAll('[data-person-id]')].find(link => link.href === location.href);
-    void select(location.href, option?.dataset.personId, false);
+  window.addEventListener('popstate', event => {
+    const id = event.state?.healthPerson;
+    if (!id) {
+      conceal();
+      location.reload();
+      return;
+    }
+    void select(location.href, id, false);
   });
   window.addEventListener('pagehide', () => {
     conceal();

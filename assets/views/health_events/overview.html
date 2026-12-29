@@ -1,5 +1,3 @@
-{% extends "layouts/base.html" %}
-{% block content %}
 {% set layout = health_labels.overview %}
 {% set profile = "/households/" ~ slug ~ "/people/" ~ person.id %}
 {% set history = profile ~ "/health_events?locale=" ~ lang %}
@@ -94,9 +92,3 @@
   </div>
   {% include "health_events/layout-editor.html" %}
 </section>
-<script src="/assets/{{ asset_version }}/js/person-selector.js" defer></script>
-<script src="/assets/{{ asset_version }}/js/weight-personal.js" defer></script>
-<script src="/assets/{{ asset_version }}/js/weight-trend.js" defer></script>
-<script src="/assets/{{ asset_version }}/js/health-overview.js" defer></script>
-<script src="/assets/{{ asset_version }}/js/health-record.js" defer></script>
-{% endblock content %}
