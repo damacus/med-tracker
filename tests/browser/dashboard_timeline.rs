@@ -924,6 +924,7 @@ async fn dashboard_timeline_records_a_dose_against_its_occurrence() {
                 expect(page.locator(".dashboard-stock li:has(a[href$='/80004'])").get_by_text("7 units", true)).to_be_visible().await.unwrap();
                 let observed: Vec<_> = std::iter::from_fn(|| requests.try_recv().ok()).collect();
                 assert_eq!(observed, [("POST".to_owned(), true, false)]);
+                crate::interaction::expect_no_follow_up(&mut requests).await.unwrap();
                 let medication = medications::Entity::find_by_id(80004)
                     .one(&journey.admin)
                     .await
