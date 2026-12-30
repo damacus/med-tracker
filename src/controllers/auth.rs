@@ -12,6 +12,8 @@ use axum_session_sqlx::SessionPgPool;
 use loco_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
+const PASSKEY_SIGN_IN: &str = "passkey_sign_in";
+
 #[derive(Deserialize)]
 struct Login {
     email: String,
@@ -22,6 +24,13 @@ struct Login {
 #[derive(Deserialize)]
 struct Logout {
     authenticity_token: String,
+    continue_to: Option<LogoutContinuation>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum LogoutContinuation {
+    AddPasskey,
 }
 
 #[derive(Deserialize)]
@@ -335,6 +344,7 @@ pub(crate) fn store_invitation_continuation(
 }
 
 pub(crate) fn authenticated_redirect(session: &Session<SessionPgPool>) -> Response {
+    let passkey_sign_in = session.get_remove::<i64>(PASSKEY_SIGN_IN);
     if let Some(query) = session
         .get::<crate::models::identity::authorization::AuthorizationInput>("oauth_pending")
         .and_then(|input| serde_urlencoded::to_string(input.0).ok())
@@ -349,6 +359,9 @@ pub(crate) fn authenticated_redirect(session: &Session<SessionPgPool>) -> Respon
     {
         session.remove("weekly_recap_pending");
         return redirect(&format!("/weekly-recaps/{household}/{week}"));
+    }
+    if passkey_sign_in.is_some_and(|deadline| deadline > chrono::Utc::now().timestamp()) {
+        return redirect("/profile?panel=passkey#security");
     }
     redirect("/")
 }
@@ -406,7 +419,18 @@ async fn sign_out(
     .await
     {
         Ok(response) if response.status < 400 => {
-            session.destroy();
+            match form.continue_to {
+                Some(LogoutContinuation::AddPasskey) => {
+                    session.clear();
+                    session.renew();
+                    session.set_store(true);
+                    session.set(
+                        PASSKEY_SIGN_IN,
+                        (chrono::Utc::now() + chrono::Duration::minutes(10)).timestamp(),
+                    );
+                }
+                None => session.destroy(),
+            }
             let mut redirect = redirect("/login");
             for cookie in response.headers.get_all("set-cookie") {
                 let Ok(value) = cookie.parse() else {

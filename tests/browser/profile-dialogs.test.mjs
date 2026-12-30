@@ -766,29 +766,44 @@ function webauthnHarness(mode) {
   else { button.dataset.securityPasskey = ''; button.dataset.operation = 'synthetic-operation'; error.dataset.proofError = ''; }
   form.append(button);
   root.append(labels, form, error);
+  const recovery = state.document.createElement('form');
+  recovery.dataset.passkeySignIn = '';
+  recovery.hidden = true;
+  if (mode === 'registration') root.append(recovery);
   state.host.append(root);
   state.globals.PublicKeyCredential = { parseCreationOptionsFromJSON: value => value, parseRequestOptionsFromJSON: value => value };
   state.navigator.credentials = { create: async () => ({ toJSON: () => ({ synthetic: true }) }), get: async () => ({ toJSON: () => ({ synthetic: true }) }) };
-  return { state, root, form, button, error };
+  return { state, root, form, button, error, recovery };
 }
 
 for (const [stage, status, code, expected] of [
   ['start', 403, 'SESSION_NOT_FRESH', /sign out.*sign in again/i],
   ['verify', 403, 'SESSION_NOT_FRESH', /sign out.*sign in again/i],
+  ['verify', 400, 'FAILED_TO_VERIFY_REGISTRATION', /could not be registered/i],
+  ['verify', 503, 'SESSION_NOT_FRESH', /may have completed/i],
   ['start', 503, 'UNAVAILABLE', /could not be registered/i],
 ]) {
-  test(`passkey registration explains ${code} at ${stage}`, async () => {
+  test(`passkey registration explains ${status} ${code} at ${stage}`, async () => {
     const { mountAddPasskey } = await import('../../assets/static/js/add-passkey.js');
-    const { state, root, form, button, error } = webauthnHarness('registration');
+    const { state, root, form, button, error, recovery } = webauthnHarness('registration');
+    const signals = [];
+    state.globals.PublicKeyCredential.signalUnknownCredential = async credential => {
+      signals.push(credential);
+      throw Error('Signal rejected by authenticator');
+    };
+    state.navigator.credentials.create = async () => ({ id: 'new-key', toJSON: () => ({ synthetic: true }) });
     state.globals.fetch = async url => stage === 'verify' && url.endsWith('generate-register-options')
-      ? Response.json({ challenge: 'synthetic' }) : Response.json({ code }, { status });
+      ? Response.json({ challenge: 'synthetic', rp: { id: 'example.test' } }) : Response.json({ code }, { status });
     await state.environment(async () => {
       mountAddPasskey(root);
       form.dispatchEvent(new FlowEvent('submit'));
       await settle();
       assert.match(error.textContent, expected);
-      assert.equal(button.disabled, false);
+      assert.equal(recovery.hidden, status !== 403);
+      assert.equal(button.disabled, status === 403 || stage === 'verify' && status >= 500);
       assert.equal(error.hidden, false);
+      assert.deepEqual(signals, stage === 'verify' && status === 403
+        ? [{ rpId: 'example.test', credentialId: 'new-key' }] : []);
     });
   });
 }
@@ -821,7 +836,7 @@ for (const mode of ['registration', 'proof']) {
         (mode === 'registration' ? form : button).dispatchEvent(new FlowEvent(mode === 'registration' ? 'submit' : 'click'));
         await settle();
         const uncertain = ['transport', 'decode', 'server', 'shape'].includes(failure);
-        assert.equal(button.disabled, uncertain);
+        assert.equal(button.disabled, uncertain || mode === 'registration' && failure === 'rejected');
         assert.equal(final.length, ['cancel', 'start'].includes(failure) ? 0 : 1);
         assert.deepEqual(busy, [true, false]);
         assert.equal(error.hidden, false);

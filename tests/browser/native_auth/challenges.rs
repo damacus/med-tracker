@@ -1,9 +1,177 @@
-use med_tracker::models::entities::{identity_session, identity_verification};
+use med_tracker::models::entities::{identity_passkey, identity_session, identity_verification};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, Set,
+    sea_query::Expr,
 };
 
 use super::*;
+
+#[tokio::test]
+#[ignore = "browser journeys run through task test:browser, not the shared --tests lanes"]
+async fn native_passkey_enrolment_recovers_after_signing_in_again() {
+    harness::journey(
+        Viewport {
+            width: 1440,
+            height: 1000,
+        },
+        |journey| {
+            Box::pin(async move {
+                let page = &journey.page;
+                let cdp = page.context().unwrap().new_cdp_session(page).await.unwrap();
+                cdp.send("WebAuthn.enable", Some(json!({"enableUI": false})))
+                    .await
+                    .unwrap();
+                cdp.send(
+                    "WebAuthn.addVirtualAuthenticator",
+                    Some(json!({"options": {
+                        "protocol": "ctap2", "transport": "internal", "hasResidentKey": true,
+                        "hasUserVerification": true, "isUserVerified": true,
+                        "automaticPresenceSimulation": true
+                    }})),
+                )
+                .await
+                .unwrap();
+                harness::sign_in(journey).await;
+                age_registration_session(journey).await;
+                page.goto(&format!("{}/account/security", journey.origin), None)
+                    .await
+                    .unwrap();
+                page.get_by_role(AriaRole::Link, named("Add passkey"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                submit_registration(page).await;
+                expect(page.get_by_role(AriaRole::Button, named("Sign in again")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                for appearance in ["light", "dark"] {
+                    harness::device_appearance(page, appearance).await;
+                    capture_sizes(page, &format!("passkey-sign-in-again-{appearance}")).await;
+                }
+                sign_in_again(page).await;
+
+                let _: Value = page
+                    .evaluate(
+                        r#"() => {
+                const create = navigator.credentials.create.bind(navigator.credentials);
+                navigator.credentials.create = async options => {
+                    await new Promise(resolve => { window.resumePasskeyRegistration = resolve; });
+                    return create(options);
+                };
+            }"#,
+                        None::<&()>,
+                    )
+                    .await
+                    .unwrap();
+                submit_registration(page).await;
+                page.wait_for_function("() => Boolean(window.resumePasskeyRegistration)", None)
+                    .await
+                    .unwrap();
+                age_registration_session(journey).await;
+                let _: Value = page
+                    .evaluate("() => window.resumePasskeyRegistration()", None::<&()>)
+                    .await
+                    .unwrap();
+                let passkeys = || {
+                    identity_passkey::Entity::find()
+                        .filter(identity_passkey::Column::UserId.eq(71001))
+                        .count(&journey.admin)
+                };
+                expect(page.get_by_role(AriaRole::Button, named("Sign in again")))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                assert_eq!(passkeys().await.unwrap(), 0);
+                sign_in_again(page).await;
+
+                submit_registration(page).await;
+                expect(page.get_by_text("Recovered passkey", true))
+                    .to_be_visible()
+                    .await
+                    .unwrap();
+                assert_eq!(passkeys().await.unwrap(), 1);
+                sign_out(page).await;
+                page.get_by_role(AriaRole::Button, named("Sign in with a passkey"))
+                    .click(None)
+                    .await
+                    .unwrap();
+                expect(page.get_by_role(
+                    AriaRole::Button,
+                    named("Open household: Synthetic household"),
+                ))
+                .to_be_visible()
+                .await
+                .unwrap();
+                assert!(native_session(page).await["session"].is_object());
+            })
+        },
+    )
+    .await;
+}
+
+async fn age_registration_session(journey: &harness::Journey) {
+    let session = native_session(&journey.page).await;
+    let id = session["session"]["id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
+    let result = identity_session::Entity::update_many()
+        .col_expr(
+            identity_session::Column::CreatedAt,
+            Expr::value(chrono::Utc::now() - chrono::Duration::days(2)),
+        )
+        .filter(identity_session::Column::Id.eq(id))
+        .exec(&journey.admin)
+        .await
+        .unwrap();
+    assert_eq!(result.rows_affected, 1);
+}
+
+async fn sign_in_again(page: &Page) {
+    let button = page.get_by_role(AriaRole::Button, named("Sign in again"));
+    expect(page.locator("[data-registration-error]"))
+        .to_be_focused()
+        .await
+        .unwrap();
+    page.keyboard().press("Tab", None).await.unwrap();
+    expect(button).to_be_focused().await.unwrap();
+    page.keyboard().press("Enter", None).await.unwrap();
+    expect(page.get_by_role(AriaRole::Heading, named("Welcome back")))
+        .to_be_visible()
+        .await
+        .unwrap();
+    assert_signed_out(page).await;
+    page.get_by_label("Email address", true)
+        .fill("persistence@example.test", None)
+        .await
+        .unwrap();
+    page.get_by_label("Password", true)
+        .fill("password", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Sign in"))
+        .click(None)
+        .await
+        .unwrap();
+    expect(page.get_by_role(AriaRole::Button, named("Register Passkey")))
+        .to_be_enabled()
+        .await
+        .unwrap();
+    assert!(page.url().contains("/profile?panel=passkey"));
+}
+
+async fn submit_registration(page: &Page) {
+    page.get_by_label("Passkey name", true)
+        .fill("Recovered passkey", None)
+        .await
+        .unwrap();
+    page.get_by_role(AriaRole::Button, named("Register Passkey"))
+        .click(None)
+        .await
+        .unwrap();
+}
 
 #[derive(Clone, Copy)]
 enum Rejection {

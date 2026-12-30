@@ -382,6 +382,69 @@ async fn callback(
         .await
         .unwrap()
 }
+
+async fn recover_passkey_through_oidc(
+    app: &Application,
+    issuer: &Issuer,
+    authenticated: &str,
+    email: &str,
+) -> String {
+    let page = app
+        .client
+        .get(format!("{}/profile?panel=passkey", app.origin))
+        .header("cookie", authenticated)
+        .send()
+        .await
+        .unwrap();
+    assert!(page.status().is_success());
+    let cookie = format!("{authenticated}; {}", cookies(&page));
+    let html = page.text().await.unwrap();
+    let csrf = html
+        .split_once("data-passkey-sign-in")
+        .unwrap()
+        .1
+        .split_once("name=\"authenticity_token\" value=\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    let signed_out = super::platform::post_form(
+        app,
+        &cookie,
+        "/logout",
+        &[("authenticity_token", csrf), ("continue_to", "add_passkey")],
+    )
+    .await;
+    assert_eq!(signed_out.status().as_u16(), 303);
+    assert_eq!(signed_out.headers()["location"], "/login");
+    let continuation = signed_out
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .map(|value| value.to_str().unwrap().split(';').next().unwrap())
+        .find(|cookie| cookie.starts_with("medtracker_session="))
+        .expect("renewed browser session cookie");
+    let (authorize, state_cookie) = begin(app, "signin", continuation).await;
+    let code = issuer.code(&authorize, "native-owner-subject", email);
+    let signed_in = callback(app, &authorize, &code, &state_cookie, false).await;
+    assert_eq!(signed_in.headers()["location"], "/auth/passkey/complete");
+    let authenticated = session_cookie(&signed_in);
+    let cookie = format!("{authenticated}; {continuation}");
+    for destination in ["/profile?panel=passkey#security", "/"] {
+        let complete = app
+            .client
+            .get(format!("{}/auth/passkey/complete", app.origin))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(complete.status().as_u16(), 303);
+        assert_eq!(complete.headers()["location"], destination);
+    }
+    authenticated
+}
+
 async fn graph(app: &Application) -> Value {
     let mut state = serde_json::Map::new();
     for (name, table) in [
@@ -1034,6 +1097,7 @@ async fn native_oidc_registration_signin_link_unlink_and_state_replay_use_mounte
     ] {
         assert_eq!(before[name], after[name], "{name}");
     }
+    let cookie = recover_passkey_through_oidc(&app, &issuer, &cookie, &owner_email).await;
     provider_support_retry(&app, &issuer, &cookie, account_id, &owner_email).await;
     let now = chrono::Utc::now().naive_utc();
     household_memberships::ActiveModel {

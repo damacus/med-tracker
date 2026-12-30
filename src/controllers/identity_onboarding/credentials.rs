@@ -157,6 +157,10 @@ pub(crate) async fn passkey(
     }
     let mut data = crate::controllers::medications::rendering::appearance_context();
     data["title"] = json!("Add passkey");
+    let Ok(authenticity_token) = token.authenticity_token() else {
+        return super::rendering::unavailable();
+    };
+    data["authenticity_token"] = json!(authenticity_token);
     match super::security_locale::view(&view, "identity_onboarding/add_passkey.html", data) {
         Ok(response) => (token, [(header::CACHE_CONTROL, "no-store")], response).into_response(),
         Err(_) => super::rendering::unavailable(),
