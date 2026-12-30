@@ -4289,7 +4289,7 @@ dependencies = [
 
 [[package]]
 name = "med-tracker"
-version = "0.6.24"
+version = "0.6.25"
 dependencies = [
  "aes-gcm 0.11.1",
  "async-trait",
@@ -4410,7 +4410,7 @@ dependencies = [
 
 [[package]]
 name = "migration"
-version = "0.6.24"
+version = "0.6.25"
 dependencies = [
  "sea-orm-migration",
  "serde_json",

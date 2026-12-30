@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.25](https://github.com/damacus/med-tracker/compare/v0.6.24...v0.6.25) (2026-12-30)
+
+
+### Bug Fixes
+
+* resume passkey enrolment after sign-in ([5b30656](https://github.com/damacus/med-tracker/commit/5b306560cade0019ca0c93907d52505b9cbb1ae1))
+
 ## [0.6.24](https://github.com/damacus/med-tracker/compare/v0.6.23...v0.6.24) (2026-12-29)
 
 
