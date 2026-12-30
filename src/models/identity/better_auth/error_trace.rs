@@ -15,11 +15,40 @@ impl Middleware for TraceErrors {
     }
     async fn after_request(
         &self,
-        _: &AuthRequest,
+        request: &AuthRequest,
         response: AuthResponse,
     ) -> AuthResult<AuthResponse> {
+        trace_passkey_rejection(request.path(), &response);
         Ok(enrich(response))
     }
+}
+
+fn trace_passkey_rejection(path: &str, response: &AuthResponse) {
+    let stage = match path {
+        "/passkey/generate-register-options" => "options",
+        "/passkey/verify-registration" => "verification",
+        _ => return,
+    };
+    if !(400..600).contains(&response.status) {
+        return;
+    }
+    let body = response.body.json().ok().flatten();
+    let category = match body.as_ref().and_then(|body| body["code"].as_str()) {
+        Some("SESSION_NOT_FRESH") => "session_not_fresh",
+        Some("SESSION_REQUIRED" | "UNAUTHORIZED") => "session_required",
+        Some("CHALLENGE_NOT_FOUND") => "challenge_not_found",
+        Some("FAILED_TO_VERIFY_REGISTRATION") => "verification_failed",
+        Some("INVALID_ORIGIN" | "MISSING_OR_NULL_ORIGIN") => "origin_rejected",
+        _ if response.status >= 500 => "server_error",
+        _ => "request_rejected",
+    };
+    tracing::info!(
+        event.name = "identity.passkey.registration.rejected",
+        medtracker.passkey.stage = stage,
+        error.type = category,
+        http.response.status_code = response.status,
+        "Passkey registration request rejected"
+    );
 }
 
 fn enrich(mut response: AuthResponse) -> AuthResponse {

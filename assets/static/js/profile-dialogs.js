@@ -285,6 +285,10 @@ export function mountProfileDialogs(document) {
       if (!url) return;
       event.preventDefault();
       setBusy(false);
+      if (kind === 'passkey' && url.pathname === '/account/security' && !host.querySelector('#profile-security-content')) {
+        location.assign(destination(`${profile.pathname}#security`).href);
+        return;
+      }
       const destinationUrl = destination(url.pathname === '/account/security' ? `${profile.pathname}?profile_done=${kind}` : url.href);
       void send(destinationUrl);
     });

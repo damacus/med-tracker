@@ -358,6 +358,7 @@ impl Frame {
         );
         data["lang"] = json!(self.locale);
         data["profile_flow"] = json!({"kind":self.presentation.kind,"profile":self.presentation.profile(),"return_tab":self.presentation.return_tab(),"body":body,"outcome":outcome,"secret":secret,"name":self.name,"email":self.email});
+        data["profile_flow_household"] = json!(self.presentation.household);
         data["profile_flow_query"] = json!(self.presentation.suffix());
         data["profile_return_query"] = json!(
             self.presentation

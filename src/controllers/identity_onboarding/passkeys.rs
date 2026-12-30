@@ -60,13 +60,20 @@ pub(super) async fn setup(
 }
 
 pub(super) async fn complete(
+    State(ctx): State<AppContext>,
     Extension(service): Extension<IdentityService>,
+    identity: Option<Extension<crate::models::identity::browser::PasskeyRecoveryIdentity>>,
     headers: HeaderMap,
     session: Session<SessionPgPool>,
 ) -> Response {
     match browser_identity(&service, &request(&headers)).await {
         Ok(BrowserIdentity::Authenticated { .. }) => {
-            crate::controllers::auth::authenticated_redirect(&session)
+            crate::controllers::auth::complete_passkey_sign_in(
+                &ctx,
+                &session,
+                identity.as_ref().map(|Extension(identity)| identity),
+            )
+            .await
         }
         Ok(BrowserIdentity::Enrolment { .. }) => super::rendering::redirect("/auth/passkey/setup"),
         Ok(BrowserIdentity::SignedOut) => super::rendering::redirect("/login"),
