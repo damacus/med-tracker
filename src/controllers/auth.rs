@@ -1,5 +1,6 @@
 use crate::controllers::shell::{ShellView as TeraView, ShellViewEngine as ViewEngine};
 use crate::models::identity::better_auth::{BrowserIdentity, IdentityService, browser_identity};
+use crate::models::{identity::browser::PasskeyRecoveryIdentity, ids::AccountId};
 use axum::{
     Extension,
     extract::{Form as AxumForm, Query},
@@ -25,12 +26,20 @@ struct Login {
 struct Logout {
     authenticity_token: String,
     continue_to: Option<LogoutContinuation>,
+    household: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum LogoutContinuation {
     AddPasskey,
+}
+
+#[derive(Deserialize, Serialize)]
+struct PasskeyRecovery {
+    account: AccountId,
+    household: Option<String>,
+    deadline: i64,
 }
 
 #[derive(Deserialize)]
@@ -344,26 +353,64 @@ pub(crate) fn store_invitation_continuation(
 }
 
 pub(crate) fn authenticated_redirect(session: &Session<SessionPgPool>) -> Response {
-    let passkey_sign_in = session.get_remove::<i64>(PASSKEY_SIGN_IN);
+    if let Some(destination) = pending_sign_in_redirect(session) {
+        let _ = session.get_remove::<PasskeyRecovery>(PASSKEY_SIGN_IN);
+        return destination;
+    }
+    if session.get::<PasskeyRecovery>(PASSKEY_SIGN_IN).is_some() {
+        return redirect("/auth/passkey/complete");
+    }
+    redirect("/")
+}
+
+fn pending_sign_in_redirect(session: &Session<SessionPgPool>) -> Option<Response> {
     if let Some(query) = session
         .get::<crate::models::identity::authorization::AuthorizationInput>("oauth_pending")
         .and_then(|input| serde_urlencoded::to_string(input.0).ok())
     {
-        return redirect(&format!("/authorize?{query}"));
+        return Some(redirect(&format!("/authorize?{query}")));
     }
     if let Some(destination) = pending_invitation_url(session) {
         session.remove("invitation_pending");
-        return redirect(&destination);
+        return Some(redirect(&destination));
     }
     if let Some((household, week)) = session.get::<(i64, chrono::NaiveDate)>("weekly_recap_pending")
     {
         session.remove("weekly_recap_pending");
-        return redirect(&format!("/weekly-recaps/{household}/{week}"));
+        return Some(redirect(&format!("/weekly-recaps/{household}/{week}")));
     }
-    if passkey_sign_in.is_some_and(|deadline| deadline > chrono::Utc::now().timestamp()) {
-        return redirect("/profile?panel=passkey#security");
+    None
+}
+
+pub(crate) async fn complete_passkey_sign_in(
+    ctx: &AppContext,
+    session: &Session<SessionPgPool>,
+    identity: Option<&PasskeyRecoveryIdentity>,
+) -> Response {
+    let recovery = session.get_remove::<PasskeyRecovery>(PASSKEY_SIGN_IN);
+    if let Some(destination) = pending_sign_in_redirect(session) {
+        return destination;
     }
-    redirect("/")
+    let Some((recovery, identity)) = recovery.zip(identity).filter(|(recovery, identity)| {
+        recovery.deadline > chrono::Utc::now().timestamp() && identity.account() == recovery.account
+    }) else {
+        return redirect("/");
+    };
+    let household = if let Some(slug) = recovery.household {
+        match identity.can_access_household(&ctx.db, &slug).await {
+            Ok(true) => Some(slug),
+            Ok(false) => None,
+            Err(error) => return super::medications::authentication_error(error),
+        }
+    } else {
+        None
+    };
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("panel", "passkey");
+    if let Some(slug) = household {
+        query.append_pair("household", &slug);
+    }
+    redirect(&format!("/profile?{}#security", query.finish()))
 }
 
 pub(crate) fn pending_invitation_url(session: &Session<SessionPgPool>) -> Option<String> {
@@ -388,6 +435,7 @@ async fn sign_out(
     axum::Extension(service): axum::Extension<
         crate::models::identity::better_auth::IdentityService,
     >,
+    identity: Option<Extension<PasskeyRecoveryIdentity>>,
     headers: axum::http::HeaderMap,
     session: Session<SessionPgPool>,
     token: CsrfToken,
@@ -396,6 +444,23 @@ async fn sign_out(
     if token.verify(&form.authenticity_token).is_err() {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let recovery = match form.continue_to {
+        Some(LogoutContinuation::AddPasskey) => identity.map(|Extension(identity)| {
+            let household = form.household.filter(|slug| {
+                !slug.is_empty()
+                    && slug.len() <= 128
+                    && slug
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            });
+            PasskeyRecovery {
+                account: identity.account(),
+                household,
+                deadline: (chrono::Utc::now() + chrono::Duration::minutes(10)).timestamp(),
+            }
+        }),
+        None => None,
+    };
     let mut request =
         better_auth_core::AuthRequest::new(better_auth_core::HttpMethod::Post, "/sign-out");
     request.headers = headers
@@ -419,15 +484,12 @@ async fn sign_out(
     .await
     {
         Ok(response) if response.status < 400 => {
-            match form.continue_to {
-                Some(LogoutContinuation::AddPasskey) => {
+            match recovery {
+                Some(recovery) => {
                     session.clear();
                     session.renew();
                     session.set_store(true);
-                    session.set(
-                        PASSKEY_SIGN_IN,
-                        (chrono::Utc::now() + chrono::Duration::minutes(10)).timestamp(),
-                    );
+                    session.set(PASSKEY_SIGN_IN, recovery);
                 }
                 None => session.destroy(),
             }

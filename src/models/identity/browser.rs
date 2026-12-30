@@ -27,7 +27,7 @@ use crate::models::{
     access::{self, Actor, HouseholdScope, MembershipLookup, TenantTransaction},
     entities::{account, account_lockout, household, identity_session, membership},
     identity::credentials::{CredentialMethod, CredentialProvenance},
-    ids::{HouseholdId, PersonId},
+    ids::{AccountId, HouseholdId, PersonId},
     settings,
 };
 
@@ -39,6 +39,37 @@ struct Identity {
     additional_factor_verified: bool,
     #[serde(default)]
     better_auth: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct PasskeyRecoveryIdentity(Identity);
+
+impl PasskeyRecoveryIdentity {
+    pub(crate) fn account(&self) -> AccountId {
+        AccountId::from_database(self.0.account_id)
+    }
+
+    pub(crate) async fn can_access_household(
+        &self,
+        db: &DatabaseConnection,
+        slug: &str,
+    ) -> Result<bool, AuthenticationError> {
+        let transaction = transaction(db).await?;
+        let account = validate(&transaction, &self.0, false).await?;
+        let membership = membership::Entity::find()
+            .inner_join(household::Entity)
+            .filter(membership::Column::PersonId.eq(account.person_id))
+            .filter(membership::Column::Status.eq("active"))
+            .filter(membership::Column::RevokedAt.is_null())
+            .filter(household::Column::Slug.eq(slug))
+            .filter(household::Column::Status.eq("active"))
+            .filter(household::Column::LifecycleState.eq("active"))
+            .one(&transaction)
+            .await
+            .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(membership.is_some())
+    }
 }
 
 pub struct BrowserPrincipal {
@@ -851,16 +882,19 @@ async fn identity_bridge(
             let Ok(registry_key) = identity.token.typed().cloned() else {
                 return axum::http::StatusCode::UNAUTHORIZED.into_response();
             };
-            session.set(
-                "identity",
-                Identity {
-                    account_id,
-                    registry_key,
-                    additional_factor_verified: true,
-                    better_auth: true,
-                },
-            );
+            let identity = Identity {
+                account_id,
+                registry_key,
+                additional_factor_verified: true,
+                better_auth: true,
+            };
+            session.set("identity", &identity);
             session.set_store(true);
+            if matches!(request.uri().path(), "/logout" | "/auth/passkey/complete") {
+                request
+                    .extensions_mut()
+                    .insert(PasskeyRecoveryIdentity(identity));
+            }
         }
         Ok(super::better_auth::BrowserIdentity::Enrolment { .. }) => {
             session.remove("identity");

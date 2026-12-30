@@ -6,6 +6,7 @@
   <form method="post" action="/logout" data-profile-external data-passkey-sign-in hidden>
     <input type="hidden" name="authenticity_token" value="{{ authenticity_token }}">
     <input type="hidden" name="continue_to" value="add_passkey">
+    {% if profile_flow_household %}<input type="hidden" name="household" value="{{ profile_flow_household }}">{% endif %}
     <button type="submit" class="btn btn-primary">{{ flow.passkey_sign_in_action }}</button>
   </form>
   <p data-passkey-script-required>{{ flow.passkey_requires_js | default(value='Passkey registration requires browser scripting. Enable it to continue.') }}</p><form data-add-passkey class="space-y-4">

@@ -388,10 +388,29 @@ async fn recover_passkey_through_oidc(
     issuer: &Issuer,
     authenticated: &str,
     email: &str,
+    household: &str,
 ) -> String {
+    let continuation = begin_passkey_recovery(app, authenticated, household).await;
+    let (authorize, state_cookie) = begin(app, "signin", &continuation).await;
+    let code = issuer.code(&authorize, "native-owner-subject", email);
+    let signed_in = callback(app, &authorize, &code, &state_cookie, false).await;
+    assert_eq!(signed_in.headers()["location"], "/auth/passkey/complete");
+    let authenticated = session_cookie(&signed_in);
+    let cookie = format!("{authenticated}; {continuation}");
+    let scoped = format!("/profile?panel=passkey&household={household}#security");
+    for destination in [scoped.as_str(), "/"] {
+        assert_passkey_return(app, &cookie, destination).await;
+    }
+    authenticated
+}
+
+async fn begin_passkey_recovery(app: &Application, authenticated: &str, household: &str) -> String {
     let page = app
         .client
-        .get(format!("{}/profile?panel=passkey", app.origin))
+        .get(format!(
+            "{}/profile?panel=passkey&household={household}",
+            app.origin
+        ))
         .header("cookie", authenticated)
         .send()
         .await
@@ -399,6 +418,7 @@ async fn recover_passkey_through_oidc(
     assert!(page.status().is_success());
     let cookie = format!("{authenticated}; {}", cookies(&page));
     let html = page.text().await.unwrap();
+    assert!(html.contains(&format!("name=\"household\" value=\"{household}\"")));
     let csrf = html
         .split_once("data-passkey-sign-in")
         .unwrap()
@@ -413,36 +433,35 @@ async fn recover_passkey_through_oidc(
         app,
         &cookie,
         "/logout",
-        &[("authenticity_token", csrf), ("continue_to", "add_passkey")],
+        &[
+            ("authenticity_token", csrf),
+            ("continue_to", "add_passkey"),
+            ("household", household),
+        ],
     )
     .await;
     assert_eq!(signed_out.status().as_u16(), 303);
     assert_eq!(signed_out.headers()["location"], "/login");
-    let continuation = signed_out
+    signed_out
         .headers()
         .get_all("set-cookie")
         .iter()
         .map(|value| value.to_str().unwrap().split(';').next().unwrap())
         .find(|cookie| cookie.starts_with("medtracker_session="))
-        .expect("renewed browser session cookie");
-    let (authorize, state_cookie) = begin(app, "signin", continuation).await;
-    let code = issuer.code(&authorize, "native-owner-subject", email);
-    let signed_in = callback(app, &authorize, &code, &state_cookie, false).await;
-    assert_eq!(signed_in.headers()["location"], "/auth/passkey/complete");
-    let authenticated = session_cookie(&signed_in);
-    let cookie = format!("{authenticated}; {continuation}");
-    for destination in ["/profile?panel=passkey#security", "/"] {
-        let complete = app
-            .client
-            .get(format!("{}/auth/passkey/complete", app.origin))
-            .header("cookie", &cookie)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(complete.status().as_u16(), 303);
-        assert_eq!(complete.headers()["location"], destination);
-    }
-    authenticated
+        .expect("renewed browser session cookie")
+        .to_owned()
+}
+
+async fn assert_passkey_return(app: &Application, cookie: &str, destination: &str) {
+    let complete = app
+        .client
+        .get(format!("{}/auth/passkey/complete", app.origin))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(complete.status().as_u16(), 303);
+    assert_eq!(complete.headers()["location"], destination);
 }
 
 async fn graph(app: &Application) -> Value {
@@ -1097,7 +1116,21 @@ async fn native_oidc_registration_signin_link_unlink_and_state_replay_use_mounte
     ] {
         assert_eq!(before[name], after[name], "{name}");
     }
-    let cookie = recover_passkey_through_oidc(&app, &issuer, &cookie, &owner_email).await;
+    let cookie =
+        recover_passkey_through_oidc(&app, &issuer, &cookie, &owner_email, &household.slug).await;
+    let original = super::platform::fixture_session(&app, app.fixture.account.id).await;
+    let continuation = begin_passkey_recovery(&app, &original, &app.fixture.household.slug).await;
+    assert_passkey_return(&app, &format!("{cookie}; {continuation}"), "/").await;
+
+    let original = super::platform::fixture_session(&app, app.fixture.account.id).await;
+    let continuation = begin_passkey_recovery(&app, &original, &household.slug).await;
+    let refreshed = super::platform::fixture_session(&app, app.fixture.account.id).await;
+    assert_passkey_return(
+        &app,
+        &format!("{refreshed}; {continuation}"),
+        "/profile?panel=passkey#security",
+    )
+    .await;
     provider_support_retry(&app, &issuer, &cookie, account_id, &owner_email).await;
     let now = chrono::Utc::now().naive_utc();
     household_memberships::ActiveModel {

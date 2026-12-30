@@ -33,9 +33,15 @@ async fn native_passkey_enrolment_recovers_after_signing_in_again() {
                 .unwrap();
                 harness::sign_in(journey).await;
                 age_registration_session(journey).await;
-                page.goto(&format!("{}/account/security", journey.origin), None)
-                    .await
-                    .unwrap();
+                page.goto(
+                    &format!(
+                        "{}/profile?household=persistence-fixture#security",
+                        journey.origin
+                    ),
+                    None,
+                )
+                .await
+                .unwrap();
                 page.get_by_role(AriaRole::Link, named("Add passkey"))
                     .click(None)
                     .await
@@ -90,6 +96,10 @@ async fn native_passkey_enrolment_recovers_after_signing_in_again() {
                     .to_be_visible()
                     .await
                     .unwrap();
+                assert!(
+                    page.url()
+                        .ends_with("/profile?household=persistence-fixture#security")
+                );
                 assert_eq!(passkeys().await.unwrap(), 1);
                 sign_out(page).await;
                 page.get_by_role(AriaRole::Button, named("Sign in with a passkey"))
@@ -159,7 +169,10 @@ async fn sign_in_again(page: &Page) {
         .to_be_enabled()
         .await
         .unwrap();
-    assert!(page.url().contains("/profile?panel=passkey"));
+    assert!(
+        page.url()
+            .ends_with("/profile?panel=passkey&household=persistence-fixture#security")
+    );
 }
 
 async fn submit_registration(page: &Page) {
