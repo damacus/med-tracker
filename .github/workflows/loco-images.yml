@@ -399,7 +399,7 @@ jobs:
       - name: Install nextest
         uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908
         with:
-          tool: cargo-nextest@0.9.154
+          tool: cargo-nextest@0.9.155
           fallback: none
       - name: Verify nextest checksum
         run: echo "d1c67f6626b63822641e12cfd97a9b201ee2ae977c07c578f22ba3fb3585adbd  $(command -v cargo-nextest)" | sha256sum --check --strict
