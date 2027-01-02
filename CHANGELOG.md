@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.26](https://github.com/damacus/med-tracker/compare/v0.6.25...v0.6.26) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update rust crate oauth2 to v5.1.0 ([#3584](https://github.com/damacus/med-tracker/issues/3584)) ([0766930](https://github.com/damacus/med-tracker/commit/076693010d2e3d2ea6c00d22e4ca3650af3ad572))
+* **deps:** update rust crate reqwest to v0.13.6 ([#3592](https://github.com/damacus/med-tracker/issues/3592)) ([4fc74d6](https://github.com/damacus/med-tracker/commit/4fc74d617fd63642499197959089cc24277a711c))
+
 ## [0.6.25](https://github.com/damacus/med-tracker/compare/v0.6.24...v0.6.25) (2026-12-30)
 
 
